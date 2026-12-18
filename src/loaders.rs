@@ -71,7 +71,8 @@ async fn profile_json(url: &str) -> Result<String> {
         .as_str()
         .context("loader profile has no id")?
         .to_string();
-    let dir = versions_dir().join(&id);
+    util::validate_simple_id(&id)?;
+    let dir = util::safe_join(&versions_dir(), &id)?;
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(format!("{id}.json")), text)?;
     Ok(id)
