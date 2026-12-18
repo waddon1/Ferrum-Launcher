@@ -22,7 +22,7 @@ impl App {
             },
         );
         if reload {
-            self.load_featured();
+            self.load_featured(true);
         }
         if self.featured.is_empty() && !self.featured_loading {
             card().show(ui, |ui| {
@@ -57,6 +57,9 @@ impl App {
                                 ui.label(dim(&f.description));
                                 ui.horizontal_wrapped(|ui| {
                                     chip(ui, &format!("{} downloads", compact(f.downloads)), DIM);
+                                    if let Some(version) = &f.latest_release {
+                                        chip(ui, &format!("Latest release {version}"), accent());
+                                    }
                                     chip(ui, &format!("Minecraft {}", current.mc.join(", ")), BLUE);
                                     for l in &current.loaders {
                                         chip(ui, pretty_loader(l), accent());
