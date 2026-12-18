@@ -28,7 +28,7 @@ mod windows;
 use browser::open_url;
 use icons::IconCache;
 use theme::*;
-use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab};
+use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab, PackwizStudioState};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -1043,7 +1043,7 @@ impl eframe::App for App {
                 Tab::Featured => self.featured_tab(ui),
                 Tab::Library => self.library_tab(ui),
                 Tab::Browse => self.browse_tab(ui),
-                Tab::Account => self.account_tab(ui),
+                Tab::Account => self.account_tab(ui),\n                Tab::Studio => self.packwiz_tab(ui),
             });
 
         self.edit_window(ctx);
