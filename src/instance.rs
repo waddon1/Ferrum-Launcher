@@ -177,6 +177,117 @@ fn copy_instance_tree(source: &std::path::Path, target: &std::path::Path) -> Res
     Ok(())
 }
 
+
+/// Export an instance as a portable ZIP archive. Partial downloads and symbolic links are excluded/rejected.
+pub fn export_archive(name: &str, destination: &std::path::Path) -> Result<()> {
+    use std::io::Write;
+    let source = Self::dir_for(name)?;
+    if !source.is_dir() { bail!("instance '{name}' does not exist"); }
+    let file = std::fs::File::create(destination)
+        .with_context(|| format!("creating {}", destination.display()))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644);
+    fn add_tree(
+        zip: &mut zip::ZipWriter<std::fs::File>,
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        options: zip::write::SimpleFileOptions,
+    ) -> Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let ty = entry.file_type()?;
+            if ty.is_symlink() {
+                bail!("cannot export an instance containing symbolic link '{}'", path.display());
+            }
+            let rel = path.strip_prefix(root)?.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>().join("/");
+            if ty.is_dir() {
+                zip.add_directory(format!("{rel}/"), options)?;
+                add_tree(zip, root, &path, options)?;
+            } else if ty.is_file() {
+                if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".part")) {
+                    continue;
+                }
+                zip.start_file(rel, options)?;
+                let mut input = std::fs::File::open(&path)?;
+                std::io::copy(&mut input, zip)?;
+            }
+        }
+        Ok(())
+    }
+    if let Err(error) = add_tree(&mut zip, &source, &source, options) {
+        drop(zip);
+        let _ = std::fs::remove_file(destination);
+        return Err(error);
+    }
+    zip.finish()?.sync_all()?;
+    Ok(())
+}
+
+/// Import a ZIP archive into the instances directory. Every path is checked and extraction is size-limited.
+pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) -> Result<Self> {
+    use std::io::Read;
+    const MAX_ENTRIES: usize = 100_000;
+    const MAX_TOTAL: u64 = 8 * 1024 * 1024 * 1024;
+    let file = std::fs::File::open(source)
+        .with_context(|| format!("opening {}", source.display()))?;
+    let mut archive = zip::ZipArchive::new(file).context("opening instance archive")?;
+    if archive.len() > MAX_ENTRIES {
+        bail!("archive contains too many entries");
+    }
+    let temp_name = format!(".import-{}-{}", std::process::id(), crate::util::hex(
+        &sha2::Sha256::digest(format!("{:?}", std::time::SystemTime::now()).as_bytes())[..6]
+    ));
+    let temp = util::instances_dir().join(temp_name);
+    std::fs::create_dir_all(&temp)?;
+    let extraction = (|| -> Result<Self> {
+        let mut total = 0u64;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index)?;
+            if entry.is_symlink() || entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
+                bail!("archive contains a symbolic link");
+            }
+            let raw = entry.name().to_string();
+            let output = util::safe_join(&temp, &raw)?;
+            if entry.is_dir() {
+                std::fs::create_dir_all(&output)?;
+                continue;
+            }
+            if let Some(parent) = output.parent() { std::fs::create_dir_all(parent)?; }
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&output)
+                .with_context(|| format!("creating archive file '{}'", raw))?;
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                let n = entry.read(&mut buffer)?;
+                if n == 0 { break; }
+                total = total.checked_add(n as u64).ok_or_else(|| anyhow::anyhow!("archive size overflow"))?;
+                if total > MAX_TOTAL { bail!("archive expands beyond the 8 GiB import limit"); }
+                out.write_all(&buffer[..n])?;
+            }
+        }
+        let metadata = std::fs::read(temp.join("instance.json"))
+            .context("archive does not contain instance.json")?;
+        let mut instance: Instance = serde_json::from_slice(&metadata)
+            .context("invalid instance.json in archive")?;
+        let new_name = requested_name.unwrap_or(&instance.name);
+        validate_instance_name(new_name)?;
+        let destination = Self::dir_for(new_name)?;
+        if destination.exists() { bail!("an instance named '{new_name}' already exists"); }
+        instance.name = new_name.to_string();
+        std::fs::write(temp.join("instance.json"), serde_json::to_vec_pretty(&instance)?)?;
+        std::fs::rename(&temp, &destination)
+            .with_context(|| format!("installing imported instance '{new_name}'"))?;
+        Ok(instance)
+    })();
+    if extraction.is_err() { let _ = std::fs::remove_dir_all(&temp); }
+    extraction
+}
+
+
 #[cfg(test)]
 mod name_tests {
     use super::*;
