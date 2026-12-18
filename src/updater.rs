@@ -109,7 +109,7 @@ pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
     }
     let bytes = client.get(&info.download_url).send().await?
         .error_for_status()?.bytes().await?;
-    let actual = format!("{:x}", Sha256::digest(&bytes));
+    let actual = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
     if actual != expected {
         bail!("The downloaded update failed SHA-256 verification");
     }
