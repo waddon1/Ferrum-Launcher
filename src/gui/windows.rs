@@ -756,6 +756,7 @@ impl App {
         let Some(mut state) = self.instance_dialog.take() else { return; };
         let mut open = true;
         let mut submit = false;
+        let mut cancel = false;
         egui::Window::new(if state.duplicate { "Duplicate instance" } else { "Rename instance" })
             .open(&mut open)
             .collapsible(false)
@@ -773,13 +774,14 @@ impl App {
                 ui.text_edit_singleline(&mut state.name);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() { open = false; }
+                    if ui.button("Cancel").clicked() { cancel = true; }
                     if ui.add_enabled(!self.busy && !self.playing && !state.name.trim().is_empty(),
                         primary(if state.duplicate { "Duplicate" } else { "Rename" })).clicked() {
                         submit = true;
                     }
                 });
             });
+        if cancel { open = false; }
         if submit && !self.busy && !self.playing {
             let source = state.source.clone();
             let name = state.name.trim().to_string();
