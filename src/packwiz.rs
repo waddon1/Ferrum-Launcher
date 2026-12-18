@@ -413,6 +413,9 @@ fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
 
 #[derive(Serialize)]
 struct MrpackIndex {
+    #[serde(rename = "formatVersion")]
+    format_version: u32,
+    game: String,
     name: String,
     #[serde(rename = "versionId")]
     version_id: String,
@@ -577,7 +580,6 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     } else { None };
 
     let mut mr_files = Vec::new();
-    let mut embedded: Vec<(String, Vec<u8>)> = Vec::new();
     let mut zip_entries: Vec<(String, Vec<u8>)> = Vec::new();
     let mut cf_count = 0usize;
 
@@ -662,6 +664,8 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         if let Some(value) = value { dependencies.insert(key.into(), value.clone()); }
     }
     let manifest = MrpackIndex {
+        format_version: 1,
+        game: "minecraft".into(),
         name: pack.name.clone(),
         version_id: pack.version.clone().unwrap_or_else(|| "1.0.0".into()),
         summary: pack.description.clone().unwrap_or_default(),
@@ -685,6 +689,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     use std::io::Write;
     zip.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     zip.finish()?;
+    if dest.exists() { std::fs::remove_file(&dest).with_context(|| format!("replacing {}", dest.display()))?; }
     std::fs::rename(&tmp, &dest).with_context(|| format!("finalizing {}", dest.display()))?;
     Ok(format!("Exported {}. Downloaded and embedded {cf_count} CurseForge mod file(s). Packwiz index refreshed with {count} file(s).", dest.display()))
 }
