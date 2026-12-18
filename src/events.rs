@@ -1,0 +1,89 @@
+//! Output sink shared by the CLI and the GUI. With no sink installed (CLI) everything prints.
+
+use crate::modrinth::{Featured, Hit, UpdateInfo};
+use crate::mods::{ModEntry, ModHit, ModProject};
+use std::collections::HashMap;
+use std::sync::mpsc::Sender;
+use std::sync::{Mutex, OnceLock};
+
+pub enum Event {
+    Log(String),
+    Progress {
+        label: String,
+        done: usize,
+        total: usize,
+    },
+    DeviceCode {
+        uri: String,
+        code: String,
+    },
+    Hits(Vec<Hit>),
+    ModsListed {
+        instance: String,
+        mods: Vec<ModEntry>,
+    },
+    ModsEnriched {
+        instance: String,
+        projects: HashMap<String, ModProject>,
+    },
+    ModHits(Vec<ModHit>),
+    /// A Mods-window action finished (search, add). Ok carries a summary line.
+    ModsDone(Result<String, String>),
+    /// Result of the file picker: Ok(Some(path)), Ok(None) if cancelled, Err(message) if it could not open.
+    FilePicked(Result<Option<String>, String>),
+    /// Result of a "Test Java" button press.
+    JavaTest(String),
+    /// A pack icon finished loading: (width, height, RGBA bytes), or None if it failed.
+    Icon {
+        url: String,
+        image: Option<(usize, usize, Vec<u8>)>,
+    },
+    Featured(Vec<Featured>),
+    /// (updates found, number of instances whose check failed)
+    Updates(Vec<UpdateInfo>, usize),
+    TaskDone(Result<String, String>),
+    GameExited(Result<(), String>),
+}
+
+static SINK: Mutex<Option<Sender<Event>>> = Mutex::new(None);
+static REPAINT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+pub fn install(tx: Sender<Event>, repaint: impl Fn() + Send + Sync + 'static) {
+    *SINK.lock().unwrap() = Some(tx);
+    let _ = REPAINT.set(Box::new(repaint));
+}
+
+pub fn gui_active() -> bool {
+    SINK.lock().is_ok_and(|s| s.is_some())
+}
+
+pub fn emit(ev: Event) {
+    if let Ok(guard) = SINK.lock()
+        && let Some(tx) = guard.as_ref()
+    {
+        let _ = tx.send(ev);
+    }
+    if let Some(r) = REPAINT.get() {
+        r();
+    }
+}
+
+pub fn say(msg: impl Into<String>) {
+    let m = msg.into();
+    if gui_active() {
+        emit(Event::Log(m));
+    } else {
+        println!("{m}");
+    }
+}
+
+pub fn device_code(uri: &str, code: &str) {
+    if gui_active() {
+        emit(Event::DeviceCode {
+            uri: uri.into(),
+            code: code.into(),
+        });
+    } else {
+        println!("\nTo sign in, open:  {uri}\nand enter the code: {code}\n");
+    }
+}
