@@ -417,7 +417,9 @@ fn write_studio_metadata(root: &Path, metadata: &StudioMetadata) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(metadata)?;
     let temp = root.join("waddon1-studio.json.tmp");
     std::fs::write(&temp, bytes)?;
-    std::fs::rename(temp, studio_metadata_path(root))?;
+    let destination = studio_metadata_path(root);
+    if destination.exists() { std::fs::remove_file(&destination)?; }
+    std::fs::rename(temp, destination)?;
     Ok(())
 }
 
@@ -514,7 +516,7 @@ fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Resu
                 let rel = path.strip_prefix(root)?.components()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
                 if rel == "pack.toml" || rel == "index.toml" || rel == "waddon1-studio.json"
-                    || rel == "waddon1-studio.json.tmp" || rel.ends_with(".pw.toml") || rel.ends_with(".part") { continue; }
+                    || rel == "waddon1-studio.json.tmp" || rel == "waddon1-studio.json.tmp" || rel.ends_with(".pw.toml") || rel.ends_with(".part") { continue; }
                 let bytes = std::fs::read(&path)?;
                 writer.start_file(format!("overrides/{rel}"), zip::write::SimpleFileOptions::default()
                     .compression_method(zip::CompressionMethod::Deflated))?;
@@ -745,7 +747,7 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     writer.start_file("manifest.json", zip::write::SimpleFileOptions::default())?;
     writer.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     export_files(root, &mut writer)?;
-    let bundled_modrinth = export_modrinth_files_for_curseforge(root, &pack_for_modrinth, &mut writer).await?;
+    export_modrinth_files_for_curseforge(root, &pack_for_modrinth, &mut writer).await?;
     writer.finish()?;
     if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
