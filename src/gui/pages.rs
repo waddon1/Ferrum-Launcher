@@ -886,10 +886,10 @@ impl App {
                     });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(!self.busy, primary("Create project")).clicked() { action = Some(0); }
-                        if ui.add_enabled(!self.busy, egui::Button::new("Refresh index")).clicked() { action = Some(1); }
-                        if ui.add_enabled(!self.busy, egui::Button::new("Validate project")).clicked() { action = Some(2); }
-                        if self.busy { ui.add(egui::Spinner::new()); }
+                        if ui.add_enabled(!is_busy, primary("Create project")).clicked() { action = Some(0); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Refresh index")).clicked() { action = Some(1); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Validate project")).clicked() { action = Some(2); }
+                        if is_busy { ui.add(egui::Spinner::new()); }
                     });
                 });
                 ui.add_space(8.0);
