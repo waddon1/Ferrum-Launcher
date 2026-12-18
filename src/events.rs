@@ -30,6 +30,7 @@ pub enum Event {
     PackwizHits(Vec<ModHit>),
     PackwizDone(Result<String, String>),
     PackwizInventory(Vec<crate::packwiz::StudioMod>),
+    PackwizVersions { file: String, versions: Vec<crate::packwiz::StudioModVersion>, error: Option<String> },
     PackwizLoaderVersions { mc: String, loader: String, versions: Vec<String>, error: Option<String> },
     ContentHits(Vec<crate::modrinth::ContentHit>),
     ContentDone(Result<String, String>),
