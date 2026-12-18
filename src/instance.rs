@@ -272,11 +272,11 @@ pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) ->
             .context("archive does not contain instance.json")?;
         let mut instance: Instance = serde_json::from_slice(&metadata)
             .context("invalid instance.json in archive")?;
-        let new_name = requested_name.unwrap_or(&instance.name);
-        validate_instance_name(new_name)?;
-        let destination = Instance::dir_for(new_name)?;
+        let new_name = requested_name.map(str::to_string).unwrap_or_else(|| instance.name.clone());
+        validate_instance_name(&new_name)?;
+        let destination = Instance::dir_for(&new_name)?;
         if destination.exists() { bail!("an instance named '{new_name}' already exists"); }
-        instance.name = new_name.to_string();
+        instance.name = new_name.clone();
         std::fs::write(temp.join("instance.json"), serde_json::to_vec_pretty(&instance)?)?;
         std::fs::rename(&temp, &destination)
             .with_context(|| format!("installing imported instance '{new_name}'"))?;
