@@ -887,7 +887,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&hit.title).strong());
                                 ui.label(dim(&hit.description));
-                                ui.label(dim(format!("{} downloads", compact(hit.downloads))));
+                                ui.label(dim(&format!("{} downloads", compact(hit.downloads))));
                             });
                             if ui.add_enabled(!is_busy, egui::Button::new("Add + dependencies")).clicked() {
                                 action = Some((4, Some(hit.project_id.clone())));
