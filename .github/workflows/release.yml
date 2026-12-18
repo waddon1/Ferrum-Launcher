@@ -27,7 +27,7 @@ jobs:
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
-          test "$(sed -n 's/^version = "\\([^"]*\\)"/\\1/p' Cargo.toml | head -1)" = "$VERSION"
+          test "$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)" = "$VERSION"
       - name: Install native dependencies
         run: |
           sudo apt-get update
@@ -68,7 +68,7 @@ jobs:
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
-          test "$(sed -n 's/^version = "\\([^"]*\\)"/\\1/p' Cargo.toml | head -1)" = "$VERSION"
+          test "$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)" = "$VERSION"
       - name: Install native dependencies
         run: |
           sudo apt-get update
