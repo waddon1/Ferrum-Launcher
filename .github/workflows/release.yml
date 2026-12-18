@@ -23,9 +23,11 @@ jobs:
     steps:
       - name: Configure SHA-256 Git repository support
         run: git config --global init.defaultObjectFormat sha256
+      # Build the current Linux branch source for the requested release.
+      # The release tag may point to an earlier commit with the previous package version.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: Linux
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
