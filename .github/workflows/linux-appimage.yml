@@ -1,9 +1,9 @@
 name: Linux AppImage build
 on:
   push:
-    branches: [Linux]
+    branches: [Linux-Vulkan]
   pull_request:
-    branches: [Linux]
+    branches: [Linux-Vulkan]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
       - name: Check out Linux branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: Linux
+          ref: Linux-Vulkan
       - name: Install native build dependencies
         run: |
           sudo apt-get update
@@ -56,6 +56,6 @@ jobs:
           ./appimagetool AppDir waddon1-launcher-x86_64.AppImage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: waddon1-launcher-linux-x86_64-AppImage
+          name: waddon1-launcher-linux-vulkan-x86_64-AppImage
           path: waddon1-launcher-x86_64.AppImage
           if-no-files-found: error
