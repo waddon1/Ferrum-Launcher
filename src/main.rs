@@ -10,6 +10,7 @@ mod launch;
 mod loaders;
 mod modrinth;
 mod mods;
+mod packwiz;
 mod mojang;
 mod sandbox;
 mod skin;
@@ -113,6 +114,12 @@ enum Cmd {
     },
     /// Delete an instance (shared libraries/assets are kept)
     Remove { instance: String },
+    /// Initialise a Packwiz-compatible modpack project
+    PackwizInit { name: String, minecraft: String, #[arg(long)] loader: Option<String>, #[arg(long)] loader_version: Option<String>, #[arg(long)] author: Option<String>, #[arg(long, default_value = ".")] dir: PathBuf },
+    /// Rebuild the Packwiz index after editing local project files
+    PackwizRefresh { #[arg(long, default_value = ".")] dir: PathBuf },
+    /// Verify Packwiz project metadata and file hashes
+    PackwizValidate { #[arg(long, default_value = ".")] dir: PathBuf },
 }
 
 fn main() {
@@ -307,6 +314,26 @@ async fn run(cmd: Cmd) -> Result<()> {
         Cmd::Remove { instance } => {
             std::fs::remove_dir_all(Instance::dir_for(&instance)?)?;
             println!("Removed {instance}");
+            Ok(())
+        }
+        Cmd::PackwizInit { name, minecraft, loader, loader_version, author, dir } => {
+            let selected_loader = match (loader.as_deref(), loader_version.as_deref()) {
+                (Some(kind), Some(version)) => Some((kind, version)),
+                (None, None) => None,
+                _ => anyhow::bail!("--loader and --loader-version must be supplied together"),
+            };
+            packwiz::init(&dir, &name, &minecraft, selected_loader, author.as_deref())?;
+            println!("Created Packwiz project in {}", dir.display());
+            Ok(())
+        }
+        Cmd::PackwizRefresh { dir } => {
+            let count = packwiz::refresh(&dir)?;
+            println!("Refreshed Packwiz index: {count} file(s)");
+            Ok(())
+        }
+        Cmd::PackwizValidate { dir } => {
+            let count = packwiz::validate(&dir)?;
+            println!("Packwiz project valid: {count} file(s)");
             Ok(())
         }
     }
