@@ -819,6 +819,13 @@ pub(super) struct PackwizStudioState {
     pub(super) results: Vec<crate::mods::ModHit>,
     pub(super) searching: bool,
     pub(super) message: Option<(bool, String)>,
+    pub(super) source: String,
+    pub(super) curseforge_project_id: String,
+    pub(super) curseforge_file_id: String,
+    pub(super) curseforge_name: String,
+    pub(super) curseforge_url: String,
+    pub(super) curseforge_filename: String,
+    pub(super) inventory: Vec<crate::packwiz::StudioMod>,
 }
 
 impl Default for PackwizStudioState {
@@ -836,6 +843,13 @@ impl Default for PackwizStudioState {
             results: Vec::new(),
             searching: false,
             message: None,
+            source: "Modrinth".into(),
+            curseforge_project_id: String::new(),
+            curseforge_file_id: String::new(),
+            curseforge_name: String::new(),
+            curseforge_url: String::new(),
+            curseforge_filename: String::new(),
+            inventory: Vec::new(),
         }
     }
 }
