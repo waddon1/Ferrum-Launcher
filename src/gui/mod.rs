@@ -1057,7 +1057,8 @@ impl eframe::App for App {
                 Tab::Featured => self.featured_tab(ui),
                 Tab::Library => self.library_tab(ui),
                 Tab::Browse => self.browse_tab(ui),
-                Tab::Account => self.account_tab(ui),\n                Tab::Studio => self.packwiz_tab(ui),
+                Tab::Account => self.account_tab(ui),
+                Tab::Studio => self.packwiz_tab(ui),
             });
 
         self.edit_window(ctx);
