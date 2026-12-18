@@ -1007,6 +1007,12 @@ impl App {
                                             }
                                         });
                                 }
+                                if item.versions_has_more {
+                                    let next_page = item.versions_page + 1;
+                                    if ui.add_enabled(!is_busy, egui::Button::new("Load more releases")).clicked() {
+                                        action = Some((14, Some(format!("{}\n{}", item.file, next_page))));
+                                    }
+                                }
                             }
                             if item.source != "Packwiz URL" && item.source != "Local file" {
                                 ui.label(dim("Version ID"));
@@ -1178,13 +1184,27 @@ impl App {
                         events::emit(Event::PackwizDone(result));
                     });
                 }
-                13 => {
-                    let file = project_id.unwrap_or_default();
+                13 | 14 => {
+                    let payload = project_id.unwrap_or_default();
+                    let (file, page) = if action == 13 {
+                        (payload, 0usize)
+                    } else if let Some((file, page)) = payload.split_once('\n') {
+                        match page.parse::<usize>() {
+                            Ok(page) => (file.to_string(), page),
+                            Err(_) => {
+                                studio.message = Some((false, "Invalid CurseForge release page.".into()));
+                                return;
+                            }
+                        }
+                    } else {
+                        studio.message = Some((false, "Choose a mod before loading more releases.".into()));
+                        return;
+                    };
                     self.busy = true;
                     self.handle.spawn(async move {
-                        match crate::packwiz::curseforge_mod_versions(&dir, &file).await {
-                            Ok(versions) => events::emit(Event::PackwizVersions { file, versions, error: None }),
-                            Err(error) => events::emit(Event::PackwizVersions { file, versions: Vec::new(), error: Some(format!("{error:#}")) }),
+                        match crate::packwiz::curseforge_mod_versions(&dir, &file, page).await {
+                            Ok((versions, has_more)) => events::emit(Event::PackwizVersions { file, page, versions, has_more, error: None }),
+                            Err(error) => events::emit(Event::PackwizVersions { file, page, versions: Vec::new(), has_more: false, error: Some(format!("{error:#}")) }),
                         }
                     });
                 }
