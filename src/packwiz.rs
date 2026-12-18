@@ -643,7 +643,75 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
 
 /// Export a CurseForge-compatible manifest ZIP. Only explicitly supplied CurseForge
 /// project/file IDs are emitted; local files remain in overrides/.
-pub fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
+async fn export_modrinth_files_for_curseforge(
+    root: &Path,
+    pack: &Pack,
+    writer: &mut zip::ZipWriter<std::fs::File>,
+) -> Result<usize> {
+    let index = read_index(root, pack)?;
+    let mut occupied = std::collections::HashSet::<String>::new();
+    for entry in &index.files {
+        if entry.file.starts_with("mods/") && entry.file.to_ascii_lowercase().ends_with(".jar") {
+            occupied.insert(Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or_default().to_ascii_lowercase());
+        }
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Waddon1-Modpack-Launcher/1.0")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let host = attempt.url().host_str().unwrap_or_default();
+            let trusted = attempt.url().scheme() == "https" && matches!(host,
+                "cdn.modrinth.com" | "github.com" | "raw.githubusercontent.com" | "gitlab.com"
+            );
+            if trusted { attempt.follow() } else { attempt.stop() }
+        }))
+        .build()?;
+    let mut added = 0;
+    for entry in index.files.iter().filter(|e| e.file.starts_with("mods/") && e.file.ends_with(".pw.toml")) {
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(path)?;
+        let value: toml::Value = toml::from_str(&text).context("parsing Packwiz metafile for CurseForge export")?;
+        let download = value.get("download").context("Packwiz mod metafile has no download section")?;
+        let raw_url = download.get("url").and_then(toml::Value::as_str).context("Packwiz mod metafile has no download URL")?;
+        let url = reqwest::Url::parse(raw_url).context("invalid Packwiz mod download URL")?;
+        let host = url.host_str().unwrap_or_default();
+        if url.scheme() != "https" || !matches!(host,
+            "cdn.modrinth.com" | "github.com" | "raw.githubusercontent.com" | "gitlab.com"
+        ) {
+            bail!("refusing untrusted download URL in '{}'", entry.file);
+        }
+        let filename = value.get("filename").and_then(toml::Value::as_str)
+            .context("Packwiz mod metafile has no filename")?;
+        if Path::new(filename).file_name().and_then(|v| v.to_str()) != Some(filename)
+            || !filename.to_ascii_lowercase().ends_with(".jar") {
+            bail!("unsafe or invalid JAR filename in '{}'", entry.file);
+        }
+        if !occupied.insert(filename.to_ascii_lowercase()) {
+            bail!("duplicate mod filename '{filename}' while exporting CurseForge pack");
+        }
+        let hash_format = download.get("hash-format").and_then(toml::Value::as_str).context("mod metafile has no hash-format")?;
+        let expected_hash = download.get("hash").and_then(toml::Value::as_str).context("mod metafile has no hash")?;
+        let bytes = client.get(url).send().await?.error_for_status()
+            .with_context(|| format!("downloading {filename} for CurseForge export"))?.bytes().await?.to_vec();
+        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
+            bail!("download for '{filename}' is empty or oversized");
+        }
+        let actual = match hash_format {
+            "sha1" => sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "sha512" => sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            _ => bail!("unsupported hash format '{hash_format}' for '{filename}'"),
+        };
+        if !actual.eq_ignore_ascii_case(expected_hash) {
+            bail!("integrity check failed for '{filename}'");
+        }
+        writer.start_file(format!("overrides/mods/{filename}"), zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated))?;
+        writer.write_all(&bytes)?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     let pack = load_project(root)?;
     validate(root)?;
     let metadata = read_studio_metadata(root)?;
@@ -676,9 +744,11 @@ pub fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     writer.start_file("manifest.json", zip::write::SimpleFileOptions::default())?;
     writer.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     export_files(root, &mut writer)?;
+    let bundled_modrinth = export_modrinth_files_for_curseforge(root, &pack, &mut writer).await?;
     writer.finish()?;
     if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
+    let _ = bundled_modrinth;
     Ok(())
 }
 
