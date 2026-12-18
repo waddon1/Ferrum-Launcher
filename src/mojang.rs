@@ -216,15 +216,16 @@ pub fn expand_args(args: &[Arg], vars: &HashMap<&str, String>) -> Vec<String> {
 // Version JSON loading / inheritance
 // ---------------------------------------------------------------------------------------------
 
-fn version_json_path(id: &str) -> PathBuf {
-    util::shared()
+fn version_json_path(id: &str) -> Result<PathBuf> {
+    util::validate_simple_id(id)?;
+    Ok(util::shared()
         .join("versions")
         .join(id)
-        .join(format!("{id}.json"))
+        .join(format!("{id}.json")))
 }
 
 async fn read_or_fetch(id: &str) -> Result<VersionJson> {
-    let path = version_json_path(id);
+    let path = version_json_path(id)?;
     if !path.exists() {
         let manifest: Manifest = util::get_json(MANIFEST_URL).await?;
         let entry = manifest
@@ -332,7 +333,7 @@ struct LibSet {
     classpath: Vec<PathBuf>,
 }
 
-fn resolve_libs(libs: &[Library]) -> LibSet {
+fn resolve_libs(libs: &[Library]) -> Result<LibSet> {
     let libdir = util::shared().join("libraries");
     let mut set = LibSet::default();
     let mut seen = HashSet::new();
@@ -371,7 +372,7 @@ fn resolve_libs(libs: &[Library]) -> LibSet {
                 )
             }
         };
-        let dest = libdir.join(&rel);
+        let dest = util::safe_join(&libdir, &rel)?;
         if !url.is_empty() {
             let mut d = Download::new(url, dest.clone());
             d.sha1 = sha1;
@@ -380,7 +381,7 @@ fn resolve_libs(libs: &[Library]) -> LibSet {
         }
         set.classpath.push(dest);
     }
-    set
+    Ok(set)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -421,7 +422,7 @@ pub async fn prepare(id: &str) -> Result<Prepared> {
     let mut idx_dl = Download::new(ai.url.clone(), index_path.clone());
     idx_dl.sha1 = ai.sha1.clone();
 
-    let libs = resolve_libs(&v.libraries);
+    let libs = resolve_libs(&v.libraries)?;
     let mut batch = libs.downloads;
     batch.push(jar_dl);
     futures_util::future::try_join(
