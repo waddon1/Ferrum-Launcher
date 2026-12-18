@@ -84,6 +84,11 @@ pub struct App {
     skin_lookup_username: String,
     selected_saved_skin: Option<String>,
     skin_preview: skin_preview::SkinPreview,
+    create_instance_open: bool,
+    create_instance_name: String,
+    create_instance_mc: String,
+    create_instance_loader: String,
+    create_instance_loader_version: String,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -225,6 +230,11 @@ impl App {
             skin_lookup_username: String::new(),
             selected_saved_skin: None,
             skin_preview: skin_preview::SkinPreview::default(),
+            create_instance_open: false,
+            create_instance_name: String::new(),
+            create_instance_mc: "1.21.11".into(),
+            create_instance_loader: "fabric".into(),
+            create_instance_loader_version: String::new(),
         };
         app.refresh();
         app.load_featured(false);
@@ -629,6 +639,66 @@ impl App {
                 .map(|a| format!("Signed in as {}", a.username))
                 .map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(r));
+        });
+    }
+
+
+    fn start_custom_instance(&mut self) {
+        if self.busy || self.playing { return; }
+        let name = self.create_instance_name.trim().to_string();
+        let mc = self.create_instance_mc.trim().to_string();
+        let loader = self.create_instance_loader.clone();
+        let loader_version = self.create_instance_loader_version.trim().to_string();
+        if name.is_empty() || mc.is_empty() {
+            self.status = "Enter an instance name and Minecraft version.".into();
+            return;
+        }
+        if loader != "vanilla" && loader_version.is_empty() {
+            self.status = "Enter a loader version, or choose Vanilla.".into();
+            return;
+        }
+        if let Err(e) = Instance::dir_for(&name) {
+            self.fail(&format!("{e:#}"));
+            return;
+        }
+        if Instance::dir_for(&name).is_ok_and(|p| p.exists()) {
+            self.status = format!("An instance named '{name}' already exists.");
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Creating {name}...");
+        self.create_instance_open = false;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(async {
+                crate::mojang::load_merged(&mc).await?;
+                let version_id = if loader == "vanilla" {
+                    mc.clone()
+                } else {
+                    crate::loaders::install(&loader, &loader_version, &mc).await?
+                };
+                let inst = Instance {
+                    name: name.clone(),
+                    pack_name: "Custom instance".into(),
+                    pack_version: "1.0".into(),
+                    mc_version: mc,
+                    loader: loader.clone(),
+                    loader_version: (loader != "vanilla").then_some(loader_version),
+                    version_id,
+                    project: None,
+                    source_version: None,
+                    icon_url: None,
+                    launch: Default::default(),
+                    pack_files: vec![],
+                };
+                let game = inst.game_dir();
+                for dir in ["mods", "resourcepacks", "shaderpacks", "config", "saves"] {
+                    std::fs::create_dir_all(game.join(dir))?;
+                }
+                inst.save()?;
+                anyhow::Ok(format!("Created '{}'.", inst.name))
+            }).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
         });
     }
 
