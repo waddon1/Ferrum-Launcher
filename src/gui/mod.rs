@@ -389,10 +389,20 @@ impl App {
                     self.packwiz_studio.inventory = items;
                     self.packwiz_studio.message = Some((true, "Loaded Packwiz mod inventory.".into()));
                 }
-                Event::PackwizVersions { file, versions, error } => {
+                Event::PackwizVersions { file, page, versions, has_more, error } => {
                     self.busy = false;
                     if let Some(item) = self.packwiz_studio.inventory.iter_mut().find(|item| item.file == file) {
-                        item.available_versions = versions;
+                        if page == 0 {
+                            item.available_versions = versions;
+                        } else {
+                            for version in versions {
+                                if !item.available_versions.iter().any(|existing| existing.id == version.id) {
+                                    item.available_versions.push(version);
+                                }
+                            }
+                        }
+                        item.versions_page = page;
+                        item.versions_has_more = has_more;
                     }
                     if let Some(error) = error {
                         self.packwiz_studio.message = Some((false, error));
