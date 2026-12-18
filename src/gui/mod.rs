@@ -28,7 +28,7 @@ mod windows;
 use browser::open_url;
 use icons::IconCache;
 use theme::*;
-use windows::{EditState, ModsState, ModsTab};
+use windows::{ContentKind, ContentState, EditState, ModsState, ModsTab};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -55,6 +55,7 @@ pub struct App {
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
+    content: Option<ContentState>,
     java_test: Option<String>,
     settings: Settings,
     account: Option<Account>,
@@ -206,6 +207,7 @@ impl App {
             confirm_delete: None,
             editing: None,
             mods: None,
+            content: None,
             java_test: None,
             settings,
             account: None,
@@ -342,6 +344,28 @@ impl App {
                             }
                         }
                         m.entries.sort_by_key(|e| e.display_name().to_lowercase());
+                    }
+                }
+                Event::ContentHits(h) => {
+                    if let Some(c) = self.content.as_mut() {
+                        c.results = h;
+                        c.searching = false;
+                    }
+                }
+                Event::ContentDone(r) => {
+                    if let Some(c) = self.content.as_mut() {
+                        c.working = false;
+                        match &r {
+                            Ok(msg) => {
+                                c.message = Some((true, msg.clone()));
+                                c.entries = windows::content_entries_for_ui(&c.inst, c.kind);
+                            }
+                            Err(e) => c.message = Some((false, e.clone())),
+                        }
+                    }
+                    match r {
+                        Ok(msg) => { self.status.clone_from(&msg); self.push_log(msg); }
+                        Err(e) => self.push_log(format!("ERROR: {e}")),
                     }
                 }
                 Event::ModHits(h) => {
@@ -1011,6 +1035,7 @@ impl eframe::App for App {
 
         self.edit_window(ctx);
         self.mods_window(ctx);
+        self.content_window(ctx);
 
         // Feedback while a file is dragged over the window.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
