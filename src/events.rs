@@ -27,6 +27,8 @@ pub enum Event {
         projects: HashMap<String, ModProject>,
     },
     ModHits(Vec<ModHit>),
+    ContentHits(Vec<crate::modrinth::ContentHit>),
+    ContentDone(Result<String, String>),
     /// A Mods-window action finished (search, add). Ok carries a summary line.
     ModsDone(Result<String, String>),
     /// Result of the file picker: Ok(Some(path)), Ok(None) if cancelled, Err(message) if it could not open.
