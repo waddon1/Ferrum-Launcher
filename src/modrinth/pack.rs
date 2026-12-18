@@ -404,6 +404,16 @@ mod tests {
         open_zip(w.finish().unwrap().into_inner()).unwrap()
     }
 
+
+    #[test]
+    fn curseforge_cdn_hosts_are_allowed_but_lookalikes_are_not() {
+        assert!(super::super::host_allowed("https://media.forgecdn.net/files/mod.jar"));
+        assert!(super::super::host_allowed("https://mediafilez.forgecdn.net/files/mod.jar"));
+        assert!(super::super::host_allowed("https://edge.forgecdn.net/files/mod.jar"));
+        assert!(!super::super::host_allowed("https://forgecdn.net.evil.example/mod.jar"));
+        assert!(!super::super::host_allowed("http://media.forgecdn.net/files/mod.jar"));
+    }
+
     #[test]
     fn overrides_never_clobber_player_changes() {
         let dir = std::env::temp_dir().join(format!("w1-test-{}", std::process::id()));
