@@ -22,9 +22,6 @@ const ALLOWED_HOSTS: &[&str] = &[
     "github.com",
     "raw.githubusercontent.com",
     "gitlab.com",
-    "media.forgecdn.net",
-    "mediafilez.forgecdn.net",
-    "edge.forgecdn.net",
 ];
 
 #[derive(Deserialize)]
