@@ -964,6 +964,7 @@ impl App {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Update unpinned mods")).clicked() { action = Some((12, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
                     });
@@ -1134,6 +1135,14 @@ impl App {
                         let result = tokio::task::spawn_blocking(move || {
                             crate::packwiz::set_mod_pinned(&dir, &file, pinned)
                         }).await.unwrap_or_else(|e| Err(anyhow::anyhow!("pin operation failed: {e}")))
+                            .map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                12 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::update_unpinned_mods(&dir).await
                             .map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
                     });
