@@ -671,7 +671,7 @@ impl App {
         self.create_instance_open = false;
         let h = self.handle.clone();
         std::thread::spawn(move || {
-            let result: anyhow::Result<String> = h.block_on(async {
+            let result = h.block_on(async {
                 crate::mojang::load_merged(&mc).await?;
                 let version_id = if loader == "vanilla" { mc.clone() } else {
                     crate::loaders::install(&loader, &loader_version, &mc).await?
@@ -688,7 +688,7 @@ impl App {
                     std::fs::create_dir_all(game.join(dir))?;
                 }
                 inst.save()?;
-                Ok(format!("Created '{}'.", inst.name))
+                Ok::<String, anyhow::Error>(format!("Created '{}'.", inst.name))
             }).map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(result));
         });
