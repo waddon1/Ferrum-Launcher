@@ -21,12 +21,15 @@ jobs:
     name: Build standard Linux AppImage
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure SHA-256 Git repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
+          VERSION="${VERSION#V}"
           test "$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)" = "$VERSION"
       - name: Install native dependencies
         run: |
@@ -62,6 +65,8 @@ jobs:
     name: Build Linux Vulkan AppImage
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure SHA-256 Git repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: Linux-Vulkan
@@ -104,6 +109,9 @@ jobs:
     name: Build Windows executable
     runs-on: windows-2022
     steps:
+      - name: Configure SHA-256 Git repository support
+        shell: pwsh
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: Windows
