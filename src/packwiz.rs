@@ -575,6 +575,24 @@ pub fn add_curseforge_reference(
     Ok(format!("Linked CurseForge file {file_id}; it will be downloaded into .mrpack exports."))
 }
 
+async fn read_mod_download(mut response: reqwest::Response, filename: &str) -> Result<Vec<u8>> {
+    const MAX_MOD_BYTES: usize = 512 * 1024 * 1024;
+    if response.content_length().is_some_and(|size| size > MAX_MOD_BYTES as u64) {
+        bail!("download for '{filename}' exceeds the 512 MiB limit");
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("reading mod download")? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_MOD_BYTES {
+            bail!("download for '{filename}' exceeds the 512 MiB limit");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if !bytes.starts_with(b"PK\x03\x04") {
+        bail!("download for '{filename}' is not a valid JAR/ZIP file");
+    }
+    Ok(bytes)
+}
+
 fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
     fn walk(root: &Path, dir: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
         for item in std::fs::read_dir(dir)? {
@@ -648,9 +666,9 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         }
         let path = format!("mods/{filename}");
         if !downloaded_paths.insert(path.clone()) { bail!("duplicate mod filename '{filename}'"); }
-        let bytes = client.get(url).send().await?.error_for_status()
-            .with_context(|| format!("downloading {}", filename))?.bytes().await?.to_vec();
-        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 { bail!("download for '{filename}' is empty or oversized"); }
+        let response = client.get(url).send().await?.error_for_status()
+            .with_context(|| format!("downloading {}", filename))?;
+        let bytes = read_mod_download(response, filename).await?;
         let actual_hash = match hash_format {
             "sha1" => sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "sha512" => sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
@@ -673,11 +691,9 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         let url = validate_curseforge_download_url(raw_url)?;
         let response = client.get(url).send().await?.error_for_status()
             .with_context(|| format!("downloading CurseForge file {}", item.file_id))?;
-        let bytes = response.bytes().await?.to_vec();
-        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
-            bail!("CurseForge file {} returned an empty or oversized download", item.file_id);
-        }
         let filename = item.filename.as_deref().context("CurseForge filename is missing")?;
+        let bytes = read_mod_download(response, filename).await
+            .with_context(|| format!("downloading CurseForge file {}", item.file_id))?;
         let path = format!("mods/{filename}");
         if !downloaded_paths.insert(path.clone()) { bail!("duplicate mod filename '{filename}'"); }
         let sha1 = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -766,11 +782,9 @@ async fn export_modrinth_files_for_curseforge(
         }
         let hash_format = download.get("hash-format").and_then(toml::Value::as_str).context("mod metafile has no hash-format")?;
         let expected_hash = download.get("hash").and_then(toml::Value::as_str).context("mod metafile has no hash")?;
-        let bytes = client.get(url).send().await?.error_for_status()
-            .with_context(|| format!("downloading {filename} for CurseForge export"))?.bytes().await?.to_vec();
-        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
-            bail!("download for '{filename}' is empty or oversized");
-        }
+        let response = client.get(url).send().await?.error_for_status()
+            .with_context(|| format!("downloading {filename} for CurseForge export"))?;
+        let bytes = read_mod_download(response, filename).await?;
         let actual = match hash_format {
             "sha1" => sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "sha512" => sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
