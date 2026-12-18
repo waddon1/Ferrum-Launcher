@@ -271,6 +271,7 @@ impl App {
         let mut do_delete = None;
         let mut edit = None;
         let mut mods_open = None;
+        let mut content_open: Option<(Instance, ContentKind)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -319,6 +320,12 @@ impl App {
                                 if ui.button("Mods").clicked() {
                                     mods_open = Some(i.clone());
                                 }
+                                if ui.button("Resource packs").clicked() {
+                                    content_open = Some((i.clone(), ContentKind::ResourcePacks));
+                                }
+                                if ui.button("Shaders").clicked() {
+                                    content_open = Some((i.clone(), ContentKind::ShaderPacks));
+                                }
                             }
                         });
                         ui.add_space(2.0);
@@ -366,6 +373,9 @@ impl App {
         }
         if let Some(i) = mods_open {
             self.open_mods(&i);
+        }
+        if let Some((i, kind)) = content_open {
+            self.open_content(&i, kind);
         }
         if let Some(i) = edit {
             self.java_test = None;
