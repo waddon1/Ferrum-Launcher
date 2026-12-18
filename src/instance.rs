@@ -56,7 +56,7 @@ fn validate_instance_name(name: &str) -> Result<()> {
         || name != name.trim_end_matches(['.', ' '])
         || name == "."
         || name == ".."
-        || name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        || name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
     {
         bail!("invalid instance name: {name:?}");
     }
@@ -190,7 +190,7 @@ mod name_tests {
 
     #[test]
     fn rejects_unsafe_or_nonportable_names() {
-        for name in ["", " ", ".", "..", "../escape", "a/b", "a\\\\b", "name:", "name?", "trailing.", "trailing ", "CON", "nul.txt", "COM1", "LPT9"] {
+        for name in ["", " ", ".", "..", "../escape", "a/b", "a\\b", "name:", "name?", "trailing.", "trailing ", "CON", "nul.txt", "COM1", "LPT9"] {
             assert!(validate_instance_name(name).is_err(), "accepted {name:?}");
         }
     }
