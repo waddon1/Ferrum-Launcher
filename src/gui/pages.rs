@@ -935,9 +935,6 @@ impl App {
                         }
                         if studio.searching { ui.add(egui::Spinner::new()); }
                     });
-                    if let Some((success, message)) = &studio.message {
-                        ui.colored_label(if *success { accent() } else { DANGER }, message);
-                    }
                     for hit in &studio.results {
                         ui.separator();
                         ui.horizontal_wrapped(|ui| {
@@ -959,12 +956,20 @@ impl App {
                     ui.label(RichText::new("Project maintenance").size(16.0).strong());
                     ui.label("Refresh index hashes the project's files and Packwiz metafiles.");
                     ui.label("Validate checks the index and every indexed file.");
-                    ui.label(dim("Modrinth additions create Packwiz metafiles and include required dependencies. JARs are downloaded by Packwiz-compatible installers."));
+                    ui.label(dim("Modrinth additions create Packwiz metafiles and include required dependencies. CurseForge files are bundled into .mrpack exports as verified downloads; CurseForge ZIP exports keep CurseForge IDs and bundle Modrinth JARs as overrides."));
+                    if let Some((success, message)) = &studio.message {
+                        ui.colored_label(if *success { accent() } else { DANGER }, message);
+                    }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
                     });
+                    ui.separator();
+                    ui.label(RichText::new(format!("Mods in this Packwiz project ({})", studio.inventory.len())).strong());
+                    if studio.inventory.is_empty() {
+                        ui.label(dim("No indexed mods found. Add a mod or refresh the mod list."));
+                    }
                     for item in &studio.inventory {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&item.detail).strong());
