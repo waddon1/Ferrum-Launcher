@@ -477,11 +477,13 @@ pub async fn add_mod(
                     && dependency.project_id.as_ref().is_some_and(|id| new_projects.contains(id))
                 {
                     let existing_title = project_title(installed_project).await;
-                    let conflicting_title = dependency.project_id.as_deref()
-                        .map(project_title).await;
+                    let conflicting_title = if let Some(id) = &dependency.project_id {
+                        project_title(id).await
+                    } else {
+                        "the selected mod".to_string()
+                    };
                     warnings.push(format!(
-                        "{existing_title} declares {} incompatible with it",
-                        conflicting_title.unwrap_or_else(|| "the selected mod".to_string())
+                        "{existing_title} declares {conflicting_title} incompatible with it"
                     ));
                 }
             }
