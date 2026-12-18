@@ -154,7 +154,8 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
                 continue;
             }
             let bytes = std::fs::read(&path).with_context(|| format!("hashing {}", path.display()))?;
-            let metafile = rel.ends_with(".pw.toml");\n            out.push(IndexEntry { file: rel, hash: sha256(&bytes), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None });
+            let metafile = rel.ends_with(".pw.toml");
+            out.push(IndexEntry { file: rel, hash: sha256(&bytes), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None });
         }
     }
     Ok(())
