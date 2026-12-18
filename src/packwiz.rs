@@ -411,12 +411,282 @@ fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
     Ok(destination)
 }
 
-/// Export is intentionally blocked until the native exporter can resolve and verify every
-/// external file. It never emits a partially valid .mrpack with missing CurseForge downloads.
+#[derive(Serialize)]
+struct MrpackIndex {
+    name: String,
+    #[serde(rename = "versionId")]
+    version_id: String,
+    summary: String,
+    files: Vec<MrpackFile>,
+    dependencies: std::collections::BTreeMap<String, String>,
+}
+#[derive(Serialize)]
+struct MrpackFile {
+    path: String,
+    hashes: std::collections::BTreeMap<String, String>,
+    env: MrpackEnv,
+    downloads: Vec<String>,
+    #[serde(rename = "fileSize")]
+    file_size: u64,
+}
+#[derive(Serialize)]
+struct MrpackEnv { client: String, server: String }
+
+#[derive(Deserialize)]
+struct CfApiResponse<T> { data: T }
+#[derive(Deserialize)]
+struct CfModInfo {
+    #[serde(rename = "allowModDistribution")]
+    allow_mod_distribution: Option<bool>,
+}
+#[derive(Deserialize)]
+struct CfFileInfo {
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(rename = "fileLength")]
+    file_length: u64,
+    #[serde(default)]
+    hashes: Vec<CfFileHash>,
+    #[serde(rename = "downloadUrl")]
+    download_url: Option<String>,
+}
+#[derive(Deserialize)]
+struct CfFileHash { value: String, algo: u32 }
+
+fn cf_api_key() -> Result<String> {
+    std::env::var("WADDON1_CURSEFORGE_API_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .context("CurseForge downloads in .mrpack export require an official API key. Configure WADDON1_CURSEFORGE_API_KEY; the launcher does not ship a shared or embedded key.")
+}
+
+async fn cf_api_json<T: for<'de> Deserialize<'de>>(url: &str, key: &str) -> Result<T> {
+    crate::util::http().get(url).header("x-api-key", key).send().await
+        .with_context(|| format!("requesting CurseForge API: {url}"))?
+        .error_for_status().with_context(|| format!("CurseForge API request failed: {url}"))?
+        .json::<T>().await.with_context(|| format!("parsing CurseForge API response: {url}"))
+}
+
+async fn cf_download(url: &str, key: &str) -> Result<Vec<u8>> {
+    let mut current = reqwest::Url::parse(url).context("CurseForge returned an invalid download URL")?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(true)
+        .build()?;
+    for _ in 0..=5 {
+        if current.scheme() != "https" || current.host_str() != Some("edge.forgecdn.net") {
+            bail!("refusing CurseForge download from an unapproved host: {}", current.host_str().unwrap_or("unknown"));
+        }
+        let mut response = client.get(current.clone()).header("x-api-key", key).send().await
+            .context("downloading CurseForge file")?;
+        if response.status().is_redirection() {
+            let location = response.headers().get(reqwest::header::LOCATION)
+                .context("CurseForge CDN redirect has no Location header")?.to_str()?;
+            current = current.join(location).context("invalid CurseForge CDN redirect")?;
+            continue;
+        }
+        response.error_for_status_ref().context("CurseForge CDN rejected the file download")?;
+        if response.content_length().is_some_and(|n| n > crate::util::MAX_DOWNLOAD as u64) {
+            bail!("CurseForge file exceeds the launcher download limit");
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if bytes.len().saturating_add(chunk.len()) > crate::util::MAX_DOWNLOAD {
+                bail!("CurseForge file exceeds the launcher download limit");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        return Ok(bytes);
+    }
+    bail!("CurseForge download exceeded the redirect limit")
+}
+
+async fn resolve_curseforge_file(project_id: u64, file_id: u64, key: &str) -> Result<(String, Vec<u8>)> {
+    let base = format!("https://api.curseforge.com/v1/mods/{project_id}");
+    let project: CfApiResponse<CfModInfo> = cf_api_json(&base, key).await
+        .context("checking CurseForge project distribution permission")?;
+    if project.data.allow_mod_distribution != Some(true) {
+        bail!("CurseForge project {project_id} does not permit third-party distribution; it cannot be bundled in an .mrpack");
+    }
+    let file_url = format!("{base}/files/{file_id}");
+    let file: CfApiResponse<CfFileInfo> = cf_api_json(&file_url, key).await
+        .context("resolving CurseForge file metadata")?;
+    if file.data.file_name.trim().is_empty() {
+        bail!("CurseForge returned an empty filename for file {file_id}");
+    }
+    safe_filename(&file.data.file_name)?;
+    let download_url = if let Some(url) = file.data.download_url.filter(|u| !u.trim().is_empty()) {
+        url
+    } else {
+        let endpoint = format!("{file_url}/download-url");
+        let result: CfApiResponse<String> = cf_api_json(&endpoint, key).await
+            .context("resolving CurseForge CDN download URL")?;
+        result.data
+    };
+    let bytes = cf_download(&download_url, key).await?;
+    if bytes.len() as u64 != file.data.file_length {
+        bail!("CurseForge file size mismatch for {}: expected {}, received {}", file.data.file_name, file.data.file_length, bytes.len());
+    }
+    if let Some(hash) = file.data.hashes.iter().find(|h| h.algo == 1) {
+        let got = crate::util::hex(sha1::Sha1::digest(&bytes));
+        if !got.eq_ignore_ascii_case(&hash.value) {
+            bail!("CurseForge SHA-1 verification failed for {}", file.data.file_name);
+        }
+    }
+    Ok((file.data.file_name, bytes))
+}
+
+fn mrpack_env(value: &toml::Value) -> MrpackEnv {
+    let side = value.get("side").and_then(toml::Value::as_str).unwrap_or("both");
+    let optional = value.get("option").and_then(|v| v.get("optional"))
+        .and_then(toml::Value::as_bool).unwrap_or(false);
+    let installed = if optional { "optional" } else { "required" };
+    match side {
+        "client" => MrpackEnv { client: installed.into(), server: "unsupported".into() },
+        "server" => MrpackEnv { client: "unsupported".into(), server: installed.into() },
+        _ => MrpackEnv { client: installed.into(), server: installed.into() },
+    }
+}
+
+fn mrpack_hashes(bytes: &[u8]) -> std::collections::BTreeMap<String, String> {
+    let mut hashes = std::collections::BTreeMap::new();
+    hashes.insert("sha1".into(), crate::util::hex(sha1::Sha1::digest(bytes)));
+    hashes.insert("sha512".into(), crate::util::hex(sha2::Sha512::digest(bytes)));
+    hashes
+}
+
+fn cf_update_ids(value: &toml::Value) -> Option<(u64, u64)> {
+    let cf = value.get("update")?.get("curseforge")?;
+    let project = cf.get("project-id")?.as_integer().and_then(|v| u64::try_from(v).ok())?;
+    let file = cf.get("file-id")?.as_integer().and_then(|v| u64::try_from(v).ok())?;
+    Some((project, file))
+}
+
+/// Build a standard .mrpack. CurseForge entries are resolved through its official API,
+/// downloaded and verified, then embedded under overrides/mods instead of being exported
+/// as CurseForge project/file references. This makes the resulting .mrpack self-contained
+/// for those files while respecting each project's distribution permission.
 pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
-    let _ = load_project(root)?;
-    let _ = export_destination(root, destination)?;
-    bail!("Native .mrpack export is being implemented. Export is disabled rather than producing an incomplete pack.")
+    let mut pack = load_project(root)?;
+    let dest = export_destination(root, destination)?;
+    let count = refresh(root)?;
+    pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    let cf_key = if index.files.iter().any(|entry| entry.file.ends_with(".pw.toml")) {
+        Some(cf_api_key().ok())
+    } else { None };
+
+    let mut mr_files = Vec::new();
+    let mut embedded: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut zip_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut cf_count = 0usize;
+
+    for entry in &index.files {
+        if entry.file == "pack.toml" || entry.file == pack.index.file || entry.file.ends_with(".pw.toml") {
+            if !entry.file.ends_with(".pw.toml") { continue; }
+        }
+        let source_path = crate::util::safe_join(root, &entry.file)?;
+        if entry.file.ends_with(".pw.toml") {
+            let text = std::fs::read_to_string(&source_path)
+                .with_context(|| format!("reading Packwiz metafile {}", entry.file))?;
+            let meta: toml::Value = toml::from_str(&text)
+                .with_context(|| format!("parsing Packwiz metafile {}", entry.file))?;
+            let filename = meta.get("filename").and_then(toml::Value::as_str)
+                .context("Packwiz metafile has no filename")?;
+            safe_filename(filename)?;
+            let relative = format!("mods/{filename}");
+            let env = mrpack_env(&meta);
+            if let Some((project_id, file_id)) = cf_update_ids(&meta) {
+                let key = cf_key.as_ref().and_then(|v| v.as_ref())
+                    .context("This pack contains CurseForge mods. Set WADDON1_CURSEFORGE_API_KEY to an official CurseForge API key before exporting .mrpack.")?;
+                let (resolved_name, bytes) = resolve_curseforge_file(project_id, file_id, key).await
+                    .with_context(|| format!("exporting CurseForge mod {} (project {project_id}, file {file_id})", meta.get("name").and_then(toml::Value::as_str).unwrap_or(filename)))?;
+                if resolved_name != filename {
+                    bail!("CurseForge filename mismatch: Packwiz metadata says '{filename}', API returned '{resolved_name}'. Refresh the CurseForge metafile before exporting.");
+                }
+                let prefix = if env.client == "unsupported" { "server-overrides" } else if env.server == "unsupported" { "client-overrides" } else { "overrides" };
+                zip_entries.push((format!("{prefix}/{relative}"), bytes));
+                cf_count += 1;
+            } else {
+                let download = meta.get("download").context("Packwiz metafile has no [download] section")?;
+                let url = download.get("url").and_then(toml::Value::as_str)
+                    .context("Packwiz download URL is missing (and this is not a CurseForge metafile)")?;
+                let parsed = reqwest::Url::parse(url).context("invalid Packwiz download URL")?;
+                let allowed = parsed.scheme() == "https" && matches!(parsed.host_str(), Some("cdn.modrinth.com" | "github.com" | "raw.githubusercontent.com" | "gitlab.com"));
+                if !allowed { bail!("refusing to export a Packwiz URL from an unapproved host: {}", parsed.host_str().unwrap_or("unknown")); }
+                let bytes = crate::util::get_bytes(url).await.context("downloading external Packwiz file to verify its size and hashes")?;
+                if let (Some(format), Some(expected)) = (
+                    download.get("hash-format").and_then(toml::Value::as_str),
+                    download.get("hash").and_then(toml::Value::as_str)
+                ) {
+                    match format {
+                        "sha1" => {
+                            let got = crate::util::hex(sha1::Sha1::digest(&bytes));
+                            if !got.eq_ignore_ascii_case(expected) { bail!("SHA-1 mismatch for {filename}"); }
+                        }
+                        "sha512" => {
+                            let got = crate::util::hex(sha2::Sha512::digest(&bytes));
+                            if !got.eq_ignore_ascii_case(expected) { bail!("SHA-512 mismatch for {filename}"); }
+                        }
+                        _ => bail!("unsupported hash format '{format}' for {filename}"),
+                    }
+                }
+                mr_files.push(MrpackFile {
+                    path: relative,
+                    hashes: mrpack_hashes(&bytes),
+                    env,
+                    downloads: vec![url.to_string()],
+                    file_size: bytes.len() as u64,
+                });
+            }
+        } else {
+            let bytes = std::fs::read(&source_path)
+                .with_context(|| format!("reading Packwiz project file {}", entry.file))?;
+            if entry.file.starts_with("mods/") {
+                let prefix = "overrides";
+                zip_entries.push((format!("{prefix}/{}", entry.file), bytes));
+            } else {
+                zip_entries.push((format!("overrides/{}", entry.file), bytes));
+            }
+        }
+    }
+
+    let mut dependencies = std::collections::BTreeMap::new();
+    dependencies.insert("minecraft".to_string(), pack.versions.minecraft.clone());
+    for (key, value) in [
+        ("fabric-loader", pack.versions.fabric.as_ref()),
+        ("quilt-loader", pack.versions.quilt.as_ref()),
+        ("forge", pack.versions.forge.as_ref()),
+        ("neoforge", pack.versions.neoforge.as_ref()),
+    ] {
+        if let Some(value) = value { dependencies.insert(key.into(), value.clone()); }
+    }
+    let manifest = MrpackIndex {
+        name: pack.name.clone(),
+        version_id: pack.version.clone().unwrap_or_else(|| "1.0.0".into()),
+        summary: pack.description.clone().unwrap_or_default(),
+        files: mr_files,
+        dependencies,
+    };
+
+    if let Some(parent) = dest.parent() { std::fs::create_dir_all(parent)?; }
+    let tmp = dest.with_extension(format!("{}.tmp", dest.extension().and_then(|v| v.to_str()).unwrap_or("mrpack")));
+    let file = std::fs::File::create(&tmp)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.add_directory("overrides/", options)?;
+    for (name, bytes) in zip_entries {
+        zip.start_file(name, options)?;
+        use std::io::Write;
+        zip.write_all(&bytes)?;
+    }
+    zip.start_file("modrinth.index.json", options)?;
+    use std::io::Write;
+    zip.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
+    zip.finish()?;
+    std::fs::rename(&tmp, &dest).with_context(|| format!("finalizing {}", dest.display()))?;
+    Ok(format!("Exported {}. Downloaded and embedded {cf_count} CurseForge mod file(s). Packwiz index refreshed with {count} file(s).", dest.display()))
 }
 
 pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String> {
