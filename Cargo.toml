@@ -7,7 +7,6 @@ description = "Waddon1's cross-platform Minecraft Modpack Launcher"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
-wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 anyhow = "1"
 clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context", "suggestions"] }
 flate2 = "1"
@@ -28,6 +27,7 @@ rfd = { version = "0.18", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 
 [profile.release]
 lto = false
