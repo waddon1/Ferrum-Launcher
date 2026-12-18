@@ -977,6 +977,22 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(&item.detail).strong());
                             ui.label(dim(&format!("{} · {}", item.source, item.file)));
+                            if item.source == "CurseForge" {
+                                if ui.add_enabled(!is_busy, egui::Button::new("Browse versions")).clicked() {
+                                    action = Some((13, Some(item.file.clone())));
+                                }
+                                if !item.available_versions.is_empty() {
+                                    egui::ComboBox::from_id_salt(("curseforge-version", &item.file))
+                                        .selected_text(item.available_versions.iter().find(|v| v.id == item.version_id)
+                                            .map(|v| v.label.as_str()).unwrap_or("Choose a release"))
+                                        .width(260.0)
+                                        .show_ui(ui, |ui| {
+                                            for version in &item.available_versions {
+                                                ui.selectable_value(&mut item.version_id, version.id.clone(), &version.label);
+                                            }
+                                        });
+                                }
+                            }
                             if item.source != "Packwiz URL" && item.source != "Local file" {
                                 ui.label(dim("Version ID"));
                                 ui.add(egui::TextEdit::singleline(&mut item.version_id).desired_width(110.0));
@@ -1145,6 +1161,16 @@ impl App {
                         let result = crate::packwiz::update_unpinned_mods(&dir).await
                             .map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
+                    });
+                }
+                13 => {
+                    let file = project_id.unwrap_or_default();
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        match crate::packwiz::curseforge_mod_versions(&dir, &file).await {
+                            Ok(versions) => events::emit(Event::PackwizVersions { file, versions, error: None }),
+                            Err(error) => events::emit(Event::PackwizVersions { file, versions: Vec::new(), error: Some(format!("{error:#}")) }),
+                        }
                     });
                 }
                 _ => {}
