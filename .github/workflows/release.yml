@@ -41,7 +41,7 @@ jobs:
             libdbus-1-dev libfuse2 desktop-file-utils wget
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Cache Cargo dependencies and build outputs
-        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/bin
@@ -96,7 +96,7 @@ jobs:
             libdbus-1-dev libfuse2 desktop-file-utils wget
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Cache Cargo dependencies and build outputs
-        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/bin
@@ -148,7 +148,7 @@ jobs:
           if ($version -ne $tagVersion) { throw "Windows branch version $version does not match release tag $tagVersion" }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Cache Cargo dependencies and build outputs
-        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/bin
