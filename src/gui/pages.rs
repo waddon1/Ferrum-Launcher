@@ -1103,8 +1103,8 @@ impl App {
                             crate::packwiz::export_mrpack(&dir, &destination).await
                         } else {
                             tokio::task::spawn_blocking(move || crate::packwiz::export_curseforge(&dir, &destination)
-                                .map(|_| format!("Exported CurseForge manifest to {}", destination.display()))
-                                .map_err(|e| format!("{e:#}"))).await.unwrap_or_else(|e| Err(format!("Export task failed: {e}")))
+                                .map(|_| format!("Exported CurseForge manifest to {}", destination.display())))
+                                .await.unwrap_or_else(|e| Err(anyhow::anyhow!("Export task failed: {e}")))
                         }.map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
                     });
