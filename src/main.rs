@@ -26,7 +26,7 @@ use std::path::PathBuf;
 #[command(
     name = "waddon1-launcher",
     version,
-    about = "Waddon1's Minecraft Modpack Launcher for Windows 11"
+    about = "Waddon1's cross-platform Minecraft Modpack Launcher"
 )]
 struct Cli {
     /// Omit to open the graphical launcher
