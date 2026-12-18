@@ -89,6 +89,7 @@ pub fn run(rt: Runtime) -> eframe::Result<()> {
         });
     }
     let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
         viewport,
         ..Default::default()
     };
