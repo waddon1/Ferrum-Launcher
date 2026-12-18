@@ -987,7 +987,7 @@ impl App {
                     ui.label(dim("Runs directly in Rust. No external Packwiz executable is required."));
                     ui.label("Refresh index rebuilds the standard Packwiz index natively.");
                     ui.label("Validate checks the index and every indexed file.");
-                    ui.label(dim("The .mrpack exporter downloads and embeds CurseForge files in overrides when the project permits third-party distribution. CurseForge API access requires an official API key configured for this build."));
+                    ui.label(dim("The .mrpack exporter downloads and embeds CurseForge files in overrides when the project permits third-party distribution. This development build reads its approved API key from WADDON1_CURSEFORGE_API_KEY."));
                     if let Some((success, message)) = &studio.message {
                         ui.colored_label(if *success { accent() } else { DANGER }, message);
                     }
