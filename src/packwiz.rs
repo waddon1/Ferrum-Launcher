@@ -1,5 +1,5 @@
 //! Native Rust support for the Packwiz 1.1.0 project format.
-//! Manages Packwiz project files, Modrinth/CurseForge source metadata, and portable exports.
+//! Manages Packwiz project files and delegates source resolution and portable exports to Packwiz CLI.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -305,7 +305,10 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
 /// Packwiz handles version selection, dependencies and native CurseForge metadata.
 pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     let query = query.trim();
-    if query.is_empty() { bail!("Enter a CurseForge project URL, slug, ID or search phrase"); }
+    if query.is_empty() { bail!("Enter a CurseForge project URL, slug or ID"); }
+    if query.split_whitespace().count() > 1 {
+        bail!("Use a CurseForge project/file URL, slug or ID. Free-text search is disabled because Packwiz's non-interactive mode may select the first result.");
+    }
     migrate_legacy_studio_metadata(root).await?;
     let output = run_packwiz(root, &[
         "curseforge".into(), "add".into(), query.to_string(),
