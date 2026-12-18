@@ -665,11 +665,15 @@ impl eframe::App for App {
         // Keep the navigation rail and page content within the available Gamescope
         // logical resolution. SteamOS scaling can make a 1280x800 display report a
         // much smaller egui viewport, so use a genuinely compact rail below 900 pt.
-        let compact_layout = ui.available_width() < 900.0;
+        let available_width = ui.available_width();
+        let compact_layout = available_width < 900.0;
+        // The Steam Deck's scaled logical viewport needs a wider navigation rail:
+        // "Account & Settings" and the account card must remain readable without
+        // shrinking the page content or clipping the navigation labels.
         let nav_width = if compact_layout {
-            (ui.available_width() * 0.25).clamp(132.0, 168.0)
+            (available_width * 0.28).clamp(184.0, 210.0)
         } else {
-            (ui.available_width() * 0.22).clamp(176.0, 224.0)
+            (available_width * 0.22).clamp(196.0, 236.0)
         };
         egui::Panel::left("nav")
             .exact_size(nav_width)
