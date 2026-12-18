@@ -819,7 +819,7 @@ impl App {
             }
         }
     }
-}\n
+
     /// Native Packwiz project workspace: create, refresh and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
         page_header(ui, "Modpack Studio", "Create and maintain Packwiz-compatible modpack projects", |_| {});
