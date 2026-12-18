@@ -35,6 +35,13 @@ pub(super) enum ModAction {
 }
 
 
+
+pub(super) struct InstanceDialog {
+    pub(super) source: Instance,
+    pub(super) name: String,
+    pub(super) duplicate: bool,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum ContentKind {
     ResourcePacks,
@@ -731,6 +738,66 @@ impl App {
             open_url(&dir.to_string_lossy());
         }
         if open { self.content = Some(st); }
+    }
+}
+
+
+
+impl App {
+    pub(super) fn open_instance_dialog(&mut self, inst: &Instance, duplicate: bool) {
+        self.instance_dialog = Some(InstanceDialog {
+            source: inst.clone(),
+            name: if duplicate { format!("{} Copy", inst.name) } else { inst.name.clone() },
+            duplicate,
+        });
+    }
+
+    pub(super) fn instance_dialog_window(&mut self, ctx: &egui::Context) {
+        let Some(mut state) = self.instance_dialog.take() else { return; };
+        let mut open = true;
+        let mut submit = false;
+        egui::Window::new(if state.duplicate { "Duplicate instance" } else { "Rename instance" })
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.set_min_width(360.0);
+                ui.label(dim(if state.duplicate {
+                    "A full copy is created, including mods, worlds, settings and resource packs."
+                } else {
+                    "The instance folder and its metadata will be renamed."
+                }));
+                ui.add_space(8.0);
+                ui.label("New instance name");
+                ui.text_edit_singleline(&mut state.name);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { open = false; }
+                    if ui.add_enabled(!self.busy && !self.playing && !state.name.trim().is_empty(),
+                        primary(if state.duplicate { "Duplicate" } else { "Rename" })).clicked() {
+                        submit = true;
+                    }
+                });
+            });
+        if submit && !self.busy && !self.playing {
+            let source = state.source.clone();
+            let name = state.name.trim().to_string();
+            let duplicate = state.duplicate;
+            self.busy = true;
+            self.status = if duplicate { format!("Duplicating '{}'...", source.name) } else { format!("Renaming '{}'...", source.name) };
+            std::thread::spawn(move || {
+                let result = if duplicate {
+                    source.duplicate(&name).map(|_| format!("Duplicated '{}' as '{name}'.", source.name))
+                } else {
+                    let mut source = source;
+                    source.rename(&name).map(|_| format!("Renamed instance to '{name}'."))
+                }.map_err(|e| format!("{e:#}"));
+                events::emit(Event::TaskDone(result));
+            });
+        } else if open {
+            self.instance_dialog = Some(state);
+        }
     }
 }
 
