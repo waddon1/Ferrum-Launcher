@@ -914,6 +914,27 @@ impl App {
                 ui.add_space(8.0);
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Mod sources").size(18.0).strong());
+                    egui::ComboBox::from_id_salt("studio-source")
+                        .selected_text(&studio.source)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut studio.source, "Modrinth".into(), "Modrinth");
+                            ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
+                            ui.selectable_value(&mut studio.source, "Local files".into(), "Local files");
+                        });
+                    if studio.source == "CurseForge" {
+                        ui.label(dim("Manual keyless import requires project/file IDs and a direct CurseForge CDN URL. A project page URL alone is not a downloadable file."));
+                        ui.horizontal(|ui| { ui.label("Project ID"); ui.text_edit_singleline(&mut studio.curseforge_project_id); });
+                        ui.horizontal(|ui| { ui.label("File ID"); ui.text_edit_singleline(&mut studio.curseforge_file_id); });
+                        ui.horizontal(|ui| { ui.label("Mod name"); ui.text_edit_singleline(&mut studio.curseforge_name); });
+                        ui.horizontal(|ui| { ui.label("Filename"); ui.text_edit_singleline(&mut studio.curseforge_filename); });
+                        ui.horizontal(|ui| { ui.label("Direct CDN URL"); ui.text_edit_singleline(&mut studio.curseforge_url); });
+                        if ui.add_enabled(!is_busy, primary("Link CurseForge file")).clicked() { action = Some((6, None)); }
+                    }
+                });
+                ui.add_space(8.0);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut studio.query).hint_text("Search mods"));
@@ -946,6 +967,17 @@ impl App {
                     ui.label("Refresh index hashes the project's files and Packwiz metafiles.");
                     ui.label("Validate checks the index and every indexed file.");
                     ui.label(dim("Modrinth additions create Packwiz metafiles and include required dependencies. JARs are downloaded by Packwiz-compatible installers."));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
+                    });
+                    for item in &studio.inventory {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&item.detail).strong());
+                            ui.label(dim(&format!("{} · {}", item.source, item.file)));
+                        });
+                    }
                 });
             });
         }
@@ -957,6 +989,11 @@ impl App {
             let author = (!studio.author.trim().is_empty()).then(|| studio.author.trim().to_string());
             let loader_name = studio.loader.clone();
             let loader_version = studio.loader_version.trim().to_string();
+            let cf_project = studio.curseforge_project_id.trim().parse::<u64>().ok();
+            let cf_file = studio.curseforge_file_id.trim().parse::<u64>().ok();
+            let cf_name = studio.curseforge_name.trim().to_string();
+            let cf_url = studio.curseforge_url.trim().to_string();
+            let cf_filename = studio.curseforge_filename.trim().to_string();
             if action == 0 && (name.is_empty() || minecraft.is_empty() || (!loader_name.is_empty() && loader_version.is_empty())) {
                 self.status = "Enter a pack name, Minecraft version, and loader version.".into();
                 return;
@@ -1025,6 +1062,48 @@ impl App {
                     self.handle.spawn(async move {
                         let result = crate::packwiz::add_modrinth_project(&dir, &minecraft, &loader, &project_id)
                             .await.map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                6 => {
+                    let (Some(project_id), Some(file_id)) = (cf_project, cf_file) else {
+                        studio.message = Some((false, "Enter numeric CurseForge project and file IDs.".into()));
+                        return;
+                    };
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::packwiz::add_curseforge_reference(&dir, project_id, file_id, &cf_name, &cf_url, &cf_filename)
+                                .map_err(|e| format!("{e:#}"))
+                        }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                7 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::packwiz::list_studio_mods(&dir).map_err(|e| format!("{e:#}"))
+                        }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                        match result {
+                            Ok(items) => events::emit(Event::PackwizInventory(items)),
+                            Err(error) => events::emit(Event::PackwizDone(Err(error))),
+                        }
+                    });
+                }
+                8 | 9 => {
+                    let Some(destination) = rfd::FileDialog::new()
+                        .set_file_name(if action == 8 { "modpack.mrpack" } else { "modpack.zip" })
+                        .save_file() else { return; };
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = if action == 8 {
+                            crate::packwiz::export_mrpack(&dir, &destination).await
+                        } else {
+                            tokio::task::spawn_blocking(move || crate::packwiz::export_curseforge(&dir, &destination)
+                                .map(|_| format!("Exported CurseForge manifest to {}", destination.display()))
+                                .map_err(|e| format!("{e:#}"))).await.unwrap_or_else(|e| Err(format!("Export task failed: {e}")))
+                        }.map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
                     });
                 }
