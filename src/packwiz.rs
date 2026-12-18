@@ -785,6 +785,7 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     let pack = load_project(root)?;
     validate(root)?;
     let metadata = read_studio_metadata(root)?;
+    let pack_for_modrinth = pack.clone();
     let mut loaders = Vec::new();
     for (id, version) in [
         ("fabric", pack.versions.fabric.as_ref()),
@@ -814,7 +815,7 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     writer.start_file("manifest.json", zip::write::SimpleFileOptions::default())?;
     writer.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     export_files(root, &mut writer)?;
-    let bundled_modrinth = export_modrinth_files_for_curseforge(root, &pack, &mut writer).await?;
+    let bundled_modrinth = export_modrinth_files_for_curseforge(root, &pack_for_modrinth, &mut writer).await?;
     writer.finish()?;
     if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
