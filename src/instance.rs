@@ -250,7 +250,7 @@ pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) ->
             if entry.is_symlink() || entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
                 bail!("archive contains a symbolic link");
             }
-            let raw = entry.name().to_string();
+            let raw = entry.name().context("invalid archive entry path")?.to_string();
             let output = util::safe_join(&temp, &raw)?;
             if entry.is_dir() {
                 std::fs::create_dir_all(&output)?;
