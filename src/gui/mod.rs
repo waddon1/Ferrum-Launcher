@@ -384,6 +384,26 @@ impl App {
                         m.searched = true;
                     }
                 }
+                Event::PackwizHits(h) => {
+                    self.packwiz_studio.results = h;
+                    self.packwiz_studio.searching = false;
+                    self.packwiz_studio.message = None;
+                }
+                Event::PackwizDone(result) => {
+                    self.busy = false;
+                    self.packwiz_studio.searching = false;
+                    match result {
+                        Ok(message) => {
+                            self.packwiz_studio.message = Some((true, message.clone()));
+                            self.status = message.clone();
+                            self.push_log(message);
+                        }
+                        Err(error) => {
+                            self.packwiz_studio.message = Some((false, error.clone()));
+                            self.push_log(format!("ERROR: {error}"));
+                        }
+                    }
+                }
                 Event::ModsDone(r) => {
                     let mut reload = false;
                     if let Some(m) = self.mods.as_mut() {
