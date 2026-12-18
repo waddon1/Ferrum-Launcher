@@ -49,7 +49,9 @@ pub struct Instance {
 
 /// Validate names for portability across Windows, Linux and archive exports.
 fn validate_instance_name(name: &str) -> Result<()> {
-    let name = name.trim();
+    if name != name.trim() {
+        bail!("instance names cannot start or end with whitespace");
+    }
     if name.is_empty()
         || name != name.trim_end_matches(['.', ' '])
         || name == "."
