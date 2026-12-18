@@ -1022,7 +1022,7 @@ impl App {
                                                     &mut item.version_id, version.id.clone(), &version.label
                                                 );
                                                 if selected.clicked() {
-                                                    action = Some((10, Some(format!("{}\\n{}", mod_file, version.id))));
+                                                    action = Some((10, Some(format!("{}\n{}", mod_file, version.id))));
                                                 }
                                             }
                                         });
