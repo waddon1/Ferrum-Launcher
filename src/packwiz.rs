@@ -224,6 +224,49 @@ fn packwiz_program() -> std::ffi::OsString {
     })
 }
 
+
+#[derive(Deserialize)]
+struct LegacyStudioMetadata {
+    #[serde(default)]
+    curseforge: Vec<LegacyCurseForgeReference>,
+}
+
+#[derive(Deserialize)]
+struct LegacyCurseForgeReference {
+    project_id: u64,
+    file_id: u64,
+    #[serde(default)]
+    name: String,
+}
+
+/// Convert projects created by the old launcher-specific sidecar into native
+/// Packwiz CurseForge metafiles. The sidecar is removed only after every import succeeds.
+async fn migrate_legacy_studio_metadata(root: &Path) -> Result<usize> {
+    let sidecar = root.join("waddon1-studio.json");
+    if !sidecar.is_file() { return Ok(0); }
+    let bytes = std::fs::read(&sidecar)?;
+    let legacy: LegacyStudioMetadata =
+        serde_json::from_slice(&bytes).context("reading legacy Modpack Studio metadata")?;
+    let mut migrated = 0;
+    for item in legacy.curseforge {
+        if item.project_id == 0 || item.file_id == 0 {
+            bail!("legacy CurseForge entry '{}' has invalid project/file IDs", item.name);
+        }
+        run_packwiz(root, &[
+            "curseforge".into(), "add".into(),
+            "--addon-id".into(), item.project_id.to_string(),
+            "--file-id".into(), item.file_id.to_string(),
+        ]).await.with_context(|| format!(
+            "migrating legacy CurseForge mod '{}' ({}/{})",
+            item.name, item.project_id, item.file_id
+        ))?;
+        migrated += 1;
+    }
+    std::fs::remove_file(&sidecar)?;
+    run_packwiz(root, &["refresh".into()]).await?;
+    Ok(migrated)
+}
+
 async fn run_packwiz(root: &Path, args: &[String]) -> Result<String> {
     load_project(root)?;
     let output = tokio::process::Command::new(packwiz_program())
@@ -248,6 +291,7 @@ async fn run_packwiz(root: &Path, args: &[String]) -> Result<String> {
 /// Add a Modrinth project using Packwiz's own source resolver and dependency handling.
 pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<String> {
     if project_id.trim().is_empty() { bail!("a Modrinth project ID is required"); }
+    migrate_legacy_studio_metadata(root).await?;
     let output = run_packwiz(root, &[
         "modrinth".into(), "add".into(), "--project-id".into(), project_id.trim().into(),
     ]).await?;
@@ -262,6 +306,7 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
 pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     let query = query.trim();
     if query.is_empty() { bail!("Enter a CurseForge project URL, slug, ID or search phrase"); }
+    migrate_legacy_studio_metadata(root).await?;
     let output = run_packwiz(root, &[
         "curseforge".into(), "add".into(), query.to_string(),
     ]).await?;
@@ -273,11 +318,13 @@ pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
 
 /// Run Packwiz's own index refresh so its metadata and hash semantics stay authoritative.
 pub async fn refresh_with_packwiz(root: &Path) -> Result<String> {
+    let migrated = migrate_legacy_studio_metadata(root).await?;
     let output = run_packwiz(root, &["refresh".into()]).await?;
     let count = list_studio_mods(root)?.len();
-    Ok(if output.is_empty() {
+    let summary = if output.is_empty() {
         format!("Packwiz index refreshed. {count} mod(s) found.")
-    } else { output })
+    } else { output };
+    Ok(if migrated > 0 { format!("{summary}\nMigrated {migrated} legacy CurseForge entry/entries.") } else { summary })
 }
 
 /// Inventory the standard Packwiz index and metafiles. No launcher-specific sidecar is used.
@@ -305,8 +352,26 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name });
         }
     }
+    let legacy_path = root.join("waddon1-studio.json");
+    if legacy_path.is_file() {
+        let bytes = std::fs::read(legacy_path)?;
+        let legacy: LegacyStudioMetadata = serde_json::from_slice(&bytes)
+            .context("reading legacy Modpack Studio metadata")?;
+        for item in legacy.curseforge {
+            mods.push(StudioMod {
+                file: format!("Legacy CurseForge {}/{}", item.project_id, item.file_id),
+                source: "Needs Packwiz migration".into(),
+                detail: if item.name.trim().is_empty() { format!("CurseForge file {}", item.file_id) } else { item.name },
+            });
+        }
+    }
     mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
     Ok(mods)
+}
+
+pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
+    migrate_legacy_studio_metadata(root).await?;
+    list_studio_mods(root)
 }
 
 fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
@@ -322,6 +387,7 @@ fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
 /// Delegate Modrinth-compatible .mrpack creation to Packwiz. CurseForge-hosted mods
 /// are handled by Packwiz and included in overrides according to its export rules.
 pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
+    migrate_legacy_studio_metadata(root).await?;
     let destination = export_destination(root, destination)?;
     let output = run_packwiz(root, &[
         "modrinth".into(), "export".into(), "--output".into(), destination.display().to_string(),
@@ -334,6 +400,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
 
 /// Delegate CurseForge manifest generation and external-mod overrides to Packwiz.
 pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String> {
+    migrate_legacy_studio_metadata(root).await?;
     let destination = export_destination(root, destination)?;
     let output = run_packwiz(root, &[
         "curseforge".into(), "export".into(), "--output".into(), destination.display().to_string(),
