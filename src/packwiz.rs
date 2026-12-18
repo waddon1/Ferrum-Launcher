@@ -765,6 +765,76 @@ pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str)
     Ok(format!("Selected version {version_id} for {}", relative_file))
 }
 
+/// Update every unpinned Modrinth and CurseForge mod to the newest compatible release.
+/// Pinned mods and direct Packwiz URL entries are left untouched.
+pub async fn update_unpinned_mods(root: &Path) -> Result<String> {
+    let pack = load_project(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before updating mods")?.to_string();
+    let mods = list_studio_mods(root)?;
+    let mut updated = 0usize;
+    let mut pinned = 0usize;
+    let mut unchanged = 0usize;
+    let mut unsupported = 0usize;
+
+    for item in mods {
+        if item.pinned { pinned += 1; continue; }
+        let path = crate::util::safe_join(root, &item.file)?;
+        let raw = std::fs::read_to_string(&path)?;
+        let value: toml::Value = toml::from_str(&raw)
+            .with_context(|| format!("reading {}", item.file))?;
+        let updater = value.get("update");
+        if let Some(mr) = updater.and_then(|v| v.get("modrinth")) {
+            let project_id = mr.get("mod-id").and_then(toml::Value::as_str)
+                .context("Modrinth updater has no mod-id")?;
+            let query = [
+                ("loaders", serde_json::to_string(&[loader.as_str()])?),
+                ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
+            ];
+            let url = reqwest::Url::parse_with_params(
+                &format!("https://api.modrinth.com/v2/project/{project_id}/version"), &query
+            )?;
+            let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
+                .with_context(|| format!("checking updates for {}", item.detail))?;
+            let latest = versions.iter().find(|v| v.version_type == "release")
+                .or(versions.first()).context("Modrinth returned no compatible versions")?;
+            if latest.id != item.version_id {
+                set_mod_version(root, &item.file, &latest.id).await?;
+                updated += 1;
+            } else { unchanged += 1; }
+        } else if let Some(cf) = updater.and_then(|v| v.get("curseforge")) {
+            let project_id = cf.get("project-id").and_then(toml::Value::as_integer)
+                .and_then(|v| u64::try_from(v).ok()).context("invalid CurseForge project-id")?;
+            let current_id = cf.get("file-id").and_then(toml::Value::as_integer)
+                .and_then(|v| u64::try_from(v).ok()).context("invalid CurseForge file-id")?;
+            let key = cf_api_key_for_runtime()?;
+            let loader_type = cf_loader_type(&loader)?;
+            let url = reqwest::Url::parse_with_params(
+                &format!("https://api.curseforge.com/v1/mods/{project_id}/files"),
+                &[
+                    ("gameVersion", pack.versions.minecraft.as_str()),
+                    ("modLoaderType", &loader_type.to_string()),
+                    ("pageSize", "50"),
+                    ("sortField", "2"),
+                    ("sortOrder", "desc"),
+                ],
+            )?;
+            let files: CfApiResponse<Vec<CfSearchFile>> = cf_api_json(url.as_str(), &key).await
+                .with_context(|| format!("checking CurseForge updates for {}", item.detail))?;
+            let latest = files.data.iter().find(|f| f.release_type == 1)
+                .or_else(|| files.data.first())
+                .context("CurseForge returned no compatible files")?;
+            if latest.id != current_id {
+                set_mod_version(root, &item.file, &latest.id.to_string()).await?;
+                updated += 1;
+            } else { unchanged += 1; }
+        } else {
+            unsupported += 1;
+        }
+    }
+    refresh(root)?;
+    Ok(format!("Updated {updated} mod(s); {pinned} pinned, {unchanged} already current, {unsupported} without a supported updater."))
+}
+
 pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
     refresh(root)?;
     list_studio_mods(root)
