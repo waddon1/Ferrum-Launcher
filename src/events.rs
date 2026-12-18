@@ -42,6 +42,8 @@ pub enum Event {
     /// (updates found, number of instances whose check failed)
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
+    /// Owned official capes returned by the authenticated Minecraft profile.
+    CapeList(Result<Vec<crate::skin::Cape>, String>),
     GameExited(Result<(), String>),
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
