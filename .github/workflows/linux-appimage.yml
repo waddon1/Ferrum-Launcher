@@ -13,7 +13,10 @@ jobs:
   build-linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out Linux branch
+        uses: actions/checkout@v4
+        with:
+          ref: Linux
       - name: Install native build dependencies
         run: |
           sudo apt-get update
