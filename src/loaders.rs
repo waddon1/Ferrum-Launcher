@@ -17,6 +17,44 @@ fn installed_versions() -> HashSet<String> {
     })
 }
 
+
+/// Return loader versions compatible with the selected Minecraft version.
+/// Fabric and Quilt use their metadata APIs; Forge and NeoForge use Maven metadata.
+pub async fn available_versions(loader: &str, mc: &str) -> Result<Vec<String>> {
+    let (url, prefix, json_api) = match loader {
+        "fabric" => (format!("https://meta.fabricmc.net/v2/versions/loader/{mc}"), String::new(), true),
+        "quilt" => (format!("https://meta.quiltmc.org/v3/versions/loader/{mc}"), String::new(), true),
+        "forge" => ("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml".to_string(), format!("{mc}-"), false),
+        "neoforge" => {
+            let parts: Vec<&str> = mc.split('.').collect();
+            if parts.len() < 3 || parts[0] != "1" {
+                bail!("unsupported Minecraft version format for NeoForge: {mc}");
+            }
+            let prefix = format!("{}.{}.", parts[1], parts[2]);
+            ("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml".to_string(), prefix, false)
+        }
+        "vanilla" => return Ok(Vec::new()),
+        other => bail!("unsupported loader: {other}"),
+    };
+    let response = util::http().get(&url).send().await?.error_for_status()?;
+    let mut versions = if json_api {
+        let value: serde_json::Value = response.json().await?;
+        value.as_array().into_iter().flatten()
+            .filter_map(|entry| entry.get("loader")?.get("version")?.as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    } else {
+        let xml = response.text().await?;
+        xml.split("<version>").skip(1)
+            .filter_map(|part| part.split("</version>").next())
+            .filter_map(|v| v.strip_prefix(&prefix).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let mut seen = HashSet::new();
+    versions.retain(|v| !v.is_empty() && seen.insert(v.clone()));
+    if !json_api { versions.reverse(); }
+    Ok(versions)
+}
+
 /// Installs the loader and returns the version id to launch.
 pub async fn install(loader: &str, loader_version: &str, mc: &str) -> Result<String> {
     match loader {
