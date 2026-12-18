@@ -813,6 +813,10 @@ pub(super) struct PackwizStudioState {
     pub(super) loader: String,
     pub(super) loader_version: String,
     pub(super) author: String,
+    pub(super) query: String,
+    pub(super) results: Vec<crate::mods::ModHit>,
+    pub(super) searching: bool,
+    pub(super) message: Option<(bool, String)>,
 }
 
 impl Default for PackwizStudioState {
@@ -824,6 +828,10 @@ impl Default for PackwizStudioState {
             loader: "fabric".into(),
             loader_version: String::new(),
             author: String::new(),
+            query: String::new(),
+            results: Vec::new(),
+            searching: false,
+            message: None,
         }
     }
 }
