@@ -402,4 +402,19 @@ mod tests {
         assert!(read_pack(&root).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
+    #[test]
+    fn metafiles_are_indexed_with_the_packwiz_flag() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-meta-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "Meta Pack", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/sodium.pw.toml"), "[download]\\nurl = \"https://cdn.modrinth.com/example\"\\nhash-format = \"sha1\"\\nhash = \"abc\"\\n").unwrap();
+        assert_eq!(refresh(&root).unwrap(), 1);
+        let pack = read_pack(&root).unwrap();
+        let index = read_index(&root, &pack).unwrap();
+        assert_eq!(index.files[0].metafile, Some(true));
+        assert_eq!(validate(&root).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 }
