@@ -301,7 +301,7 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
     } else { output })
 }
 
-/// Add a CurseForge project by URL, slug, project ID or search phrase.
+/// Add a CurseForge project by URL, slug or project ID.
 /// Packwiz handles version selection, dependencies and native CurseForge metadata.
 pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     let query = query.trim();
