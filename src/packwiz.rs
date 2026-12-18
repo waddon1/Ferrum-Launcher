@@ -382,6 +382,11 @@ pub struct CurseForgeReference {
     pub required: bool,
     #[serde(default)]
     pub name: String,
+    /// A verified direct CurseForge CDN URL supplied by the pack author.
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
 }
 fn default_required() -> bool { true }
 
@@ -458,8 +463,25 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
 /// Record a CurseForge project/file pair without requiring the CurseForge API.
 /// This creates an export reference only; it does not bypass CurseForge download
 /// restrictions or claim that the JAR is locally available.
-pub fn add_curseforge_reference(root: &Path, project_id: u64, file_id: u64, name: &str) -> Result<String> {
+fn validate_curseforge_download_url(raw: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(raw).context("invalid CurseForge download URL")?;
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    if url.scheme() != "https" || !(host == "media.forgecdn.net" || host.ends_with(".forgecdn.net")) {
+        bail!("download URL must be HTTPS and hosted on CurseForge's forgecdn.net CDN");
+    }
+    Ok(url)
+}
+
+pub fn add_curseforge_reference(
+    root: &Path, project_id: u64, file_id: u64, name: &str,
+    download_url: &str, filename: &str,
+) -> Result<String> {
     if project_id == 0 || file_id == 0 { bail!("CurseForge project ID and file ID must be positive numbers"); }
+    if filename.trim().is_empty() || Path::new(filename).file_name().and_then(|v| v.to_str()) != Some(filename) {
+        bail!("enter a safe filename such as example-mod.jar");
+    }
+    if !filename.to_ascii_lowercase().ends_with(".jar") { bail!("CurseForge mod filename must end in .jar"); }
+    validate_curseforge_download_url(download_url)?;
     load_project(root)?;
     let mut metadata = read_studio_metadata(root)?;
     if metadata.curseforge.iter().any(|m| m.project_id == project_id && m.file_id == file_id) {
@@ -467,10 +489,12 @@ pub fn add_curseforge_reference(root: &Path, project_id: u64, file_id: u64, name
     }
     metadata.curseforge.push(CurseForgeReference {
         project_id, file_id, required: true, name: name.trim().to_string(),
+        download_url: Some(download_url.trim().to_string()),
+        filename: Some(filename.trim().to_string()),
     });
     write_studio_metadata(root, &metadata)?;
     refresh(root)?;
-    Ok(format!("Linked CurseForge project {project_id}, file {file_id}. The JAR will be resolved by a CurseForge-compatible launcher."))
+    Ok(format!("Linked CurseForge file {file_id}; it will be downloaded into .mrpack exports."))
 }
 
 fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
@@ -500,14 +524,43 @@ fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Resu
     walk(root, root, writer)
 }
 
-/// Export a portable Modrinth .mrpack. Packwiz-only metadata is excluded;
-/// project files and local mods are bundled under overrides/.
-pub fn export_mrpack(root: &Path, destination: &Path) -> Result<()> {
+/// Export a portable Modrinth .mrpack. CurseForge files are downloaded from their
+/// supplied forgecdn URL, hashed, and represented as normal Modrinth index files.
+pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     let pack = load_project(root)?;
     validate(root)?;
-    let temp = destination.with_extension("mrpack.tmp");
-    let file = std::fs::File::create(&temp)?;
-    let mut writer = zip::ZipWriter::new(file);
+    let metadata = read_studio_metadata(root)?;
+    let client = reqwest::Client::builder().user_agent("Waddon1-Modpack-Launcher/1.0").build()?;
+    let mut index_files = Vec::new();
+    let mut downloaded = Vec::<(String, Vec<u8>)>::new();
+
+    for item in metadata.curseforge.iter() {
+        let Some(raw_url) = item.download_url.as_deref() else {
+            bail!("CurseForge file {} has no direct download URL; .mrpack export cannot include project IDs alone", item.file_id);
+        };
+        let url = validate_curseforge_download_url(raw_url)?;
+        let response = client.get(url).send().await?.error_for_status()
+            .with_context(|| format!("downloading CurseForge file {}", item.file_id))?;
+        let bytes = response.bytes().await?.to_vec();
+        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
+            bail!("CurseForge file {} returned an empty or oversized download", item.file_id);
+        }
+        let filename = item.filename.as_deref().context("CurseForge filename is missing")?;
+        let path = format!("mods/{filename}");
+        if downloaded.iter().any(|(p, _)| p == &path) { bail!("duplicate mod filename '{filename}'"); }
+        use sha1::Digest as _;
+        let sha1 = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let sha512 = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        index_files.push(serde_json::json!({
+            "path": path,
+            "hashes": {"sha1": sha1, "sha512": sha512},
+            "env": {"client": "required", "server": "required"},
+            "downloads": [raw_url],
+            "fileSize": bytes.len()
+        }));
+        downloaded.push((path, bytes));
+    }
+
     let mut dependencies = serde_json::Map::new();
     dependencies.insert("minecraft".into(), serde_json::Value::String(pack.versions.minecraft.clone()));
     for (key, value) in [
@@ -519,20 +572,25 @@ pub fn export_mrpack(root: &Path, destination: &Path) -> Result<()> {
         if let Some(value) = value { dependencies.insert(key.into(), serde_json::Value::String(value.clone())); }
     }
     let index = serde_json::json!({
-        "formatVersion": 1,
-        "game": "minecraft",
+        "formatVersion": 1, "game": "minecraft",
         "versionId": pack.version.clone().unwrap_or_else(|| "1.0.0".into()),
-        "name": pack.name,
-        "summary": pack.description.unwrap_or_default(),
-        "files": [],
-        "dependencies": dependencies
+        "name": pack.name, "summary": pack.description.unwrap_or_default(),
+        "files": index_files, "dependencies": dependencies
     });
+    let temp = destination.with_extension("mrpack.tmp");
+    let file = std::fs::File::create(&temp)?;
+    let mut writer = zip::ZipWriter::new(file);
     writer.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default())?;
     writer.write_all(&serde_json::to_vec_pretty(&index)?)?;
     export_files(root, &mut writer)?;
+    for (path, bytes) in downloaded {
+        writer.start_file(format!("overrides/{path}"), zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated))?;
+        writer.write_all(&bytes)?;
+    }
     writer.finish()?;
     std::fs::rename(temp, destination)?;
-    Ok(())
+    Ok(format!("Exported .mrpack with {} CurseForge download(s).", index["files"].as_array().map_or(0, Vec::len)))
 }
 
 /// Export a CurseForge-compatible manifest ZIP. Only explicitly supplied CurseForge
