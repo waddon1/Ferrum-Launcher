@@ -150,6 +150,7 @@ impl App {
         if self.create_instance_open {
             let mut open = true;
             let mut submit = false;
+            let mut cancel = false;
             egui::Window::new("Create a new instance").open(&mut open).collapsible(false).resizable(false)
                 .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ui.ctx(), |ui| {
                     ui.set_min_width(380.0);
@@ -171,9 +172,10 @@ impl App {
                         ui.label(dim("Enter the loader version compatible with the selected Minecraft version."));
                     }
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| { if ui.button("Cancel").clicked() { open = false; }
+                    ui.horizontal(|ui| { if ui.button("Cancel").clicked() { cancel = true; }
                         if ui.add_enabled(!self.busy, primary("Create")).clicked() { submit = true; } });
                 });
+            if cancel { open = false; }
             self.create_instance_open = open;
             if submit { self.start_custom_instance(); }
         }
