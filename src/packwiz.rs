@@ -355,6 +355,21 @@ pub async fn refresh_with_packwiz(root: &Path) -> Result<String> {
     Ok(format!("Packwiz index refreshed natively. {count} indexed file(s)."))
 }
 
+fn curseforge_file_exists(root: &Path, project_id: u64, file_id: u64) -> Result<bool> {
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    for entry in index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(path)?;
+        let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
+        let Some(cf) = value.get("update").and_then(|v| v.get("curseforge")) else { continue; };
+        let pid = cf.get("project-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
+        let fid = cf.get("file-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
+        if pid == Some(project_id) && fid == Some(file_id) { return Ok(true); }
+    }
+    Ok(false)
+}
+
 /// Read standard Packwiz index entries and metafiles.
 pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
     let pack = load_project(root)?;
