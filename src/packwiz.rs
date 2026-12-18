@@ -712,8 +712,18 @@ pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str)
             &format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}"), &key
         ).await.context("looking up selected CurseForge file")?;
         let file = selected.data;
+        if file.mod_id != Some(project_id) {
+            bail!("selected CurseForge file does not belong to this mod");
+        }
         safe_filename(&file.file_name)?;
-        let download_url = file.download_url.context("CurseForge has no downloadable URL for this file")?;
+        let download_url = if let Some(url) = file.download_url.filter(|url| !url.trim().is_empty()) {
+            url
+        } else {
+            let endpoint = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url");
+            let resolved: CfApiResponse<String> = cf_api_json(&endpoint, &key).await
+                .context("resolving selected CurseForge file download URL")?;
+            resolved.data
+        };
         let parsed = reqwest::Url::parse(&download_url)?;
         if parsed.scheme() != "https" || parsed.host_str() != Some("edge.forgecdn.net") {
             bail!("refusing CurseForge download URL outside edge.forgecdn.net");
@@ -802,6 +812,8 @@ struct CfModInfo {
 }
 #[derive(Deserialize)]
 struct CfFileInfo {
+    #[serde(rename = "modId", default)]
+    mod_id: Option<u64>,
     #[serde(rename = "fileName")]
     file_name: String,
     #[serde(rename = "fileLength")]
