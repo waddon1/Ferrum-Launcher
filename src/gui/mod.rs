@@ -201,7 +201,7 @@ impl App {
             status: "Ready.".into(),
         };
         app.refresh();
-        app.load_featured();
+        app.load_featured(false);
         app.check_updates(); // look for modpack updates on every start
         app
     }
@@ -395,14 +395,14 @@ impl App {
         });
     }
 
-    fn load_featured(&mut self) {
+    fn load_featured(&mut self, force_refresh: bool) {
         if self.featured_loading {
             return;
         }
         self.featured_loading = true;
         let h = self.handle.clone();
         std::thread::spawn(move || {
-            let list = h.block_on(modrinth::load_featured());
+            let list = h.block_on(modrinth::load_featured(force_refresh));
             events::emit(Event::Featured(list));
         });
     }
