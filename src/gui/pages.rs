@@ -982,13 +982,19 @@ impl App {
                                     action = Some((13, Some(item.file.clone())));
                                 }
                                 if !item.available_versions.is_empty() {
+                                    let mod_file = item.file.clone();
                                     egui::ComboBox::from_id_salt(("curseforge-version", &item.file))
                                         .selected_text(item.available_versions.iter().find(|v| v.id == item.version_id)
                                             .map(|v| v.label.as_str()).unwrap_or("Choose a release"))
                                         .width(260.0)
                                         .show_ui(ui, |ui| {
                                             for version in &item.available_versions {
-                                                ui.selectable_value(&mut item.version_id, version.id.clone(), &version.label);
+                                                let selected = ui.selectable_value(
+                                                    &mut item.version_id, version.id.clone(), &version.label
+                                                );
+                                                if selected.clicked() {
+                                                    action = Some((10, Some(format!("{}\\n{}", mod_file, version.id))));
+                                                }
                                             }
                                         });
                                 }
