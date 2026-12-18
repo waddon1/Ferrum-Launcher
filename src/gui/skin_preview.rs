@@ -18,7 +18,7 @@ struct Face {
     depth: f32,
 }
 
-fn face(points: [[f32; 3]; 4], rect: (f32, f32, f32, f32), yaw: f32, pitch: f32) -> Face {
+fn face(points: [[f32; 3]; 4], rect: (f32, f32, f32, f32), yaw: f32) -> Face {
     let (u, v, w, h) = rect;
     let uv = [
         [u / 64.0, v / 64.0],
@@ -27,7 +27,6 @@ fn face(points: [[f32; 3]; 4], rect: (f32, f32, f32, f32), yaw: f32, pitch: f32)
         [u / 64.0, (v + h) / 64.0],
     ];
     let depth = points.iter().map(|p| -p[0] * yaw.sin() + p[2] * yaw.cos()).sum::<f32>() / 4.0;
-    let _ = pitch;
     Face { points, uv, depth }
 }
 
@@ -44,16 +43,16 @@ fn cube(
 ) {
     let (x0, x1, y0, y1, z0, z1) = bounds;
     if yaw.cos() >= 0.0 {
-        out.push(face([[x0,y1,z0],[x1,y1,z0],[x1,y0,z0],[x0,y0,z0]], front, yaw, pitch));
+        out.push(face([[x0,y1,z0],[x1,y1,z0],[x1,y0,z0],[x0,y0,z0]], front, yaw));
     } else {
-        out.push(face([[x1,y1,z1],[x0,y1,z1],[x0,y0,z1],[x1,y0,z1]], back, yaw, pitch));
+        out.push(face([[x1,y1,z1],[x0,y1,z1],[x0,y0,z1],[x1,y0,z1]], back, yaw));
     }
     if yaw.sin() > 0.015 {
-        out.push(face([[x1,y1,z0],[x1,y1,z1],[x1,y0,z1],[x1,y0,z0]], right, yaw, pitch));
+        out.push(face([[x1,y1,z0],[x1,y1,z1],[x1,y0,z1],[x1,y0,z0]], right, yaw));
     } else if yaw.sin() < -0.015 {
-        out.push(face([[x0,y1,z1],[x0,y1,z0],[x0,y0,z0],[x0,y0,z1]], left, yaw, pitch));
+        out.push(face([[x0,y1,z1],[x0,y1,z0],[x0,y0,z0],[x0,y0,z1]], left, yaw));
     }
-    out.push(face([[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], top, yaw, pitch));
+    out.push(face([[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], top, yaw));
 }
 
 fn project(p: [f32; 3], center: Pos2, scale: f32, yaw: f32, pitch: f32) -> Pos2 {
