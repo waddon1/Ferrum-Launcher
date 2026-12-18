@@ -501,6 +501,39 @@ impl App {
                         if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Reset current skin")).clicked() { self.reset_skin(); }
                     });
                     ui.label(dim("Changes apply to your Microsoft/Minecraft account everywhere, not to one modpack."));
+                    ui.separator();
+                    ui.label(RichText::new("Official Cape Manager").strong());
+                    ui.label(dim("View and switch capes already owned by this Minecraft account. Custom cape uploads are not supported by Minecraft Java."));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Refresh owned capes")).clicked() {
+                            self.refresh_capes();
+                        }
+                        if ui.add_enabled(!self.busy && !self.playing && self.selected_cape.is_some(), primary("Wear selected cape")).clicked() {
+                            self.activate_selected_cape();
+                        }
+                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Hide cape")).clicked() {
+                            self.hide_active_cape();
+                        }
+                    });
+                    if !self.owned_capes.is_empty() {
+                        let selected_label = self.owned_capes.iter()
+                            .find(|c| Some(&c.id) == self.selected_cape.as_ref())
+                            .map(|c| if c.alias.is_empty() { "Owned cape".to_string() } else { c.alias.clone() })
+                            .unwrap_or_else(|| "Select a cape".into());
+                        egui::ComboBox::from_id_salt("owned_minecraft_capes")
+                            .selected_text(selected_label)
+                            .show_ui(ui, |ui| {
+                                for cape in &self.owned_capes {
+                                    let label = if cape.alias.is_empty() { "Unnamed cape" } else { &cape.alias };
+                                    ui.selectable_value(&mut self.selected_cape, Some(cape.id.clone()), format!("{}{}", label, if cape.state == "ACTIVE" { " (active)" } else { "" }));
+                                }
+                            });
+                        if let Some(cape) = self.owned_capes.iter().find(|c| Some(&c.id) == self.selected_cape.as_ref()) {
+                            ui.label(dim(if cape.state == "ACTIVE" { "This cape is currently active." } else { "This cape is owned but not currently active." }));
+                        }
+                    } else {
+                        ui.label(dim("No owned capes loaded. Select Refresh owned capes to check this account."));
+                    }
                 } else {
                     ui.label(dim("Sign in with Microsoft to manage your Minecraft Java skin."));
                     if ui.button("Sign in with Microsoft").clicked() { self.start_login(); }
