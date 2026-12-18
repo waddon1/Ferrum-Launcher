@@ -735,7 +735,7 @@ pub fn set_mod_pinned(root: &Path, relative_file: &str, pinned: bool) -> Result<
 
 fn set_download_metadata(value: &mut toml::Value, url: String, hash_format: String, hash: String) -> Result<()> {
     let table = value.as_table_mut().context("invalid mod metafile")?;
-    let download = table.entry("download")
+    let download = table.entry("download".into())
         .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
         .as_table_mut()
         .context("download metadata must be a TOML table")?;
