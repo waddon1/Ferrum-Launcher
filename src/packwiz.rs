@@ -532,7 +532,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     let metadata = read_studio_metadata(root)?;
     let client = reqwest::Client::builder().user_agent("Waddon1-Modpack-Launcher/1.0").build()?;
     let mut index_files = Vec::new();
-    let mut downloaded = Vec::<(String, Vec<u8>)>::new();
+    let mut downloaded_paths = std::collections::HashSet::<String>::new();
 
     for item in metadata.curseforge.iter() {
         let Some(raw_url) = item.download_url.as_deref() else {
@@ -547,7 +547,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         }
         let filename = item.filename.as_deref().context("CurseForge filename is missing")?;
         let path = format!("mods/{filename}");
-        if downloaded.iter().any(|(p, _)| p == &path) { bail!("duplicate mod filename '{filename}'"); }
+        if !downloaded_paths.insert(path.clone()) { bail!("duplicate mod filename '{filename}'"); }
         use sha1::Digest as _;
         let sha1 = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let sha512 = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -558,7 +558,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
             "downloads": [raw_url],
             "fileSize": bytes.len()
         }));
-        downloaded.push((path, bytes));
+        // The verified bytes are used for hashing; the .mrpack downloader fetches the URL on install.
     }
 
     let mut dependencies = serde_json::Map::new();
@@ -583,11 +583,6 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     writer.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default())?;
     writer.write_all(&serde_json::to_vec_pretty(&index)?)?;
     export_files(root, &mut writer)?;
-    for (path, bytes) in downloaded {
-        writer.start_file(format!("overrides/{path}"), zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated))?;
-        writer.write_all(&bytes)?;
-    }
     writer.finish()?;
     std::fs::rename(temp, destination)?;
     Ok(format!("Exported .mrpack with {} CurseForge download(s).", index["files"].as_array().map_or(0, Vec::len)))
