@@ -76,6 +76,8 @@ pub struct App {
     launcher_update_installing: bool,
     launcher_update_message: String,
     skin_slim: bool,
+    owned_capes: Vec<crate::skin::Cape>,
+    selected_cape: Option<String>,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -211,6 +213,8 @@ impl App {
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
             skin_slim: false,
+            owned_capes: Vec::new(),
+            selected_cape: None,
         };
         app.refresh();
         app.load_featured(false);
@@ -335,6 +339,18 @@ impl App {
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
+                    }
+                }
+                Event::CapeList(result) => {
+                    self.busy = false;
+                    match result {
+                        Ok(capes) => {
+                            self.selected_cape = capes.iter().find(|c| c.state == "ACTIVE").map(|c| c.id.clone())
+                                .or_else(|| capes.first().map(|c| c.id.clone()));
+                            self.owned_capes = capes;
+                            self.status = format!("Loaded {} owned cape(s).", self.owned_capes.len());
+                        }
+                        Err(e) => self.fail(&e),
                     }
                 }
                 Event::TaskDone(r) => {
@@ -524,6 +540,45 @@ impl App {
             events::emit(Event::TaskDone(r));
         });
     }
+    fn refresh_capes(&mut self) {
+        if self.busy || self.playing { return; }
+        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
+        self.busy = true;
+        self.status = "Loading owned Minecraft capes...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(crate::skin::owned_capes()).map_err(|e| format!("{e:#}"));
+            events::emit(Event::CapeList(result));
+        });
+    }
+
+    fn activate_selected_cape(&mut self) {
+        if self.busy || self.playing { return; }
+        let Some(id) = self.selected_cape.clone() else {
+            self.status = "Select an owned cape first.".into();
+            return;
+        };
+        self.busy = true;
+        self.status = "Changing Minecraft cape...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(crate::skin::activate_cape(&id)).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
+    fn hide_active_cape(&mut self) {
+        if self.busy || self.playing { return; }
+        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
+        self.busy = true;
+        self.status = "Hiding Minecraft cape...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(crate::skin::hide_cape()).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
     fn start_login(&mut self) {
         if self.busy {
             return;
