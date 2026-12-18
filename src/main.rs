@@ -120,6 +120,10 @@ enum Cmd {
     PackwizRefresh { #[arg(long, default_value = ".")] dir: PathBuf },
     /// Verify Packwiz project metadata and file hashes
     PackwizValidate { #[arg(long, default_value = ".")] dir: PathBuf },
+    /// Export an instance to a portable ZIP archive
+    Export { instance: String, destination: PathBuf },
+    /// Import an instance from a ZIP archive
+    Import { archive: PathBuf, #[arg(short, long)] name: Option<String> },
 }
 
 fn main() {
@@ -334,6 +338,16 @@ async fn run(cmd: Cmd) -> Result<()> {
         Cmd::PackwizValidate { dir } => {
             let count = packwiz::validate(&dir)?;
             println!("Packwiz project valid: {count} file(s)");
+            Ok(())
+        }
+        Cmd::Export { instance, destination } => {
+            instance::export_archive(&instance, &destination)?;
+            println!("Exported {instance} to {}", destination.display());
+            Ok(())
+        }
+        Cmd::Import { archive, name } => {
+            let imported = instance::import_archive(&archive, name.as_deref())?;
+            println!("Imported instance '{}'", imported.name);
             Ok(())
         }
     }
