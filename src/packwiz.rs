@@ -819,10 +819,157 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     Ok(format!("Exported {}. Downloaded and embedded {cf_count} CurseForge mod file(s). Packwiz index refreshed with {count} file(s).", dest.display()))
 }
 
+#[derive(Serialize)]
+struct CurseForgeManifest {
+    #[serde(rename = "manifestType")]
+    manifest_type: String,
+    #[serde(rename = "manifestVersion")]
+    manifest_version: u32,
+    name: String,
+    version: String,
+    author: String,
+    minecraft: CurseForgeMinecraft,
+    files: Vec<CurseForgeManifestFile>,
+    overrides: String,
+}
+#[derive(Serialize)]
+struct CurseForgeMinecraft {
+    version: String,
+    #[serde(rename = "modLoaders")]
+    mod_loaders: Vec<CurseForgeManifestLoader>,
+}
+#[derive(Serialize)]
+struct CurseForgeManifestLoader {
+    id: String,
+    primary: bool,
+}
+#[derive(Serialize)]
+struct CurseForgeManifestFile {
+    #[serde(rename = "projectID")]
+    project_id: u64,
+    #[serde(rename = "fileID")]
+    file_id: u64,
+    required: bool,
+}
+
+fn curseforge_manifest_loader(pack: &Pack) -> Result<Vec<CurseForgeManifestLoader>> {
+    let mut loaders = Vec::new();
+    for (name, version) in [
+        ("fabric", pack.versions.fabric.as_ref()),
+        ("quilt", pack.versions.quilt.as_ref()),
+        ("forge", pack.versions.forge.as_ref()),
+        ("neoforge", pack.versions.neoforge.as_ref()),
+        ("liteloader", pack.versions.liteloader.as_ref()),
+    ] {
+        if let Some(version) = version {
+            let id = format!("{name}-{version}");
+            loaders.push(CurseForgeManifestLoader { id, primary: loaders.is_empty() });
+        }
+    }
+    Ok(loaders)
+}
+
+/// Export a standard CurseForge manifest ZIP. CurseForge mods remain project/file
+/// references in manifest.json; other Packwiz mods are embedded in overrides/mods.
 pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String> {
-    let _ = load_project(root)?;
-    let _ = export_destination(root, destination)?;
-    bail!("Native CurseForge ZIP export is being implemented. Export is disabled rather than producing an incomplete pack.")
+    let dest = export_destination(root, destination)?;
+    let count = refresh(root)?;
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    let mut manifest_files = Vec::new();
+    let mut zip_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_cf = std::collections::HashSet::new();
+
+    for entry in &index.files {
+        if entry.file == "pack.toml" || entry.file == pack.index.file { continue; }
+        let source_path = crate::util::safe_join(root, &entry.file)?;
+        if entry.file.ends_with(".pw.toml") {
+            let text = std::fs::read_to_string(&source_path)
+                .with_context(|| format!("reading Packwiz metafile {}", entry.file))?;
+            let meta: toml::Value = toml::from_str(&text)
+                .with_context(|| format!("parsing Packwiz metafile {}", entry.file))?;
+            let filename = meta.get("filename").and_then(toml::Value::as_str)
+                .context("Packwiz metafile has no filename")?;
+            safe_filename(filename)?;
+            if let Some((project_id, file_id)) = cf_update_ids(&meta) {
+                if seen_cf.insert((project_id, file_id)) {
+                    let optional = meta.get("option").and_then(|v| v.get("optional"))
+                        .and_then(toml::Value::as_bool).unwrap_or(false);
+                    manifest_files.push(CurseForgeManifestFile {
+                        project_id, file_id, required: !optional,
+                    });
+                }
+            } else {
+                let download = meta.get("download").context("non-CurseForge Packwiz metafile has no [download] section")?;
+                let url = download.get("url").and_then(toml::Value::as_str)
+                    .context("non-CurseForge Packwiz metafile has no download URL")?;
+                let parsed = reqwest::Url::parse(url).context("invalid Packwiz download URL")?;
+                let allowed = parsed.scheme() == "https" && matches!(parsed.host_str(),
+                    Some("cdn.modrinth.com" | "github.com" | "raw.githubusercontent.com" | "gitlab.com"));
+                if !allowed {
+                    bail!("refusing to export a Packwiz URL from an unapproved host: {}", parsed.host_str().unwrap_or("unknown"));
+                }
+                let bytes = crate::util::get_bytes(url).await
+                    .with_context(|| format!("downloading non-CurseForge mod {filename} for overrides"))?;
+                if let (Some(format), Some(expected)) = (
+                    download.get("hash-format").and_then(toml::Value::as_str),
+                    download.get("hash").and_then(toml::Value::as_str),
+                ) {
+                    let valid = match format {
+                        "sha1" => crate::util::hex(sha1::Sha1::digest(&bytes)).eq_ignore_ascii_case(expected),
+                        "sha512" => crate::util::hex(sha2::Sha512::digest(&bytes)).eq_ignore_ascii_case(expected),
+                        other => bail!("unsupported hash format '{other}' for {filename}"),
+                    };
+                    if !valid { bail!("download hash verification failed for {filename}"); }
+                }
+                zip_entries.push((format!("overrides/mods/{filename}"), bytes));
+            }
+        } else {
+            let bytes = std::fs::read(&source_path)
+                .with_context(|| format!("reading Packwiz project file {}", entry.file))?;
+            let archive_path = if entry.file.starts_with("mods/") {
+                format!("overrides/{}", entry.file)
+            } else {
+                format!("overrides/{}", entry.file)
+            };
+            zip_entries.push((archive_path, bytes));
+        }
+    }
+
+    let manifest = CurseForgeManifest {
+        manifest_type: "minecraftModpack".into(),
+        manifest_version: 1,
+        name: pack.name.clone(),
+        version: pack.version.clone().unwrap_or_else(|| "1.0.0".into()),
+        author: pack.author.clone().unwrap_or_else(|| "Unknown".into()),
+        minecraft: CurseForgeMinecraft {
+            version: pack.versions.minecraft.clone(),
+            mod_loaders: curseforge_manifest_loader(&pack)?,
+        },
+        files: manifest_files,
+        overrides: "overrides".into(),
+    };
+
+    if let Some(parent) = dest.parent() { std::fs::create_dir_all(parent)?; }
+    let tmp = dest.with_extension(format!("{}.tmp", dest.extension().and_then(|v| v.to_str()).unwrap_or("zip")));
+    let file = std::fs::File::create(&tmp)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in zip_entries {
+        zip.start_file(name, options.clone())?;
+        use std::io::Write;
+        zip.write_all(&bytes)?;
+    }
+    zip.start_file("manifest.json", options)?;
+    use std::io::Write;
+    zip.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
+    zip.finish()?;
+    if dest.exists() {
+        std::fs::remove_file(&dest).with_context(|| format!("replacing {}", dest.display()))?;
+    }
+    std::fs::rename(&tmp, &dest).with_context(|| format!("finalizing {}", dest.display()))?;
+    Ok(format!("Exported CurseForge modpack {} with {} CurseForge file reference(s). Embedded non-CurseForge mods and local overrides; Packwiz index refreshed with {} file(s).", dest.display(), manifest.files.len(), count))
 }
 
 pub fn default_project_dir() -> PathBuf {
