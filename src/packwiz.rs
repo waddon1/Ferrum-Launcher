@@ -396,10 +396,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("w1-packwiz-path-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         init(&root, "Test", "1.21", None, None).unwrap();
-        let mut pack = read_pack(&root).unwrap();
+        let mut pack = load_project(&root).unwrap();
         pack.index.file = "../outside.toml".into();
         std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack).unwrap()).unwrap();
-        assert!(read_pack(&root).is_err());
+        assert!(load_project(&root).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
     #[test]
@@ -410,7 +410,7 @@ mod tests {
         std::fs::create_dir_all(root.join("mods")).unwrap();
         std::fs::write(root.join("mods/sodium.pw.toml"), "[download]\\nurl = \"https://cdn.modrinth.com/example\"\\nhash-format = \"sha1\"\\nhash = \"abc\"\\n").unwrap();
         assert_eq!(refresh(&root).unwrap(), 1);
-        let pack = read_pack(&root).unwrap();
+        let pack = load_project(&root).unwrap();
         let index = read_index(&root, &pack).unwrap();
         assert_eq!(index.files[0].metafile, Some(true));
         assert_eq!(validate(&root).unwrap(), 1);
