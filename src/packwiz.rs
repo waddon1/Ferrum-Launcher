@@ -455,9 +455,10 @@ fn add_curseforge_file_recursive<'a>(
     loader_type: u32,
     visited: &'a mut std::collections::HashSet<u64>,
     depth: usize,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<usize>> + 'a>> {
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<usize>> + Send + 'a>> {
     Box::pin(async move {
         if depth > 16 { bail!("CurseForge dependency chain exceeded the 16-level safety limit"); }
+        if visited.len() >= 128 { bail!("CurseForge dependency graph exceeded the 128-mod safety limit"); }
         if !visited.insert(project_id) || curseforge_project_exists(root, project_id)? {
             return Ok(0);
         }
