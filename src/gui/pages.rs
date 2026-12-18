@@ -822,7 +822,7 @@ impl App {
 
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Modpack Studio", "Build Packwiz-compatible modpacks with Modrinth mod discovery", |_| {});
+        page_header(ui, "Modpack Studio", "Create and manage modpacks with the official Packwiz engine", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
         {
@@ -955,7 +955,8 @@ impl App {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Project maintenance").size(16.0).strong());
-                    ui.label("Refresh index hashes the project's files and Packwiz metafiles.");
+                    ui.label(dim("Requires the official Packwiz CLI on PATH. You can set PACKWIZ_BIN to use a custom executable location."));
+                    ui.label("Refresh index updates the project using Packwiz's own refresh command.");
                     ui.label("Validate checks the index and every indexed file.");
                     ui.label(dim("Packwiz handles Modrinth and CurseForge metadata, file resolution, dependencies and both export formats. Studio reads the standard Packwiz index and metafiles."));
                     if let Some((success, message)) = &studio.message {
@@ -1075,9 +1076,8 @@ impl App {
                 7 => {
                     self.busy = true;
                     self.handle.spawn(async move {
-                        let result = tokio::task::spawn_blocking(move || {
-                            crate::packwiz::list_studio_mods(&dir).map_err(|e| format!("{e:#}"))
-                        }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                        let result = crate::packwiz::refresh_inventory(&dir).await
+                            .map_err(|e| format!("{e:#}"));
                         match result {
                             Ok(items) => events::emit(Event::PackwizInventory(items)),
                             Err(error) => events::emit(Event::PackwizDone(Err(error))),
