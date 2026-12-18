@@ -325,7 +325,7 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
     let loader = selected_loader(&pack).context("select a mod loader before adding mods")?;
     let query = [
         ("loaders", serde_json::to_string(&[loader])?),
-        ("game_versions", serde_json::to_string(&[pack.versions.minecraft])?),
+        ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
     ];
     let url = reqwest::Url::parse_with_params(
         &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
