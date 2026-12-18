@@ -967,13 +967,13 @@ impl App {
                     ui.label(dim("Runs directly in Rust. No external Packwiz executable is required."));
                     ui.label("Refresh index rebuilds the standard Packwiz index natively.");
                     ui.label("Validate checks the index and every indexed file.");
-                    ui.label(dim("Studio reads and writes standard Packwiz project files and Modrinth metafiles. Native CurseForge resolution and portable exports are still being implemented; exports are disabled until all files can be verified."));
+                    ui.label(dim("The .mrpack exporter downloads and embeds CurseForge files in overrides when the project permits third-party distribution. CurseForge API access requires an official API key configured for this build."));
                     if let Some((success, message)) = &studio.message {
                         ui.colored_label(if *success { accent() } else { DANGER }, message);
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
-                        ui.add_enabled(false, egui::Button::new("Export .mrpack (coming soon)"));
+                        if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         ui.add_enabled(false, egui::Button::new("Export CurseForge ZIP (coming soon)"));
                     });
                     ui.separator();
