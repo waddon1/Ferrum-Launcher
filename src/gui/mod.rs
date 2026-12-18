@@ -355,6 +355,7 @@ impl App {
                 Event::ContentDone(r) => {
                     if let Some(c) = self.content.as_mut() {
                         c.working = false;
+                        c.searching = false;
                         match &r {
                             Ok(msg) => {
                                 c.message = Some((true, msg.clone()));
