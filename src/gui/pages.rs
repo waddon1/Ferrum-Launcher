@@ -489,6 +489,27 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "Minecraft Skin Manager");
+                if let Some(a) = &acct {
+                    ui.horizontal(|ui| { chip(ui, "Minecraft account", accent()); ui.label(RichText::new(&a.username).strong()); });
+                    ui.label(dim("Upload a 64 × 64 PNG skin to your signed-in Minecraft Java profile."));
+                    ui.checkbox(&mut self.skin_slim, "Use Slim (Alex) arm model");
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(!self.busy && !self.playing, primary("Choose PNG and upload")).clicked() {
+                            if let Some(file) = rfd::FileDialog::new().add_filter("Minecraft skin (PNG)", &["png"]).pick_file() { self.start_skin_upload(file.display().to_string()); }
+                        }
+                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Reset current skin")).clicked() { self.reset_skin(); }
+                    });
+                    ui.label(dim("Changes apply to your Microsoft/Minecraft account everywhere, not to one modpack."));
+                } else {
+                    ui.label(dim("Sign in with Microsoft to manage your Minecraft Java skin."));
+                    if ui.button("Sign in with Microsoft").clicked() { self.start_login(); }
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Appearance");
                 ui.label(dim("Accent colour"));
                 ui.horizontal(|ui| {
