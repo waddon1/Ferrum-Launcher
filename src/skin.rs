@@ -28,3 +28,59 @@ pub async fn reset() -> Result<String> {
     if !status.is_success() { let detail = response.text().await.unwrap_or_default(); bail!("Minecraft rejected the skin reset (HTTP {}): {}", status.as_u16(), detail.chars().take(240).collect::<String>()); }
     Ok("Minecraft skin reset.".into())
 }
+
+/// An official cape owned by the signed-in Minecraft Java profile.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Cape {
+    pub id: String,
+    #[serde(default)]
+    pub alias: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub url: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Profile {
+    #[serde(default)]
+    capes: Vec<Cape>,
+}
+
+pub async fn owned_capes() -> Result<Vec<Cape>> {
+    let account = crate::auth::session().await.context("sign in with Microsoft before managing capes")?;
+    let response = crate::util::http().get("https://api.minecraftservices.com/minecraft/profile")
+        .bearer_auth(account.mc_token).send().await.context("could not retrieve your Minecraft profile")?;
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response.text().await.unwrap_or_default();
+        bail!("Minecraft profile request failed (HTTP {}): {}", status.as_u16(), detail.chars().take(240).collect::<String>());
+    }
+    let profile: Profile = response.json().await.context("Minecraft returned an invalid profile response")?;
+    Ok(profile.capes)
+}
+
+pub async fn activate_cape(cape_id: &str) -> Result<String> {
+    let account = crate::auth::session().await.context("sign in with Microsoft before changing your cape")?;
+    let response = crate::util::http().put("https://api.minecraftservices.com/minecraft/profile/capes/active")
+        .bearer_auth(account.mc_token).json(&serde_json::json!({"capeId": cape_id}))
+        .send().await.context("could not change the active Minecraft cape")?;
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response.text().await.unwrap_or_default();
+        bail!("Minecraft rejected the cape change (HTTP {}): {}", status.as_u16(), detail.chars().take(240).collect::<String>());
+    }
+    Ok("Minecraft cape changed successfully.".into())
+}
+
+pub async fn hide_cape() -> Result<String> {
+    let account = crate::auth::session().await.context("sign in with Microsoft before changing your cape")?;
+    let response = crate::util::http().delete("https://api.minecraftservices.com/minecraft/profile/capes/active")
+        .bearer_auth(account.mc_token).send().await.context("could not hide the active Minecraft cape")?;
+    let status = response.status();
+    if !status.is_success() {
+        let detail = response.text().await.unwrap_or_default();
+        bail!("Minecraft rejected the cape reset (HTTP {}): {}", status.as_u16(), detail.chars().take(240).collect::<String>());
+    }
+    Ok("Minecraft cape hidden.".into())
+}
