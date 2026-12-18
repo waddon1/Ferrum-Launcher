@@ -217,13 +217,13 @@ pub struct StudioMod {
     pub detail: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthProject {
     id: String,
     title: String,
     project_type: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthVersion {
     id: String,
     version_number: String,
@@ -237,19 +237,19 @@ struct ModrinthVersion {
     #[serde(default)]
     dependencies: Vec<ModrinthDependency>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthFile {
     url: String,
     filename: String,
     primary: bool,
     hashes: ModrinthHashes,
 }
-#[derive(Deserialize, Default)]
+#[derive(Clone, Deserialize, Default)]
 struct ModrinthHashes {
     sha1: Option<String>,
     sha512: Option<String>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ModrinthDependency {
     project_id: Option<String>,
     dependency_type: String,
@@ -311,33 +311,66 @@ fn write_modrinth_metafile(root: &Path, pack: &Pack, project: &ModrinthProject, 
     Ok(())
 }
 
-/// Add a Modrinth mod using its public API and write a standard Packwiz .pw.toml metafile.
-/// Required dependencies are resolved recursively; optional/incompatible dependencies are not.
+/// Add a Modrinth mod and all required Modrinth project dependencies.
+/// Optional, incompatible, and embedded dependencies are intentionally not added.
 pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<String> {
     let id = project_id.trim();
     if id.is_empty() { bail!("a Modrinth project ID is required"); }
     let pack = load_project(root)?;
-    let project: ModrinthProject = crate::util::get_json(&format!("https://api.modrinth.com/v2/project/{id}"))
-        .await.context("looking up Modrinth project")?;
-    if project.project_type != "mod" {
-        bail!("'{}' is a {}, not a mod", project.title, project.project_type);
+    let loader = selected_loader(&pack).context("select a mod loader before adding mods")?.to_string();
+    let mut queue = std::collections::VecDeque::from([id.to_string()]);
+    let mut visited = std::collections::HashSet::new();
+    let mut added = 0usize;
+
+    while let Some(next_id) = queue.pop_front() {
+        if visited.len() >= 128 { bail!("Modrinth dependency graph exceeded the 128-mod safety limit"); }
+        if !visited.insert(next_id.clone()) || modrinth_project_exists(root, &next_id)? { continue; }
+        let project: ModrinthProject = crate::util::get_json(
+            &format!("https://api.modrinth.com/v2/project/{next_id}")
+        ).await.with_context(|| format!("looking up Modrinth project {next_id}"))?;
+        if project.project_type != "mod" {
+            bail!("required dependency '{}' is a {}, not a mod", project.title, project.project_type);
+        }
+        let query = [
+            ("loaders", serde_json::to_string(&[loader.as_str()])?),
+            ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
+        ];
+        let url = reqwest::Url::parse_with_params(
+            &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
+        )?;
+        let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
+            .with_context(|| format!("finding a compatible version for '{}'", project.title))?;
+        let version = versions.iter().find(|v| v.version_type == "release")
+            .or(versions.first())
+            .with_context(|| format!("'{}' has no version for Minecraft {} / {}", project.title, pack.versions.minecraft, loader))?;
+        let required: Vec<String> = version.dependencies.iter()
+            .filter(|d| d.dependency_type == "required")
+            .filter_map(|d| d.project_id.clone())
+            .collect();
+        write_modrinth_metafile(root, &pack, &project, version)
+            .with_context(|| format!("adding Modrinth project '{}'", project.title))?;
+        refresh(root)?;
+        added += 1;
+        for dependency_id in required {
+            if !visited.contains(&dependency_id) { queue.push_back(dependency_id); }
+        }
     }
-    let loader = selected_loader(&pack).context("select a mod loader before adding mods")?;
-    let query = [
-        ("loaders", serde_json::to_string(&[loader])?),
-        ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
-    ];
-    let url = reqwest::Url::parse_with_params(
-        &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
-    )?;
-    let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
-        .context("finding a compatible Modrinth version")?;
-    let version = versions.iter().find(|v| v.version_type == "release")
-        .or(versions.first()).context("no version supports this Minecraft version and loader")?;
-    std::fs::create_dir_all(root.join("mods"))?;
-    write_modrinth_metafile(root, &pack, &project, version)?;
     let count = refresh(root)?;
-    Ok(format!("Added {} {}. Packwiz index now contains {} files. Required dependencies are listed by the source and will be handled in the next dependency-resolution pass.", project.title, version.version_number, count))
+    Ok(format!("Added {added} Modrinth mod(s), including required dependencies, for Minecraft {} / {}. Packwiz index now contains {} files.", pack.versions.minecraft, loader, count))
+}
+
+fn modrinth_project_exists(root: &Path, project_id: &str) -> Result<bool> {
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    for entry in index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(path)?;
+        let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
+        let id = value.get("update").and_then(|v| v.get("modrinth"))
+            .and_then(|v| v.get("mod-id")).and_then(toml::Value::as_str);
+        if id == Some(project_id) { return Ok(true); }
+    }
+    Ok(false)
 }
 
 #[derive(Deserialize)]
