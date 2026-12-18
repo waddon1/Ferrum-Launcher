@@ -104,6 +104,80 @@ pub struct Hashes {
     pub sha512: Option<String>,
 }
 
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct ContentHit {
+    pub project_id: String,
+    pub slug: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub downloads: u64,
+    #[serde(default)]
+    pub icon_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ContentSearchResult {
+    hits: Vec<ContentHit>,
+}
+
+/// Search Modrinth resource packs or shaders for the selected Minecraft version.
+pub async fn search_content(query: &str, mc: &str, kind: &str) -> Result<Vec<ContentHit>> {
+    if kind != "resourcepack" && kind != "shader" {
+        bail!("unsupported content type: {kind}");
+    }
+    let facets = serde_json::json!([
+        [format!("project_type:{kind}")],
+        [format!("versions:{mc}")]
+    ]);
+    let index = if query.trim().is_empty() { "downloads" } else { "relevance" };
+    let result: ContentSearchResult = util::http()
+        .get(format!("{API}/search"))
+        .query(&[
+            ("query", query.trim().to_string()),
+            ("facets", facets.to_string()),
+            ("limit", "25".to_string()),
+            ("index", index.to_string()),
+        ])
+        .send().await?.error_for_status()?.json().await?;
+    Ok(result.hits)
+}
+
+/// Install the newest compatible resource pack or shader archive into one instance.
+pub async fn install_content(inst: &Instance, project: &str, kind: &str) -> Result<String> {
+    if kind != "resourcepack" && kind != "shader" {
+        bail!("unsupported content type: {kind}");
+    }
+    let versions = project_versions(project, &[], Some(&inst.mc_version)).await?;
+    let version = versions.iter().find(|v| v.version_type == "release")
+        .or(versions.first()).context("no version is available for this Minecraft version")?;
+    let file = version.primary_file().context("project version has no downloadable file")?;
+    if std::path::Path::new(&file.filename).file_name().and_then(|n| n.to_str()) != Some(file.filename.as_str())
+        || !file.filename.to_ascii_lowercase().ends_with(".zip")
+    {
+        bail!("unexpected archive filename '{}'", file.filename);
+    }
+    if !icon_host_ok(&file.url) {
+        bail!("refusing to download content from an untrusted host");
+    }
+    let folder = if kind == "resourcepack" { "resourcepacks" } else { "shaderpacks" };
+    let dir = inst.game_dir().join(folder);
+    std::fs::create_dir_all(&dir)?;
+    let dest = dir.join(&file.filename);
+    let disabled = dir.join(format!("{}.disabled", file.filename));
+    if dest.exists() || disabled.exists() {
+        bail!("'{}' is already installed", file.filename);
+    }
+    util::download_all(
+        vec![util::Download::new(file.url.clone(), dest)
+            .with_hashes(file.hashes.sha1.clone(), file.hashes.sha512.clone())],
+        if kind == "resourcepack" { "resource pack" } else { "shader pack" },
+    ).await?;
+    Ok(format!("Installed {} '{}'.", if kind == "resourcepack" { "resource pack" } else { "shader pack" }, file.filename))
+}
+
 pub async fn search_hits(query: &str, limit: u32) -> Result<Vec<Hit>> {
     {
         let cache = SEARCH_CACHE.get_or_init(|| Mutex::new(None));
