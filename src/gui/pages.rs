@@ -877,7 +877,7 @@ impl App {
                         egui::ComboBox::from_id_salt("packwiz-loader")
                             .selected_text(if studio.loader.is_empty() { "None" } else { &studio.loader })
                             .show_ui(ui, |ui| {
-                                for value in ["fabric", "quilt", "forge", "neoforge", "liteloader"] {
+                                for value in ["fabric", "quilt", "forge", "neoforge"] {
                                     ui.selectable_value(&mut studio.loader, value.to_string(), value);
                                 }
                                 ui.selectable_value(&mut studio.loader, String::new(), "None");
