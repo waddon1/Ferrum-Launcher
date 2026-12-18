@@ -229,8 +229,8 @@ pub fn export_archive(name: &str, destination: &std::path::Path) -> Result<()> {
 }
 
 /// Import a ZIP archive into the instances directory. Every path is checked and extraction is size-limited.
-pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) -> Result<Self> {
-    use std::io::Read;
+pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) -> Result<Instance> {
+    use std::io::{Read, Write};
     const MAX_ENTRIES: usize = 100_000;
     const MAX_TOTAL: u64 = 8 * 1024 * 1024 * 1024;
     let file = std::fs::File::open(source)
@@ -239,12 +239,11 @@ pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) ->
     if archive.len() > MAX_ENTRIES {
         bail!("archive contains too many entries");
     }
-    let temp_name = format!(".import-{}-{}", std::process::id(), crate::util::hex(
-        &sha2::Sha256::digest(format!("{:?}", std::time::SystemTime::now()).as_bytes())[..6]
-    ));
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let temp_name = format!(".import-{}-{nonce}", std::process::id());
     let temp = util::instances_dir().join(temp_name);
     std::fs::create_dir_all(&temp)?;
-    let extraction = (|| -> Result<Self> {
+    let extraction = (|| -> Result<Instance> {
         let mut total = 0u64;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
