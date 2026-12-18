@@ -923,7 +923,7 @@ impl App {
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
                         });
                     if studio.source == "CurseForge" {
-                        ui.label(dim("Add CurseForge projects using official API metadata. Configure WADDON1_CURSEFORGE_API_KEY to enable native project and file resolution."));
+                        ui.label(dim("Native CurseForge project and file resolution is not implemented yet. Existing CurseForge Packwiz metafiles can still be loaded and displayed."));
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut studio.curseforge_query)
                                 .hint_text("CurseForge project/file URL, slug or ID"));
