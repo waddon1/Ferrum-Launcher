@@ -993,6 +993,7 @@ impl App {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Update unpinned mods")).clicked() { action = Some((12, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
                     });
