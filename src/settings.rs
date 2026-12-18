@@ -99,9 +99,18 @@ impl Settings {
     }
 
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all(util::root());
-        if let Ok(data) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(Self::path(), data);
+        let path = Self::path();
+        if std::fs::create_dir_all(util::root()).is_err() {
+            return;
+        }
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".tmp");
+        let tmp = std::path::PathBuf::from(tmp);
+        if let Ok(data) = serde_json::to_vec_pretty(self)
+            && std::fs::write(&tmp, data).is_ok()
+            && std::fs::rename(&tmp, &path).is_err()
+        {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 }
