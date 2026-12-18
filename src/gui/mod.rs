@@ -435,7 +435,12 @@ impl App {
                     match r {
                         Ok(m) => {
                             let updated = m.starts_with("Updated");
-                            if m.starts_with("Renamed instance") || m.starts_with("Duplicated ") { self.refresh(); }
+                            let instance_changed = m.starts_with("Renamed instance") || m.starts_with("Duplicated ");
+                            if instance_changed {
+                                self.refresh();
+                                self.updates.clear();
+                                self.check_updates();
+                            }
                             self.status.clone_from(&m);
                             self.push_log(m);
                             if updated {
