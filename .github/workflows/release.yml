@@ -25,7 +25,7 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256
       # Build the current Linux branch source for the requested release.
       # The release tag may point to an earlier commit with the previous package version.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: Linux
       - name: Verify release version
@@ -69,7 +69,7 @@ jobs:
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
           ./appimagetool AppDir waddon1-launcher-linux-x86_64.AppImage
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-release
           path: waddon1-launcher-linux-x86_64.AppImage
@@ -80,7 +80,7 @@ jobs:
     steps:
       - name: Configure SHA-256 Git repository support
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: Linux-Vulkan
       - name: Verify release version
@@ -125,7 +125,7 @@ jobs:
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
           ./appimagetool AppDir waddon1-launcher-linux-vulkan-x86_64.AppImage
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-vulkan-release
           path: waddon1-launcher-linux-vulkan-x86_64.AppImage
@@ -137,7 +137,7 @@ jobs:
       - name: Configure SHA-256 Git repository support
         shell: pwsh
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: Windows
       - name: Verify release version
@@ -169,7 +169,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/waddon1-launcher.exe dist/waddon1-launcher-windows-x86_64.exe
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-release
           path: dist/waddon1-launcher-windows-x86_64.exe
@@ -179,7 +179,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [linux, linux-vulkan, windows]
     steps:
-      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           path: dist
           merge-multiple: true
