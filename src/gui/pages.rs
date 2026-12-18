@@ -152,6 +152,7 @@ impl App {
         if self.create_instance_open {
             let mut open = true;
             let mut submit = false;
+            let mut cancel = false;
             egui::Window::new("Create a new instance")
                 .open(&mut open)
                 .collapsible(false)
@@ -183,10 +184,11 @@ impl App {
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() { open = false; }
+                        if ui.button("Cancel").clicked() { cancel = true; }
                         if ui.add_enabled(!self.busy, primary("Create")).clicked() { submit = true; }
                     });
                 });
+            if cancel { open = false; }
             self.create_instance_open = open;
             if submit { self.start_custom_instance(); }
         }
