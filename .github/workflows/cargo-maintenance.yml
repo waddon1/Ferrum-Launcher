@@ -1,0 +1,63 @@
+name: Cargo dependency maintenance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    name: Update and verify Cargo dependencies (${{ matrix.branch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - branch: Linux
+            os: ubuntu-24.04
+            linux: true
+          - branch: Linux-Vulkan
+            os: ubuntu-24.04
+            linux: true
+          - branch: Windows
+            os: windows-2022
+            linux: false
+    steps:
+      - name: Configure SHA-256 Git repository support
+        if: runner.os == 'Linux'
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.branch }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        if: matrix.linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev \
+            libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev \
+            libdbus-1-dev
+      - name: Update all compatible dependencies
+        run: cargo update
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit dependencies
+        run: cargo audit --deny warnings
+      - name: Verify build
+        run: cargo check --locked
+      - name: Commit updated lockfile
+        shell: bash
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "chore: update Cargo dependencies"
+          git push origin "HEAD:${{ matrix.branch }}"
