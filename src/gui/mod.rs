@@ -21,6 +21,7 @@ const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 mod browser;
 mod icons;
 mod pages;
+mod skin_preview;
 mod theme;
 mod windows;
 
@@ -82,6 +83,7 @@ pub struct App {
     skin_import_name: String,
     skin_lookup_username: String,
     selected_saved_skin: Option<String>,
+    skin_preview: skin_preview::SkinPreview,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -222,6 +224,7 @@ impl App {
             skin_import_name: String::new(),
             skin_lookup_username: String::new(),
             selected_saved_skin: None,
+            skin_preview: skin_preview::SkinPreview::default(),
         };
         app.refresh();
         app.load_featured(false);
