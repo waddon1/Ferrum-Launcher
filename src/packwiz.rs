@@ -63,7 +63,7 @@ fn sha256(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn read_pack(root: &Path) -> Result<Pack> {
+pub fn load_project(root: &Path) -> Result<Pack> {
     let path = root.join("pack.toml");
     let data = std::fs::read_to_string(&path)
         .with_context(|| format!("reading {}", path.display()))?;
@@ -162,7 +162,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
 }
 
 pub fn refresh(root: &Path) -> Result<usize> {
-    let mut pack = read_pack(root)?;
+    let mut pack = load_project(root)?;
     if pack.index.file != "index.toml" {
         bail!("refresh currently requires the index file to be named index.toml");
     }
@@ -190,7 +190,7 @@ pub fn refresh(root: &Path) -> Result<usize> {
 }
 
 pub fn validate(root: &Path) -> Result<usize> {
-    let pack = read_pack(root)?;
+    let pack = load_project(root)?;
     let index = read_index(root, &pack)?;
     for entry in &index.files {
         if entry.hash_format.as_deref().is_some_and(|format| format != "sha256") {
@@ -283,7 +283,7 @@ pub async fn add_modrinth_project(
     project_id: &str,
 ) -> Result<String> {
     use std::collections::HashSet;
-    let pack = read_pack(root)?;
+    let pack = load_project(root)?;
     if pack.versions.minecraft != minecraft {
         bail!("the selected Minecraft version does not match this Packwiz project");
     }
