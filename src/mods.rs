@@ -466,6 +466,28 @@ pub async fn add_mod(
         plan.push((title, v));
     }
 
+    // Check the reverse direction too: an already-installed mod may declare the
+    // newly selected project incompatible even when the new mod does not.
+    let new_projects: HashSet<String> = plan.iter().map(|(_, v)| v.project_id.clone()).collect();
+    for installed_project in installed {
+        if new_projects.contains(installed_project) { continue; }
+        if let Some(existing_version) = newest_version(installed_project, &loaders, mc).await? {
+            for dependency in &existing_version.dependencies {
+                if dependency.dependency_type == "incompatible"
+                    && dependency.project_id.as_ref().is_some_and(|id| new_projects.contains(id))
+                {
+                    let existing_title = project_title(installed_project).await;
+                    let conflicting_title = dependency.project_id.as_deref()
+                        .map(project_title).await;
+                    warnings.push(format!(
+                        "{existing_title} declares {} incompatible with it",
+                        conflicting_title.unwrap_or_else(|| "the selected mod".to_string())
+                    ));
+                }
+            }
+        }
+    }
+
     let dir = mods_dir(&inst.game_dir());
     std::fs::create_dir_all(&dir)?;
     let mut downloads = vec![];
