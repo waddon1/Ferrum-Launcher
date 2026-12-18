@@ -822,7 +822,7 @@ impl App {
 
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Modpack Studio", "Create and manage modpacks with the official Packwiz engine", |_| {});
+        page_header(ui, "Modpack Studio", "Create and manage Packwiz-compatible modpacks with the native Rust engine", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
         {
@@ -914,11 +914,11 @@ impl App {
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
                         });
                     if studio.source == "CurseForge" {
-                        ui.label(dim("Use a CurseForge project or file URL, slug or ID. Packwiz resolves the file, metadata and dependencies."));
+                        ui.label(dim("Add CurseForge projects using official API metadata. Configure WADDON1_CURSEFORGE_API_KEY to enable native project and file resolution."));
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut studio.curseforge_query)
                                 .hint_text("CurseForge project/file URL, slug or ID"));
-                            if ui.add_enabled(!is_busy && !studio.curseforge_query.trim().is_empty(), primary("Add with Packwiz")).clicked() {
+                            if ui.add_enabled(!is_busy && !studio.curseforge_query.trim().is_empty(), primary("Add mod")).clicked() {
                                 action = Some((6, None));
                             }
                         });
@@ -955,10 +955,10 @@ impl App {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Project maintenance").size(16.0).strong());
-                    ui.label(dim("Requires the official Packwiz CLI on PATH. You can set PACKWIZ_BIN to use a custom executable location."));
-                    ui.label("Refresh index updates the project using Packwiz's own refresh command.");
+                    ui.label(dim("Runs directly in Rust. No external Packwiz executable is required."));
+                    ui.label("Refresh index rebuilds the standard Packwiz index natively.");
                     ui.label("Validate checks the index and every indexed file.");
-                    ui.label(dim("Packwiz handles Modrinth and CurseForge metadata, file resolution, dependencies and both export formats. Studio reads the standard Packwiz index and metafiles."));
+                    ui.label(dim("Studio reads and writes standard Packwiz project files and Modrinth metafiles. Native CurseForge resolution and portable exports are still being implemented; exports are disabled until all files can be verified."));
                     if let Some((success, message)) = &studio.message {
                         ui.colored_label(if *success { accent() } else { DANGER }, message);
                     }
