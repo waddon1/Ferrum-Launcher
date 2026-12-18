@@ -28,7 +28,7 @@ mod windows;
 use browser::open_url;
 use icons::IconCache;
 use theme::*;
-use windows::{ContentKind, ContentState, EditState, ModsState, ModsTab};
+use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -56,6 +56,7 @@ pub struct App {
     editing: Option<EditState>,
     mods: Option<ModsState>,
     content: Option<ContentState>,
+    instance_dialog: Option<InstanceDialog>,
     java_test: Option<String>,
     settings: Settings,
     account: Option<Account>,
@@ -208,6 +209,7 @@ impl App {
             editing: None,
             mods: None,
             content: None,
+            instance_dialog: None,
             java_test: None,
             settings,
             account: None,
@@ -430,6 +432,7 @@ impl App {
                     match r {
                         Ok(m) => {
                             let updated = m.starts_with("Updated");
+                            if m.starts_with("Renamed instance") || m.starts_with("Duplicated ") { self.refresh(); }
                             self.status.clone_from(&m);
                             self.push_log(m);
                             if updated {
@@ -1049,6 +1052,7 @@ impl eframe::App for App {
         self.edit_window(ctx);
         self.mods_window(ctx);
         self.content_window(ctx);
+        self.instance_dialog_window(ctx);
 
         // Feedback while a file is dragged over the window.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
