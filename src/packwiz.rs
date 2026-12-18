@@ -1303,6 +1303,25 @@ mod tests {
     }
 
     #[test]
+    fn mod_version_pin_can_be_toggled_without_changing_updater_version() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-pin-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "Pin Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/example.pw.toml"),
+            "name = \"Example Mod\"\nfilename = \"example.jar\"\nside = \"both\"\n[download]\nurl = \"https://cdn.modrinth.com/example.jar\"\nhash-format = \"sha1\"\nhash = \"abc\"\n[update.modrinth]\nmod-id = \"project123\"\nversion = \"version123\"\n").unwrap();
+        refresh(&root).unwrap();
+        assert!(!list_studio_mods(&root).unwrap()[0].pinned);
+        set_mod_pinned(&root, "mods/example.pw.toml", true).unwrap();
+        let pinned = list_studio_mods(&root).unwrap();
+        assert!(pinned[0].pinned);
+        assert_eq!(pinned[0].version_id, "version123");
+        set_mod_pinned(&root, "mods/example.pw.toml", false).unwrap();
+        assert!(!list_studio_mods(&root).unwrap()[0].pinned);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn inventory_excludes_legacy_studio_sidecar() {
         let root = std::env::temp_dir().join(format!("w1-packwiz-sidecar-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
