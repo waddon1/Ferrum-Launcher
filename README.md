@@ -68,6 +68,17 @@ Disabling renames the file to `<name>.jar.disabled`, the same convention other l
 changing mods. Pack updates leave your added mods alone, keep a pack mod disabled if the pack's file is unchanged,
 and clean up a `.disabled` file if the pack drops that mod.
 
+
+## Modpack Studio
+
+Modpack Studio creates and manages Packwiz projects. It uses the official [Packwiz CLI](https://packwiz.infra.link/installation/) for mod-source resolution, dependency handling, index refreshes and exports. Install `packwiz` and add it to `PATH`, or set `PACKWIZ_BIN` to the executable path.
+
+- Search Modrinth and add a selected project, or add CurseForge mods using a project/file URL, slug or project ID.
+- The inventory reads Packwiz's normal `.pw.toml` metafiles and `index.toml`; there is no launcher-specific mod metadata format.
+- **Export .mrpack** runs `packwiz modrinth export`. CurseForge-only mods are downloaded and bundled into the archive's `overrides/mods` directory, as Packwiz specifies.
+- **Export CurseForge ZIP** runs `packwiz curseforge export`. CurseForge mods are represented by their native project/file IDs; mods from other sources are bundled as overrides.
+- Projects created by the earlier Studio prototype are migrated from `waddon1-studio.json` into native Packwiz CurseForge metafiles when refreshed or exported.
+
 ## Per-modpack settings
 Click **Settings** on a pack in the Library (or use `waddon1-launcher config <pack>`) to set, for that pack only:
 - **Java**: pick a detected install (managed or system) or type a path, and press *Test this Java*. Empty means the
