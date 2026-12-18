@@ -978,6 +978,13 @@ impl eframe::App for App {
                             self.show_log = !self.show_log;
                         }
                         if let Some((label, done, total)) = &self.progress {
+                            let paused = crate::util::download_is_paused();
+                            if ui.small_button(if paused { "Resume" } else { "Pause" }).clicked() {
+                                crate::util::set_download_paused(!paused);
+                            }
+                            if ui.small_button("Cancel").clicked() {
+                                crate::util::cancel_downloads();
+                            }
                             let frac = if *total == 0 {
                                 0.0
                             } else {
