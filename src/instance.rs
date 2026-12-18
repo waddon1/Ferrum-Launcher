@@ -97,7 +97,10 @@ impl Instance {
         let target = Self::dir_for(new_name.trim())?;
         if target.exists() { bail!("an instance named '{}' already exists", new_name.trim()); }
         let source = Self::dir_for(&self.name)?;
-        copy_instance_tree(&source, &target)?;
+        if let Err(error) = copy_instance_tree(&source, &target) {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(error);
+        }
         let mut duplicate = self.clone();
         duplicate.name = new_name.trim().to_string();
         if let Err(error) = duplicate.save() {
