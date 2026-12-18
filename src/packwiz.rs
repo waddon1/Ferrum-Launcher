@@ -347,7 +347,7 @@ struct CfSearchMod {
     #[serde(default, rename = "classId")]
     class_id: Option<u64>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CfSearchFile {
     id: u64,
     #[serde(rename = "fileName")]
@@ -438,7 +438,7 @@ pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     safe_filename(&file.file_name)?;
     let mut visited = std::collections::HashSet::new();
     let added = add_curseforge_file_recursive(
-        root, &pack, project.id, &project.name, file, &key, loader_type, &mut visited, 0
+        root, &pack, project.id, project.name.clone(), file.clone(), &key, loader_type, &mut visited, 0
     ).await?;
     let count = refresh(root)?;
     Ok(format!("Added {} compatible CurseForge mod file(s), including required dependencies, for Minecraft {} / {}. Packwiz index now contains {} files.", added, pack.versions.minecraft, loader, count))
@@ -449,8 +449,8 @@ fn add_curseforge_file_recursive<'a>(
     root: &'a Path,
     pack: &'a Pack,
     project_id: u64,
-    project_name: &'a str,
-    file: &'a CfSearchFile,
+    project_name: String,
+    file: CfSearchFile,
     key: &'a str,
     loader_type: u32,
     visited: &'a mut std::collections::HashSet<u64>,
@@ -475,7 +475,7 @@ fn add_curseforge_file_recursive<'a>(
         }
 
         let mut value = toml::map::Map::new();
-        value.insert("name".into(), toml::Value::String(project_name.to_string()));
+        value.insert("name".into(), toml::Value::String(project_name));
         value.insert("filename".into(), toml::Value::String(file.file_name.clone()));
         value.insert("side".into(), toml::Value::String("both".into()));
         if let Some(url) = file.download_url.as_deref().filter(|v| v.starts_with("https://")) {
@@ -519,7 +519,7 @@ fn add_curseforge_file_recursive<'a>(
                 .or_else(|| files.data.first())
                 .with_context(|| format!("required CurseForge dependency '{}' has no compatible file for Minecraft {}", info.data.name, pack.versions.minecraft))?;
             added += add_curseforge_file_recursive(
-                root, pack, dependency.mod_id, &info.data.name, dep_file, key,
+                root, pack, dependency.mod_id, info.data.name.clone(), dep_file.clone(), key,
                 loader_type, visited, depth + 1
             ).await?;
         }
