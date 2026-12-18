@@ -830,6 +830,7 @@ impl App {
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
         page_header(ui, "Modpack Studio", "Create and maintain Packwiz-compatible modpack projects", |_| {});
         let mut action: Option<u8> = None;
+        let is_busy = self.busy;
         {
             let studio = &mut self.packwiz_studio;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
