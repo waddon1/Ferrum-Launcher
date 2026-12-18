@@ -531,7 +531,7 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
     }
     let done = AtomicUsize::new(0);
     let done = &done;
-    stream::iter(items.into_iter().map(Ok::<_, anyhow::Error>))
+    let result = stream::iter(items.into_iter().map(Ok::<_, anyhow::Error>))
         .try_for_each_concurrent(16, |d| async move {
             fetch(&d)
                 .await
