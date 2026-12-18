@@ -34,6 +34,56 @@ pub(super) enum ModAction {
     OpenPage(String),
 }
 
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ContentKind {
+    ResourcePacks,
+    ShaderPacks,
+}
+
+impl ContentKind {
+    fn folder(self) -> &'static str {
+        match self { Self::ResourcePacks => "resourcepacks", Self::ShaderPacks => "shaderpacks" }
+    }
+    fn api_kind(self) -> &'static str {
+        match self { Self::ResourcePacks => "resourcepack", Self::ShaderPacks => "shader" }
+    }
+    fn label(self) -> &'static str {
+        match self { Self::ResourcePacks => "Resource packs", Self::ShaderPacks => "Shader packs" }
+    }
+}
+
+pub(super) struct ContentState {
+    pub(super) inst: Instance,
+    pub(super) kind: ContentKind,
+    pub(super) entries: Vec<(String, bool)>,
+    pub(super) query: String,
+    pub(super) results: Vec<crate::modrinth::ContentHit>,
+    pub(super) searching: bool,
+    pub(super) working: bool,
+    pub(super) message: Option<(bool, String)>,
+    pub(super) confirm_remove: Option<String>,
+}
+
+fn content_entries(inst: &Instance, kind: ContentKind) -> Vec<(String, bool)> {
+    let dir = inst.game_dir().join(kind.folder());
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new(); };
+    let mut entries: Vec<(String, bool)> = read.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let enabled = if let Some(base) = name.strip_suffix(".disabled") {
+                if !base.to_ascii_lowercase().ends_with(".zip") { return None; }
+                false
+            } else if name.to_ascii_lowercase().ends_with(".zip") {
+                true
+            } else { return None; };
+            Some((name, enabled))
+        }).collect();
+    entries.sort_by_key(|(name, _)| name.to_lowercase());
+    entries
+}
+
 /// State of the per-modpack settings window.
 pub(super) struct EditState {
     pub(super) name: String,
