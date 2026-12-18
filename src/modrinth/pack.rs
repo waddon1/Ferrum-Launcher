@@ -125,6 +125,8 @@ fn override_map(zip: &mut PackZip) -> Result<HashMap<String, (usize, String)>> {
             if rel.is_empty() || e.is_dir() {
                 continue;
             }
+            // Validate cross-platform paths before accepting archive override entries.
+            util::safe_join(Path::new("."), rel)?;
             let hash = util::sha1_reader(&mut e, &mut budget)
                 .context("the modpack's override files are unreasonably large")?;
             map.insert(rel.to_string(), (i, hash));
