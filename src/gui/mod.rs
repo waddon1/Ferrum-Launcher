@@ -684,7 +684,7 @@ impl App {
                     std::fs::create_dir_all(game.join(dir))?;
                 }
                 inst.save()?;
-                anyhow::Ok(format!("Created '{}'.", inst.name))
+                Ok(format!("Created '{}'.", inst.name))
             }).map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(result));
         });
