@@ -43,6 +43,8 @@ pub enum Event {
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
     GameExited(Result<(), String>),
+    LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
+    LauncherUpdateReady(Result<String, String>),
 }
 
 static SINK: Mutex<Option<Sender<Event>>> = Mutex::new(None);
