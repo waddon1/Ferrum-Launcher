@@ -75,6 +75,7 @@ pub struct App {
     launcher_update_checking: bool,
     launcher_update_installing: bool,
     launcher_update_message: String,
+    skin_slim: bool,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -209,6 +210,7 @@ impl App {
             launcher_update_checking: false,
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
+            skin_slim: false,
         };
         app.refresh();
         app.load_featured(false);
@@ -498,6 +500,30 @@ impl App {
         });
     }
 
+    fn start_skin_upload(&mut self, path: String) {
+        if self.busy || self.playing { return; }
+        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
+        let slim = self.skin_slim;
+        self.busy = true;
+        self.status = "Uploading Minecraft skin...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h.block_on(crate::skin::upload(&path, slim)).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(r));
+        });
+    }
+
+    fn reset_skin(&mut self) {
+        if self.busy || self.playing { return; }
+        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
+        self.busy = true;
+        self.status = "Resetting Minecraft skin...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h.block_on(crate::skin::reset()).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(r));
+        });
+    }
     fn start_login(&mut self) {
         if self.busy {
             return;
