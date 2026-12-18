@@ -1044,6 +1044,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn curseforge_manifest_serializes_standard_fields_and_loader() {
+        let pack = Pack {
+            name: "Manifest Test".into(),
+            pack_format: "packwiz:1.1.0".into(),
+            index: IndexRef { file: "index.toml".into(), hash_format: "sha256".into(), hash: String::new() },
+            versions: Versions {
+                minecraft: "1.21.1".into(), fabric: Some("0.16.0".into()),
+                quilt: None, forge: None, neoforge: None, liteloader: None,
+            },
+            author: Some("Test Author".into()),
+            description: None,
+            version: Some("2.0.0".into()),
+        };
+        let manifest = CurseForgeManifest {
+            manifest_type: "minecraftModpack".into(),
+            manifest_version: 1,
+            name: pack.name.clone(),
+            version: pack.version.clone().unwrap(),
+            author: pack.author.clone().unwrap(),
+            minecraft: CurseForgeMinecraft {
+                version: pack.versions.minecraft.clone(),
+                mod_loaders: curseforge_manifest_loader(&pack).unwrap(),
+            },
+            files: vec![CurseForgeManifestFile { project_id: 123, file_id: 456, required: true }],
+            overrides: "overrides".into(),
+        };
+        let json = serde_json::to_value(manifest).unwrap();
+        assert_eq!(json["manifestType"], "minecraftModpack");
+        assert_eq!(json["manifestVersion"], 1);
+        assert_eq!(json["minecraft"]["version"], "1.21.1");
+        assert_eq!(json["minecraft"]["modLoaders"][0]["id"], "fabric-0.16.0");
+        assert_eq!(json["minecraft"]["modLoaders"][0]["primary"], true);
+        assert_eq!(json["files"][0]["projectID"], 123);
+        assert_eq!(json["files"][0]["fileID"], 456);
+        assert_eq!(json["files"][0]["required"], true);
+        assert_eq!(json["overrides"], "overrides");
+    }
+
+    #[test]
     fn creates_refreshes_and_validates_a_project() {
         let root = std::env::temp_dir().join(format!("w1-packwiz-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
