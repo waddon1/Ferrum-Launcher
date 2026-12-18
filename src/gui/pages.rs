@@ -462,6 +462,35 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "Launcher updates");
+                ui.label(dim(&format!("Installed version: {}", env!("CARGO_PKG_VERSION"))));
+                ui.label(dim(&self.launcher_update_message));
+                let can_update = !self.busy && !self.playing && !self.launcher_update_checking && !self.launcher_update_installing;
+                let available_version = self.launcher_update.as_ref().map(|u| u.version.clone());
+                let release_notes = self.launcher_update.as_ref().map(|u| u.notes.clone());
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(can_update, egui::Button::new(if self.launcher_update_checking { "Checking..." } else { "Check for updates" })).clicked() {
+                        self.check_launcher_update();
+                    }
+                    if let Some(version) = available_version.as_ref() {
+                        if ui.add_enabled(can_update, primary(&format!("Install {version}"))).clicked() {
+                            self.install_launcher_update();
+                        }
+                    }
+                });
+                if let Some(notes) = release_notes.filter(|n| !n.trim().is_empty()) {
+                    ui.collapsing("Release notes", |ui| {
+                        ui.label(notes);
+                    });
+                }
+                if self.launcher_update_installing {
+                    ui.add(egui::ProgressBar::new(0.5).animate(true).text("Preparing update..."));
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Appearance");
                 ui.label(dim("Accent colour"));
                 ui.horizontal(|ui| {
