@@ -751,7 +751,6 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     writer.finish()?;
     if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
-    let _ = bundled_modrinth;
     Ok(())
 }
 
