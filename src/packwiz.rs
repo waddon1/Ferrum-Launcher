@@ -398,8 +398,12 @@ mod tests {
         init(&root, "CurseForge Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
         add_curseforge_reference(&root, 1234, 5678, "Example Mod",
             "https://media.forgecdn.net/files/1/2/example.jar", "example.jar").unwrap();
+        // A second write exercises replacing the existing sidecar on Windows.
+        add_curseforge_reference(&root, 2345, 6789, "Second Mod",
+            "https://mediafilez.forgecdn.net/files/1/2/second.jar", "second.jar").unwrap();
         let mods = list_studio_mods(&root).unwrap();
         assert!(mods.iter().any(|m| m.source == "CurseForge reference" && m.detail == "Example Mod"));
+        assert!(mods.iter().any(|m| m.source == "CurseForge reference" && m.detail == "Second Mod"));
         assert!(validate(&root).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
