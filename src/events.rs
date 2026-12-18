@@ -42,6 +42,14 @@ pub enum Event {
     /// (updates found, number of instances whose check failed)
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
+    /// Available game and loader versions for the custom-instance dialog.
+    InstanceChoices {
+        versions: Vec<crate::mojang::VersionChoice>,
+        loader_versions: Vec<String>,
+        mc: String,
+        loader: String,
+        error: Option<String>,
+    },
     /// Owned official capes returned by the authenticated Minecraft profile.
     CapeList(Result<Vec<crate::skin::Cape>, String>),
     GameExited(Result<(), String>),
