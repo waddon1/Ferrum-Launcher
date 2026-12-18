@@ -940,7 +940,6 @@ impl App {
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut studio.source, "Modrinth".into(), "Modrinth");
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
-                            ui.selectable_value(&mut studio.source, "Local files".into(), "Local files");
                         });
                     if studio.source == "CurseForge" {
                         ui.label(dim("Manual keyless import requires project/file IDs and a direct CurseForge CDN URL. A project page URL alone is not a downloadable file."));
@@ -952,10 +951,11 @@ impl App {
                         if ui.add_enabled(!is_busy, primary("Link CurseForge file")).clicked() { action = Some((6, None)); }
                     }
                 });
-                ui.add_space(8.0);
-                card().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
+                if studio.source == "Modrinth" {
+                    ui.add_space(8.0);
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut studio.query).hint_text("Search mods"));
                         if ui.add_enabled(!is_busy && !studio.searching, primary("Search")).clicked() {
@@ -979,7 +979,8 @@ impl App {
                             }
                         });
                     }
-                });
+                    });
+                }
                 ui.add_space(8.0);
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
