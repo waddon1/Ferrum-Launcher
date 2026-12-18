@@ -871,6 +871,7 @@ impl App {
                                 studio.directory = path.display().to_string();
                                 match crate::packwiz::load_project(&path) {
                                     Ok(pack) => {
+                                        studio.inventory = crate::packwiz::list_studio_mods(&path).unwrap_or_default();
                                         studio.name = pack.name;
                                         studio.minecraft = pack.versions.minecraft;
                                         studio.author = pack.author.unwrap_or_default();
