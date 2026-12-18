@@ -65,7 +65,7 @@ pub(super) struct ContentState {
     pub(super) confirm_remove: Option<String>,
 }
 
-fn content_entries(inst: &Instance, kind: ContentKind) -> Vec<(String, bool)> {
+pub(super) fn content_entries_for_ui(inst: &Instance, kind: ContentKind) -> Vec<(String, bool)> {
     let dir = inst.game_dir().join(kind.folder());
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new(); };
     let mut entries: Vec<(String, bool)> = read.flatten()
@@ -566,3 +566,171 @@ impl App {
         }
     }
 }
+
+
+impl App {
+    pub(super) fn open_content(&mut self, inst: &Instance, kind: ContentKind) {
+        self.content = Some(ContentState {
+            inst: inst.clone(),
+            kind,
+            entries: content_entries_for_ui(inst, kind),
+            query: String::new(),
+            results: Vec::new(),
+            searching: false,
+            working: false,
+            message: None,
+            confirm_remove: None,
+        });
+    }
+
+    pub(super) fn content_window(&mut self, ctx: &egui::Context) {
+        let Some(mut st) = self.content.take() else { return; };
+        let mut open = true;
+        let mut search = false;
+        let mut add: Option<(String, String)> = None;
+        let mut toggle: Option<(String, bool)> = None;
+        let mut remove: Option<String> = None;
+        let mut open_folder = false;
+        egui::Window::new(format!("{} - {}", st.inst.name, st.kind.label()))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([760.0, 600.0])
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(dim(&format!("Manage {} for Minecraft {}. Files are stored separately for this instance.", st.kind.label().to_lowercase(), st.inst.mc_version)));
+                if let Some((ok, msg)) = &st.message {
+                    ui.label(RichText::new(msg).color(if *ok { accent() } else { DANGER }));
+                }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Installed ({})", st.entries.len())).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Open folder").clicked() { open_folder = true; }
+                    });
+                });
+                egui::ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
+                    if st.entries.is_empty() {
+                        ui.label(dim("No archives installed yet."));
+                    }
+                    for (file, enabled) in &st.entries {
+                        ui.horizontal(|ui| {
+                            ui.label(if *enabled { "●" } else { "○" });
+                            ui.label(file);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if st.confirm_remove.as_deref() == Some(file.as_str()) {
+                                    if ui.small_button("Cancel").clicked() { st.confirm_remove = None; }
+                                    if ui.small_button("Confirm remove").clicked() { remove = Some(file.clone()); }
+                                } else {
+                                    if ui.small_button("Remove").clicked() { st.confirm_remove = Some(file.clone()); }
+                                    if ui.small_button(if *enabled { "Disable" } else { "Enable" }).clicked() {
+                                        toggle = Some((file.clone(), !*enabled));
+                                    }
+                                }
+                            });
+                        });
+                    }
+                });
+                ui.separator();
+                ui.label(RichText::new("Find on Modrinth").strong());
+                let mut go = false;
+                ui.horizontal(|ui| {
+                    let r = ui.add(egui::TextEdit::singleline(&mut st.query)
+                        .hint_text(if st.kind == ContentKind::ResourcePacks { "Search resource packs..." } else { "Search shader packs..." })
+                        .desired_width((ui.available_width() - 110.0).max(160.0)));
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { go = true; }
+                    if ui.add_enabled(!st.searching && !st.working, primary("Search")).clicked() { go = true; }
+                    if st.searching || st.working { ui.add(egui::Spinner::new()); }
+                });
+                if go { search = true; }
+                egui::ScrollArea::vertical().max_height(270.0).show(ui, |ui| {
+                    if st.results.is_empty() && !st.searching {
+                        ui.label(dim("Search Modrinth for content compatible with this Minecraft version."));
+                    }
+                    for hit in &st.results {
+                        ui.horizontal(|ui| {
+                            self.icons.show(ui, hit.icon_url.as_deref(), &hit.title, 42.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&hit.title).strong());
+                                ui.label(dim(&hit.description));
+                                ui.label(dim(&format!("{} downloads", compact(hit.downloads))));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add_enabled(!st.working, primary("Install")).clicked() {
+                                    add = Some((hit.project_id.clone(), hit.title.clone()));
+                                }
+                            });
+                        });
+                        ui.separator();
+                    }
+                });
+            });
+        if search {
+            st.searching = true;
+            st.message = None;
+            let query = st.query.clone();
+            let mc = st.inst.mc_version.clone();
+            let kind = st.kind.api_kind().to_string();
+            let h = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = h.block_on(modrinth::search_content(&query, &mc, &kind))
+                    .map_err(|e| friendly(&format!("{e:#}")));
+                match result {
+                    Ok(hits) => events::emit(Event::ContentHits(hits)),
+                    Err(e) => events::emit(Event::ContentDone(Err(e))),
+                }
+            });
+        }
+        if let Some((project, title)) = add {
+            st.working = true;
+            st.message = Some((true, format!("Installing {title}...")));
+            let inst = st.inst.clone();
+            let kind = st.kind.api_kind().to_string();
+            let h = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = h.block_on(modrinth::install_content(&inst, &project, &kind))
+                    .map_err(|e| friendly(&format!("{e:#}")));
+                events::emit(Event::ContentDone(result));
+            });
+        }
+        if let Some((file, enable)) = toggle {
+            let dir = st.inst.game_dir().join(st.kind.folder());
+            let new_name = if enable {
+                file.strip_suffix(".disabled").map(str::to_owned)
+            } else if file.to_ascii_lowercase().ends_with(".zip") {
+                Some(format!("{file}.disabled"))
+            } else { None };
+            match new_name {
+                Some(new_name) if std::path::Path::new(&new_name).file_name().and_then(|n| n.to_str()) == Some(new_name.as_str()) => {
+                    if dir.join(&new_name).exists() {
+                        st.message = Some((false, format!("{new_name} already exists.")));
+                    } else if let Err(e) = std::fs::rename(dir.join(&file), dir.join(&new_name)) {
+                        st.message = Some((false, format!("Couldn't change pack state: {e}")));
+                    } else {
+                        st.entries = content_entries_for_ui(&st.inst, st.kind);
+                        st.message = Some((true, if enable { "Pack enabled." } else { "Pack disabled." }.into()));
+                    }
+                }
+                _ => st.message = Some((false, "Invalid archive filename.".into())),
+            }
+        }
+        if let Some(file) = remove {
+            if std::path::Path::new(&file).file_name().and_then(|n| n.to_str()) == Some(file.as_str()) {
+                match std::fs::remove_file(st.inst.game_dir().join(st.kind.folder()).join(&file)) {
+                    Ok(()) => {
+                        st.entries = content_entries_for_ui(&st.inst, st.kind);
+                        st.confirm_remove = None;
+                        st.message = Some((true, "Archive removed.".into()));
+                    }
+                    Err(e) => st.message = Some((false, format!("Couldn't remove archive: {e}"))),
+                }
+            }
+        }
+        if open_folder {
+            let dir = st.inst.game_dir().join(st.kind.folder());
+            let _ = std::fs::create_dir_all(&dir);
+            open_url(&dir.to_string_lossy());
+        }
+        if open { self.content = Some(st); }
+    }
+}
+
