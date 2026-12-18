@@ -46,11 +46,34 @@ pub struct Instance {
     pub pack_files: Vec<String>,
 }
 
+
+/// Validate names for portability across Windows, Linux and archive exports.
+fn validate_instance_name(name: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty()
+        || name != name.trim_end_matches(['.', ' '])
+        || name == "."
+        || name == ".."
+        || name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
+        bail!("invalid instance name: {name:?}");
+    }
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
+    {
+        bail!("'{name}' is reserved by Windows and cannot be used as an instance name");
+    }
+    if name.len() > 100 {
+        bail!("instance names must be 100 bytes or fewer");
+    }
+    Ok(())
+}
+
 impl Instance {
     pub fn dir_for(name: &str) -> Result<PathBuf> {
-        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
-            bail!("invalid instance name: {name:?}");
-        }
+        validate_instance_name(name)?;
         Ok(util::instances_dir().join(name))
     }
 
@@ -150,4 +173,23 @@ fn copy_instance_tree(source: &std::path::Path, target: &std::path::Path) -> Res
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_portable_names() {
+        assert!(validate_instance_name("My Modpack 1.21").is_ok());
+        assert!(validate_instance_name("Fabric-Server_2").is_ok());
+        assert!(validate_instance_name("世界").is_ok());
+    }
+
+    #[test]
+    fn rejects_unsafe_or_nonportable_names() {
+        for name in ["", " ", ".", "..", "../escape", "a/b", "a\\\\b", "name:", "name?", "trailing.", "trailing ", "CON", "nul.txt", "COM1", "LPT9"] {
+            assert!(validate_instance_name(name).is_err(), "accepted {name:?}");
+        }
+    }
 }
