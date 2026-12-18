@@ -385,6 +385,11 @@ impl App {
                         m.searched = true;
                     }
                 }
+                Event::PackwizInventory(items) => {
+                    self.busy = false;
+                    self.packwiz_studio.inventory = items;
+                    self.packwiz_studio.message = Some((true, "Loaded Packwiz mod inventory.".into()));
+                }
                 Event::PackwizHits(h) => {
                     self.packwiz_studio.results = h;
                     self.packwiz_studio.searching = false;
