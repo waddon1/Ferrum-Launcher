@@ -392,6 +392,25 @@ mod tests {
     }
 
     #[test]
+    fn curseforge_reference_is_listed_in_studio_inventory() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-cf-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "CurseForge Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        add_curseforge_reference(&root, 1234, 5678, "Example Mod",
+            "https://media.forgecdn.net/files/1/2/example.jar", "example.jar").unwrap();
+        let mods = list_studio_mods(&root).unwrap();
+        assert!(mods.iter().any(|m| m.source == "CurseForge reference" && m.detail == "Example Mod"));
+        assert!(validate(&root).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_non_curseforge_download_hosts() {
+        assert!(validate_curseforge_download_url("https://example.com/mod.jar").is_err());
+        assert!(validate_curseforge_download_url("http://media.forgecdn.net/mod.jar").is_err());
+    }
+
+    #[test]
     fn rejects_index_path_traversal() {
         let root = std::env::temp_dir().join(format!("w1-packwiz-path-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
