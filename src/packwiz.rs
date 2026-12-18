@@ -215,6 +215,8 @@ pub struct StudioMod {
     pub file: String,
     pub source: String,
     pub detail: String,
+    pub version_id: String,
+    pub pinned: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -636,10 +638,14 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             let title = value.get("name").and_then(toml::Value::as_str)
                 .map(str::to_owned)
                 .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod").to_string());
-            let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() { "Modrinth" }
-                else if value.get("update").and_then(|v| v.get("curseforge")).is_some() { "CurseForge" }
-                else { "Packwiz URL" };
-            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title });
+            let updater = value.get("update");
+            let mr = updater.and_then(|v| v.get("modrinth"));
+            let cf = updater.and_then(|v| v.get("curseforge"));
+            let source = if mr.is_some() { "Modrinth" } else if cf.is_some() { "CurseForge" } else { "Packwiz URL" };
+            let version_id = mr.and_then(|v| v.get("version")).and_then(toml::Value::as_str)
+                .map(str::to_owned).or_else(|| cf.and_then(|v| v.get("file-id")).and_then(toml::Value::as_integer).map(|v| v.to_string())).unwrap_or_default();
+            let pinned = std::fs::read_to_string(&path).map(|raw| raw.lines().any(|line| line.trim() == "# waddon1-pinned = true")).unwrap_or(false);
+            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, version_id, pinned });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
             let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
             mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name });
