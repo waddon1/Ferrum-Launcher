@@ -217,6 +217,13 @@ pub struct StudioMod {
     pub detail: String,
     pub version_id: String,
     pub pinned: bool,
+    pub available_versions: Vec<StudioModVersion>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StudioModVersion {
+    pub id: String,
+    pub label: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -410,8 +417,14 @@ struct CfSearchMod {
 #[derive(Clone, Deserialize)]
 struct CfSearchFile {
     id: u64,
+    #[serde(rename = "modId", default)]
+    mod_id: Option<u64>,
     #[serde(rename = "fileName")]
     file_name: String,
+    #[serde(rename = "displayName", default)]
+    display_name: Option<String>,
+    #[serde(rename = "fileDate", default)]
+    file_date: Option<String>,
     #[serde(rename = "downloadUrl")]
     download_url: Option<String>,
     #[serde(default, rename = "releaseType")]
@@ -645,14 +658,57 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             let version_id = mr.and_then(|v| v.get("version")).and_then(toml::Value::as_str)
                 .map(str::to_owned).or_else(|| cf.and_then(|v| v.get("file-id")).and_then(toml::Value::as_integer).map(|v| v.to_string())).unwrap_or_default();
             let pinned = std::fs::read_to_string(&path).map(|raw| raw.lines().any(|line| line.trim() == "# waddon1-pinned = true")).unwrap_or(false);
-            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, version_id, pinned });
+            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, version_id, pinned, available_versions: Vec::new() });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
             let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
-            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name, version_id: String::new(), pinned: false });
+            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name, version_id: String::new(), pinned: false, available_versions: Vec::new() });
         }
     }
     mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
     Ok(mods)
+}
+
+
+/// Fetch compatible CurseForge releases for a mod already in the Packwiz project.
+pub async fn curseforge_mod_versions(root: &Path, relative_file: &str) -> Result<Vec<StudioModVersion>> {
+    if !relative_file.starts_with("mods/") || !relative_file.ends_with(".pw.toml") {
+        bail!("version browsing requires an indexed mods/*.pw.toml metafile");
+    }
+    let pack = load_project(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before browsing versions")?;
+    let loader_type = cf_loader_type(loader)?;
+    let path = crate::util::safe_join(root, relative_file)?;
+    let raw = std::fs::read_to_string(path)?;
+    let value: toml::Value = toml::from_str(&raw).context("reading mod metafile")?;
+    let project_id = value.get("update").and_then(|v| v.get("curseforge"))
+        .and_then(|v| v.get("project-id")).and_then(toml::Value::as_integer)
+        .and_then(|v| u64::try_from(v).ok())
+        .context("this Packwiz entry is not a CurseForge mod")?;
+    let key = cf_api_key_for_runtime()?;
+    let url = reqwest::Url::parse_with_params(
+        &format!("https://api.curseforge.com/v1/mods/{project_id}/files"),
+        &[
+            ("gameVersion", pack.versions.minecraft.as_str()),
+            ("modLoaderType", &loader_type.to_string()),
+            ("pageSize", "50"),
+            ("sortField", "2"),
+            ("sortOrder", "desc"),
+        ],
+    )?;
+    let files: CfApiResponse<Vec<CfSearchFile>> = cf_api_json(url.as_str(), &key).await
+        .context("loading compatible CurseForge releases")?;
+    let versions = files.data.into_iter()
+        .filter(|file| file.mod_id.is_none_or(|id| id == project_id))
+        .map(|file| {
+            let release = match file.release_type { 1 => "Release", 2 => "Beta", 3 => "Alpha", _ => "Other" };
+            let title = file.display_name.filter(|s| !s.trim().is_empty()).unwrap_or(file.file_name);
+            let date = file.file_date.map(|d| d.chars().take(10).collect::<String>()).unwrap_or_default();
+            let label = if date.is_empty() { format!("{title} · {release} · #{}", file.id) }
+                else { format!("{title} · {release} · {date} · #{}", file.id) };
+            StudioModVersion { id: file.id.to_string(), label }
+        }).collect::<Vec<_>>();
+    if versions.is_empty() { bail!("CurseForge returned no compatible releases for this Minecraft version and loader"); }
+    Ok(versions)
 }
 
 /// Toggle a Packwiz Studio version lock without changing standard updater metadata.
