@@ -50,7 +50,7 @@ fn trusted_release_url(raw: &str) -> bool {
 }
 
 fn version_parts(v: &str) -> Vec<u64> {
-    v.trim_start_matches('v')
+    v.trim_start_matches(|c| c == 'v' || c == 'V')
         .split('.')
         .map(|p| p.split(['-', '+']).next().unwrap_or("0").parse().unwrap_or(0))
         .collect()
@@ -75,7 +75,7 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
         .build()?;
     let release: GithubRelease = client.get(RELEASE_API).send().await?
         .error_for_status()?.json().await.context("Invalid GitHub release response")?;
-    let version = release.tag_name.trim_start_matches('v').to_string();
+    let version = release.tag_name.trim_start_matches(|c| c == 'v' || c == 'V').to_string();
     if !newer(&version, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
