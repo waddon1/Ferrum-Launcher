@@ -18,6 +18,23 @@ struct Manifest {
 struct ManifestEntry {
     id: String,
     url: String,
+    #[serde(rename = "type", default)]
+    kind: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct VersionChoice {
+    pub id: String,
+    pub kind: String,
+}
+
+/// Current release and snapshot IDs from Mojang's official version manifest.
+pub async fn available_versions() -> Result<Vec<VersionChoice>> {
+    let manifest: Manifest = util::get_json(MANIFEST_URL).await?;
+    Ok(manifest.versions.into_iter()
+        .filter(|v| v.kind == "release" || v.kind == "snapshot")
+        .map(|v| VersionChoice { id: v.id, kind: v.kind })
+        .collect())
 }
 
 #[derive(Deserialize, Clone, Default, Debug)]
