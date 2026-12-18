@@ -626,6 +626,32 @@ mod tests {
     }
 
     #[test]
+    fn simple_ids_reject_path_syntax() {
+        assert!(validate_simple_id("1.21.1").is_ok());
+        assert!(validate_simple_id("fabric-loader-0.16.0").is_ok());
+        assert!(validate_simple_id("../outside").is_err());
+        assert!(validate_simple_id("folder/name").is_err());
+        assert!(validate_simple_id("C:\\outside").is_err());
+        assert!(validate_simple_id("").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn safe_join_rejects_existing_symlink_components() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("w1-link-test-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("w1-link-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, root.join("linked")).unwrap();
+        assert!(safe_join(&root, "linked/payload.txt").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
     fn progress_bar_never_panics() {
         assert!(progress_line("x", 0, 10).contains("[>"));
         assert!(progress_line("x", 10, 10).contains(&"=".repeat(40)));
