@@ -227,6 +227,7 @@ impl App {
             if old_mc != self.create_instance_mc || old_loader != self.create_instance_loader {
                 self.create_instance_loader_versions.clear();
                 self.create_instance_loader_version.clear();
+                self.create_instance_choices_loading = false;
                 self.load_instance_choices();
             }
             if submit { self.start_custom_instance(); }
