@@ -33,33 +33,43 @@ async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
         return None;
     }
     let path = icon_cache_path(url);
-    let bytes = match std::fs::read(&path) {
-        Ok(b) => b,
-        Err(_) => {
+    let bytes = match tokio::fs::read(&path).await {
+        Ok(b) if b.len() <= 8 * 1024 * 1024 => b,
+        _ => {
             let b = crate::util::get_bytes_capped(url, 8 * 1024 * 1024)
                 .await
                 .ok()?;
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = tokio::fs::create_dir_all(parent).await;
             }
-            let _ = std::fs::write(&path, &b);
+            // A cache write must never leave a truncated icon that looks like a valid cache hit.
+            let mut tmp = path.clone().into_os_string();
+            tmp.push(".part");
+            let tmp = std::path::PathBuf::from(tmp);
+            if tokio::fs::write(&tmp, &b).await.is_ok() {
+                let _ = tokio::fs::rename(&tmp, &path).await;
+            }
             b
         }
     };
-    // Icons are untrusted image files: cap their size and the memory a decoder may use.
     if bytes.len() > 8 * 1024 * 1024 {
         return None;
     }
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
-    limits.max_alloc = Some(256 * 1024 * 1024);
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    reader.limits(limits);
-    let img = reader.decode().ok()?.thumbnail(128, 128).to_rgba8();
-    Some((img.width() as usize, img.height() as usize, img.into_raw()))
+    tokio::task::spawn_blocking(move || {
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(4096);
+        limits.max_image_height = Some(4096);
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?;
+        reader.limits(limits);
+        let img = reader.decode().ok()?.thumbnail(128, 128).to_rgba8();
+        Some((img.width() as usize, img.height() as usize, img.into_raw()))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 impl IconCache {
@@ -91,8 +101,8 @@ impl IconCache {
         self.slots.insert(url.to_string(), Slot::Loading);
         let url = url.to_string();
         let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let image = h.block_on(load_icon(&url));
+        h.spawn(async move {
+            let image = load_icon(&url).await;
             events::emit(Event::Icon { url, image });
         });
     }
