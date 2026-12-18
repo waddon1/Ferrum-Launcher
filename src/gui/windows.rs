@@ -803,3 +803,27 @@ impl App {
     }
 }
 
+
+
+/// Controls for the native Packwiz project workspace.
+pub(super) struct PackwizStudioState {
+    pub(super) directory: String,
+    pub(super) name: String,
+    pub(super) minecraft: String,
+    pub(super) loader: String,
+    pub(super) loader_version: String,
+    pub(super) author: String,
+}
+
+impl Default for PackwizStudioState {
+    fn default() -> Self {
+        Self {
+            directory: std::env::current_dir().unwrap_or_default().display().to_string(),
+            name: String::new(),
+            minecraft: "1.21.11".into(),
+            loader: "fabric".into(),
+            loader_version: String::new(),
+            author: String::new(),
+        }
+    }
+}
