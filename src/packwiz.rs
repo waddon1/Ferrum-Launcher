@@ -95,8 +95,8 @@ fn read_index(root: &Path, pack: &Pack) -> Result<Index> {
 }
 
 pub fn init(root: &Path, name: &str, minecraft: &str, loader: Option<(&str, &str)>, author: Option<&str>) -> Result<()> {
-    if root.join("pack.toml").exists() {
-        bail!("{} already contains pack.toml", root.display());
+    if root.join("pack.toml").exists() || root.join("index.toml").exists() {
+        bail!("{} already contains Packwiz project metadata", root.display());
     }
     if name.trim().is_empty() || minecraft.trim().is_empty() {
         bail!("pack name and Minecraft version are required");
@@ -166,8 +166,20 @@ pub fn refresh(root: &Path) -> Result<usize> {
     if pack.index.file != "index.toml" {
         bail!("refresh currently requires the index file to be named index.toml");
     }
+    let previous = read_index(root, &pack)?;
+    let previous: std::collections::HashMap<String, IndexEntry> =
+        previous.files.into_iter().map(|entry| (entry.file.clone(), entry)).collect();
     let mut files = Vec::new();
     collect_files(root, root, &mut files)?;
+    for entry in &mut files {
+        if let Some(old) = previous.get(&entry.file) {
+            entry.preserve = old.preserve;
+            entry.alias.clone_from(&old.alias);
+            if old.hash_format.as_deref() == Some("sha256") {
+                entry.hash_format.clone_from(&old.hash_format);
+            }
+        }
+    }
     files.sort_by(|a, b| a.file.cmp(&b.file));
     let index = Index { hash_format: "sha256".into(), files };
     let index_text = toml::to_string_pretty(&index)?;
@@ -181,6 +193,9 @@ pub fn validate(root: &Path) -> Result<usize> {
     let pack = read_pack(root)?;
     let index = read_index(root, &pack)?;
     for entry in &index.files {
+        if entry.hash_format.as_deref().is_some_and(|format| format != "sha256") {
+            bail!("unsupported hash format '{}' for '{}'", entry.hash_format.as_deref().unwrap_or_default(), entry.file);
+        }
         let path = crate::util::safe_join(root, &entry.file)?;
         let bytes = std::fs::read(&path).with_context(|| format!("missing Packwiz file '{}'", entry.file))?;
         if sha256(&bytes) != entry.hash.to_ascii_lowercase() {
