@@ -844,7 +844,33 @@ impl App {
                     ui.label(dim("A development folder is separate from your installed game instances."));
                     ui.add_space(8.0);
                     ui.label("Project directory");
-                    ui.text_edit_singleline(&mut studio.directory);
+                    ui.horizontal(|ui| {
+                        ui.text_edit_singleline(&mut studio.directory);
+                        if ui.button("Choose folder...").clicked() {
+                            if let Some(path) = rfd::FileDialog::new().set_title("Open an existing Packwiz project").pick_folder() {
+                                studio.directory = path.display().to_string();
+                                match crate::packwiz::load_project(&path) {
+                                    Ok(pack) => {
+                                        studio.name = pack.name;
+                                        studio.minecraft = pack.versions.minecraft;
+                                        studio.author = pack.author.unwrap_or_default();
+                                        let (loader, version) = [
+                                            ("fabric", pack.versions.fabric),
+                                            ("quilt", pack.versions.quilt),
+                                            ("forge", pack.versions.forge),
+                                            ("neoforge", pack.versions.neoforge),
+                                            ("liteloader", pack.versions.liteloader),
+                                        ].into_iter().find_map(|(name, value)| value.map(|v| (name.to_string(), v))).unwrap_or_default();
+                                        studio.loader = loader;
+                                        studio.loader_version = version;
+                                        studio.loader_versions.clear();
+                                        studio.message = Some((true, "Loaded existing Packwiz project.".into()));
+                                    }
+                                    Err(error) => studio.message = Some((false, format!("Could not open Packwiz project: {error:#}"))),
+                                }
+                            }
+                        }
+                    });
                     ui.horizontal(|ui| {
                         ui.label("Pack name");
                         ui.text_edit_singleline(&mut studio.name);
@@ -866,7 +892,16 @@ impl App {
                                 ui.selectable_value(&mut studio.loader, String::new(), "None");
                             });
                         ui.label("Loader version");
-                        ui.text_edit_singleline(&mut studio.loader_version);
+                        egui::ComboBox::from_id_salt("packwiz-loader-version")
+                            .selected_text(if studio.loader_version.is_empty() { "Select version" } else { &studio.loader_version })
+                            .show_ui(ui, |ui| {
+                                for version in &studio.loader_versions {
+                                    ui.selectable_value(&mut studio.loader_version, version.clone(), version);
+                                }
+                            });
+                        if ui.add_enabled(!studio.loader.is_empty() && !studio.loader_versions_loading, egui::Button::new(if studio.loader_versions_loading { "Loading..." } else { "Load compatible versions" })).clicked() {
+                            action = Some((5, None));
+                        }
                     });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
@@ -967,6 +1002,18 @@ impl App {
                         match crate::mods::search_mods(&query, &minecraft, &loader).await {
                             Ok(hits) => events::emit(Event::PackwizHits(hits)),
                             Err(error) => events::emit(Event::PackwizDone(Err(format!("{error:#}")))),
+                        }
+                    });
+                }
+                5 => {
+                    let mc = minecraft.clone();
+                    let loader = loader_name.clone();
+                    studio.loader_versions_loading = true;
+                    studio.message = None;
+                    self.handle.spawn(async move {
+                        match crate::loaders::available_versions(&loader, &mc).await {
+                            Ok(versions) => events::emit(Event::PackwizLoaderVersions { mc, loader, versions, error: None }),
+                            Err(error) => events::emit(Event::PackwizLoaderVersions { mc, loader, versions: Vec::new(), error: Some(format!("{error:#}")) }),
                         }
                     });
                 }
