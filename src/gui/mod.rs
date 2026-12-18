@@ -7,6 +7,7 @@ use crate::launch;
 use crate::modrinth::{self, Featured, Hit, PackVersion, UpdateInfo};
 use crate::mods::{self, ModEntry, ModHit};
 use crate::settings::{Accent, Settings};
+use crate::updater::{self, ReleaseInfo};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Margin, RichText, Stroke, TextStyle,
 };
@@ -70,6 +71,10 @@ pub struct App {
     drop_layer: egui::Id,
     device: Option<(String, String)>,
     status: String,
+    launcher_update: Option<ReleaseInfo>,
+    launcher_update_checking: bool,
+    launcher_update_installing: bool,
+    launcher_update_message: String,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -199,6 +204,10 @@ impl App {
             drop_layer: egui::Id::unique("waddon1-drop-overlay"),
             device: None,
             status: "Ready.".into(),
+            launcher_update: None,
+            launcher_update_checking: false,
+            launcher_update_installing: false,
+            launcher_update_message: "Check GitHub for the latest launcher release.".into(),
         };
         app.refresh();
         app.load_featured(false);
@@ -342,6 +351,30 @@ impl App {
                     }
                     self.refresh();
                 }
+                Event::LauncherUpdateCheck(result) => {
+                    self.launcher_update_checking = false;
+                    match result {
+                        Ok(Some(info)) => {
+                            self.launcher_update_message = format!("Version {} is available.", info.version);
+                            self.launcher_update = Some(info);
+                        }
+                        Ok(None) => {
+                            self.launcher_update = None;
+                            self.launcher_update_message = format!("You're running the latest version ({}).", env!("CARGO_PKG_VERSION"));
+                        }
+                        Err(e) => self.launcher_update_message = format!("Update check failed: {e}"),
+                    }
+                }
+                Event::LauncherUpdateReady(result) => {
+                    self.launcher_update_installing = false;
+                    match result {
+                        Ok(message) => {
+                            self.launcher_update_message = message;
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(e) => self.launcher_update_message = format!("Update failed: {e}"),
+                    }
+                }
                 Event::GameExited(r) => {
                     self.playing = false;
                     self.progress = None;
@@ -366,6 +399,29 @@ impl App {
         self.source.clear();
         self.name.clear();
         self.begin_install(source, name, None);
+    }
+
+    fn check_launcher_update(&mut self) {
+        if self.launcher_update_checking || self.launcher_update_installing || self.playing || self.busy { return; }
+        self.launcher_update_checking = true;
+        self.launcher_update_message = "Checking GitHub Releases...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(updater::check()).map_err(|e| format!("{e:#}"));
+            events::emit(Event::LauncherUpdateCheck(result));
+        });
+    }
+
+    fn install_launcher_update(&mut self) {
+        let Some(info) = self.launcher_update.clone() else { return; };
+        if self.launcher_update_installing || self.playing || self.busy { return; }
+        self.launcher_update_installing = true;
+        self.launcher_update_message = format!("Downloading and verifying {}...", info.version);
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(updater::stage_and_launch(info)).map_err(|e| format!("{e:#}"));
+            events::emit(Event::LauncherUpdateReady(result));
+        });
     }
 
     fn check_updates(&mut self) {
