@@ -26,12 +26,16 @@ pub async fn available_versions(loader: &str, mc: &str) -> Result<Vec<String>> {
         "quilt" => (format!("https://meta.quiltmc.org/v3/versions/loader/{mc}"), String::new(), true),
         "forge" => ("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml".to_string(), format!("{mc}-"), false),
         "neoforge" => {
-            let parts: Vec<&str> = mc.split('.').collect();
-            if parts.len() < 3 || parts[0] != "1" {
-                bail!("unsupported Minecraft version format for NeoForge: {mc}");
+            if mc == "1.20.1" {
+                ("https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml".to_string(), format!("{mc}-"), false)
+            } else {
+                let parts: Vec<&str> = mc.split('.').collect();
+                if parts.len() < 3 || parts[0] != "1" {
+                    bail!("unsupported Minecraft version format for NeoForge: {mc}");
+                }
+                let prefix = format!("{}.{}.", parts[1], parts[2]);
+                ("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml".to_string(), prefix, false)
             }
-            let prefix = format!("{}.{}.", parts[1], parts[2]);
-            ("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml".to_string(), prefix, false)
         }
         "vanilla" => return Ok(Vec::new()),
         other => bail!("unsupported loader: {other}"),
