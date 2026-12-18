@@ -515,6 +515,9 @@ impl App {
                                     ui.selectable_value(&mut self.selected_saved_skin, Some(name.clone()), name);
                                 }
                             });
+                        let preview_path = self.selected_saved_skin.as_deref()
+                            .and_then(|name| crate::skin::saved_path(name).ok());
+                        self.skin_preview.show(ui, preview_path);
                         if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Upload selected saved skin")).clicked() {
                             if let Some(name) = self.selected_saved_skin.clone() {
                                 match crate::skin::saved_path(&name) {
