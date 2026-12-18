@@ -829,10 +829,10 @@ impl App {
         }
     }
 
-    /// Native Packwiz project workspace: create, refresh and validate local modpack projects.
+    /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Modpack Studio", "Create and maintain Packwiz-compatible modpack projects", |_| {});
-        let mut action: Option<u8> = None;
+        page_header(ui, "Modpack Studio", "Build Packwiz-compatible modpacks with Modrinth mod discovery", |_| {});
+        let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
         {
             let studio = &mut self.packwiz_studio;
@@ -840,8 +840,8 @@ impl App {
                 gutter(ui);
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("Project").size(18.0).strong());
-                    ui.label(dim("A Packwiz project is a separate development folder, not a live game instance."));
+                    ui.label(RichText::new("Project setup").size(18.0).strong());
+                    ui.label(dim("A development folder is separate from your installed game instances."));
                     ui.add_space(8.0);
                     ui.label("Project directory");
                     ui.text_edit_singleline(&mut studio.directory);
@@ -870,50 +870,120 @@ impl App {
                     });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(!is_busy, primary("Create project")).clicked() { action = Some(0); }
-                        if ui.add_enabled(!is_busy, egui::Button::new("Refresh index")).clicked() { action = Some(1); }
-                        if ui.add_enabled(!is_busy, egui::Button::new("Validate project")).clicked() { action = Some(2); }
+                        if ui.add_enabled(!is_busy, primary("Create project")).clicked() { action = Some((0, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Refresh index")).clicked() { action = Some((1, None)); }
+                        if ui.add_enabled(!is_busy, egui::Button::new("Validate project")).clicked() { action = Some((2, None)); }
                         if is_busy { ui.add(egui::Spinner::new()); }
                     });
                 });
                 ui.add_space(8.0);
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("What these actions do").size(16.0).strong());
-                    ui.label("Create project writes pack.toml and index.toml.");
-                    ui.label("Refresh index hashes project files and updates the Packwiz index.");
-                    ui.label("Validate checks the index and every indexed file for missing files or changed hashes.");
-                    ui.add_space(4.0);
-                    ui.label(dim("Mod search, dependency handling, profile testing and Modrinth/CurseForge export are planned next."));
+                    ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut studio.query).hint_text("Search mods"));
+                        if ui.add_enabled(!is_busy && !studio.searching, primary("Search")).clicked() {
+                            action = Some((3, None));
+                        }
+                        if studio.searching { ui.add(egui::Spinner::new()); }
+                    });
+                    if let Some((success, message)) = &studio.message {
+                        ui.colored_label(if *success { accent() } else { DANGER }, message);
+                    }
+                    for hit in &studio.results {
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&hit.title).strong());
+                                ui.label(dim(&hit.description));
+                                ui.label(dim(format!("{} downloads", compact(hit.downloads))));
+                            });
+                            if ui.add_enabled(!is_busy, egui::Button::new("Add + dependencies")).clicked() {
+                                action = Some((4, Some(hit.project_id.clone())));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Project maintenance").size(16.0).strong());
+                    ui.label("Refresh index hashes the project's files and Packwiz metafiles.");
+                    ui.label("Validate checks the index and every indexed file.");
+                    ui.label(dim("Modrinth additions create Packwiz metafiles and include required dependencies. JARs are downloaded by Packwiz-compatible installers."));
                 });
             });
         }
-        if let Some(action) = action {
-            let studio = &self.packwiz_studio;
+        if let Some((action, project_id)) = action {
+            let studio = &mut self.packwiz_studio;
             let dir = std::path::PathBuf::from(studio.directory.trim());
             let name = studio.name.trim().to_string();
             let minecraft = studio.minecraft.trim().to_string();
             let author = (!studio.author.trim().is_empty()).then(|| studio.author.trim().to_string());
-            let loader = (!studio.loader.is_empty()).then(|| (studio.loader.clone(), studio.loader_version.trim().to_string()));
-            if action == 0 && (name.is_empty() || minecraft.is_empty() || loader.as_ref().is_some_and(|(_, v)| v.is_empty())) {
+            let loader_name = studio.loader.clone();
+            let loader_version = studio.loader_version.trim().to_string();
+            if action == 0 && (name.is_empty() || minecraft.is_empty() || (!loader_name.is_empty() && loader_version.is_empty())) {
                 self.status = "Enter a pack name, Minecraft version, and loader version.".into();
                 return;
             }
-            self.busy = true;
-            self.handle.spawn(async move {
-                let result = tokio::task::spawn_blocking(move || {
-                    let outcome = match action {
-                        0 => crate::packwiz::init(&dir, &name, &minecraft, loader.as_ref().map(|(a,b)| (a.as_str(), b.as_str())), author.as_deref())
-                            .map(|_| format!("Created Packwiz project in {}", dir.display())),
-                        1 => crate::packwiz::refresh(&dir)
-                            .map(|n| format!("Refreshed Packwiz index: {n} file(s)")),
-                        _ => crate::packwiz::validate(&dir)
-                            .map(|n| format!("Packwiz project valid: {n} file(s)")),
-                    };
-                    outcome.map_err(|e| format!("{e:#}"))
-                }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
-                events::emit(Event::TaskDone(result));
-            });
+            if matches!(action, 3 | 4) && loader_name.is_empty() {
+                self.status = "Select a mod loader before searching for mods.".into();
+                return;
+            }
+            match action {
+                0 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::packwiz::init(&dir, &name, &minecraft,
+                                (!loader_name.is_empty()).then_some((loader_name.as_str(), loader_version.as_str())),
+                                author.as_deref())
+                                .map(|_| format!("Created Packwiz project in {}", dir.display()))
+                                .map_err(|e| format!("{e:#}"))
+                        }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                        events::emit(Event::TaskDone(result));
+                    });
+                }
+                1 | 2 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            let outcome = if action == 1 {
+                                crate::packwiz::refresh(&dir).map(|n| format!("Refreshed Packwiz index: {n} file(s)"))
+                            } else {
+                                crate::packwiz::validate(&dir).map(|n| format!("Packwiz project valid: {n} file(s)"))
+                            };
+                            outcome.map_err(|e| format!("{e:#}"))
+                        }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                3 => {
+                    let query = studio.query.trim().to_string();
+                    let loader = loader_name;
+                    studio.searching = true;
+                    studio.message = None;
+                    self.handle.spawn(async move {
+                        match crate::mods::search_mods(&query, &minecraft, &loader).await {
+                            Ok(hits) => events::emit(Event::PackwizHits(hits)),
+                            Err(error) => events::emit(Event::PackwizDone(Err(format!("{error:#}")))),
+                        }
+                    });
+                }
+                4 => {
+                    let project_id = project_id.unwrap_or_default();
+                    let loader = loader_name;
+                    self.busy = true;
+                    studio.message = None;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::add_modrinth_project(&dir, &minecraft, &loader, &project_id)
+                            .await.map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                _ => {}
+            }
         }
     }
+
 }
