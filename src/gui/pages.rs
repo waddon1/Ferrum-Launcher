@@ -1001,10 +1001,22 @@ impl App {
                     if studio.inventory.is_empty() {
                         ui.label(dim("No indexed mods found. Add a mod or refresh the mod list."));
                     }
-                    for item in &studio.inventory {
-                        ui.horizontal(|ui| {
+                    for item in &mut studio.inventory {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(&item.detail).strong());
                             ui.label(dim(&format!("{} · {}", item.source, item.file)));
+                            if item.source != "Packwiz URL" && item.source != "Local file" {
+                                ui.label(dim("Version ID"));
+                                ui.add(egui::TextEdit::singleline(&mut item.version_id).desired_width(110.0));
+                                if ui.add_enabled(!is_busy && !item.version_id.trim().is_empty(), egui::Button::new("Set version")).clicked() {
+                                    action = Some((10, Some(format!("{}\n{}", item.file, item.version_id.trim()))));
+                                }
+                                let label = if item.pinned { "Unpin" } else { "Pin" };
+                                if ui.add_enabled(!is_busy, egui::Button::new(label)).clicked() {
+                                    action = Some((11, Some(format!("{}\n{}", item.file, !item.pinned))));
+                                }
+                                if item.pinned { ui.colored_label(accent(), "Pinned"); }
+                            }
                         });
                     }
                 });
