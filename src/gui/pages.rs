@@ -1022,7 +1022,7 @@ impl App {
                 self.status = "Enter a pack name, Minecraft version, and loader version.".into();
                 return;
             }
-            if matches!(action, 3 | 4) && loader_name.is_empty() {
+            if matches!(action, 3 | 4 | 6) && loader_name.is_empty() {
                 self.status = "Select a mod loader before searching for mods.".into();
                 return;
             }
