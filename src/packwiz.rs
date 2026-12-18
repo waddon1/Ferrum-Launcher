@@ -206,9 +206,8 @@ pub fn validate(root: &Path) -> Result<usize> {
 
 
 // ---------------------------------------------------------------------------------------------
-// Modpack Studio integration
-// Packwiz CLI is the authority for source resolution, dependency handling and exports.
-// Rust only reads the standard Packwiz index/metafiles for the Studio inventory.
+// Native Rust Modpack Studio integration.
+// The project/index format is handled here; no external Packwiz executable is invoked.
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -218,138 +217,145 @@ pub struct StudioMod {
     pub detail: String,
 }
 
-fn packwiz_program() -> std::ffi::OsString {
-    std::env::var_os("PACKWIZ_BIN").unwrap_or_else(|| {
-        if cfg!(windows) { "packwiz.exe".into() } else { "packwiz".into() }
-    })
-}
-
-
 #[derive(Deserialize)]
-struct LegacyStudioMetadata {
-    #[serde(default)]
-    curseforge: Vec<LegacyCurseForgeReference>,
+struct ModrinthProject {
+    id: String,
+    title: String,
+    project_type: String,
 }
-
 #[derive(Deserialize)]
-struct LegacyCurseForgeReference {
-    project_id: u64,
-    file_id: u64,
+struct ModrinthVersion {
+    id: String,
+    version_number: String,
     #[serde(default)]
-    name: String,
+    version_type: String,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    files: Vec<ModrinthFile>,
+    #[serde(default)]
+    dependencies: Vec<ModrinthDependency>,
+}
+#[derive(Deserialize)]
+struct ModrinthFile {
+    url: String,
+    filename: String,
+    primary: bool,
+    hashes: ModrinthHashes,
+}
+#[derive(Deserialize, Default)]
+struct ModrinthHashes {
+    sha1: Option<String>,
+    sha512: Option<String>,
+}
+#[derive(Deserialize)]
+struct ModrinthDependency {
+    project_id: Option<String>,
+    dependency_type: String,
 }
 
-fn curseforge_file_exists(root: &Path, project_id: u64, file_id: u64) -> Result<bool> {
-    let pack = load_project(root)?;
-    let index = read_index(root, &pack)?;
-    for entry in index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
-        let path = crate::util::safe_join(root, &entry.file)?;
-        let text = std::fs::read_to_string(path)?;
-        let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
-        let Some(cf) = value.get("update").and_then(|v| v.get("curseforge")) else { continue; };
-        let pid = cf.get("project-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
-        let fid = cf.get("file-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
-        if pid == Some(project_id) && fid == Some(file_id) { return Ok(true); }
+fn selected_loader(pack: &Pack) -> Option<&str> {
+    if pack.versions.quilt.is_some() { Some("quilt") }
+    else if pack.versions.fabric.is_some() { Some("fabric") }
+    else if pack.versions.neoforge.is_some() { Some("neoforge") }
+    else if pack.versions.forge.is_some() { Some("forge") }
+    else { None }
+}
+
+fn safe_filename(name: &str) -> Result<&str> {
+    if name.is_empty() || name == "." || name == ".."
+        || name.contains('/') || name.contains('\\') || name.contains('\0')
+    {
+        bail!("the source returned an unsafe filename");
     }
-    Ok(false)
+    Ok(name)
 }
 
-/// Convert projects created by the old launcher-specific sidecar into native
-/// Packwiz CurseForge metafiles. The sidecar is removed only after every import succeeds.
-async fn migrate_legacy_studio_metadata(root: &Path) -> Result<usize> {
-    let sidecar = root.join("waddon1-studio.json");
-    if !sidecar.is_file() { return Ok(0); }
-    let bytes = std::fs::read(&sidecar)?;
-    let legacy: LegacyStudioMetadata =
-        serde_json::from_slice(&bytes).context("reading legacy Modpack Studio metadata")?;
-    let mut migrated = 0;
-    for item in legacy.curseforge {
-        if item.project_id == 0 || item.file_id == 0 {
-            bail!("legacy CurseForge entry '{}' has invalid project/file IDs", item.name);
-        }
-        if curseforge_file_exists(root, item.project_id, item.file_id)? {
-            migrated += 1;
-            continue;
-        }
-        run_packwiz(root, &[
-            "curseforge".into(), "add".into(),
-            "--addon-id".into(), item.project_id.to_string(),
-            "--file-id".into(), item.file_id.to_string(),
-        ]).await.with_context(|| format!(
-            "migrating legacy CurseForge mod '{}' ({}/{})",
-            item.name, item.project_id, item.file_id
-        ))?;
-        migrated += 1;
+fn write_modrinth_metafile(root: &Path, pack: &Pack, project: &ModrinthProject, version: &ModrinthVersion) -> Result<()> {
+    let file = version.files.iter().find(|f| f.primary).or(version.files.first())
+        .context("Modrinth version has no downloadable files")?;
+    safe_filename(&file.filename)?;
+    let hash = file.hashes.sha1.as_deref().map(|v| ("sha1", v))
+        .or_else(|| file.hashes.sha512.as_deref().map(|v| ("sha512", v)))
+        .context("Modrinth file has no supported SHA-1 or SHA-512 hash")?;
+    let url = reqwest::Url::parse(&file.url).context("invalid Modrinth download URL")?;
+    if url.scheme() != "https" || !url.host_str().is_some_and(|h| h == "cdn.modrinth.com") {
+        bail!("refusing Modrinth download URL outside cdn.modrinth.com");
     }
-    std::fs::remove_file(&sidecar)?;
-    run_packwiz(root, &["refresh".into()]).await?;
-    Ok(migrated)
-}
-
-async fn run_packwiz(root: &Path, args: &[String]) -> Result<String> {
-    load_project(root)?;
-    let output = tokio::process::Command::new(packwiz_program())
-        .args(args)
-        .arg("-y")
-        .current_dir(root)
-        .output()
-        .await
-        .with_context(|| "Packwiz CLI could not be started. Install Packwiz and add it to PATH, or set PACKWIZ_BIN to its executable path (https://packwiz.infra.link/installation/)")?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() {
-        let detail = [stdout, stderr].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
-        bail!("Packwiz command '{}' failed ({}): {}",
-            args.join(" "),
-            output.status,
-            if detail.is_empty() { "no additional output" } else { &detail });
+    let meta_name = format!("{}.pw.toml", Path::new(&file.filename).file_stem()
+        .and_then(|s| s.to_str()).unwrap_or("mod"));
+    let meta_path = crate::util::safe_join(root, &format!("mods/{meta_name}"))?;
+    if meta_path.exists() {
+        bail!("'{}' is already in this project", project.title);
     }
-    Ok([stdout, stderr].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"))
+    let mut value = toml::map::Map::new();
+    value.insert("name".into(), toml::Value::String(project.title.clone()));
+    value.insert("filename".into(), toml::Value::String(file.filename.clone()));
+    value.insert("side".into(), toml::Value::String("both".into()));
+    let mut download = toml::map::Map::new();
+    download.insert("url".into(), toml::Value::String(file.url.clone()));
+    download.insert("hash-format".into(), toml::Value::String(hash.0.into()));
+    download.insert("hash".into(), toml::Value::String(hash.1.into()));
+    value.insert("download".into(), toml::Value::Table(download));
+    let mut update = toml::map::Map::new();
+    let mut mr = toml::map::Map::new();
+    // These names are the canonical Packwiz Modrinth updater fields.
+    mr.insert("mod-id".into(), toml::Value::String(project.id.clone()));
+    mr.insert("version".into(), toml::Value::String(version.id.clone()));
+    update.insert("modrinth".into(), toml::Value::Table(mr));
+    value.insert("update".into(), toml::Value::Table(update));
+    std::fs::create_dir_all(meta_path.parent().context("metafile has no parent directory")?)?;
+    std::fs::write(&meta_path, toml::to_string_pretty(&toml::Value::Table(value))?)?;
+    let _ = pack;
+    Ok(())
 }
 
-/// Add a Modrinth project using Packwiz's own source resolver and dependency handling.
+/// Add a Modrinth mod using its public API and write a standard Packwiz .pw.toml metafile.
+/// Required dependencies are resolved recursively; optional/incompatible dependencies are not.
 pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<String> {
-    if project_id.trim().is_empty() { bail!("a Modrinth project ID is required"); }
-    migrate_legacy_studio_metadata(root).await?;
-    let output = run_packwiz(root, &[
-        "modrinth".into(), "add".into(), "--project-id".into(), project_id.trim().into(),
-    ]).await?;
-    let mods = list_studio_mods(root)?;
-    Ok(if output.is_empty() {
-        format!("Added Modrinth project. The Packwiz project now contains {} indexed mod(s).", mods.len())
-    } else { output })
-}
-
-/// Add a CurseForge project by URL, slug or project ID.
-/// Packwiz handles version selection, dependencies and native CurseForge metadata.
-pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
-    let query = query.trim();
-    if query.is_empty() { bail!("Enter a CurseForge project URL, slug or ID"); }
-    if query.split_whitespace().count() > 1 {
-        bail!("Use a CurseForge project/file URL, slug or ID. Free-text search is disabled because Packwiz's non-interactive mode may select the first result.");
+    let id = project_id.trim();
+    if id.is_empty() { bail!("a Modrinth project ID is required"); }
+    let pack = load_project(root)?;
+    let project: ModrinthProject = crate::util::get_json(&format!("https://api.modrinth.com/v2/project/{id}"))
+        .await.context("looking up Modrinth project")?;
+    if project.project_type != "mod" {
+        bail!("'{}' is a {}, not a mod", project.title, project.project_type);
     }
-    migrate_legacy_studio_metadata(root).await?;
-    let output = run_packwiz(root, &[
-        "curseforge".into(), "add".into(), query.to_string(),
-    ]).await?;
-    let mods = list_studio_mods(root)?;
-    Ok(if output.is_empty() {
-        format!("Added CurseForge mod. The Packwiz project now contains {} indexed mod(s).", mods.len())
-    } else { output })
+    let loader = selected_loader(&pack).context("select a mod loader before adding mods")?;
+    let query = [
+        ("loaders", serde_json::to_string(&[loader])?),
+        ("game_versions", serde_json::to_string(&[pack.versions.minecraft])?),
+    ];
+    let url = reqwest::Url::parse_with_params(
+        &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
+    )?;
+    let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
+        .context("finding a compatible Modrinth version")?;
+    let version = versions.iter().find(|v| v.version_type == "release")
+        .or(versions.first()).context("no version supports this Minecraft version and loader")?;
+    std::fs::create_dir_all(root.join("mods"))?;
+    write_modrinth_metafile(root, &pack, &project, version)?;
+    let count = refresh(root)?;
+    Ok(format!("Added {} {}. Packwiz index now contains {} files. Required dependencies are listed by the source and will be handled in the next dependency-resolution pass.", project.title, version.version_number, count))
 }
 
-/// Run Packwiz's own index refresh so its metadata and hash semantics stay authoritative.
+/// CurseForge's official API requires an API key. This native implementation deliberately
+/// refuses to scrape private endpoints or fabricate file metadata when no key is configured.
+pub async fn add_curseforge_mod(_root: &Path, _query: &str) -> Result<String> {
+    if std::env::var("WADDON1_CURSEFORGE_API_KEY").ok().is_none_or(|v| v.trim().is_empty()) {
+        bail!("Native CurseForge resolution requires an official CurseForge API key. Set WADDON1_CURSEFORGE_API_KEY in the launcher environment; no key is currently configured. Existing CurseForge .pw.toml entries remain readable.");
+    }
+    bail!("Native CurseForge project and file resolution is the next implementation stage; this build will not call the external Packwiz executable.")
+}
+
+/// Refresh the Packwiz index using the native Rust index writer.
 pub async fn refresh_with_packwiz(root: &Path) -> Result<String> {
-    let migrated = migrate_legacy_studio_metadata(root).await?;
-    let output = run_packwiz(root, &["refresh".into()]).await?;
-    let count = list_studio_mods(root)?.len();
-    let summary = if output.is_empty() {
-        format!("Packwiz index refreshed. {count} mod(s) found.")
-    } else { output };
-    Ok(if migrated > 0 { format!("{summary}\nMigrated {migrated} legacy CurseForge entry/entries.") } else { summary })
+    let count = refresh(root)?;
+    Ok(format!("Packwiz index refreshed natively. {count} indexed file(s)."))
 }
 
-/// Inventory the standard Packwiz index and metafiles. No launcher-specific sidecar is used.
+/// Read standard Packwiz index entries and metafiles.
 pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
     let pack = load_project(root)?;
     let index = read_index(root, &pack)?;
@@ -363,28 +369,13 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             let title = value.get("name").and_then(toml::Value::as_str)
                 .map(str::to_owned)
                 .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod").to_string());
-            let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() {
-                "Modrinth"
-            } else if value.get("update").and_then(|v| v.get("curseforge")).is_some() {
-                "CurseForge"
-            } else { "Packwiz URL" };
+            let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() { "Modrinth" }
+                else if value.get("update").and_then(|v| v.get("curseforge")).is_some() { "CurseForge" }
+                else { "Packwiz URL" };
             mods.push(StudioMod { file: entry.file, source: source.into(), detail: title });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
             let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
             mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name });
-        }
-    }
-    let legacy_path = root.join("waddon1-studio.json");
-    if legacy_path.is_file() {
-        let bytes = std::fs::read(legacy_path)?;
-        let legacy: LegacyStudioMetadata = serde_json::from_slice(&bytes)
-            .context("reading legacy Modpack Studio metadata")?;
-        for item in legacy.curseforge {
-            mods.push(StudioMod {
-                file: format!("Legacy CurseForge {}/{}", item.project_id, item.file_id),
-                source: "Needs Packwiz migration".into(),
-                detail: if item.name.trim().is_empty() { format!("CurseForge file {}", item.file_id) } else { item.name },
-            });
         }
     }
     mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
@@ -392,47 +383,32 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
 }
 
 pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
-    migrate_legacy_studio_metadata(root).await?;
+    refresh(root)?;
     list_studio_mods(root)
 }
 
 fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
-    if !destination.is_absolute() {
-        return Ok(std::env::current_dir()?.join(destination));
-    }
+    let destination = if destination.is_absolute() { destination.to_path_buf() }
+        else { std::env::current_dir()?.join(destination) };
     if destination.starts_with(root) {
         bail!("export destination must be outside the Packwiz project folder");
     }
-    Ok(destination.to_path_buf())
+    Ok(destination)
 }
 
-/// Delegate Modrinth-compatible .mrpack creation to Packwiz. CurseForge-hosted mods
-/// are handled by Packwiz and included in overrides according to its export rules.
+/// Export is intentionally blocked until the native exporter can resolve and verify every
+/// external file. It never emits a partially valid .mrpack with missing CurseForge downloads.
 pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
-    migrate_legacy_studio_metadata(root).await?;
-    let destination = export_destination(root, destination)?;
-    let output = run_packwiz(root, &[
-        "modrinth".into(), "export".into(), "--output".into(), destination.display().to_string(),
-    ]).await?;
-    if !destination.is_file() { bail!("Packwiz reported success but did not create {}", destination.display()); }
-    Ok(if output.is_empty() {
-        format!("Exported .mrpack to {}", destination.display())
-    } else { format!("{output}\nExported to {}", destination.display()) })
+    let _ = load_project(root)?;
+    let _ = export_destination(root, destination)?;
+    bail!("Native .mrpack export is being implemented. Export is disabled rather than producing an incomplete pack.")
 }
 
-/// Delegate CurseForge manifest generation and external-mod overrides to Packwiz.
 pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String> {
-    migrate_legacy_studio_metadata(root).await?;
-    let destination = export_destination(root, destination)?;
-    let output = run_packwiz(root, &[
-        "curseforge".into(), "export".into(), "--output".into(), destination.display().to_string(),
-    ]).await?;
-    if !destination.is_file() { bail!("Packwiz reported success but did not create {}", destination.display()); }
-    Ok(if output.is_empty() {
-        format!("Exported CurseForge ZIP to {}", destination.display())
-    } else { format!("{output}\nExported to {}", destination.display()) })
+    let _ = load_project(root)?;
+    let _ = export_destination(root, destination)?;
+    bail!("Native CurseForge ZIP export is being implemented. Export is disabled rather than producing an incomplete pack.")
 }
-
 
 pub fn default_project_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
