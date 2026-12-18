@@ -26,7 +26,9 @@ pub enum Event {
         instance: String,
         projects: HashMap<String, ModProject>,
     },
-    ModHits(Vec<ModHit>),\n    PackwizHits(Vec<ModHit>),\n    PackwizDone(Result<String, String>),
+    ModHits(Vec<ModHit>),
+    PackwizHits(Vec<ModHit>),
+    PackwizDone(Result<String, String>),
     ContentHits(Vec<crate::modrinth::ContentHit>),
     ContentDone(Result<String, String>),
     /// A Mods-window action finished (search, add). Ok carries a summary line.
