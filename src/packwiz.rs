@@ -1142,6 +1142,29 @@ mod tests {
     }
 
     #[test]
+    fn modrinth_version_reads_required_project_and_pinned_dependencies() {
+        let version: ModrinthVersion = serde_json::from_str(r#"{
+            "id":"version123",
+            "project_id":"project123",
+            "version_number":"1.2.3",
+            "version_type":"release",
+            "game_versions":["1.21.1"],
+            "loaders":["fabric"],
+            "files":[{"url":"https://cdn.modrinth.com/example.jar","filename":"example.jar","primary":true,"hashes":{"sha1":"abc"}}],
+            "dependencies":[
+                {"project_id":"required-project","version_id":null,"dependency_type":"required"},
+                {"project_id":"pinned-project","version_id":"pinned-version","dependency_type":"required"},
+                {"project_id":"optional-project","version_id":null,"dependency_type":"optional"}
+            ]
+        }"#).unwrap();
+        assert_eq!(version.project_id.as_deref(), Some("project123"));
+        assert_eq!(version.dependencies.len(), 3);
+        assert_eq!(version.dependencies[0].dependency_type, "required");
+        assert_eq!(version.dependencies[1].version_id.as_deref(), Some("pinned-version"));
+        assert_eq!(version.dependencies[2].dependency_type, "optional");
+    }
+
+    #[test]
     fn creates_refreshes_and_validates_a_project() {
         let root = std::env::temp_dir().join(format!("w1-packwiz-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
