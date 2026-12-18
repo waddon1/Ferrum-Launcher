@@ -914,10 +914,10 @@ impl App {
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
                         });
                     if studio.source == "CurseForge" {
-                        ui.label(dim("Use a CurseForge project URL, slug, project ID or search phrase. Packwiz resolves the file, metadata and dependencies."));
+                        ui.label(dim("Use a CurseForge project or file URL, slug or ID. Packwiz resolves the file, metadata and dependencies."));
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut studio.curseforge_query)
-                                .hint_text("CurseForge URL, slug, ID or search"));
+                                .hint_text("CurseForge project/file URL, slug or ID"));
                             if ui.add_enabled(!is_busy && !studio.curseforge_query.trim().is_empty(), primary("Add with Packwiz")).clicked() {
                                 action = Some((6, None));
                             }
