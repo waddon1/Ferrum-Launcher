@@ -390,6 +390,17 @@ impl App {
                     self.packwiz_studio.inventory = items;
                     self.packwiz_studio.message = Some((true, "Loaded Packwiz mod inventory.".into()));
                 }
+                Event::PackwizVersions { file, versions, error } => {
+                    self.busy = false;
+                    if let Some(item) = self.packwiz_studio.inventory.iter_mut().find(|item| item.file == file) {
+                        item.available_versions = versions;
+                    }
+                    if let Some(error) = error {
+                        self.packwiz_studio.message = Some((false, error));
+                    } else {
+                        self.packwiz_studio.message = Some((true, "Loaded compatible CurseForge releases.".into()));
+                    }
+                }
                 Event::PackwizHits(h) => {
                     self.packwiz_studio.results = h;
                     self.packwiz_studio.searching = false;
