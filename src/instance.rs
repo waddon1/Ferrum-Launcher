@@ -73,6 +73,40 @@ impl Instance {
         Ok(serde_json::from_slice(&data)?)
     }
 
+
+    /// Rename an instance directory and update its metadata atomically where possible.
+    pub fn rename(&mut self, new_name: &str) -> Result<()> {
+        let new_name = new_name.trim();
+        let source = Self::dir_for(&self.name)?;
+        let target = Self::dir_for(new_name)?;
+        if new_name == self.name { bail!("the instance already has that name"); }
+        if target.exists() { bail!("an instance named '{new_name}' already exists"); }
+        std::fs::rename(&source, &target)
+            .with_context(|| format!("renaming '{}' to '{new_name}'", self.name))?;
+        let old_name = std::mem::replace(&mut self.name, new_name.to_string());
+        if let Err(error) = self.save() {
+            self.name = old_name;
+            let _ = std::fs::rename(&target, &source);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Duplicate the complete instance, including worlds, mods, resource packs and settings.
+    pub fn duplicate(&self, new_name: &str) -> Result<Self> {
+        let target = Self::dir_for(new_name.trim())?;
+        if target.exists() { bail!("an instance named '{}' already exists", new_name.trim()); }
+        let source = Self::dir_for(&self.name)?;
+        copy_instance_tree(&source, &target)?;
+        let mut duplicate = self.clone();
+        duplicate.name = new_name.trim().to_string();
+        if let Err(error) = duplicate.save() {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(error);
+        }
+        Ok(duplicate)
+    }
+
     pub fn list() -> Result<Vec<Self>> {
         let dir = util::instances_dir();
         let mut out = vec![];
@@ -90,4 +124,27 @@ impl Instance {
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
+}
+
+/// Copy only regular files and directories; never follow symbolic links out of an instance.
+fn copy_instance_tree(source: &std::path::Path, target: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let from = entry.path();
+        let to = target.join(entry.file_name());
+        if file_type.is_symlink() {
+            bail!("cannot duplicate an instance containing symbolic link '{}'", from.display());
+        } else if file_type.is_dir() {
+            copy_instance_tree(&from, &to)?;
+        } else if file_type.is_file() {
+            if from.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".part")) {
+                continue;
+            }
+            std::fs::copy(&from, &to)
+                .with_context(|| format!("copying '{}'", from.display()))?;
+        }
+    }
+    Ok(())
 }
