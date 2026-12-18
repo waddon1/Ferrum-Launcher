@@ -700,6 +700,7 @@ pub async fn curseforge_mod_versions(root: &Path, relative_file: &str, page: usi
     )?;
     let files: CfApiResponse<Vec<CfSearchFile>> = cf_api_json(url.as_str(), &key).await
         .context("loading compatible CurseForge releases")?;
+    let result_count = files.data.len();
     let versions = files.data.into_iter()
         .filter(|file| file.mod_id.is_none_or(|id| id == project_id))
         .map(|file| {
@@ -712,8 +713,8 @@ pub async fn curseforge_mod_versions(root: &Path, relative_file: &str, page: usi
         }).collect::<Vec<_>>();
     if versions.is_empty() { bail!("CurseForge returned no compatible releases for this Minecraft version and loader"); }
     let has_more = files.pagination.as_ref().and_then(|p| p.total_count)
-        .map(|total| page.saturating_mul(50).saturating_add(files.data.len()) < total)
-        .unwrap_or(files.data.len() == 50);
+        .map(|total| page.saturating_mul(50).saturating_add(result_count) < total)
+        .unwrap_or(result_count == 50);
     Ok((versions, has_more))
 }
 
