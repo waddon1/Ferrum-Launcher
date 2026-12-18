@@ -1061,7 +1061,6 @@ impl App {
                 }
                 4 => {
                     let project_id = project_id.unwrap_or_default();
-                    let loader = loader_name;
                     self.busy = true;
                     studio.message = None;
                     self.handle.spawn(async move {
