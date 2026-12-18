@@ -340,13 +340,143 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
     Ok(format!("Added {} {}. Packwiz index now contains {} files. Required dependencies are listed by the source and will be handled in the next dependency-resolution pass.", project.title, version.version_number, count))
 }
 
-/// CurseForge's official API requires an API key. This native implementation deliberately
-/// refuses to scrape private endpoints or fabricate file metadata when no key is configured.
-pub async fn add_curseforge_mod(_root: &Path, _query: &str) -> Result<String> {
-    if std::env::var("WADDON1_CURSEFORGE_API_KEY").ok().is_none_or(|v| v.trim().is_empty()) {
-        bail!("Native CurseForge resolution requires an official CurseForge API key. Set WADDON1_CURSEFORGE_API_KEY in the launcher environment; no key is currently configured. Existing CurseForge .pw.toml entries remain readable.");
+#[derive(Deserialize)]
+struct CfSearchMod {
+    id: u64,
+    name: String,
+    #[serde(default, rename = "classId")]
+    class_id: Option<u64>,
+}
+#[derive(Deserialize)]
+struct CfSearchFile {
+    id: u64,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(rename = "downloadUrl")]
+    download_url: Option<String>,
+    #[serde(default, rename = "releaseType")]
+    release_type: u32,
+    #[serde(default)]
+    hashes: Vec<CfFileHash>,
+}
+#[derive(Deserialize)]
+struct CfFileHash { value: String, algo: u32 }
+
+fn cf_loader_type(loader: &str) -> Result<u32> {
+    match loader {
+        "forge" => Ok(1),
+        "liteloader" => Ok(3),
+        "fabric" => Ok(4),
+        "quilt" => Ok(5),
+        "neoforge" => Ok(6),
+        _ => bail!("unsupported CurseForge loader '{loader}'"),
     }
-    bail!("Native CurseForge project and file resolution is the next implementation stage; this build will not call the external Packwiz executable.")
+}
+
+fn cf_api_key_for_runtime() -> Result<String> {
+    std::env::var("WADDON1_CURSEFORGE_API_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .context("CurseForge search requires WADDON1_CURSEFORGE_API_KEY in the launcher's runtime environment. GitHub Actions secrets are not shipped with the application.")
+}
+
+/// Search CurseForge and add the newest compatible release as a standard Packwiz metafile.
+/// The API key is read at runtime and is never written to project files.
+pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
+    let query = query.trim();
+    if query.is_empty() { bail!("enter a CurseForge mod name to search for"); }
+    let key = cf_api_key_for_runtime()?;
+    let pack = load_project(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before adding mods")?;
+    let loader_type = cf_loader_type(loader)?;
+    let search_url = reqwest::Url::parse_with_params(
+        "https://api.curseforge.com/v1/mods/search",
+        &[
+            ("gameId", "432"),
+            ("classId", "6"),
+            ("searchFilter", query),
+            ("gameVersion", pack.versions.minecraft.as_str()),
+            ("modLoaderType", &loader_type.to_string()),
+            ("pageSize", "20"),
+            ("sortField", "2"),
+            ("sortOrder", "desc"),
+        ],
+    )?;
+    let search: CfApiResponse<Vec<CfSearchMod>> = cf_api_json(search_url.as_str(), &key)
+        .await.context("searching CurseForge mods")?;
+    let project = search.data.into_iter()
+        .find(|m| m.class_id == Some(6))
+        .context("no matching CurseForge mods were found")?;
+    if curseforge_project_exists(root, project.id)? {
+        bail!("'{}' is already in this Packwiz project", project.name);
+    }
+
+    let files_url = reqwest::Url::parse_with_params(
+        &format!("https://api.curseforge.com/v1/mods/{}/files", project.id),
+        &[
+            ("gameVersion", pack.versions.minecraft.as_str()),
+            ("modLoaderType", &loader_type.to_string()),
+            ("pageSize", "50"),
+            ("sortField", "2"),
+            ("sortOrder", "desc"),
+        ],
+    )?;
+    let files: CfApiResponse<Vec<CfSearchFile>> = cf_api_json(files_url.as_str(), &key)
+        .await.context("finding a compatible CurseForge file")?;
+    let file = files.data.iter().find(|f| f.release_type == 1)
+        .or_else(|| files.data.first())
+        .context("CurseForge has no file compatible with this Minecraft version and loader")?;
+    safe_filename(&file.file_name)?;
+    if curseforge_file_exists(root, project.id, file.id)? {
+        bail!("the selected CurseForge file is already in this Packwiz project");
+    }
+
+    let meta_name = format!("{}.pw.toml", Path::new(&file.file_name).file_stem()
+        .and_then(|s| s.to_str()).unwrap_or("curseforge-mod"));
+    let meta_path = crate::util::safe_join(root, &format!("mods/{meta_name}"))?;
+    if meta_path.exists() {
+        bail!("a mod metafile named '{}' already exists; remove or rename it before adding this mod", meta_name);
+    }
+
+    let mut value = toml::map::Map::new();
+    value.insert("name".into(), toml::Value::String(project.name.clone()));
+    value.insert("filename".into(), toml::Value::String(file.file_name.clone()));
+    value.insert("side".into(), toml::Value::String("both".into()));
+    if let Some(url) = file.download_url.as_deref().filter(|v| v.starts_with("https://")) {
+        let mut download = toml::map::Map::new();
+        download.insert("url".into(), toml::Value::String(url.to_string()));
+        if let Some(hash) = file.hashes.iter().find(|h| h.algo == 1) {
+            download.insert("hash-format".into(), toml::Value::String("sha1".into()));
+            download.insert("hash".into(), toml::Value::String(hash.value.clone()));
+        }
+        value.insert("download".into(), toml::Value::Table(download));
+    }
+    let mut update = toml::map::Map::new();
+    let mut cf = toml::map::Map::new();
+    cf.insert("project-id".into(), toml::Value::Integer(project.id as i64));
+    cf.insert("file-id".into(), toml::Value::Integer(file.id as i64));
+    update.insert("curseforge".into(), toml::Value::Table(cf));
+    value.insert("update".into(), toml::Value::Table(update));
+
+    std::fs::create_dir_all(meta_path.parent().context("metafile has no parent directory")?)?;
+    std::fs::write(&meta_path, toml::to_string_pretty(&toml::Value::Table(value))?)?;
+    let count = refresh(root)?;
+    Ok(format!("Added {} ({}) for Minecraft {} / {}. Packwiz index now contains {} files. Required dependency installation is the next step.", project.name, file.file_name, pack.versions.minecraft, loader, count))
+}
+
+fn curseforge_project_exists(root: &Path, project_id: u64) -> Result<bool> {
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    for entry in index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(path)?;
+        let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
+        let id = value.get("update").and_then(|v| v.get("curseforge"))
+            .and_then(|v| v.get("project-id")).and_then(toml::Value::as_integer)
+            .and_then(|v| u64::try_from(v).ok());
+        if id == Some(project_id) { return Ok(true); }
+    }
+    Ok(false)
 }
 
 /// Refresh the Packwiz index using the native Rust index writer.
@@ -453,9 +583,6 @@ struct CfFileInfo {
     #[serde(rename = "downloadUrl")]
     download_url: Option<String>,
 }
-#[derive(Deserialize)]
-struct CfFileHash { value: String, algo: u32 }
-
 fn cf_api_key() -> Result<String> {
     std::env::var("WADDON1_CURSEFORGE_API_KEY")
         .ok()
