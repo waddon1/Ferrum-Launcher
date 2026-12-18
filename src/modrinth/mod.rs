@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 static SEARCH_CACHE: OnceLock<Mutex<Option<(Instant, String, u32, Vec<Hit>)>>> = OnceLock::new();
+static FEATURED_CACHE: OnceLock<Mutex<Option<(Instant, Vec<Featured>)>>> = OnceLock::new();
 
 mod pack;
 pub use pack::{install, update};
@@ -366,12 +367,27 @@ async fn load_one(slug: &str) -> Result<Featured> {
 
 /// Loads every featured pack; packs that fail to load are skipped (and logged).
 pub async fn load_featured() -> Vec<Featured> {
+    {
+        let cache = FEATURED_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock()
+            && let Some((saved_at, featured)) = guard.as_ref()
+            && saved_at.elapsed() < Duration::from_secs(600)
+        {
+            return featured.clone();
+        }
+    }
     let results = futures_util::future::join_all(FEATURED.iter().map(|s| load_one(s))).await;
     let mut out = vec![];
     for (slug, r) in FEATURED.iter().zip(results) {
         match r {
             Ok(f) => out.push(f),
             Err(e) => events::say(format!("Could not load featured pack '{slug}': {e:#}")),
+        }
+    }
+    if !out.is_empty() {
+        let cache = FEATURED_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), out.clone()));
         }
     }
     out
