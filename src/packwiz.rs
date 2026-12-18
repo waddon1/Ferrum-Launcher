@@ -581,9 +581,50 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     let pack = load_project(root)?;
     validate(root)?;
     let metadata = read_studio_metadata(root)?;
+    let index = read_index(root, &pack)?;
     let client = reqwest::Client::builder().user_agent("Waddon1-Modpack-Launcher/1.0").build()?;
     let mut index_files = Vec::new();
     let mut downloaded_paths = std::collections::HashSet::<String>::new();
+
+    // Resolve Packwiz metafiles as real downloadable .mrpack entries. This keeps
+    // Modrinth mods and CurseForge mods portable instead of silently dropping .pw.toml files.
+    for entry in index.files.iter().filter(|e| e.file.starts_with("mods/") && e.file.ends_with(".pw.toml")) {
+        let metafile_path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(metafile_path)?;
+        let value: toml::Value = toml::from_str(&text).context("parsing Packwiz mod metafile")?;
+        let download = value.get("download").context("Packwiz mod metafile has no [download] section")?;
+        let raw_url = download.get("url").and_then(toml::Value::as_str).context("Packwiz mod metafile has no download URL")?;
+        let url = reqwest::Url::parse(raw_url).context("invalid mod download URL")?;
+        if url.scheme() != "https" || url.host_str() != Some("cdn.modrinth.com") {
+            bail!("refusing untrusted Modrinth download host in '{}'", entry.file);
+        }
+        let hash_format = download.get("hash-format").and_then(toml::Value::as_str).context("mod metafile has no hash-format")?;
+        let expected_hash = download.get("hash").and_then(toml::Value::as_str).context("mod metafile has no hash")?;
+        let filename = value.get("filename").and_then(toml::Value::as_str)
+            .or_else(|| value.get("download").and_then(|v| v.get("filename")).and_then(toml::Value::as_str))
+            .context("mod metafile has no filename")?;
+        if Path::new(filename).file_name().and_then(|v| v.to_str()) != Some(filename) {
+            bail!("unsafe filename in '{}'", entry.file);
+        }
+        let path = format!("mods/{filename}");
+        if !downloaded_paths.insert(path.clone()) { bail!("duplicate mod filename '{filename}'"); }
+        let bytes = client.get(url).send().await?.error_for_status()
+            .with_context(|| format!("downloading {}", filename))?.bytes().await?.to_vec();
+        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 { bail!("download for '{filename}' is empty or oversized"); }
+        let actual_hash = match hash_format {
+            "sha1" => sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "sha512" => sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            _ => bail!("unsupported hash format '{hash_format}' for '{filename}'"),
+        };
+        if !actual_hash.eq_ignore_ascii_case(expected_hash) { bail!("integrity check failed for '{filename}'"); }
+        let sha1 = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let sha512 = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        index_files.push(serde_json::json!({
+            "path": path, "hashes": {"sha1": sha1, "sha512": sha512},
+            "env": {"client": "required", "server": "required"},
+            "downloads": [raw_url], "fileSize": bytes.len()
+        }));
+    }
 
     for item in metadata.curseforge.iter() {
         let Some(raw_url) = item.download_url.as_deref() else {
@@ -599,17 +640,13 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         let filename = item.filename.as_deref().context("CurseForge filename is missing")?;
         let path = format!("mods/{filename}");
         if !downloaded_paths.insert(path.clone()) { bail!("duplicate mod filename '{filename}'"); }
-        use sha1::Digest as _;
         let sha1 = sha1::Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let sha512 = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         index_files.push(serde_json::json!({
-            "path": path,
-            "hashes": {"sha1": sha1, "sha512": sha512},
+            "path": path, "hashes": {"sha1": sha1, "sha512": sha512},
             "env": {"client": "required", "server": "required"},
-            "downloads": [raw_url],
-            "fileSize": bytes.len()
+            "downloads": [raw_url], "fileSize": bytes.len()
         }));
-        // The verified bytes are used for hashing; the .mrpack downloader fetches the URL on install.
     }
 
     let mut dependencies = serde_json::Map::new();
@@ -636,7 +673,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     export_files(root, &mut writer)?;
     writer.finish()?;
     std::fs::rename(temp, destination)?;
-    Ok(format!("Exported .mrpack with {} CurseForge download(s).", index["files"].as_array().map_or(0, Vec::len)))
+    Ok(format!("Exported .mrpack with {} downloadable mod(s), including CurseForge files.", index["files"].as_array().map_or(0, Vec::len)))
 }
 
 /// Export a CurseForge-compatible manifest ZIP. Only explicitly supplied CurseForge
