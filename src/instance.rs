@@ -181,7 +181,7 @@ fn copy_instance_tree(source: &std::path::Path, target: &std::path::Path) -> Res
 /// Export an instance as a portable ZIP archive. Partial downloads and symbolic links are excluded/rejected.
 pub fn export_archive(name: &str, destination: &std::path::Path) -> Result<()> {
     use std::io::Write;
-    let source = Self::dir_for(name)?;
+    let source = Instance::dir_for(name)?;
     if !source.is_dir() { bail!("instance '{name}' does not exist"); }
     let file = std::fs::File::create(destination)
         .with_context(|| format!("creating {}", destination.display()))?;
@@ -275,7 +275,7 @@ pub fn import_archive(source: &std::path::Path, requested_name: Option<&str>) ->
             .context("invalid instance.json in archive")?;
         let new_name = requested_name.unwrap_or(&instance.name);
         validate_instance_name(new_name)?;
-        let destination = Self::dir_for(new_name)?;
+        let destination = Instance::dir_for(new_name)?;
         if destination.exists() { bail!("an instance named '{new_name}' already exists"); }
         instance.name = new_name.to_string();
         std::fs::write(temp.join("instance.json"), serde_json::to_vec_pretty(&instance)?)?;
