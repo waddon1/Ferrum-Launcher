@@ -577,15 +577,29 @@ impl App {
                     DIM,
                 )
             };
+            let skin_url = if !self.settings.offline {
+                self.account
+                    .as_ref()
+                    .map(|a| format!("https://mc-heads.net/avatar/{}/64", a.uuid))
+            } else {
+                None
+            };
             let resp = egui::Frame::NONE
                 .fill(CARD)
                 .corner_radius(10)
-                .inner_margin(Margin::symmetric(12, 9))
+                .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(line1).size(12.0).color(color));
-                    ui.label(RichText::new(line2).strong());
+                    ui.horizontal(|ui| {
+                        if let Some(url) = skin_url.as_deref() {
+                            self.icons.show(ui, Some(url), &line2, 42.0);
+                        }
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(RichText::new(line1).size(12.0).color(color));
+                            ui.label(RichText::new(line2).strong());
+                        });
+                    });
                 })
                 .response
                 .interact(egui::Sense::click())
