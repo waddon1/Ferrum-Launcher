@@ -454,7 +454,8 @@ async fn fetch_once(d: &Download) -> Result<()> {
     };
     let mut total = offset as usize;
     let streamed: Result<()> = async {
-        loop {\n            wait_for_download_permission().await?;\n            let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? else { break; };
+        loop {
+            wait_for_download_permission().await?;\n            let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? else { break; };
             total = total.checked_add(chunk.len()).context("download size overflow")?;
             if total > MAX_DOWNLOAD {
                 bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
@@ -519,7 +520,11 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
     if total == 0 {
         return Ok(());
     }
-    DOWNLOAD_CANCELLED.store(false, Ordering::Relaxed);\n    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);\n    DOWNLOAD_ACTIVE.store(true, Ordering::Relaxed);\n    let gui = events::gui_active();\n    let tty = !gui && std::io::stderr().is_terminal();
+    DOWNLOAD_CANCELLED.store(false, Ordering::Relaxed);
+    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);
+    DOWNLOAD_ACTIVE.store(true, Ordering::Relaxed);
+    let gui = events::gui_active();
+    let tty = !gui && std::io::stderr().is_terminal();
     let step = (total / 100).max(1);
     if gui {
         events::emit(Event::Progress {
@@ -547,7 +552,10 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
             }
             Ok(())
         })
-        .await;\n    DOWNLOAD_ACTIVE.store(false, Ordering::Relaxed);\n    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);\n    result?;\n    if tty {
+        .await;
+    DOWNLOAD_ACTIVE.store(false, Ordering::Relaxed);
+    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);
+    result?;\n    if tty {
         eprintln!();
     } else if !gui {
         eprintln!("{label}: {total} file(s)");
