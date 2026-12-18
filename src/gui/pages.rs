@@ -964,8 +964,8 @@ impl App {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
-                        if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
-                        if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
+                        ui.add_enabled(false, egui::Button::new("Export .mrpack (coming soon)"));
+                        ui.add_enabled(false, egui::Button::new("Export CurseForge ZIP (coming soon)"));
                     });
                     ui.separator();
                     ui.label(RichText::new(format!("Mods in this Packwiz project ({})", studio.inventory.len())).strong());
