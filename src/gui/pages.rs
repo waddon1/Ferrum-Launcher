@@ -1109,6 +1109,35 @@ impl App {
                         events::emit(Event::PackwizDone(result));
                     });
                 }
+                10 => {
+                    let payload = project_id.unwrap_or_default();
+                    let Some((file, version)) = payload.split_once('\n') else {
+                        studio.message = Some((false, "Choose a mod and enter its version ID.".into()));
+                        return;
+                    };
+                    let file = file.to_string();
+                    let version = version.to_string();
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::set_mod_version(&dir, &file, &version)
+                            .await.map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                11 => {
+                    let payload = project_id.unwrap_or_default();
+                    let Some((file, pinned)) = payload.split_once('\n') else { return; };
+                    let file = file.to_string();
+                    let pinned = pinned == "true";
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            crate::packwiz::set_mod_pinned(&dir, &file, pinned)
+                        }).await.unwrap_or_else(|e| Err(anyhow::anyhow!("pin operation failed: {e}")))
+                            .map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
                 _ => {}
             }
         }
