@@ -47,8 +47,8 @@ jobs:
         run: cargo install cargo-audit --locked
       - name: Audit dependencies
         run: cargo audit --deny warnings
-      - name: Verify build
-        run: cargo check --locked
+      - name: Verify release build
+        run: cargo build --release --locked
       - name: Commit updated lockfile
         shell: bash
         run: |
