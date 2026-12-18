@@ -1168,6 +1168,14 @@ impl App {
                         events::emit(Event::PackwizDone(result));
                     });
                 }
+                12 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::update_unpinned_mods(&dir).await
+                            .map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
                 _ => {}
             }
         }
