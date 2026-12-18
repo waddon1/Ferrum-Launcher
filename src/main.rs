@@ -14,6 +14,7 @@ mod mojang;
 mod sandbox;
 mod settings;
 mod util;
+mod updater;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
