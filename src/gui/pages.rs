@@ -147,7 +147,7 @@ impl App {
         }
         if pick { self.pick_file(); }
         if create { self.create_instance_open = true; }
-        if self.create_instance_open && self.create_instance_versions.is_empty() && !self.create_instance_choices_loading {
+        if self.create_instance_open && !self.create_instance_choices_loaded && !self.create_instance_choices_loading {
             self.load_instance_choices();
         }
         if self.create_instance_open {
@@ -192,7 +192,7 @@ impl App {
                             egui::ComboBox::from_id_salt("custom-instance-loader-version")
                                 .selected_text(&self.create_instance_loader_version).width(260.0).show_ui(ui, |ui| {
                                     for version in &self.create_instance_loader_versions {
-                                        ui.selectable_value(&mut self.create_instance_loader_version, version.clone(), version);
+                                        ui.selectable_value(&mut self.create_instance_loader_version, version.clone(), version.as_str());
                                     }
                                 });
                         }
@@ -210,6 +210,7 @@ impl App {
                 self.create_instance_loader_versions.clear();
                 self.create_instance_loader_version.clear();
                 self.create_instance_choices_loading = false;
+                self.create_instance_choices_loaded = false;
                 self.load_instance_choices();
             }
             if submit { self.start_custom_instance(); }
