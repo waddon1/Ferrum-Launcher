@@ -678,9 +678,8 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    zip.add_directory("overrides/", options)?;
     for (name, bytes) in zip_entries {
-        zip.start_file(name, options)?;
+        zip.start_file(name, options.clone())?;
         use std::io::Write;
         zip.write_all(&bytes)?;
     }
