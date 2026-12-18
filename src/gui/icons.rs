@@ -29,7 +29,12 @@ fn icon_cache_path(url: &str) -> std::path::PathBuf {
 }
 
 async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
-    if !modrinth::icon_host_ok(url) {
+    let is_player_skin = reqwest::Url::parse(url).ok().is_some_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some("mc-heads.net")
+            && u.path().starts_with("/avatar/")
+    });
+    if !modrinth::icon_host_ok(url) && !is_player_skin {
         return None;
     }
     let path = icon_cache_path(url);
