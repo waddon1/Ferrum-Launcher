@@ -768,7 +768,7 @@ impl App {
         if nav_item(ui, self.tab == Tab::Browse, "Browse", 0).clicked() {
             self.tab = Tab::Browse;
         }
-        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
+        if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {\n            self.tab = Tab::Studio;\n        }\n        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
             self.tab = Tab::Account;
         }
 
@@ -825,4 +825,91 @@ impl App {
             }
         }
     }
-}
+}\n
+    /// Native Packwiz project workspace: create, refresh and validate local modpack projects.
+    pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Modpack Studio", "Create and maintain Packwiz-compatible modpack projects", |_| {});
+        let mut action: Option<u8> = None;
+        {
+            let studio = &mut self.packwiz_studio;
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                gutter(ui);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("Project").size(18.0).strong());
+                    ui.label(dim("A Packwiz project is a separate development folder, not a live game instance."));
+                    ui.add_space(8.0);
+                    ui.label("Project directory");
+                    ui.text_edit_singleline(&mut studio.directory);
+                    ui.horizontal(|ui| {
+                        ui.label("Pack name");
+                        ui.text_edit_singleline(&mut studio.name);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Minecraft");
+                        ui.text_edit_singleline(&mut studio.minecraft);
+                        ui.label("Author");
+                        ui.text_edit_singleline(&mut studio.author);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Loader");
+                        egui::ComboBox::from_id_salt("packwiz-loader")
+                            .selected_text(if studio.loader.is_empty() { "None" } else { &studio.loader })
+                            .show_ui(ui, |ui| {
+                                for value in ["fabric", "quilt", "forge", "neoforge", "liteloader"] {
+                                    ui.selectable_value(&mut studio.loader, value.to_string(), value);
+                                }
+                                ui.selectable_value(&mut studio.loader, String::new(), "None");
+                            });
+                        ui.label("Loader version");
+                        ui.text_edit_singleline(&mut studio.loader_version);
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(!self.busy, primary("Create project")).clicked() { action = Some(0); }
+                        if ui.add_enabled(!self.busy, egui::Button::new("Refresh index")).clicked() { action = Some(1); }
+                        if ui.add_enabled(!self.busy, egui::Button::new("Validate project")).clicked() { action = Some(2); }
+                        if self.busy { ui.add(egui::Spinner::new()); }
+                    });
+                });
+                ui.add_space(8.0);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("What these actions do").size(16.0).strong());
+                    ui.label("Create project writes pack.toml and index.toml.");
+                    ui.label("Refresh index hashes project files and updates the Packwiz index.");
+                    ui.label("Validate checks the index and every indexed file for missing files or changed hashes.");
+                    ui.add_space(4.0);
+                    ui.label(dim("Mod search, dependency handling, profile testing and Modrinth/CurseForge export are planned next."));
+                });
+            });
+        }
+        if let Some(action) = action {
+            let studio = &self.packwiz_studio;
+            let dir = std::path::PathBuf::from(studio.directory.trim());
+            let name = studio.name.trim().to_string();
+            let minecraft = studio.minecraft.trim().to_string();
+            let author = (!studio.author.trim().is_empty()).then(|| studio.author.trim().to_string());
+            let loader = (!studio.loader.is_empty()).then(|| (studio.loader.clone(), studio.loader_version.trim().to_string()));
+            if action == 0 && (name.is_empty() || minecraft.is_empty() || loader.as_ref().is_some_and(|(_, v)| v.is_empty())) {
+                self.status = "Enter a pack name, Minecraft version, and loader version.".into();
+                return;
+            }
+            self.busy = true;
+            self.handle.spawn(async move {
+                let result = tokio::task::spawn_blocking(move || {
+                    let outcome = match action {
+                        0 => crate::packwiz::init(&dir, &name, &minecraft, loader.as_ref().map(|(a,b)| (a.as_str(), b.as_str())), author.as_deref())
+                            .map(|_| format!("Created Packwiz project in {}", dir.display())),
+                        1 => crate::packwiz::refresh(&dir)
+                            .map(|n| format!("Refreshed Packwiz index: {n} file(s)")),
+                        _ => crate::packwiz::validate(&dir)
+                            .map(|n| format!("Packwiz project valid: {n} file(s)")),
+                    };
+                    outcome.map_err(|e| format!("{e:#}"))
+                }).await.unwrap_or_else(|e| Err(format!("Packwiz task failed: {e}")));
+                events::emit(Event::TaskDone(result));
+            });
+        }
+    }
+
