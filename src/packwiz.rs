@@ -648,7 +648,7 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, version_id, pinned });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
             let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
-            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name });
+            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name, version_id: String::new(), pinned: false });
         }
     }
     mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
@@ -680,6 +680,7 @@ pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str)
     if version_id.is_empty() { bail!("enter a Modrinth version ID or CurseForge file ID"); }
     let path = crate::util::safe_join(root, relative_file)?;
     let raw = std::fs::read_to_string(&path)?;
+    let was_pinned = raw.lines().any(|line| line.trim() == "# waddon1-pinned = true");
     let mut value: toml::Value = toml::from_str(&raw).context("reading mod metafile")?;
     let mr_project = value.get("update").and_then(|v| v.get("modrinth"))
         .and_then(|v| v.get("mod-id")).and_then(toml::Value::as_str).map(str::to_owned);
@@ -747,7 +748,9 @@ pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str)
                 .insert("file-id".into(), toml::Value::Integer(version_id.parse()?));
         }
     }
-    std::fs::write(&path, toml::to_string_pretty(&value)?)?;
+    let mut updated = toml::to_string_pretty(&value)?;
+    if was_pinned { updated.push_str("\n# waddon1-pinned = true\n"); }
+    std::fs::write(&path, updated)?;
     refresh(root)?;
     Ok(format!("Selected version {version_id} for {}", relative_file))
 }
