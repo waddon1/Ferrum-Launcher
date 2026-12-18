@@ -500,6 +500,46 @@ impl App {
                         }
                         if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Reset current skin")).clicked() { self.reset_skin(); }
                     });
+                    ui.separator();
+                    ui.label(RichText::new("Skin Library").strong());
+                    let saved_skins = crate::skin::list_saved();
+                    if !saved_skins.is_empty() {
+                        let selected = self.selected_saved_skin.clone().filter(|s| saved_skins.contains(s)).unwrap_or_else(|| saved_skins[0].clone());
+                        self.selected_saved_skin = Some(selected);
+                        egui::ComboBox::from_id_salt("saved_minecraft_skins")
+                            .selected_text(self.selected_saved_skin.as_deref().unwrap_or("Select a saved skin"))
+                            .show_ui(ui, |ui| {
+                                for name in &saved_skins {
+                                    ui.selectable_value(&mut self.selected_saved_skin, Some(name.clone()), name);
+                                }
+                            });
+                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Upload selected saved skin")).clicked() {
+                            if let Some(name) = self.selected_saved_skin.clone() {
+                                match crate::skin::saved_path(&name) {
+                                    Ok(path) => self.start_skin_upload(path.display().to_string()),
+                                    Err(e) => self.status = format!("{e:#}"),
+                                }
+                            }
+                        }
+                    } else {
+                        ui.label(dim("Your skin library is empty. Import a skin by URL or username below."));
+                    }
+                    ui.label(dim("Import from HTTPS URL"));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.skin_import_url).hint_text("https://example.com/skin.png").desired_width(ui.available_width() * 0.62));
+                        ui.add(egui::TextEdit::singleline(&mut self.skin_import_name).hint_text("Library name").desired_width(110.0));
+                    });
+                    if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Download into skin library")).clicked() {
+                        self.import_skin_url();
+                    }
+                    ui.label(dim("Import another player's public skin"));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.skin_lookup_username).hint_text("Minecraft username").desired_width(190.0));
+                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Look up skin")).clicked() {
+                            self.import_skin_username();
+                        }
+                    });
+                    ui.label(dim("Imported skins are saved locally in the launcher's skins folder. Username lookup uses mc-heads.net."));
                     ui.label(dim("Changes apply to your Microsoft/Minecraft account everywhere, not to one modpack."));
                     ui.separator();
                     ui.label(RichText::new("Official Cape Manager").strong());
