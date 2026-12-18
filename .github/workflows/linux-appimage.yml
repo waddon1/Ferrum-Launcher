@@ -27,6 +27,8 @@ jobs:
             libdbus-1-dev libfuse2 desktop-file-utils wget
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Run unit tests
+        run: cargo test --locked
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Check RustSec advisories
