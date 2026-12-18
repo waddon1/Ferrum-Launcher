@@ -466,8 +466,10 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
 fn validate_curseforge_download_url(raw: &str) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(raw).context("invalid CurseForge download URL")?;
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
-    if url.scheme() != "https" || !(host == "media.forgecdn.net" || host.ends_with(".forgecdn.net")) {
-        bail!("download URL must be HTTPS and hosted on CurseForge's forgecdn.net CDN");
+    if url.scheme() != "https" || !matches!(host.as_str(),
+        "media.forgecdn.net" | "mediafilez.forgecdn.net" | "edge.forgecdn.net"
+    ) {
+        bail!("download URL must use HTTPS on a recognized CurseForge CDN host");
     }
     Ok(url)
 }
@@ -531,7 +533,16 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     validate(root)?;
     let metadata = read_studio_metadata(root)?;
     let index = read_index(root, &pack)?;
-    let client = reqwest::Client::builder().user_agent("Waddon1-Modpack-Launcher/1.0").build()?;
+    let client = reqwest::Client::builder()
+        .user_agent("Waddon1-Modpack-Launcher/1.0")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let host = attempt.url().host_str().unwrap_or_default();
+            let trusted = attempt.url().scheme() == "https" && matches!(host,
+                "cdn.modrinth.com" | "media.forgecdn.net" | "mediafilez.forgecdn.net" | "edge.forgecdn.net"
+            );
+            if trusted { attempt.follow() } else { attempt.stop() }
+        }))
+        .build()?;
     let mut index_files = Vec::new();
     let mut downloaded_paths = std::collections::HashSet::<String>::new();
 
