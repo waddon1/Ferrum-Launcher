@@ -139,7 +139,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
             }
             collect_files(root, &path, out)?;
         } else if ty.is_file() {
-            let rel = path.strip_prefix(root)?.to_string_lossy().replace('\\\\', "/");
+            let rel = path.strip_prefix(root)?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
             if rel == "pack.toml" || rel == "index.toml" || rel == ".packwizignore"
                 || rel.ends_with(".pw.toml") || rel.ends_with(".part")
             {
