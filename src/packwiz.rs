@@ -230,6 +230,8 @@ struct ModrinthVersion {
     #[serde(default)]
     version_type: String,
     #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
     game_versions: Vec<String>,
     #[serde(default)]
     loaders: Vec<String>,
@@ -252,6 +254,7 @@ struct ModrinthHashes {
 #[derive(Clone, Deserialize)]
 struct ModrinthDependency {
     project_id: Option<String>,
+    version_id: Option<String>,
     dependency_type: String,
 }
 
@@ -318,11 +321,11 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
     if id.is_empty() { bail!("a Modrinth project ID is required"); }
     let pack = load_project(root)?;
     let loader = selected_loader(&pack).context("select a mod loader before adding mods")?.to_string();
-    let mut queue = std::collections::VecDeque::from([id.to_string()]);
+    let mut queue = std::collections::VecDeque::from([(id.to_string(), None::<String>)]);
     let mut visited = std::collections::HashSet::new();
     let mut added = 0usize;
 
-    while let Some(next_id) = queue.pop_front() {
+    while let Some((next_id, pinned_version)) = queue.pop_front() {
         if visited.len() >= 128 { bail!("Modrinth dependency graph exceeded the 128-mod safety limit"); }
         if !visited.insert(next_id.clone()) || modrinth_project_exists(root, &next_id)? { continue; }
         let project: ModrinthProject = crate::util::get_json(
@@ -331,18 +334,33 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
         if project.project_type != "mod" {
             bail!("required dependency '{}' is a {}, not a mod", project.title, project.project_type);
         }
-        let query = [
-            ("loaders", serde_json::to_string(&[loader.as_str()])?),
-            ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
-        ];
-        let url = reqwest::Url::parse_with_params(
-            &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
-        )?;
-        let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
-            .with_context(|| format!("finding a compatible version for '{}'", project.title))?;
-        let version = versions.iter().find(|v| v.version_type == "release")
-            .or(versions.first())
-            .with_context(|| format!("'{}' has no version for Minecraft {} / {}", project.title, pack.versions.minecraft, loader))?;
+        let pinned;
+        let versions: Vec<ModrinthVersion>;
+        if let Some(version_id) = pinned_version.as_deref() {
+            pinned = crate::util::get_json::<ModrinthVersion>(
+                &format!("https://api.modrinth.com/v2/version/{version_id}")
+            ).await.with_context(|| format!("looking up pinned dependency version {version_id}"))?;
+            if !pinned.game_versions.iter().any(|v| v == &pack.versions.minecraft)
+                || !pinned.loaders.iter().any(|v| v == &loader) {
+                bail!("pinned Modrinth dependency version {version_id} is incompatible with Minecraft {} / {}", pack.versions.minecraft, loader);
+            }
+            versions = Vec::new();
+        } else {
+            let query = [
+                ("loaders", serde_json::to_string(&[loader.as_str()])?),
+                ("game_versions", serde_json::to_string(&[pack.versions.minecraft.clone()])?),
+            ];
+            let url = reqwest::Url::parse_with_params(
+                &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
+            )?;
+            versions = crate::util::get_json(url.as_str()).await
+                .with_context(|| format!("finding a compatible version for '{}'", project.title))?;
+        }
+        let version = if pinned_version.is_some() { &pinned } else {
+            versions.iter().find(|v| v.version_type == "release")
+                .or(versions.first())
+                .with_context(|| format!("'{}' has no version for Minecraft {} / {}", project.title, pack.versions.minecraft, loader))?
+        };
         let required: Vec<String> = version.dependencies.iter()
             .filter(|d| d.dependency_type == "required")
             .filter_map(|d| d.project_id.clone())
@@ -351,8 +369,20 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
             .with_context(|| format!("adding Modrinth project '{}'", project.title))?;
         refresh(root)?;
         added += 1;
-        for dependency_id in required {
-            if !visited.contains(&dependency_id) { queue.push_back(dependency_id); }
+        for dependency in version.dependencies.iter().filter(|d| d.dependency_type == "required") {
+            if let Some(dependency_id) = dependency.project_id.clone() {
+                if !visited.contains(&dependency_id) {
+                    queue.push_back((dependency_id, dependency.version_id.clone()));
+                }
+            } else if let Some(version_id) = dependency.version_id.as_deref() {
+                let pinned: ModrinthVersion = crate::util::get_json(
+                    &format!("https://api.modrinth.com/v2/version/{version_id}")
+                ).await.with_context(|| format!("resolving required pinned Modrinth version {version_id}"))?;
+                let dependency_id = pinned.project_id.context("Modrinth pinned dependency response has no project_id")?;
+                if !visited.contains(&dependency_id) {
+                    queue.push_back((dependency_id, Some(version_id.to_string())));
+                }
+            }
         }
     }
     let count = refresh(root)?;
