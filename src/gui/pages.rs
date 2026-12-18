@@ -163,8 +163,19 @@ impl App {
                     ui.add_space(8.0);
                     ui.label("Instance name"); ui.text_edit_singleline(&mut self.create_instance_name);
                     ui.add_space(4.0);
-                    ui.label("Minecraft version"); ui.text_edit_singleline(&mut self.create_instance_mc);
-                    ui.label(dim("Enter an exact release or snapshot ID, for example 1.21.11."));
+                    ui.label("Minecraft version");
+                    if self.create_instance_versions.is_empty() {
+                        ui.text_edit_singleline(&mut self.create_instance_mc);
+                        ui.label(dim("Version list unavailable; enter an exact Mojang version ID."));
+                    } else {
+                        egui::ComboBox::from_id_salt("custom-instance-minecraft-version")
+                            .selected_text(&self.create_instance_mc).width(260.0).show_ui(ui, |ui| {
+                                for version in &self.create_instance_versions {
+                                    ui.selectable_value(&mut self.create_instance_mc, version.id.clone(),
+                                        format!("{} ({})", version.id, version.kind));
+                                }
+                            });
+                    }
                     ui.add_space(4.0);
                     ui.label("Mod loader");
                     egui::ComboBox::from_id_salt("custom-instance-loader").selected_text(pretty_loader(&self.create_instance_loader)).show_ui(ui, |ui| {
@@ -173,8 +184,21 @@ impl App {
                         }
                     });
                     if self.create_instance_loader != "vanilla" {
-                        ui.label("Loader version"); ui.text_edit_singleline(&mut self.create_instance_loader_version);
-                        ui.label(dim("Enter the loader version compatible with the selected Minecraft version."));
+                        ui.label("Loader version");
+                        if self.create_instance_loader_versions.is_empty() {
+                            ui.text_edit_singleline(&mut self.create_instance_loader_version);
+                            ui.label(dim("No compatible versions were returned; enter a version manually."));
+                        } else {
+                            egui::ComboBox::from_id_salt("custom-instance-loader-version")
+                                .selected_text(&self.create_instance_loader_version).width(260.0).show_ui(ui, |ui| {
+                                    for version in &self.create_instance_loader_versions {
+                                        ui.selectable_value(&mut self.create_instance_loader_version, version.clone(), version);
+                                    }
+                                });
+                        }
+                    }
+                    if self.create_instance_choices_loading {
+                        ui.horizontal(|ui| { ui.add(egui::Spinner::new()); ui.label(dim("Loading compatible versions...")); });
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| { if ui.button("Cancel").clicked() { cancel = true; }
@@ -185,6 +209,7 @@ impl App {
             if old_mc != self.create_instance_mc || old_loader != self.create_instance_loader {
                 self.create_instance_loader_versions.clear();
                 self.create_instance_loader_version.clear();
+                self.create_instance_choices_loading = false;
                 self.load_instance_choices();
             }
             if submit { self.start_custom_instance(); }
