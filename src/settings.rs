@@ -106,11 +106,35 @@ impl Settings {
         let mut tmp = path.clone().into_os_string();
         tmp.push(".tmp");
         let tmp = std::path::PathBuf::from(tmp);
-        if let Ok(data) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, data).is_ok()
-            && std::fs::rename(&tmp, &path).is_err()
-        {
-            let _ = std::fs::remove_file(&tmp);
+        if let Ok(data) = serde_json::to_vec_pretty(self) {
+            if std::fs::write(&tmp, data).is_err() {
+                return;
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                if std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let backup = path.with_extension("json.bak");
+                let had_old = path.exists();
+                if had_old && std::fs::rename(&path, &backup).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                    return;
+                }
+                if std::fs::rename(&tmp, &path).is_err() {
+                    if had_old {
+                        let _ = std::fs::rename(&backup, &path);
+                    }
+                    let _ = std::fs::remove_file(&tmp);
+                    return;
+                }
+                if had_old {
+                    let _ = std::fs::remove_file(backup);
+                }
+            }
         }
     }
 }
