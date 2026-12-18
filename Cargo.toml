@@ -6,7 +6,8 @@ rust-version = "1.100"
 description = "Waddon1's cross-platform Minecraft Modpack Launcher"
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
+wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 anyhow = "1"
 clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context", "suggestions"] }
 flate2 = "1"
