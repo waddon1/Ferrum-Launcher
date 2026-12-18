@@ -89,6 +89,11 @@ pub struct App {
     create_instance_mc: String,
     create_instance_loader: String,
     create_instance_loader_version: String,
+    create_instance_versions: Vec<crate::mojang::VersionChoice>,
+    create_instance_loader_versions: Vec<String>,
+    create_instance_choices_loading: bool,
+    create_instance_choices_mc: String,
+    create_instance_choices_loader: String,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -235,6 +240,11 @@ impl App {
             create_instance_mc: "1.21.11".into(),
             create_instance_loader: "fabric".into(),
             create_instance_loader_version: String::new(),
+            create_instance_versions: Vec::new(),
+            create_instance_loader_versions: Vec::new(),
+            create_instance_choices_loading: false,
+            create_instance_choices_mc: String::new(),
+            create_instance_choices_loader: String::new(),
         };
         app.refresh();
         app.load_featured(false);
@@ -299,6 +309,21 @@ impl App {
                     self.searched = true;
                 }
                 Event::JavaTest(msg) => self.java_test = Some(msg),
+                Event::InstanceChoices { versions, loader_versions, mc, loader, error } => {
+                    if self.create_instance_choices_mc == mc && self.create_instance_choices_loader == loader {
+                        self.create_instance_versions = versions;
+                        self.create_instance_loader_versions = loader_versions;
+                        self.create_instance_choices_loading = false;
+                        if !self.create_instance_loader_versions.is_empty()
+                            && !self.create_instance_loader_versions.contains(&self.create_instance_loader_version)
+                        {
+                            self.create_instance_loader_version = self.create_instance_loader_versions[0].clone();
+                        }
+                        if let Some(e) = error {
+                            self.push_log(format!("Version lookup: {e}"));
+                        }
+                    }
+                },
                 Event::ModsListed { instance, mods } => {
                     if let Some(m) = self.mods.as_mut()
                         && m.inst.name == instance
@@ -642,6 +667,37 @@ impl App {
         });
     }
 
+
+
+    fn load_instance_choices(&mut self) {
+        if self.create_instance_choices_loading { return; }
+        let mc = self.create_instance_mc.clone();
+        let loader = self.create_instance_loader.clone();
+        self.create_instance_choices_mc = mc.clone();
+        self.create_instance_choices_loader = loader.clone();
+        self.create_instance_choices_loading = true;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(async {
+                let versions = crate::mojang::available_versions().await?;
+                let loader_versions = if loader == "vanilla" {
+                    Vec::new()
+                } else {
+                    crate::loaders::available_versions(&loader, &mc).await.unwrap_or_default()
+                };
+                Ok::<_, anyhow::Error>((versions, loader_versions))
+            });
+            match result {
+                Ok((versions, loader_versions)) => events::emit(Event::InstanceChoices {
+                    versions, loader_versions, mc, loader, error: None,
+                }),
+                Err(e) => events::emit(Event::InstanceChoices {
+                    versions: Vec::new(), loader_versions: Vec::new(), mc, loader,
+                    error: Some(format!("{e:#}")),
+                }),
+            }
+        });
+    }
 
     fn start_custom_instance(&mut self) {
         if self.busy || self.playing { return; }
