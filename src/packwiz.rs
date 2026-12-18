@@ -1434,6 +1434,25 @@ mod tests {
     }
 
     #[test]
+    fn refresh_supports_a_custom_packwiz_index_path() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-custom-index-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "Custom Index Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        let mut pack = load_project(&root).unwrap();
+        let index_path = root.join("metadata/pack-index.toml");
+        std::fs::create_dir_all(index_path.parent().unwrap()).unwrap();
+        std::fs::rename(root.join(&pack.index.file), &index_path).unwrap();
+        pack.index.file = "metadata/pack-index.toml".into();
+        std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack).unwrap()).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/example.jar"), b"example mod").unwrap();
+        assert_eq!(refresh(&root).unwrap(), 1);
+        assert_eq!(validate(&root).unwrap(), 1);
+        assert!(index_path.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn creates_refreshes_and_validates_a_project() {
         let root = std::env::temp_dir().join(format!("w1-packwiz-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
