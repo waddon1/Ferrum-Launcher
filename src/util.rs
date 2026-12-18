@@ -364,7 +364,8 @@ async fn fetch(d: &Download) -> Result<()> {
     for _ in 0..3 {
         match fetch_once(d).await {
             Ok(()) => return Ok(()),
-            Err(e) if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) => return Err(e),\n            Err(e) => last_err = Some(e),
+            Err(e) if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) => return Err(e),
+            Err(e) => last_err = Some(e),
         }
     }
     Err(last_err.expect("the loop runs at least once"))
@@ -555,7 +556,8 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
         .await;
     DOWNLOAD_ACTIVE.store(false, Ordering::Relaxed);
     DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);
-    result?;\n    if tty {
+    result?;
+    if tty {
         eprintln!();
     } else if !gui {
         eprintln!("{label}: {total} file(s)");
