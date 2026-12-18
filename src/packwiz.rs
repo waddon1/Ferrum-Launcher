@@ -190,6 +190,168 @@ pub fn validate(root: &Path) -> Result<usize> {
     Ok(index.files.len())
 }
 
+
+#[derive(Serialize)]
+struct ModrinthMeta {
+    name: String,
+    filename: String,
+    side: String,
+    download: ModDownloadMeta,
+    update: ModUpdateMeta,
+}
+#[derive(Serialize)]
+struct ModDownloadMeta {
+    url: String,
+    #[serde(rename = "hash-format")]
+    hash_format: String,
+    hash: String,
+}
+#[derive(Serialize)]
+struct ModUpdateMeta {
+    modrinth: ModrinthUpdate,
+}
+#[derive(Serialize)]
+struct ModrinthUpdate {
+    #[serde(rename = "mod-id")]
+    mod_id: String,
+    version: String,
+}
+
+#[derive(Deserialize)]
+struct ModrinthProjectInfo {
+    id: String,
+    slug: String,
+    title: String,
+}
+
+enum ModWant {
+    Project(String),
+    Version(String),
+}
+
+async fn project_info(project: &str) -> Result<ModrinthProjectInfo> {
+    crate::util::get_json(&format!("https://api.modrinth.com/v2/project/{project}")).await
+}
+
+async fn version_info(version: &str) -> Result<crate::modrinth::Version> {
+    crate::util::get_json(&format!("https://api.modrinth.com/v2/version/{version}")).await
+}
+
+fn existing_modrinth_ids(root: &Path) -> Result<std::collections::HashSet<String>> {
+    let mut ids = std::collections::HashSet::new();
+    let mods = root.join("mods");
+    if !mods.exists() { return Ok(ids); }
+    for entry in std::fs::read_dir(mods)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() || !entry.file_name().to_string_lossy().ends_with(".pw.toml") {
+            continue;
+        }
+        let text = std::fs::read_to_string(entry.path())?;
+        if let Ok(value) = toml::from_str::<toml::Value>(&text)
+            && let Some(id) = value.get("update")
+                .and_then(|v| v.get("modrinth"))
+                .and_then(|v| v.get("mod-id"))
+                .and_then(toml::Value::as_str)
+        {
+            ids.insert(id.to_string());
+        }
+    }
+    Ok(ids)
+}
+
+/// Add a Modrinth mod and its required dependencies as Packwiz metafiles.
+/// JARs are downloaded by Packwiz-compatible installers from the URLs in each metafile.
+pub async fn add_modrinth_project(
+    root: &Path,
+    minecraft: &str,
+    loader: &str,
+    project_id: &str,
+) -> Result<String> {
+    use std::collections::HashSet;
+    let pack = read_pack(root)?;
+    if pack.versions.minecraft != minecraft {
+        bail!("the selected Minecraft version does not match this Packwiz project");
+    }
+    let loaders: Vec<&str> = match loader {
+        "quilt" => vec!["quilt", "fabric"],
+        "fabric" | "forge" | "neoforge" => vec![loader],
+        _ => bail!("unsupported mod loader '{loader}'"),
+    };
+    let mut installed = existing_modrinth_ids(root)?;
+    let mut seen = HashSet::new();
+    let mut queue = vec![ModWant::Project(project_id.to_string())];
+    let mut plan: Vec<(ModrinthProjectInfo, crate::modrinth::Version)> = Vec::new();
+    while let Some(want) = queue.pop() {
+        let version = match want {
+            ModWant::Project(id) => {
+                if installed.contains(&id) { continue; }
+                let versions = crate::modrinth::project_versions(&id, &loaders, Some(minecraft)).await?;
+                versions.iter().find(|v| v.version_type == "release")
+                    .or(versions.first()).cloned()
+                    .with_context(|| format!("no compatible version found for Modrinth project '{id}'"))?
+            }
+            ModWant::Version(id) => version_info(&id).await?,
+        };
+        if !seen.insert(version.project_id.clone()) || installed.contains(&version.project_id) {
+            continue;
+        }
+        if !version.game_versions.is_empty() && !version.game_versions.iter().any(|v| v == minecraft) {
+            bail!("a required dependency has no version for Minecraft {minecraft}");
+        }
+        if !version.loaders.is_empty() && !version.loaders.iter().any(|v| loaders.contains(&v.as_str())) {
+            bail!("a required dependency is incompatible with the {loader} loader");
+        }
+        let project = project_info(&version.project_id).await?;
+        for dependency in &version.dependencies {
+            if dependency.dependency_type != "required" { continue; }
+            if let Some(id) = &dependency.version_id {
+                queue.push(ModWant::Version(id.clone()));
+            } else if let Some(id) = &dependency.project_id {
+                queue.push(ModWant::Project(id.clone()));
+            }
+        }
+        installed.insert(version.project_id.clone());
+        plan.push((project, version));
+    }
+    if plan.is_empty() { bail!("this mod and its required dependencies are already in the project"); }
+
+    let mods_dir = root.join("mods");
+    std::fs::create_dir_all(&mods_dir)?;
+    let mut added = Vec::new();
+    for (project, version) in plan {
+        crate::util::validate_simple_id(&project.slug)?;
+        let file = version.primary_file().context("Modrinth version has no downloadable file")?;
+        if std::path::Path::new(&file.filename).file_name().and_then(|v| v.to_str()) != Some(file.filename.as_str())
+            || !file.filename.to_ascii_lowercase().ends_with(".jar")
+        {
+            bail!("Modrinth returned an unsafe or unexpected mod filename '{}'", file.filename);
+        }
+        if !crate::modrinth::icon_host_ok(&file.url) {
+            bail!("refusing to add a mod download from an untrusted host");
+        }
+        let (hash_format, hash) = if let Some(hash) = &file.hashes.sha1 {
+            ("sha1", hash.clone())
+        } else if let Some(hash) = &file.hashes.sha512 {
+            ("sha512", hash.clone())
+        } else {
+            bail!("{} has no supported integrity hash", project.title);
+        };
+        let metafile = ModrinthMeta {
+            name: project.title.clone(),
+            filename: file.filename.clone(),
+            side: "both".into(),
+            download: ModDownloadMeta { url: file.url.clone(), hash_format: hash_format.into(), hash },
+            update: ModUpdateMeta { modrinth: ModrinthUpdate { mod_id: project.id.clone(), version: "*".into() } },
+        };
+        let path = mods_dir.join(format!("{}.pw.toml", project.slug));
+        if path.exists() { bail!("Packwiz metafile already exists for '{}'", project.title); }
+        std::fs::write(&path, toml::to_string_pretty(&metafile)?)?;
+        added.push(project.title);
+    }
+    refresh(root)?;
+    Ok(format!("Added {} mod(s), including required dependencies: {}", added.len(), added.join(", ")))
+}
+
 pub fn default_project_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
