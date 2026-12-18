@@ -7,7 +7,38 @@ use sha2::Sha512;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+static DOWNLOAD_PAUSED: AtomicBool = AtomicBool::new(false);
+static DOWNLOAD_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+pub fn download_is_active() -> bool { DOWNLOAD_ACTIVE.load(Ordering::Relaxed) }
+pub fn download_is_paused() -> bool { DOWNLOAD_PAUSED.load(Ordering::Relaxed) }
+pub fn set_download_paused(paused: bool) {
+    if download_is_active() { DOWNLOAD_PAUSED.store(paused, Ordering::Relaxed); }
+}
+pub fn cancel_downloads() {
+    if download_is_active() { DOWNLOAD_CANCELLED.store(true, Ordering::Relaxed); }
+}
+
+async fn wait_for_download_permission() -> Result<()> {
+    if DOWNLOAD_ACTIVE.load(Ordering::Relaxed) {
+        if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) {
+            bail!("download cancelled; partial files have been kept for resuming");
+        }
+        while DOWNLOAD_PAUSED.load(Ordering::Relaxed) {
+            if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) {
+                bail!("download cancelled; partial files have been kept for resuming");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        }
+        if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) {
+            bail!("download cancelled; partial files have been kept for resuming");
+        }
+    }
+    Ok(())
+}
 
 fn env_path(key: &str) -> Option<PathBuf> {
     std::env::var_os(key)
@@ -333,7 +364,7 @@ async fn fetch(d: &Download) -> Result<()> {
     for _ in 0..3 {
         match fetch_once(d).await {
             Ok(()) => return Ok(()),
-            Err(e) => last_err = Some(e),
+            Err(e) if DOWNLOAD_CANCELLED.load(Ordering::Relaxed) => return Err(e),\n            Err(e) => last_err = Some(e),
         }
     }
     Err(last_err.expect("the loop runs at least once"))
@@ -423,7 +454,7 @@ async fn fetch_once(d: &Download) -> Result<()> {
     };
     let mut total = offset as usize;
     let streamed: Result<()> = async {
-        while let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? {
+        loop {\n            wait_for_download_permission().await?;\n            let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? else { break; };
             total = total.checked_add(chunk.len()).context("download size overflow")?;
             if total > MAX_DOWNLOAD {
                 bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
