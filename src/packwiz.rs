@@ -733,6 +733,18 @@ pub fn set_mod_pinned(root: &Path, relative_file: &str, pinned: bool) -> Result<
     Ok(format!("{} version lock for {}", if pinned { "Pinned" } else { "Unpinned" }, relative_file))
 }
 
+fn set_download_metadata(value: &mut toml::Value, url: String, hash_format: String, hash: String) -> Result<()> {
+    let table = value.as_table_mut().context("invalid mod metafile")?;
+    let download = table.entry("download")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+        .as_table_mut()
+        .context("download metadata must be a TOML table")?;
+    download.insert("url".into(), toml::Value::String(url));
+    download.insert("hash-format".into(), toml::Value::String(hash_format));
+    download.insert("hash".into(), toml::Value::String(hash));
+    Ok(())
+}
+
 /// Select an exact Modrinth version ID or CurseForge file ID for a project mod.
 pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str) -> Result<String> {
     if !relative_file.starts_with("mods/") || !relative_file.ends_with(".pw.toml") {
@@ -800,13 +812,7 @@ pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str)
     safe_filename(&filename)?;
     value.as_table_mut().context("invalid mod metafile")?
         .insert("filename".into(), toml::Value::String(filename));
-    {
-        let download = value.get_mut("download").and_then(toml::Value::as_table_mut)
-            .context("download metadata is missing")?;
-        download.insert("url".into(), toml::Value::String(url));
-        download.insert("hash-format".into(), toml::Value::String(hash_format));
-        download.insert("hash".into(), toml::Value::String(hash));
-    }
+    set_download_metadata(&mut value, url, hash_format, hash)?;
     {
         let updater = value.get_mut("update").and_then(toml::Value::as_table_mut)
             .context("updater metadata is missing")?;
@@ -1408,6 +1414,20 @@ mod tests {
             "pagination": {"index": 50, "pageSize": 50, "resultCount": 0, "totalCount": 125}
         }"#).unwrap();
         assert_eq!(response.pagination.and_then(|page| page.total_count), Some(125));
+    }
+
+    #[test]
+    fn version_selection_creates_missing_download_metadata() {
+        let mut value: toml::Value = toml::from_str("name = \"Example Mod\"").unwrap();
+        set_download_metadata(
+            &mut value,
+            "https://edge.forgecdn.net/example.jar".into(),
+            "sha1".into(),
+            "example-hash".into(),
+        ).unwrap();
+        assert_eq!(value["download"]["url"].as_str(), Some("https://edge.forgecdn.net/example.jar"));
+        assert_eq!(value["download"]["hash-format"].as_str(), Some("sha1"));
+        assert_eq!(value["download"]["hash"].as_str(), Some("example-hash"));
     }
 
     #[test]
