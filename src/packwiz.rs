@@ -543,8 +543,12 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         let download = value.get("download").context("Packwiz mod metafile has no [download] section")?;
         let raw_url = download.get("url").and_then(toml::Value::as_str).context("Packwiz mod metafile has no download URL")?;
         let url = reqwest::Url::parse(raw_url).context("invalid mod download URL")?;
-        if url.scheme() != "https" || url.host_str() != Some("cdn.modrinth.com") {
-            bail!("refusing untrusted Modrinth download host in '{}'", entry.file);
+        if url.scheme() != "https" {
+            bail!("mod download URL must use HTTPS in '{}'", entry.file);
+        }
+        if url.host_str() != Some("cdn.modrinth.com") {
+            validate_curseforge_download_url(raw_url)
+                .with_context(|| format!("unsupported or untrusted mod download host in '{}'", entry.file))?;
         }
         let hash_format = download.get("hash-format").and_then(toml::Value::as_str).context("mod metafile has no hash-format")?;
         let expected_hash = download.get("hash").and_then(toml::Value::as_str).context("mod metafile has no hash")?;
