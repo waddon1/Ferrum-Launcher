@@ -93,3 +93,77 @@ pub async fn hide_cape() -> Result<String> {
     }
     Ok("Minecraft cape hidden.".into())
 }
+
+
+fn validate_skin_bytes(bytes: &[u8]) -> Result<()> {
+    if image::guess_format(bytes).context("could not identify the skin image format")? != image::ImageFormat::Png {
+        bail!("Minecraft skins must be PNG files");
+    }
+    let decoded = image::load_from_memory(bytes).context("the selected file is not a valid PNG image")?;
+    if decoded.width() != 64 || decoded.height() != 64 {
+        bail!("Minecraft skins must be PNG images measuring exactly 64 × 64 pixels");
+    }
+    Ok(())
+}
+
+fn skin_library_dir() -> std::path::PathBuf {
+    crate::util::root().join("skins")
+}
+
+fn safe_skin_name(name: &str) -> Result<String> {
+    let cleaned: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(48).collect();
+    if cleaned.is_empty() { bail!("enter a skin name using letters, numbers, hyphens or underscores"); }
+    Ok(cleaned)
+}
+
+fn save_skin_bytes(bytes: &[u8], name: &str) -> Result<String> {
+    validate_skin_bytes(bytes)?;
+    let name = safe_skin_name(name)?;
+    let dir = skin_library_dir();
+    std::fs::create_dir_all(&dir).context("could not create the skin library")?;
+    let path = dir.join(format!("{name}.png"));
+    let tmp = dir.join(format!(".{name}.png.tmp"));
+    std::fs::write(&tmp, bytes).context("could not save the imported skin")?;
+    std::fs::rename(&tmp, &path).context("could not finalize the saved skin")?;
+    Ok(format!("Saved {name}.png to your skin library."))
+}
+
+/// Download and save a PNG skin from a user-provided HTTPS URL.
+pub async fn import_url(url: &str, name: &str) -> Result<String> {
+    let parsed = reqwest::Url::parse(url).context("enter a valid skin URL")?;
+    if parsed.scheme() != "https" { bail!("skin imports must use HTTPS URLs"); }
+    let response = crate::util::http().get(parsed).send().await.context("could not download the skin URL")?;
+    let status = response.status();
+    if !status.is_success() { bail!("skin download failed (HTTP {})", status.as_u16()); }
+    let bytes = response.bytes().await.context("could not read the downloaded skin")?;
+    save_skin_bytes(&bytes, name)
+}
+
+/// Import a player's public skin using their Minecraft username.
+pub async fn import_username(username: &str) -> Result<String> {
+    if username.is_empty() || username.len() > 16 || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        bail!("enter a valid Minecraft username (3–16 letters, numbers or underscores)");
+    }
+    let url = format!("https://mc-heads.net/skin/{username}");
+    let response = crate::util::http().get(url).send().await.context("could not retrieve that player's skin")?;
+    let status = response.status();
+    if !status.is_success() { bail!("skin lookup failed for {username} (HTTP {})", status.as_u16()); }
+    let bytes = response.bytes().await.context("could not read the player's skin")?;
+    save_skin_bytes(&bytes, username)
+}
+
+/// List PNG skins saved in the launcher's local skin library.
+pub fn list_saved() -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(skin_library_dir()) else { return Vec::new(); };
+    let mut names: Vec<String> = entries.filter_map(|entry| {
+        let path = entry.ok()?.path();
+        if path.extension()?.to_str()?.eq_ignore_ascii_case("png") { Some(path.file_stem()?.to_str()?.to_string()) } else { None }
+    }).collect();
+    names.sort_unstable();
+    names
+}
+
+/// Resolve a saved library entry to its on-disk PNG path.
+pub fn saved_path(name: &str) -> Result<std::path::PathBuf> {
+    Ok(skin_library_dir().join(format!("{}.png", safe_skin_name(name)?)))
+}
