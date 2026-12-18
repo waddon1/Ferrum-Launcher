@@ -113,7 +113,9 @@ impl App {
         let updates = std::mem::take(&mut self.updates);
         let mut check = false;
         let mut pick = false;
-        page_header(ui, "Library", "Your installed modpacks", |ui| {
+        let mut create = false;
+        page_header(ui, "Library", "Your installed modpacks and custom instances", |ui| {
+            if ui.add_enabled(!self.busy && !self.playing, primary("Create instance")).clicked() { create = true; }
             if ui
                 .add_enabled(!self.checking, egui::Button::new("Check for updates"))
                 .clicked()
@@ -145,6 +147,48 @@ impl App {
         }
         if pick {
             self.pick_file();
+        }
+        if create { self.create_instance_open = true; }
+        if self.create_instance_open {
+            let mut open = true;
+            let mut submit = false;
+            egui::Window::new("Create a new instance")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ui.ctx(), |ui| {
+                    ui.set_min_width(380.0);
+                    ui.label(dim("Create an isolated Minecraft installation. You can add mods and packs after creation."));
+                    ui.add_space(8.0);
+                    ui.label("Instance name");
+                    ui.text_edit_singleline(&mut self.create_instance_name);
+                    ui.add_space(4.0);
+                    ui.label("Minecraft version");
+                    ui.text_edit_singleline(&mut self.create_instance_mc);
+                    ui.label(dim("Enter an exact release or snapshot ID, for example 1.21.11."));
+                    ui.add_space(4.0);
+                    ui.label("Mod loader");
+                    egui::ComboBox::from_id_salt("custom-instance-loader")
+                        .selected_text(pretty_loader(&self.create_instance_loader))
+                        .show_ui(ui, |ui| {
+                            for (id, label) in [("vanilla", "Vanilla"), ("fabric", "Fabric"), ("quilt", "Quilt"), ("forge", "Forge"), ("neoforge", "NeoForge")] {
+                                ui.selectable_value(&mut self.create_instance_loader, id.to_string(), label);
+                            }
+                        });
+                    if self.create_instance_loader != "vanilla" {
+                        ui.label("Loader version");
+                        ui.text_edit_singleline(&mut self.create_instance_loader_version);
+                        ui.label(dim("Enter the loader version compatible with the selected Minecraft version."));
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() { open = false; }
+                        if ui.add_enabled(!self.busy, primary("Create")).clicked() { submit = true; }
+                    });
+                });
+            self.create_instance_open = open;
+            if submit { self.start_custom_instance(); }
         }
         if self.instances.is_empty() {
             let mut browse = false;
