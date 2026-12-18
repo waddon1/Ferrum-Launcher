@@ -5,6 +5,10 @@ use crate::instance::Instance;
 use crate::util;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+static SEARCH_CACHE: OnceLock<Mutex<Option<(Instant, String, u32, Vec<Hit>)>>> = OnceLock::new();
 
 mod pack;
 pub use pack::{install, update};
@@ -100,6 +104,18 @@ pub struct Hashes {
 }
 
 pub async fn search_hits(query: &str, limit: u32) -> Result<Vec<Hit>> {
+    {
+        let cache = SEARCH_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock()
+            && let Some((saved_at, saved_query, saved_limit, hits)) = guard.as_ref()
+            && saved_at.elapsed() < Duration::from_secs(120)
+            && saved_query == query
+            && *saved_limit == limit
+        {
+            return Ok(hits.clone());
+        }
+    }
+
     let resp: SearchResult = util::http()
         .get(format!("{API}/search"))
         .query(&[
@@ -112,6 +128,12 @@ pub async fn search_hits(query: &str, limit: u32) -> Result<Vec<Hit>> {
         .error_for_status()?
         .json()
         .await?;
+    {
+        let cache = SEARCH_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), query.to_string(), limit, resp.hits.clone()));
+        }
+    }
     Ok(resp.hits)
 }
 
