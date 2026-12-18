@@ -147,8 +147,13 @@ impl App {
         }
         if pick { self.pick_file(); }
         if create { self.create_instance_open = true; }
+        if self.create_instance_open && self.create_instance_versions.is_empty() && !self.create_instance_choices_loading {
+            self.load_instance_choices();
+        }
         if self.create_instance_open {
             let mut open = true;
+            let old_mc = self.create_instance_mc.clone();
+            let old_loader = self.create_instance_loader.clone();
             let mut submit = false;
             let mut cancel = false;
             egui::Window::new("Create a new instance").open(&mut open).collapsible(false).resizable(false)
@@ -177,6 +182,11 @@ impl App {
                 });
             if cancel { open = false; }
             self.create_instance_open = open;
+            if old_mc != self.create_instance_mc || old_loader != self.create_instance_loader {
+                self.create_instance_loader_versions.clear();
+                self.create_instance_loader_version.clear();
+                self.load_instance_choices();
+            }
             if submit { self.start_custom_instance(); }
         }
         if self.instances.is_empty() {
