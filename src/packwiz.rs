@@ -421,14 +421,14 @@ struct CfSearchFile {
     #[serde(default)]
     dependencies: Vec<CfFileDependency>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CfFileDependency {
     #[serde(rename = "modId")]
     mod_id: u64,
     #[serde(rename = "relationType")]
     relation_type: u32,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CfFileHash { value: String, algo: u32 }
 
 fn cf_loader_type(loader: &str) -> Result<u32> {
