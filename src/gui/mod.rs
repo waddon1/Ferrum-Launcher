@@ -35,6 +35,7 @@ enum Tab {
     Featured,
     Library,
     Browse,
+    Studio,
     Account,
 }
 
@@ -97,6 +98,7 @@ pub struct App {
     create_instance_choices_loaded: bool,
     create_instance_choices_mc: String,
     create_instance_choices_loader: String,
+    packwiz_studio: PackwizStudioState,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -251,6 +253,7 @@ impl App {
             create_instance_choices_loaded: false,
             create_instance_choices_mc: String::new(),
             create_instance_choices_loader: String::new(),
+            packwiz_studio: PackwizStudioState::default(),
         };
         app.refresh();
         app.load_featured(false);
