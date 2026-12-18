@@ -1093,9 +1093,8 @@ impl App {
                         let result = if action == 8 {
                             crate::packwiz::export_mrpack(&dir, &destination).await
                         } else {
-                            tokio::task::spawn_blocking(move || crate::packwiz::export_curseforge(&dir, &destination)
-                                .map(|_| format!("Exported CurseForge manifest to {}", destination.display())))
-                                .await.unwrap_or_else(|e| Err(anyhow::anyhow!("Export task failed: {e}")))
+                            crate::packwiz::export_curseforge(&dir, &destination).await
+                                .map(|_| format!("Exported CurseForge manifest and bundled Modrinth files to {}", destination.display()))
                         }.map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
                     });
