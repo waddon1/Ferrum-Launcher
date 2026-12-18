@@ -149,7 +149,7 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
         } else if ty.is_file() {
             let rel = path.strip_prefix(root)?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
             if rel == "pack.toml" || rel == "index.toml" || rel == ".packwizignore"
-                || rel == "waddon1-studio.json" || rel.ends_with(".part")
+                || rel == "waddon1-studio.json" || rel == "waddon1-studio.json.tmp" || rel.ends_with(".part")
             {
                 continue;
             }
@@ -584,7 +584,7 @@ fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Resu
                 let rel = path.strip_prefix(root)?.components()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
                 if rel == "pack.toml" || rel == "index.toml" || rel == "waddon1-studio.json"
-                    || rel.ends_with(".pw.toml") || rel.ends_with(".part") { continue; }
+                    || rel == "waddon1-studio.json.tmp" || rel.ends_with(".pw.toml") || rel.ends_with(".part") { continue; }
                 let bytes = std::fs::read(&path)?;
                 writer.start_file(format!("overrides/{rel}"), zip::write::SimpleFileOptions::default()
                     .compression_method(zip::CompressionMethod::Deflated))?;
