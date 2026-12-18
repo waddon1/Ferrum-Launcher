@@ -788,7 +788,10 @@ impl App {
         if nav_item(ui, self.tab == Tab::Browse, "Browse", 0).clicked() {
             self.tab = Tab::Browse;
         }
-        if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {\n            self.tab = Tab::Studio;\n        }\n        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
+        if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {
+            self.tab = Tab::Studio;
+        }
+        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
             self.tab = Tab::Account;
         }
 
