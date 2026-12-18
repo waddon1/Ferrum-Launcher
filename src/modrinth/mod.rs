@@ -306,6 +306,8 @@ pub struct Featured {
     pub description: String,
     pub downloads: u64,
     pub icon_url: Option<String>,
+    /// Newest supported release version (not beta or alpha).
+    pub latest_release: Option<String>,
     /// Usable versions, newest first.
     pub versions: Vec<PackVersion>,
     /// Index into `versions` that is selected by default.
@@ -321,7 +323,12 @@ async fn load_one(slug: &str) -> Result<Featured> {
         "{API}/project/{slug}/version?include_changelog=false"
     ))
     .await?;
-    let default = pick_default(&all);
+    // Modrinth returns project versions newest-published first. Prefer the newest
+    // supported release as the card's selected/default version; keep beta/alpha versions
+    // available in the version selector.
+    let latest_release_idx = all.iter().position(|v| v.version_type == "release" && usable(v));
+    let latest_release = latest_release_idx.map(|i| all[i].version_number.clone());
+    let default = latest_release_idx.or_else(|| pick_default(&all));
     let mut versions = vec![];
     let mut default_idx = 0;
     for (i, v) in all.iter().enumerate().filter(|(_, v)| usable(v)) {
@@ -360,16 +367,18 @@ async fn load_one(slug: &str) -> Result<Featured> {
         description: proj.description,
         downloads: proj.downloads,
         icon_url: proj.icon_url,
+        latest_release,
         versions,
         default: default_idx,
     })
 }
 
 /// Loads every featured pack; packs that fail to load are skipped (and logged).
-pub async fn load_featured() -> Vec<Featured> {
+pub async fn load_featured(force_refresh: bool) -> Vec<Featured> {
     {
         let cache = FEATURED_CACHE.get_or_init(|| Mutex::new(None));
-        if let Ok(guard) = cache.lock()
+        if !force_refresh
+            && let Ok(guard) = cache.lock()
             && let Some((saved_at, featured)) = guard.as_ref()
             && saved_at.elapsed() < Duration::from_secs(600)
         {
