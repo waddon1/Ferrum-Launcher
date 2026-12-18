@@ -456,7 +456,8 @@ async fn fetch_once(d: &Download) -> Result<()> {
     let mut total = offset as usize;
     let streamed: Result<()> = async {
         loop {
-            wait_for_download_permission().await?;\n            let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? else { break; };
+            wait_for_download_permission().await?;
+            let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? else { break; };
             total = total.checked_add(chunk.len()).context("download size overflow")?;
             if total > MAX_DOWNLOAD {
                 bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
