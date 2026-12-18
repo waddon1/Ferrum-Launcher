@@ -13,7 +13,12 @@ jobs:
   build-windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - name: Configure Git for this SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Check out Windows branch
+        uses: actions/checkout@v4
+        with:
+          ref: Windows
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release executable
