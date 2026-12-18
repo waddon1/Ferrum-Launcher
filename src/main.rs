@@ -202,7 +202,7 @@ async fn run(cmd: Cmd) -> Result<()> {
             Ok(())
         }
         Cmd::Featured => {
-            for f in modrinth::load_featured().await {
+            for f in modrinth::load_featured(false).await {
                 let v = &f.versions[f.default];
                 println!(
                     "{}  ({} downloads)\n  latest usable: {}  MC {}  {}\n  waddon1-launcher install {}\n",
