@@ -589,7 +589,7 @@ impl App {
         }
 
         // Push the account box to the bottom of the sidebar.
-        ui.add_space((ui.available_height() - 68.0).max(8.0));
+        ui.add_space((ui.available_height() - 76.0).max(8.0));
         {
             let (line1, line2, color) = if self.settings.offline {
                 (
@@ -621,12 +621,15 @@ impl App {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         if let Some(url) = skin_url.as_deref() {
-                            self.icons.show(ui, Some(url), &line2, 42.0);
+                            self.icons.show(ui, Some(url), &line2, 36.0);
                         }
                         ui.vertical(|ui| {
+                            ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.label(RichText::new(line1).size(12.0).color(color));
-                            ui.label(RichText::new(line2).strong());
+                            // Keep long usernames on one line; the full name remains
+                            // available on the Account page.
+                            ui.add(egui::Label::new(RichText::new(line2).strong()).truncate());
                         });
                     });
                 })
