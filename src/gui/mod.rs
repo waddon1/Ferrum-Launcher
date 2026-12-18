@@ -389,6 +389,16 @@ impl App {
                     self.packwiz_studio.searching = false;
                     self.packwiz_studio.message = None;
                 }
+                Event::PackwizLoaderVersions { mc, loader, versions, error } => {
+                    let studio = &mut self.packwiz_studio;
+                    studio.loader_versions_loading = false;
+                    if studio.minecraft == mc && studio.loader == loader {
+                        studio.loader_versions = versions;
+                        if let Some(error) = error { studio.message = Some((false, error)); }
+                        else if studio.loader_versions.is_empty() { studio.message = Some((false, "No compatible loader versions were found.".into())); }
+                        else if !studio.loader_versions.contains(&studio.loader_version) { studio.loader_version = studio.loader_versions[0].clone(); }
+                    }
+                }
                 Event::PackwizDone(result) => {
                     self.busy = false;
                     self.packwiz_studio.searching = false;
