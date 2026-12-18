@@ -78,6 +78,10 @@ pub struct App {
     skin_slim: bool,
     owned_capes: Vec<crate::skin::Cape>,
     selected_cape: Option<String>,
+    skin_import_url: String,
+    skin_import_name: String,
+    skin_lookup_username: String,
+    selected_saved_skin: Option<String>,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -214,6 +218,10 @@ impl App {
             skin_slim: false,
             owned_capes: Vec::new(),
             selected_cape: None,
+            skin_import_url: String::new(),
+            skin_import_name: String::new(),
+            skin_lookup_username: String::new(),
+            selected_saved_skin: None,
         };
         app.refresh();
         app.load_featured(false);
@@ -574,6 +582,33 @@ impl App {
         let h = self.handle.clone();
         std::thread::spawn(move || {
             let result = h.block_on(crate::skin::hide_cape()).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
+    fn import_skin_url(&mut self) {
+        if self.busy || self.playing { return; }
+        let url = self.skin_import_url.trim().to_string();
+        let name = self.skin_import_name.trim().to_string();
+        if url.is_empty() || name.is_empty() { self.status = "Enter both a skin URL and a library name.".into(); return; }
+        self.busy = true;
+        self.status = "Downloading skin into your library...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(crate::skin::import_url(&url, &name)).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
+    fn import_skin_username(&mut self) {
+        if self.busy || self.playing { return; }
+        let username = self.skin_lookup_username.trim().to_string();
+        if username.is_empty() { self.status = "Enter a Minecraft username.".into(); return; }
+        self.busy = true;
+        self.status = format!("Looking up {username}'s Minecraft skin...");
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(crate::skin::import_username(&username)).map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(result));
         });
     }
