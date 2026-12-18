@@ -239,6 +239,21 @@ struct LegacyCurseForgeReference {
     name: String,
 }
 
+fn curseforge_file_exists(root: &Path, project_id: u64, file_id: u64) -> Result<bool> {
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    for entry in index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let text = std::fs::read_to_string(path)?;
+        let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
+        let Some(cf) = value.get("update").and_then(|v| v.get("curseforge")) else { continue; };
+        let pid = cf.get("project-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
+        let fid = cf.get("file-id").and_then(toml::Value::as_integer).and_then(|v| u64::try_from(v).ok());
+        if pid == Some(project_id) && fid == Some(file_id) { return Ok(true); }
+    }
+    Ok(false)
+}
+
 /// Convert projects created by the old launcher-specific sidecar into native
 /// Packwiz CurseForge metafiles. The sidecar is removed only after every import succeeds.
 async fn migrate_legacy_studio_metadata(root: &Path) -> Result<usize> {
@@ -251,6 +266,10 @@ async fn migrate_legacy_studio_metadata(root: &Path) -> Result<usize> {
     for item in legacy.curseforge {
         if item.project_id == 0 || item.file_id == 0 {
             bail!("legacy CurseForge entry '{}' has invalid project/file IDs", item.name);
+        }
+        if curseforge_file_exists(root, item.project_id, item.file_id)? {
+            migrated += 1;
+            continue;
         }
         run_packwiz(root, &[
             "curseforge".into(), "add".into(),
@@ -450,6 +469,7 @@ mod tests {
         refresh(&root).unwrap();
         let mods = list_studio_mods(&root).unwrap();
         assert!(mods.iter().any(|m| m.source == "CurseForge" && m.detail == "Example Mod"));
+        assert!(curseforge_file_exists(&root, 1234, 5678).unwrap());
         assert!(validate(&root).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
