@@ -1,0 +1,735 @@
+//! Graphical front end (egui). Long jobs run on background threads and report through `events`.
+
+use crate::auth::{self, Account};
+use crate::events::{self, Event};
+use crate::instance::{Instance, LaunchSettings};
+use crate::launch;
+use crate::modrinth::{self, Featured, Hit, PackVersion, UpdateInfo};
+use crate::mods::{self, ModEntry, ModHit};
+use crate::settings::{Accent, Settings};
+use eframe::egui::{
+    self, Align, Align2, Color32, FontId, Layout, Margin, RichText, Stroke, TextStyle,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{self, Receiver};
+use tokio::runtime::{Handle, Runtime};
+
+const TITLE: &str = "Waddon1's Modpack Launcher";
+const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
+
+mod browser;
+mod icons;
+mod pages;
+mod theme;
+mod windows;
+
+use browser::open_url;
+use icons::IconCache;
+use theme::*;
+use windows::{EditState, ModsState, ModsTab};
+
+#[derive(PartialEq, Clone, Copy)]
+enum Tab {
+    Featured,
+    Library,
+    Browse,
+    Account,
+}
+
+pub struct App {
+    _rt: Runtime,
+    handle: Handle,
+    rx: Receiver<Event>,
+    logo: Option<egui::TextureHandle>,
+    tab: Tab,
+    featured: Vec<Featured>,
+    featured_loading: bool,
+    featured_sel: HashMap<String, usize>,
+    icons: IconCache,
+    updates: HashMap<String, UpdateInfo>,
+    checking: bool,
+    check_failed: usize,
+    instances: Vec<Instance>,
+    confirm_delete: Option<String>,
+    editing: Option<EditState>,
+    mods: Option<ModsState>,
+    java_test: Option<String>,
+    settings: Settings,
+    account: Option<Account>,
+    query: String,
+    hits: Vec<Hit>,
+    searched: bool,
+    source: String,
+    name: String,
+    busy: bool,
+    picking: bool,
+    playing: bool,
+    progress: Option<(String, usize, usize)>,
+    log: Vec<String>,
+    show_log: bool,
+    drop_layer: egui::Id,
+    device: Option<(String, String)>,
+    status: String,
+}
+
+pub fn run(rt: Runtime) -> eframe::Result<()> {
+    set_accent(Settings::load().accent);
+    let (tx, rx) = mpsc::channel();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(TITLE)
+        .with_app_id("waddon1-launcher")
+        .with_inner_size([900.0, 600.0])
+        .with_min_inner_size([560.0, 360.0]);
+    if let Ok(img) = image::load_from_memory(LOGO_PNG) {
+        let img = img.to_rgba8();
+        viewport = viewport.with_icon(egui::IconData {
+            width: img.width(),
+            height: img.height(),
+            rgba: img.into_raw(),
+        });
+    }
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    eframe::run_native(
+        TITLE,
+        options,
+        Box::new(move |cc| {
+            let ctx = cc.egui_ctx.clone();
+            apply_theme(&ctx);
+            let repaint = ctx.clone();
+            events::install(tx, move || repaint.request_repaint());
+            Ok(Box::new(App::new(rt, rx, &ctx)))
+        }),
+    )
+}
+
+// ---- helpers ---------------------------------------------------------------------------------
+
+fn pretty_loader(l: &str) -> &str {
+    match l {
+        "fabric" => "Fabric",
+        "quilt" => "Quilt",
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
+        o => o,
+    }
+}
+
+fn version_label(v: &PackVersion) -> String {
+    let loaders: Vec<&str> = v.loaders.iter().map(|l| pretty_loader(l)).collect();
+    format!(
+        "{}  -  Minecraft {}  -  {}",
+        v.number,
+        v.mc.join(", "),
+        loaders.join("/")
+    )
+}
+
+fn instance_name(title: &str, v: &PackVersion) -> String {
+    format!("{} {}", title, v.mc.first().cloned().unwrap_or_default())
+}
+
+/// A short message for the UI; the full technical error goes to the log.
+fn friendly(detail: &str) -> String {
+    events::say(format!("ERROR: {detail}"));
+    if detail.contains("error sending request") || detail.contains("dns error") {
+        "Couldn't reach Modrinth. Check your connection and try again.".to_string()
+    } else {
+        detail.to_string()
+    }
+}
+
+fn is_microsoft_url(url: &str) -> bool {
+    reqwest::Url::parse(url)
+        .ok()
+        .filter(|u| u.scheme() == "https")
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| {
+            ["microsoft.com", "microsoftonline.com", "live.com"]
+                .iter()
+                .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+        })
+}
+
+impl App {
+    fn new(rt: Runtime, rx: Receiver<Event>, ctx: &egui::Context) -> Self {
+        let settings = Settings::load();
+        let logo = image::load_from_memory(LOGO_PNG).ok().map(|img| {
+            let img = img.thumbnail(96, 96).to_rgba8();
+            let ci = egui::ColorImage::from_rgba_unmultiplied(
+                [img.width() as usize, img.height() as usize],
+                img.as_raw(),
+            );
+            ctx.load_texture("app-logo", ci, egui::TextureOptions::LINEAR)
+        });
+        let handle = rt.handle().clone();
+        let mut app = Self {
+            handle: handle.clone(),
+            _rt: rt,
+            rx,
+            logo,
+            tab: Tab::Featured,
+            featured: vec![],
+            featured_loading: false,
+            featured_sel: HashMap::new(),
+            icons: IconCache::new(handle),
+            updates: HashMap::new(),
+            checking: false,
+            check_failed: 0,
+            instances: vec![],
+            confirm_delete: None,
+            editing: None,
+            mods: None,
+            java_test: None,
+            settings,
+            account: None,
+            query: String::new(),
+            hits: vec![],
+            searched: false,
+            source: String::new(),
+            name: String::new(),
+            busy: false,
+            picking: false,
+            playing: false,
+            progress: None,
+            log: vec![],
+            show_log: false,
+            drop_layer: egui::Id::unique("waddon1-drop-overlay"),
+            device: None,
+            status: "Ready.".into(),
+        };
+        app.refresh();
+        app.load_featured();
+        app.check_updates(); // look for modpack updates on every start
+        app
+    }
+
+    fn refresh(&mut self) {
+        self.instances = Instance::list().unwrap_or_default();
+        self.account = auth::load().ok().flatten();
+    }
+
+    fn push_log(&mut self, line: String) {
+        self.log.push(line);
+        if self.log.len() > 800 {
+            self.log.drain(..200);
+        }
+    }
+
+    fn fail(&mut self, e: &str) {
+        self.status = format!("Error: {e}");
+        self.push_log(format!("ERROR: {e}"));
+        self.show_log = true;
+    }
+
+    fn pump(&mut self, ctx: &egui::Context) {
+        while let Ok(ev) = self.rx.try_recv() {
+            match ev {
+                Event::Log(l) => self.push_log(l),
+                Event::Progress { label, done, total } => {
+                    self.progress = Some((label, done, total));
+                }
+                Event::DeviceCode { uri, code } => {
+                    if is_microsoft_url(&uri) {
+                        open_url(&uri);
+                    }
+                    self.device = Some((uri, code));
+                }
+                Event::Featured(list) => {
+                    self.featured_loading = false;
+                    self.featured = list;
+                    if self.featured.is_empty() {
+                        self.status = "Couldn't load the featured modpacks.".into();
+                    }
+                }
+                Event::Icon { url, image } => self.icons.finish(ctx, url, image),
+                Event::Updates(list, failed) => {
+                    self.checking = false;
+                    self.check_failed = failed;
+                    self.refresh();
+                    self.updates = list.into_iter().map(|u| (u.instance.clone(), u)).collect();
+                    let n = self.updates.len();
+                    if n > 0 {
+                        self.status = format!(
+                            "{n} modpack update{} available (Library tab).",
+                            if n == 1 { "" } else { "s" }
+                        );
+                    }
+                }
+                Event::Hits(h) => {
+                    self.hits = h;
+                    self.searched = true;
+                }
+                Event::JavaTest(msg) => self.java_test = Some(msg),
+                Event::ModsListed { instance, mods } => {
+                    if let Some(m) = self.mods.as_mut()
+                        && m.inst.name == instance
+                    {
+                        m.entries = mods;
+                        m.loading = false;
+                    }
+                }
+                Event::ModsEnriched { instance, projects } => {
+                    if let Some(m) = self.mods.as_mut()
+                        && m.inst.name == instance
+                    {
+                        for e in &mut m.entries {
+                            if let Some(p) = projects.get(&e.sha1) {
+                                e.project = Some(p.clone());
+                            }
+                        }
+                        m.entries.sort_by_key(|e| e.display_name().to_lowercase());
+                    }
+                }
+                Event::ModHits(h) => {
+                    if let Some(m) = self.mods.as_mut() {
+                        m.results = h;
+                        m.searching = false;
+                        m.searched = true;
+                    }
+                }
+                Event::ModsDone(r) => {
+                    let mut reload = false;
+                    if let Some(m) = self.mods.as_mut() {
+                        m.working = false;
+                        m.searching = false;
+                        match &r {
+                            Ok(msg) => {
+                                m.message = Some((true, msg.clone()));
+                                reload = true;
+                            }
+                            Err(e) => m.message = Some((false, e.clone())),
+                        }
+                    }
+                    match r {
+                        Ok(msg) => {
+                            self.status.clone_from(&msg);
+                            self.push_log(msg);
+                        }
+                        Err(e) => self.push_log(format!("ERROR: {e}")),
+                    }
+                    if reload {
+                        self.reload_mods();
+                    }
+                }
+                Event::FilePicked(r) => {
+                    self.picking = false;
+                    match r {
+                        Ok(Some(path)) => {
+                            self.source = path;
+                            self.start_install();
+                        }
+                        Ok(None) => {}
+                        Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
+                    }
+                }
+                Event::TaskDone(r) => {
+                    self.busy = false;
+                    self.progress = None;
+                    self.device = None;
+                    match r {
+                        Ok(m) => {
+                            let updated = m.starts_with("Updated");
+                            self.status.clone_from(&m);
+                            self.push_log(m);
+                            if updated {
+                                self.check_updates();
+                            }
+                        }
+                        Err(e) => self.fail(&e),
+                    }
+                    self.refresh();
+                }
+                Event::GameExited(r) => {
+                    self.playing = false;
+                    self.progress = None;
+                    match r {
+                        Ok(()) => self.status = "Game closed.".into(),
+                        Err(e) => self.fail(&e),
+                    }
+                    self.refresh();
+                }
+            }
+        }
+    }
+
+    // ---- background actions ---------------------------------------------------------------
+
+    fn start_install(&mut self) {
+        let source = self.source.trim().to_string();
+        if self.busy || source.is_empty() {
+            return;
+        }
+        let name = Some(self.name.trim().to_string()).filter(|n| !n.is_empty());
+        self.source.clear();
+        self.name.clear();
+        self.begin_install(source, name, None);
+    }
+
+    fn check_updates(&mut self) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let (list, failed) = h.block_on(modrinth::check_all());
+            events::emit(Event::Updates(list, failed));
+        });
+    }
+
+    fn start_update(&mut self, name: String) {
+        if self.busy || self.playing {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Updating {name}...");
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h
+                .block_on(modrinth::update(&name))
+                .map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(r));
+        });
+    }
+
+    fn load_featured(&mut self) {
+        if self.featured_loading {
+            return;
+        }
+        self.featured_loading = true;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let list = h.block_on(modrinth::load_featured());
+            events::emit(Event::Featured(list));
+        });
+    }
+
+    fn begin_install(&mut self, source: String, name: Option<String>, version: Option<String>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Installing {source}...");
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h
+                .block_on(modrinth::install(&source, name, version))
+                .map(|n| format!("Installed '{n}'. Press Play in the Library tab."))
+                .map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(r));
+        });
+    }
+
+    fn start_search(&mut self) {
+        let q = self.query.trim().to_string();
+        if self.busy || q.is_empty() {
+            return;
+        }
+        self.busy = true;
+        self.status = "Searching...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || match h.block_on(modrinth::search_hits(&q, 20)) {
+            Ok(hits) => {
+                let n = hits.len();
+                events::emit(Event::Hits(hits));
+                events::emit(Event::TaskDone(Ok(format!("{n} modpacks found"))));
+            }
+            Err(e) => events::emit(Event::TaskDone(Err(format!("{e:#}")))),
+        });
+    }
+
+    fn start_login(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = "Waiting for Microsoft sign-in...".into();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h
+                .block_on(auth::login())
+                .map(|a| format!("Signed in as {}", a.username))
+                .map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(r));
+        });
+    }
+
+    fn start_play(&mut self, inst: Instance) {
+        if self.busy || self.playing {
+            return;
+        }
+        if !self.settings.offline && self.account.is_none() {
+            self.status =
+                "Sign in with Microsoft first, or enable offline mode (Account & Settings).".into();
+            self.tab = Tab::Account;
+            return;
+        }
+        let opts = launch::Opts {
+            offline: self.settings.offline,
+            username: self.settings.offline_name.trim().to_string(),
+            memory: None, // the pack's own setting, else the global default below
+            default_memory: format!("{}G", self.settings.memory_gb),
+            java: None,
+            dry_run: false,
+            sandbox: self.settings.sandbox,
+        };
+        self.playing = true;
+        self.status = format!("Starting {}...", inst.name);
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let r = h
+                .block_on(launch::run(&inst, opts))
+                .map_err(|e| format!("{e:#}"));
+            events::emit(Event::GameExited(r));
+        });
+    }
+
+    fn open_mods(&mut self, inst: &Instance) {
+        self.mods = Some(ModsState {
+            inst: inst.clone(),
+            tab: ModsTab::Installed,
+            entries: vec![],
+            loading: true,
+            filter: String::new(),
+            query: String::new(),
+            results: vec![],
+            searched: false,
+            searching: false,
+            working: false,
+            message: None,
+            confirm_remove: None,
+        });
+        self.reload_mods();
+    }
+
+    /// Re-read the mods folder (and look the files up on Modrinth) without blocking the UI.
+    fn reload_mods(&mut self) {
+        let Some(m) = self.mods.as_mut() else { return };
+        m.loading = true;
+        let name = m.inst.name.clone();
+        let game_dir = m.inst.game_dir();
+        let pack_files = m.inst.pack_files.clone();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let entries = mods::list_local(&game_dir, &pack_files);
+            let hashes: Vec<String> = entries
+                .iter()
+                .map(|e| e.sha1.clone())
+                .filter(|s| !s.is_empty())
+                .collect();
+            events::emit(Event::ModsListed {
+                instance: name.clone(),
+                mods: entries,
+            });
+            let projects = h.block_on(mods::enrich(&hashes));
+            events::emit(Event::ModsEnriched {
+                instance: name,
+                projects,
+            });
+        });
+    }
+
+    /// Open the desktop's file chooser (via the XDG portal) and install the chosen .mrpack.
+    fn pick_file(&mut self) {
+        if self.busy || self.picking {
+            return;
+        }
+        self.picking = true;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let picked = h.block_on(async {
+                rfd::AsyncFileDialog::new()
+                    .set_title("Choose a Modrinth modpack")
+                    .add_filter("Modrinth modpack (.mrpack)", &["mrpack"])
+                    .pick_file()
+                    .await
+                    .map(|f| f.path().display().to_string())
+            });
+            let result = match picked {
+                Some(p) => Ok(Some(p)),
+                // Closing the dialog takes a moment; failing instantly means no file-chooser portal.
+                None if started.elapsed() < std::time::Duration::from_millis(400) => Err(
+                    "no desktop file chooser was found. Paste the file's path or drag it onto the window instead."
+                        .to_string(),
+                ),
+                None => Ok(None),
+            };
+            events::emit(Event::FilePicked(result));
+        });
+    }
+
+    fn test_java(&mut self, path: String) {
+        self.java_test = Some("Testing...".into());
+        std::thread::spawn(move || {
+            let msg = match std::process::Command::new(&path).arg("-version").output() {
+                Ok(o) => {
+                    let text = String::from_utf8_lossy(if o.stderr.is_empty() {
+                        &o.stdout
+                    } else {
+                        &o.stderr
+                    });
+                    let first = text.lines().next().unwrap_or("").trim().to_string();
+                    if o.status.success() && !first.is_empty() {
+                        format!("OK: {first}")
+                    } else {
+                        format!("That didn't look like a working Java: {first}")
+                    }
+                }
+                Err(e) => format!("Couldn't run it: {e}"),
+            };
+            events::emit(Event::JavaTest(msg));
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let ctx = &ctx;
+        let screen = ui.max_rect();
+        self.pump(ctx);
+
+        // Drag & drop a .mrpack to install it.
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        for f in dropped {
+            let p = f.path();
+            if p.extension().is_some_and(|e| e == "mrpack") {
+                self.source = p.display().to_string();
+                self.start_install();
+            } else {
+                self.status = "That isn't a .mrpack file.".into();
+            }
+        }
+
+        // Keep the navigation rail and page content within the available Gamescope
+        // logical resolution. SteamOS scaling can make a 1280x800 display report a
+        // much smaller egui viewport, so use a genuinely compact rail below 900 pt.
+        let compact_layout = ui.available_width() < 900.0;
+        let nav_width = if compact_layout {
+            (ui.available_width() * 0.25).clamp(132.0, 168.0)
+        } else {
+            (ui.available_width() * 0.22).clamp(176.0, 224.0)
+        };
+        egui::Panel::left("nav")
+            .exact_size(nav_width)
+            .resizable(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(SIDEBAR)
+                    .inner_margin(Margin::symmetric(12, 0)),
+            )
+            .show(ui, |ui| self.sidebar(ui));
+
+        // Status bar (always visible) with a toggle for the log above it.
+        egui::Panel::bottom("status")
+            .exact_size(38.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(SIDEBAR)
+                    .inner_margin(Margin::symmetric(16, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = if self.show_log {
+                            "Hide log"
+                        } else {
+                            "Show log"
+                        };
+                        if ui.small_button(label).clicked() {
+                            self.show_log = !self.show_log;
+                        }
+                        if let Some((label, done, total)) = &self.progress {
+                            let frac = if *total == 0 {
+                                0.0
+                            } else {
+                                *done as f32 / *total as f32
+                            };
+                            ui.add(
+                                egui::ProgressBar::new(frac)
+                                    .desired_width(260.0)
+                                    .fill(accent())
+                                    .text(format!("{label}  {done}/{total}")),
+                            );
+                        }
+                        // The status text gets whatever space is left and is cut off rather than
+                        // running underneath the controls.
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            if self.busy || self.playing {
+                                ui.add(egui::Spinner::new().size(16.0));
+                            }
+                            let is_err = self.status.starts_with("Error")
+                                || self.status.starts_with("Couldn't");
+                            let status = RichText::new(&self.status).color(if is_err {
+                                DANGER
+                            } else {
+                                DIM
+                            });
+                            ui.add(egui::Label::new(status).truncate());
+                        });
+                    });
+                });
+            });
+
+        if self.show_log {
+            egui::Panel::bottom("log")
+                .resizable(true)
+                .min_size(80.0)
+                .default_size(170.0)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(Color32::from_rgb(0x0f, 0x11, 0x13))
+                        .inner_margin(Margin::same(10)),
+                )
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .stick_to_bottom(true)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            gutter(ui);
+                            for l in &self.log {
+                                ui.label(RichText::new(l).monospace().small().color(DIM));
+                            }
+                        });
+                });
+        }
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG)
+                    .inner_margin(if compact_layout {
+                        Margin::symmetric(12, 12)
+                    } else {
+                        Margin::symmetric(28, 22)
+                    }),
+            )
+            .show(ui, |ui| match self.tab {
+                Tab::Featured => self.featured_tab(ui),
+                Tab::Library => self.library_tab(ui),
+                Tab::Browse => self.browse_tab(ui),
+                Tab::Account => self.account_tab(ui),
+            });
+
+        self.edit_window(ctx);
+        self.mods_window(ctx);
+
+        // Feedback while a file is dragged over the window.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, self.drop_layer));
+            p.rect_filled(screen, 0.0, Color32::from_black_alpha(200));
+            p.text(
+                screen.center(),
+                Align2::CENTER_CENTER,
+                "Drop a .mrpack file to install it",
+                FontId::proportional(28.0),
+                TEXT,
+            );
+        }
+    }
+}

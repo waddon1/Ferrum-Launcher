@@ -1,0 +1,545 @@
+use crate::events::{self, Event};
+use anyhow::{Context, Result, bail};
+use futures_util::stream;
+use serde::de::DeserializeOwned;
+use sha1::{Digest, Sha1};
+use sha2::Sha512;
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn env_path(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Data root. Override with WADDON1_LAUNCHER_DIR.
+pub fn root() -> PathBuf {
+    if let Some(p) = env_path("WADDON1_LAUNCHER_DIR").or_else(|| env_path("RUSTLAUNCH_DIR")) {
+        return p;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = env_path("LOCALAPPDATA")
+            .or_else(|| env_path("APPDATA"))
+            .unwrap_or_else(|| PathBuf::from("."));
+        return base.join("Waddon1Launcher");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = env_path("XDG_DATA_HOME")
+            .filter(|p| p.is_absolute())
+            .or_else(|| env_path("HOME").map(|h| h.join(".local/share")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let new = base.join("waddon1-launcher");
+        let old = base.join("rustlaunch");
+        if !new.exists() && old.exists() {
+            let _ = std::fs::rename(&old, &new);
+        }
+        new
+    }
+}
+
+/// Shared libraries / assets / versions (same layout as the vanilla launcher).
+pub fn shared() -> PathBuf {
+    root().join("shared")
+}
+pub fn instances_dir() -> PathBuf {
+    root().join("instances")
+}
+pub fn runtimes_dir() -> PathBuf {
+    root().join("runtimes")
+}
+
+pub fn http() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!(
+                "waddon1-launcher/",
+                env!("CARGO_PKG_VERSION"),
+                " (open-source launcher)"
+            ))
+            // Never speak (or get redirected to) plain HTTP.
+            .https_only(true)
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .expect("failed to build HTTP client")
+    })
+}
+
+pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T> {
+    http()
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("GET {url}"))?
+        .error_for_status()
+        .with_context(|| format!("GET {url}"))?
+        .json::<T>()
+        .await
+        .with_context(|| format!("parsing JSON from {url}"))
+}
+
+/// Largest single download we accept (mods, modpacks, the Java runtime).
+pub const MAX_DOWNLOAD: usize = 2 * 1024 * 1024 * 1024;
+
+/// Download into memory, refusing anything bigger than `max` bytes (checked while streaming, so a
+/// server that lies about, or omits, Content-Length cannot make us exhaust memory).
+pub async fn get_bytes_capped(url: &str, max: usize) -> Result<Vec<u8>> {
+    let mut resp = http()
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("GET {url}"))?
+        .error_for_status()
+        .with_context(|| format!("GET {url}"))?;
+    if resp.content_length().is_some_and(|l| l > max as u64) {
+        bail!("{url} is larger than the allowed {max} bytes");
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .with_context(|| format!("reading {url}"))?
+    {
+        if buf.len() + chunk.len() > max {
+            bail!("{url} is larger than the allowed {max} bytes");
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+pub async fn get_bytes(url: &str) -> Result<Vec<u8>> {
+    get_bytes_capped(url, MAX_DOWNLOAD).await
+}
+
+pub fn verify_sha256(bytes: &[u8], expected: &str, what: &str) -> Result<()> {
+    use sha2::Sha256;
+    let got = hex(Sha256::digest(bytes));
+    if !got.eq_ignore_ascii_case(expected.trim()) {
+        bail!("sha256 mismatch for {what}: expected {expected}, got {got}");
+    }
+    Ok(())
+}
+
+/// Join an untrusted relative path onto `base`, refusing anything that could escape it.
+pub fn safe_join(base: &Path, rel: &str) -> Result<PathBuf> {
+    let mut out = base.to_path_buf();
+    for c in Path::new(rel).components() {
+        match c {
+            Component::Normal(s) => out.push(s),
+            Component::CurDir => {}
+            _ => bail!("unsafe path in archive: {rel}"),
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug)]
+pub struct Download {
+    pub url: String,
+    pub dest: PathBuf,
+    pub sha1: Option<String>,
+    pub sha512: Option<String>,
+    /// If the file exists, accept it without hashing (writes are atomic, so it is complete).
+    pub trust_existing: bool,
+}
+
+impl Download {
+    /// Expected hashes to verify the file against (either may be absent).
+    pub fn with_hashes(mut self, sha1: Option<String>, sha512: Option<String>) -> Self {
+        self.sha1 = sha1;
+        self.sha512 = sha512;
+        self
+    }
+
+    pub fn new(url: impl Into<String>, dest: PathBuf) -> Self {
+        Self {
+            url: url.into(),
+            dest,
+            sha1: None,
+            sha512: None,
+            trust_existing: false,
+        }
+    }
+}
+
+/// Lower-case hex of a byte string.
+pub fn hex(bytes: impl AsRef<[u8]>) -> String {
+    use std::fmt::Write;
+    let bytes = bytes.as_ref();
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Feed a reader to `f` in 64 KiB chunks (constant memory, whatever the file size).
+fn read_chunks(
+    r: &mut impl std::io::Read,
+    mut f: impl FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        f(&buf[..n])?;
+    }
+}
+
+/// sha1 of everything `r` yields. `budget` is how many more bytes may be read (it is reduced as the data
+/// streams past), so a hostile archive that expands without end is cut off instead of filling the disk or CPU.
+pub fn sha1_reader(r: &mut impl std::io::Read, budget: &mut u64) -> Result<String> {
+    let mut h = Sha1::new();
+    read_chunks(r, |b| {
+        *budget = budget
+            .checked_sub(b.len() as u64)
+            .ok_or_else(|| std::io::Error::other("data exceeds the allowed size"))?;
+        h.update(b);
+        Ok(())
+    })?;
+    Ok(hex(h.finalize()))
+}
+
+/// sha1 of a file, read in chunks. None if it can't be read.
+pub fn sha1_file(path: &Path) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut unlimited = u64::MAX;
+    sha1_reader(&mut file, &mut unlimited).ok()
+}
+
+/// Incremental sha1/sha512, computing only what the expected values need.
+struct Digests {
+    sha1: Option<Sha1>,
+    sha512: Option<Sha512>,
+}
+
+impl Digests {
+    fn new(want_sha1: bool, want_sha512: bool) -> Self {
+        Self {
+            sha1: want_sha1.then(Sha1::new),
+            sha512: want_sha512.then(Sha512::new),
+        }
+    }
+
+    fn for_download(d: &Download) -> Self {
+        Self::new(d.sha1.is_some(), d.sha512.is_some())
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        if let Some(h) = &mut self.sha1 {
+            h.update(data);
+        }
+        if let Some(h) = &mut self.sha512 {
+            h.update(data);
+        }
+    }
+
+    fn verify(self, sha1: Option<&str>, sha512: Option<&str>, what: &str) -> Result<()> {
+        if let (Some(h), Some(want)) = (self.sha1, sha1) {
+            let got = hex(h.finalize());
+            if !got.eq_ignore_ascii_case(want) {
+                bail!("sha1 mismatch for {what}: expected {want}, got {got}");
+            }
+        }
+        if let (Some(h), Some(want)) = (self.sha512, sha512)
+            && !hex(h.finalize()).eq_ignore_ascii_case(want)
+        {
+            bail!("sha512 mismatch for {what}");
+        }
+        Ok(())
+    }
+}
+
+pub fn verify_hashes(
+    bytes: &[u8],
+    sha1: Option<&str>,
+    sha512: Option<&str>,
+    what: &str,
+) -> Result<()> {
+    let mut d = Digests::new(sha1.is_some(), sha512.is_some());
+    d.update(bytes);
+    d.verify(sha1, sha512, what)
+}
+
+/// Does the file already on disk match the expected hashes? (Hashed in the blocking pool, in chunks.)
+async fn existing_matches(d: &Download) -> bool {
+    let d = d.clone();
+    tokio::task::spawn_blocking(move || {
+        let Ok(mut file) = std::fs::File::open(&d.dest) else {
+            return false;
+        };
+        let mut digests = Digests::for_download(&d);
+        read_chunks(&mut file, |b| {
+            digests.update(b);
+            Ok(())
+        })
+        .is_ok()
+            && digests
+                .verify(d.sha1.as_deref(), d.sha512.as_deref(), &d.url)
+                .is_ok()
+    })
+    .await
+    .unwrap_or(false)
+}
+
+async fn fetch(d: &Download) -> Result<()> {
+    if d.dest.exists()
+        && (d.trust_existing
+            || (d.sha1.is_none() && d.sha512.is_none())
+            || existing_matches(d).await)
+    {
+        return Ok(());
+    }
+    if let Some(parent) = d.dest.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let mut last_err = None;
+    for _ in 0..3 {
+        match fetch_once(d).await {
+            Ok(()) => return Ok(()),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(last_err.expect("the loop runs at least once"))
+}
+
+/// Stream the response straight to a `.part` file while hashing it, then rename into place. Memory use
+/// stays constant however large the file is, and a failed or corrupt download never leaves a bad file.
+async fn fetch_once(d: &Download) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut resp = http()
+        .get(&d.url)
+        .send()
+        .await
+        .with_context(|| format!("GET {}", d.url))?
+        .error_for_status()
+        .with_context(|| format!("GET {}", d.url))?;
+    if resp
+        .content_length()
+        .is_some_and(|l| l > MAX_DOWNLOAD as u64)
+    {
+        bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
+    }
+    let mut tmp = d.dest.clone().into_os_string();
+    tmp.push(".part");
+    let tmp = PathBuf::from(tmp);
+
+    let mut file = tokio::fs::File::create(&tmp).await?;
+    let mut digests = Digests::for_download(d);
+    let mut total = 0usize;
+    let streamed: Result<()> = async {
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .with_context(|| format!("reading {}", d.url))?
+        {
+            total += chunk.len();
+            if total > MAX_DOWNLOAD {
+                bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
+            }
+            digests.update(&chunk);
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+        digests.verify(d.sha1.as_deref(), d.sha512.as_deref(), &d.url)
+    }
+    .await;
+    drop(file);
+    match streamed {
+        Ok(()) => tokio::fs::rename(&tmp, &d.dest).await.map_err(Into::into),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            Err(e)
+        }
+    }
+}
+
+/// Download a single file quietly (no progress reporting), with the same checks and retries as `download_all`.
+pub async fn download_one(d: &Download) -> Result<()> {
+    fetch(d)
+        .await
+        .with_context(|| format!("downloading {}", d.url))
+}
+
+/// One-line text progress bar for the command line.
+fn progress_line(label: &str, done: usize, total: usize) -> String {
+    const WIDTH: usize = 40;
+    let filled = (done * WIDTH / total.max(1)).min(WIDTH);
+    let bar = if filled == WIDTH {
+        "=".repeat(WIDTH)
+    } else {
+        format!("{}>{}", "=".repeat(filled), " ".repeat(WIDTH - filled - 1))
+    };
+    format!("{label:<10} [{bar}] {done}/{total}")
+}
+
+/// Download many files concurrently, reporting progress. Stops at the first failure.
+pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
+    use futures_util::TryStreamExt;
+    use std::io::IsTerminal;
+    let mut seen = HashSet::new();
+    let items: Vec<Download> = items
+        .into_iter()
+        .filter(|d| seen.insert(d.dest.clone()))
+        .collect();
+    let total = items.len();
+    if total == 0 {
+        return Ok(());
+    }
+    let gui = events::gui_active();
+    let tty = !gui && std::io::stderr().is_terminal();
+    let step = (total / 100).max(1);
+    if gui {
+        events::emit(Event::Progress {
+            label: label.to_string(),
+            done: 0,
+            total,
+        });
+    }
+    let done = AtomicUsize::new(0);
+    let done = &done;
+    stream::iter(items.into_iter().map(Ok::<_, anyhow::Error>))
+        .try_for_each_concurrent(16, |d| async move {
+            fetch(&d)
+                .await
+                .with_context(|| format!("downloading {}", d.url))?;
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if gui {
+                events::emit(Event::Progress {
+                    label: label.to_string(),
+                    done: n,
+                    total,
+                });
+            } else if tty && (n == total || n.is_multiple_of(step)) {
+                eprint!("\r{}", progress_line(label, n, total));
+            }
+            Ok(())
+        })
+        .await?;
+    if tty {
+        eprintln!();
+    } else if !gui {
+        eprintln!("{label}: {total} file(s)");
+    }
+    Ok(())
+}
+
+/// Run a child process. In the GUI its output goes to the log panel; in the CLI it is inherited.
+pub async fn run_command(mut cmd: tokio::process::Command) -> Result<std::process::ExitStatus> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    if !events::gui_active() {
+        return Ok(cmd.status().await?);
+    }
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    let t1 = tokio::spawn(async move {
+        let mut lines = BufReader::new(out).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            events::say(l);
+        }
+    });
+    let t2 = tokio::spawn(async move {
+        let mut lines = BufReader::new(err).lines();
+        while let Ok(Some(l)) = lines.next_line().await {
+            events::say(l);
+        }
+    });
+    let status = child.wait().await?;
+    let _ = t1.await;
+    let _ = t2.await;
+    Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHA1_ABC: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
+    const SHA512_ABC: &str = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+
+    #[test]
+    fn hex_is_lowercase_and_padded() {
+        assert_eq!(hex([0x00, 0xff, 0x10]), "00ff10");
+        assert_eq!(hex(""), "");
+    }
+
+    #[test]
+    fn hashes_are_verified_against_known_vectors() {
+        assert!(verify_hashes(b"abc", Some(SHA1_ABC), Some(SHA512_ABC), "t").is_ok());
+        assert!(
+            verify_hashes(b"abc", Some(&SHA1_ABC.to_uppercase()), None, "t").is_ok(),
+            "case-insensitive"
+        );
+        assert!(verify_hashes(b"abd", Some(SHA1_ABC), None, "t").is_err());
+        assert!(verify_hashes(b"abd", None, Some(SHA512_ABC), "t").is_err());
+        assert!(
+            verify_hashes(b"anything", None, None, "t").is_ok(),
+            "nothing to check"
+        );
+        assert!(
+            verify_sha256(
+                b"abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "t"
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_sha256(
+                b"abd",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "t"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn streaming_hash_obeys_its_size_budget() {
+        let data = [7u8; 10];
+        let mut budget = 5;
+        assert!(
+            sha1_reader(&mut &data[..], &mut budget).is_err(),
+            "oversized data is cut off"
+        );
+        let mut budget = 10;
+        assert!(sha1_reader(&mut &data[..], &mut budget).is_ok());
+        assert_eq!(budget, 0);
+        assert_eq!(sha1_reader(&mut &b"abc"[..], &mut 100).unwrap(), SHA1_ABC);
+    }
+
+    #[test]
+    fn safe_join_cannot_escape_the_base() {
+        let base = Path::new("/base");
+        assert!(safe_join(base, "../x").is_err());
+        assert!(safe_join(base, "/etc/passwd").is_err());
+        assert!(safe_join(base, "a/../../x").is_err());
+        assert_eq!(
+            safe_join(base, "a/./b").unwrap(),
+            PathBuf::from("/base/a/b")
+        );
+    }
+
+    #[test]
+    fn progress_bar_never_panics() {
+        assert!(progress_line("x", 0, 10).contains("[>"));
+        assert!(progress_line("x", 10, 10).contains(&"=".repeat(40)));
+        assert!(progress_line("x", 0, 0).contains("0/0"));
+        assert!(
+            progress_line("x", 99, 10).contains(&"=".repeat(40)),
+            "overshoot is clamped"
+        );
+    }
+}

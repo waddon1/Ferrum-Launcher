@@ -1,0 +1,50 @@
+name: Linux AppImage build
+on:
+  push:
+    branches: [Linux]
+  pull_request:
+    branches: [Linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev \
+            libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev \
+            libdbus-1-dev libfuse2 desktop-file-utils wget
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Prepare AppDir and bundle runtime libraries
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          mkdir -p AppDir
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O linuxdeploy
+          chmod +x linuxdeploy
+          ./linuxdeploy --appdir AppDir \
+            --executable target/release/waddon1-launcher \
+            --desktop-file packaging/waddon1-launcher.desktop \
+            --icon-file packaging/icon.png
+      - name: Create AppImage
+        env:
+          ARCH: x86_64
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
+          chmod +x appimagetool
+          ./appimagetool AppDir waddon1-launcher-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waddon1-launcher-linux-x86_64-AppImage
+          path: waddon1-launcher-x86_64.AppImage
+          if-no-files-found: error

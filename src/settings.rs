@@ -1,0 +1,107 @@
+use crate::util;
+use serde::{Deserialize, Serialize};
+
+/// Accent colour of the interface.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Green,
+    Orange,
+    Yellow,
+    Blue,
+    Purple,
+}
+
+impl Accent {
+    pub const ALL: [Self; 5] = [
+        Self::Green,
+        Self::Orange,
+        Self::Yellow,
+        Self::Blue,
+        Self::Purple,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Green => "Green",
+            Self::Orange => "Orange",
+            Self::Yellow => "Yellow",
+            Self::Blue => "Blue",
+            Self::Purple => "Purple",
+        }
+    }
+
+    /// Main accent colour.
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::Green => [0x5d, 0xa5, 0x3a],
+            Self::Orange => [0xf0, 0x8a, 0x24],
+            Self::Yellow => [0xe8, 0xbc, 0x2c],
+            Self::Blue => [0x3b, 0x8e, 0xea],
+            Self::Purple => [0x9b, 0x6b, 0xf2],
+        }
+    }
+
+    /// Darker shade for selections and pressed states.
+    pub fn dark_rgb(self) -> [u8; 3] {
+        match self {
+            Self::Green => [0x3f, 0x7a, 0x26],
+            Self::Orange => [0xb0, 0x61, 0x14],
+            Self::Yellow => [0xa8, 0x85, 0x14],
+            Self::Blue => [0x2a, 0x64, 0xad],
+            Self::Purple => [0x6e, 0x45, 0xb8],
+        }
+    }
+
+    /// Text colour that stays readable on top of the accent.
+    pub fn text_on_rgb(self) -> [u8; 3] {
+        match self {
+            Self::Orange | Self::Yellow => [0x1a, 0x1a, 0x1a],
+            _ => [0xff, 0xff, 0xff],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct Settings {
+    pub memory_gb: u32,
+    pub offline: bool,
+    pub offline_name: String,
+    /// Run the game in a bubblewrap sandbox.
+    pub sandbox: bool,
+    pub accent: Accent,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            memory_gb: 4,
+            offline: false,
+            offline_name: "Player".into(),
+            sandbox: false,
+            accent: Accent::Green,
+        }
+    }
+}
+
+impl Settings {
+    fn path() -> std::path::PathBuf {
+        util::root().join("settings.json")
+    }
+
+    pub fn load() -> Self {
+        std::fs::read(Self::path())
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let _ = std::fs::create_dir_all(util::root());
+        if let Ok(data) = serde_json::to_vec_pretty(self) {
+            let _ = std::fs::write(Self::path(), data);
+        }
+    }
+}

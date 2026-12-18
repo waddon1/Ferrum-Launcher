@@ -1,0 +1,595 @@
+//! The four pages (Featured, Library, Browse, Account & Settings) and the sidebar.
+
+use super::*;
+
+impl App {
+    pub(super) fn featured_tab(&mut self, ui: &mut egui::Ui) {
+        let mut reload = false;
+        page_header(
+            ui,
+            "Featured",
+            "Hand-picked modpacks, ready to install",
+            |ui| {
+                if ui
+                    .add_enabled(!self.featured_loading, egui::Button::new("Reload"))
+                    .clicked()
+                {
+                    reload = true;
+                }
+                if self.featured_loading {
+                    ui.add(egui::Spinner::new());
+                }
+            },
+        );
+        if reload {
+            self.load_featured();
+        }
+        if self.featured.is_empty() && !self.featured_loading {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    "Couldn't load the featured packs. Check your connection and press Reload.",
+                );
+            });
+        }
+        let packs = std::mem::take(&mut self.featured); // moved out while drawing: no per-frame copy
+        let installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        let can_install = !self.busy;
+        let mut install: Option<(String, String, String)> = None;
+        let mut open: Option<String> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                gutter(ui);
+                for f in &packs {
+                    let sel = self.featured_sel.entry(f.slug.clone()).or_insert(f.default);
+                    if *sel >= f.versions.len() {
+                        *sel = f.default;
+                    }
+                    let current = f.versions[*sel].clone();
+                    let inst_name = modrinth::sanitize(&instance_name(&f.title, &current));
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, f.icon_url.as_deref(), &f.title, 84.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&f.title).size(20.0).strong());
+                                ui.label(dim(&f.description));
+                                ui.horizontal_wrapped(|ui| {
+                                    chip(ui, &format!("{} downloads", compact(f.downloads)), DIM);
+                                    chip(ui, &format!("Minecraft {}", current.mc.join(", ")), BLUE);
+                                    for l in &current.loaders {
+                                        chip(ui, pretty_loader(l), accent());
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    egui::ComboBox::from_id_salt(&f.slug)
+                                        .selected_text(version_label(&current))
+                                        .width(330.0)
+                                        .show_ui(ui, |ui| {
+                                            for (i, pv) in f.versions.iter().enumerate() {
+                                                ui.selectable_value(sel, i, version_label(pv));
+                                            }
+                                        });
+                                    if installed.contains(&inst_name) {
+                                        chip(ui, "Installed", accent());
+                                    } else if ui
+                                        .add_enabled(can_install, primary("Install"))
+                                        .clicked()
+                                    {
+                                        install = Some((
+                                            f.slug.clone(),
+                                            inst_name.clone(),
+                                            current.id.clone(),
+                                        ));
+                                    }
+                                    if ui.button("Modrinth").clicked() {
+                                        open = Some(format!(
+                                            "https://modrinth.com/modpack/{}",
+                                            f.slug
+                                        ));
+                                    }
+                                });
+                            });
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            });
+        self.featured = packs;
+        if let Some(u) = open {
+            open_url(&u);
+        }
+        if let Some((slug, name, vid)) = install {
+            self.begin_install(slug, Some(name), Some(vid));
+        }
+    }
+
+    pub(super) fn library_tab(&mut self, ui: &mut egui::Ui) {
+        let updates = std::mem::take(&mut self.updates);
+        let mut check = false;
+        let mut pick = false;
+        page_header(ui, "Library", "Your installed modpacks", |ui| {
+            if ui
+                .add_enabled(!self.checking, egui::Button::new("Check for updates"))
+                .clicked()
+            {
+                check = true;
+            }
+            if ui
+                .add_enabled(
+                    !self.busy && !self.picking,
+                    egui::Button::new("Install from file..."),
+                )
+                .clicked()
+            {
+                pick = true;
+            }
+            if self.checking {
+                ui.add(egui::Spinner::new());
+            } else if self.check_failed > 0 {
+                ui.label(
+                    RichText::new(format!("Couldn't check {} pack(s)", self.check_failed))
+                        .color(DANGER),
+                );
+            } else if updates.is_empty() && !self.instances.is_empty() {
+                ui.label(dim("Everything is up to date"));
+            }
+        });
+        if check {
+            self.check_updates();
+        }
+        if pick {
+            self.pick_file();
+        }
+        if self.instances.is_empty() {
+            let mut browse = false;
+            let mut pick_empty = false;
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add_space(14.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("No modpacks yet").size(20.0).strong());
+                    ui.label(dim("Install one from Featured or Browse, or drop a .mrpack file onto this window."));
+                    ui.add_space(8.0);
+                    if ui.add(primary("Browse modpacks")).clicked() {
+                        browse = true;
+                    }
+                    if ui.add_enabled(!self.picking, egui::Button::new("Install from file...")).clicked() {
+                        pick_empty = true;
+                    }
+                });
+                ui.add_space(14.0);
+            });
+            if browse {
+                self.tab = Tab::Featured;
+            }
+            if pick_empty {
+                self.pick_file();
+            }
+            self.updates = updates;
+            return;
+        }
+
+        let can_play = !self.busy && !self.playing;
+        let instances = std::mem::take(&mut self.instances);
+        let default_gb = self.settings.memory_gb;
+        let mut update = None;
+        let mut play = None;
+        let mut open = None;
+        let mut ask_delete = None;
+        let mut do_delete = None;
+        let mut edit = None;
+        let mut mods_open = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                gutter(ui);
+                for i in &instances {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_wrapped(|ui| {
+                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 56.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width(ui.available_width());
+                                ui.label(RichText::new(&i.name).size(17.0).strong());
+                                ui.label(dim(&format!("{} {}", i.pack_name, i.pack_version)));
+                            });
+                        });
+                        ui.add_space(4.0);
+                        // Keep action buttons on their own wrapping row. A single
+                        // unwrapped row overflowed the card on 1280x800 displays.
+                        ui.horizontal_wrapped(|ui| {
+                            if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
+                                if ui.button("Cancel").clicked() {
+                                    self.confirm_delete = None;
+                                }
+                                if ui.add(danger("Yes, delete")).clicked() {
+                                    do_delete = Some(i.name.clone());
+                                }
+                                ui.label(dim("Delete this pack and its worlds?"));
+                            } else {
+                                if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                    play = Some(i.clone());
+                                }
+                                if updates.contains_key(&i.name)
+                                    && ui.add_enabled(can_play, accent_outline("Update")).clicked()
+                                {
+                                    update = Some(i.name.clone());
+                                }
+                                if ui.add(danger("Delete")).clicked() {
+                                    ask_delete = Some(i.name.clone());
+                                }
+                                if ui.button("Folder").clicked() {
+                                    open = Some(i.game_dir());
+                                }
+                                if ui.button("Settings").clicked() {
+                                    edit = Some(i.clone());
+                                }
+                                if ui.button("Mods").clicked() {
+                                    mods_open = Some(i.clone());
+                                }
+                            }
+                        });
+                        ui.add_space(2.0);
+                        ui.horizontal_wrapped(|ui| {
+                            chip(ui, &format!("Minecraft {}", i.mc_version), BLUE);
+                            let loader = format!(
+                                "{}{}",
+                                pretty_loader(&i.loader),
+                                i.loader_version
+                                    .as_ref()
+                                    .map_or_default(|v| format!(" {v}"))
+                            );
+                            chip(ui, &loader, accent());
+                            if let Some(u) = updates.get(&i.name) {
+                                chip(ui, &format!("Update: {}", u.version_number), WARN);
+                            }
+                            let l = &i.launch;
+                            if let Some(m) = l.memory_mb {
+                                chip(ui, &format!("RAM {}", gb(m)), DIM);
+                            }
+                            if !l.java_path.trim().is_empty() {
+                                chip(ui, "Custom Java", DIM);
+                            }
+                            if !l.jvm_args.trim().is_empty() || !l.game_args.trim().is_empty() {
+                                chip(ui, "Custom arguments", DIM);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            });
+        self.instances = instances;
+        self.updates = updates;
+        if let Some(n) = update {
+            self.start_update(n);
+        }
+        if let Some(i) = play {
+            self.start_play(i);
+        }
+        if let Some(p) = open {
+            open_url(&p.to_string_lossy());
+        }
+        if let Some(n) = ask_delete {
+            self.confirm_delete = Some(n);
+        }
+        if let Some(i) = mods_open {
+            self.open_mods(&i);
+        }
+        if let Some(i) = edit {
+            self.java_test = None;
+            self.editing = Some(EditState::new(&i, default_gb));
+        }
+        if let Some(n) = do_delete {
+            self.confirm_delete = None;
+            match Instance::dir_for(&n).and_then(|d| Ok(std::fs::remove_dir_all(d)?)) {
+                Ok(()) => self.status = format!("Deleted '{n}'"),
+                Err(e) => self.status = format!("Error: {e:#}"),
+            }
+            self.refresh();
+        }
+    }
+
+    pub(super) fn browse_tab(&mut self, ui: &mut egui::Ui) {
+        page_header(
+            ui,
+            "Browse",
+            "Search Modrinth or install from a link or file",
+            |_| {},
+        );
+
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_title(ui, "Install from a link or file");
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.source)
+                        .hint_text("modpack slug, modrinth.com link, or path to a .mrpack")
+                        .desired_width(380.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.name)
+                        .hint_text("name (optional)")
+                        .desired_width(160.0),
+                );
+                if ui.add_enabled(!self.busy, primary("Install")).clicked() {
+                    self.start_install();
+                }
+                if ui
+                    .add_enabled(
+                        !self.busy && !self.picking,
+                        egui::Button::new("Choose file..."),
+                    )
+                    .clicked()
+                {
+                    self.pick_file();
+                }
+            });
+            ui.label(dim(
+                "Tip: you can also drag a .mrpack file onto this window.",
+            ));
+        });
+        ui.add_space(8.0);
+
+        let mut go = false;
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text("Search modpacks, e.g. fabulously optimized")
+                    .desired_width(ui.available_width() - 110.0),
+            );
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                go = true;
+            }
+            if ui.add_enabled(!self.busy, primary("Search")).clicked() {
+                go = true;
+            }
+        });
+        if go {
+            self.start_search();
+        }
+        ui.add_space(6.0);
+
+        let hits = std::mem::take(&mut self.hits);
+        let mut install = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                gutter(ui);
+                if hits.is_empty() && self.searched {
+                    ui.label(dim("No modpacks found."));
+                }
+                for h in &hits {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            self.icons.show(ui, h.icon_url.as_deref(), &h.title, 60.0);
+                            ui.vertical(|ui| {
+                                ui.set_max_width((ui.available_width() - 120.0).max(200.0));
+                                ui.label(RichText::new(&h.title).size(17.0).strong());
+                                ui.label(dim(&h.description));
+                                chip(ui, &format!("{} downloads", compact(h.downloads)), DIM);
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add_enabled(!self.busy, primary("Install")).clicked() {
+                                    install = Some(h.slug.clone());
+                                }
+                            });
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+            });
+        self.hits = hits;
+        if let Some(slug) = install {
+            self.source = slug;
+            self.start_install();
+        }
+    }
+
+    pub(super) fn account_tab(&mut self, ui: &mut egui::Ui) {
+        let acct = self.account.clone();
+        let dev = self.device.clone();
+        page_header(
+            ui,
+            "Account & Settings",
+            "Sign in and set the defaults for playing",
+            |_| {},
+        );
+
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+ gutter(ui);
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Microsoft account");
+                match &acct {
+                    Some(a) => {
+                        ui.horizontal(|ui| {
+                            chip(ui, "Signed in", accent());
+                            ui.label(RichText::new(&a.username).strong());
+                        });
+                    }
+                    None => {
+                        ui.horizontal(|ui| {
+                            chip(ui, "Not signed in", WARN);
+                        });
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.busy, primary("Sign in with Microsoft")).clicked() {
+                        self.start_login();
+                    }
+                    if acct.is_some() && ui.button("Sign out").clicked() {
+                        let _ = auth::logout();
+                        self.account = None;
+                        self.status = "Signed out.".into();
+                    }
+                });
+                if let Some((uri, code)) = dev {
+                    egui::Frame::NONE
+                        .fill(BG)
+                        .corner_radius(10)
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.label(dim(&format!("Open {uri} and enter this code:")));
+                            ui.label(
+                                RichText::new(&code)
+                                    .monospace()
+                                    .size(30.0)
+                                    .strong()
+                                    .color(accent()),
+                            );
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button("Open sign-in page").clicked() {
+                                    open_url(&uri);
+                                }
+                                if ui.button("Copy link").clicked() {
+                                    ui.ctx().copy_text(uri.clone());
+                                }
+                                if ui.button("Copy code").clicked() {
+                                    ui.ctx().copy_text(code.clone());
+                                }
+                            });
+                        });
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Appearance");
+                ui.label(dim("Accent colour"));
+                ui.horizontal(|ui| {
+                    for a in Accent::ALL {
+                        let [r, g, b] = a.rgb();
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
+                        ui.painter().circle_filled(rect.center(), 13.0, Color32::from_rgb(r, g, b));
+                        if self.settings.accent == a {
+                            ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.0, TEXT));
+                        }
+                        let resp = resp.on_hover_text(a.name()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if resp.clicked() {
+                            self.settings.accent = a;
+                            self.settings.save();
+                            set_accent(a);
+                            apply_theme(ui.ctx());
+                        }
+                    }
+                });
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Playing");
+                let mut changed = false;
+                changed |= ui
+                    .checkbox(
+                        &mut self.settings.offline,
+                        "Offline mode (no login needed; can't join online servers)",
+                    )
+                    .changed();
+                if self.settings.offline {
+                    ui.horizontal(|ui| {
+                        ui.label(dim("Player name"));
+                        changed |= ui
+                            .add(egui::TextEdit::singleline(&mut self.settings.offline_name).desired_width(180.0))
+                            .changed();
+                    });
+                    if self.settings.offline_name.trim().is_empty() {
+                        self.settings.offline_name = "Player".into();
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    changed |= ui
+                        .checkbox(&mut self.settings.sandbox, "Sandbox the game (experimental, needs bubblewrap)")
+                        .on_hover_text("Mods can only write to their own folder and can't see the rest of your home directory.")
+                        .changed();
+                }
+                ui.horizontal(|ui| {
+                    ui.label(dim("Default memory"));
+                    changed |= ui
+                        .add(egui::Slider::new(&mut self.settings.memory_gb, 1..=32).suffix(" GB"))
+                        .changed();
+                });
+                ui.label(dim("Each modpack can override its memory, Java and arguments from its Settings button in the Library."));
+                if changed {
+                    self.settings.save();
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(dim(&format!("{TITLE} v{}", env!("CARGO_PKG_VERSION"))));
+        });
+    }
+
+    pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            if let Some(logo) = &self.logo {
+                ui.add(
+                    egui::Image::from_texture(egui::load::SizedTexture::from_handle(logo))
+                        .fit_to_exact_size(egui::vec2(38.0, 38.0)),
+                );
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(RichText::new("Waddon1's").size(13.0).color(DIM));
+                ui.label(RichText::new("Modpack Launcher").size(15.5).strong());
+            });
+        });
+        ui.add_space(18.0);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        if nav_item(ui, self.tab == Tab::Featured, "Featured", 0).clicked() {
+            self.tab = Tab::Featured;
+        }
+        if nav_item(ui, self.tab == Tab::Library, "Library", self.updates.len()).clicked() {
+            self.tab = Tab::Library;
+        }
+        if nav_item(ui, self.tab == Tab::Browse, "Browse", 0).clicked() {
+            self.tab = Tab::Browse;
+        }
+        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
+            self.tab = Tab::Account;
+        }
+
+        // Push the account box to the bottom of the sidebar.
+        ui.add_space((ui.available_height() - 68.0).max(8.0));
+        {
+            let (line1, line2, color) = if self.settings.offline {
+                (
+                    "Offline mode".to_string(),
+                    self.settings.offline_name.clone(),
+                    WARN,
+                )
+            } else if let Some(a) = &self.account {
+                ("Signed in".to_string(), a.username.clone(), accent())
+            } else {
+                (
+                    "Not signed in".to_string(),
+                    "Click to sign in".to_string(),
+                    DIM,
+                )
+            };
+            let resp = egui::Frame::NONE
+                .fill(CARD)
+                .corner_radius(10)
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(RichText::new(line1).size(12.0).color(color));
+                    ui.label(RichText::new(line2).strong());
+                })
+                .response
+                .interact(egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.clicked() {
+                self.tab = Tab::Account;
+            }
+        }
+    }
+}

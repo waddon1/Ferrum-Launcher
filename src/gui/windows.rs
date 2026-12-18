@@ -1,0 +1,518 @@
+//! The per-modpack Mods window and Settings window, and the state behind them.
+
+use super::*;
+
+#[derive(PartialEq, Clone, Copy)]
+pub(super) enum ModsTab {
+    Installed,
+    Add,
+}
+
+/// State of the per-modpack Mods window.
+pub(super) struct ModsState {
+    pub(super) inst: Instance,
+    pub(super) tab: ModsTab,
+    pub(super) entries: Vec<ModEntry>,
+    pub(super) loading: bool,
+    pub(super) filter: String,
+    pub(super) query: String,
+    pub(super) results: Vec<ModHit>,
+    pub(super) searched: bool,
+    pub(super) searching: bool,
+    pub(super) working: bool,
+    pub(super) message: Option<(bool, String)>,
+    pub(super) confirm_remove: Option<String>,
+}
+
+pub(super) enum ModAction {
+    Toggle(String, bool),
+    Remove(String),
+    EnableAll,
+    Search,
+    Add(String, String),
+    OpenFolder,
+    OpenPage(String),
+}
+
+/// State of the per-modpack settings window.
+pub(super) struct EditState {
+    pub(super) name: String,
+    pub(super) java_path: String,
+    pub(super) override_max: bool,
+    pub(super) max_mb: u32,
+    pub(super) override_min: bool,
+    pub(super) min_mb: u32,
+    pub(super) jvm_args: String,
+    pub(super) game_args: String,
+    pub(super) javas: Vec<(String, String)>,
+}
+
+impl EditState {
+    pub(super) fn new(i: &Instance, default_gb: u32) -> Self {
+        let l = &i.launch;
+        Self {
+            name: i.name.clone(),
+            java_path: l.java_path.clone(),
+            override_max: l.memory_mb.is_some(),
+            max_mb: l.memory_mb.unwrap_or(default_gb * 1024),
+            override_min: l.min_memory_mb.is_some(),
+            min_mb: l.min_memory_mb.unwrap_or(1024),
+            jvm_args: l.jvm_args.clone(),
+            game_args: l.game_args.clone(),
+            javas: crate::java::detect()
+                .into_iter()
+                .map(|(label, p)| (label, p.display().to_string()))
+                .collect(),
+        }
+    }
+
+    pub(super) fn to_settings(&self) -> LaunchSettings {
+        LaunchSettings {
+            java_path: self.java_path.trim().to_string(),
+            memory_mb: self.override_max.then_some(self.max_mb),
+            min_memory_mb: self.override_min.then_some(self.min_mb),
+            jvm_args: self.jvm_args.trim().to_string(),
+            game_args: self.game_args.trim().to_string(),
+        }
+    }
+
+    pub(super) fn validate(&self) -> Result<(), String> {
+        let path = self.java_path.trim();
+        if !path.is_empty() && !std::path::Path::new(path).is_file() {
+            return Err("That Java path doesn't exist.".into());
+        }
+        crate::args::split_args(&self.jvm_args).map_err(|e| format!("JVM arguments: {e}"))?;
+        crate::args::split_args(&self.game_args).map_err(|e| format!("Game arguments: {e}"))?;
+        if self.override_max && self.override_min && self.min_mb > self.max_mb {
+            return Err("The initial heap can't be larger than the max heap.".into());
+        }
+        Ok(())
+    }
+}
+
+impl App {
+    /// The per-modpack Mods window: switch mods on and off, and search Modrinth to add more.
+    pub(super) fn mods_window(&mut self, ctx: &egui::Context) {
+        let Some(mut st) = self.mods.take() else {
+            return;
+        };
+        let playing = self.playing;
+        let mut open = true;
+        let mut action: Option<ModAction> = None;
+        let installed_projects: HashSet<String> = st
+            .entries
+            .iter()
+            .filter_map(|e| e.project.as_ref().map(|p| p.project_id.clone()))
+            .collect();
+
+        egui::Window::new(format!("{} - mods", st.inst.name))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([800.0, 620.0])
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let n = st.entries.len();
+                    ui.selectable_value(&mut st.tab, ModsTab::Installed, format!("Installed ({n})"));
+                    ui.selectable_value(&mut st.tab, ModsTab::Add, "Add mods");
+                });
+                ui.separator();
+                if playing {
+                    ui.label(RichText::new("The game is running. Close it before changing mods.").color(WARN));
+                }
+                if let Some((ok, msg)) = &st.message {
+                    ui.label(RichText::new(msg).color(if *ok { accent() } else { DANGER }));
+                }
+
+                match st.tab {
+                    ModsTab::Installed => {
+                        let disabled = st.entries.iter().filter(|e| !e.enabled).count();
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut st.filter)
+                                    .hint_text("Filter mods...")
+                                    .desired_width(240.0),
+                            );
+                            ui.label(dim(&format!("{} mods, {disabled} disabled", st.entries.len())));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.button("Open folder").clicked() {
+                                    action = Some(ModAction::OpenFolder);
+                                }
+                                if disabled > 0
+                                    && ui.add_enabled(!playing, egui::Button::new("Enable all")).clicked()
+                                {
+                                    action = Some(ModAction::EnableAll);
+                                }
+                                if st.loading {
+                                    ui.add(egui::Spinner::new());
+                                }
+                            });
+                        });
+                        ui.add_space(4.0);
+                        let filter = st.filter.to_lowercase();
+                        egui::ScrollArea::vertical().max_height(440.0).auto_shrink([false, false]).show(ui, |ui| {
+                            gutter(ui);
+                            if st.entries.is_empty() && !st.loading {
+                                ui.label(dim("There are no mods in this pack's mods folder."));
+                            }
+                            for e in &st.entries {
+                                if !filter.is_empty()
+                                    && !e.display_name().to_lowercase().contains(&filter)
+                                    && !e.file.to_lowercase().contains(&filter)
+                                {
+                                    continue;
+                                }
+                                egui::Frame::NONE
+                                    .fill(BG)
+                                    .corner_radius(10)
+                                    .inner_margin(Margin::symmetric(12, 8))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            let mut on = e.enabled;
+                                            if ui
+                                                .add_enabled(!playing, egui::Checkbox::without_text(&mut on))
+                                                .on_hover_text(if e.enabled { "Enabled. Untick to disable." } else { "Disabled. Tick to enable." })
+                                                .changed()
+                                            {
+                                                action = Some(ModAction::Toggle(e.file.clone(), on));
+                                            }
+                                            self.icons.show(
+                                                ui,
+                                                e.project.as_ref().and_then(|p| p.icon_url.as_deref()),
+                                                e.display_name(),
+                                                38.0,
+                                            );
+                                            ui.vertical(|ui| {
+                                                let title = RichText::new(e.display_name()).size(15.0).strong();
+                                                ui.label(if e.enabled { title } else { title.color(DIM).strikethrough() });
+                                                let ver = if e.version.is_empty() {
+                                                    String::new()
+                                                } else {
+                                                    format!("{}  -  ", e.version)
+                                                };
+                                                ui.horizontal(|ui| {
+                                                    ui.label(RichText::new(format!("{ver}{}", e.file)).small().color(DIM));
+                                                    if let Some(p) = &e.project
+                                                        && ui.small_button("Modrinth page").clicked()
+                                                    {
+                                                        action = Some(ModAction::OpenPage(format!("https://modrinth.com/mod/{}", p.slug)));
+                                                    }
+                                                });
+                                            });
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| match e.from_pack {
+                                                Some(false) => {
+                                                    if st.confirm_remove.as_deref() == Some(e.file.as_str()) {
+                                                        if ui.button("Cancel").clicked() {
+                                                            st.confirm_remove = None;
+                                                        }
+                                                        if ui.add(danger("Yes, remove")).clicked() {
+                                                            action = Some(ModAction::Remove(e.file.clone()));
+                                                        }
+                                                    } else {
+                                                        if ui.add_enabled(!playing, danger("Remove")).clicked() {
+                                                            st.confirm_remove = Some(e.file.clone());
+                                                        }
+                                                        chip(ui, "Added by you", BLUE);
+                                                    }
+                                                }
+                                                Some(true) => chip(ui, "From pack", DIM),
+                                                None => {}
+                                            });
+                                        });
+                                    });
+                                ui.add_space(4.0);
+                            }
+                        });
+                    }
+                    ModsTab::Add => {
+                        if st.inst.loader == "vanilla" {
+                            ui.label(dim("This pack has no mod loader, so it can't have mods."));
+                        } else {
+                            ui.label(dim(&format!(
+                                "Showing mods for Minecraft {} with {}. Required dependencies are added automatically.",
+                                st.inst.mc_version,
+                                pretty_loader(&st.inst.loader)
+                            )));
+                            let mut go = false;
+                            ui.horizontal(|ui| {
+                                let r = ui.add(
+                                    egui::TextEdit::singleline(&mut st.query)
+                                        .hint_text("Search Modrinth mods, e.g. sodium")
+                                        .desired_width((ui.available_width() - 150.0).max(150.0)),
+                                );
+                                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                    go = true;
+                                }
+                                if ui.add_enabled(!st.searching && !st.working, primary("Search")).clicked() {
+                                    go = true;
+                                }
+                                if st.searching || st.working {
+                                    ui.add(egui::Spinner::new());
+                                }
+                            });
+                            if go {
+                                action = Some(ModAction::Search);
+                            }
+                            ui.add_space(4.0);
+                            egui::ScrollArea::vertical().max_height(400.0).auto_shrink([false, false]).show(ui, |ui| {
+                                gutter(ui);
+                                if !st.searched && !st.searching {
+                                    ui.label(dim("Search above, or press Search with an empty box to see popular mods."));
+                                }
+                                if st.results.is_empty() && st.searched {
+                                    ui.label(dim("No mods found for this version and loader."));
+                                }
+                                for h in &st.results {
+                                    egui::Frame::NONE
+                                        .fill(BG)
+                                        .corner_radius(10)
+                                        .inner_margin(Margin::symmetric(12, 8))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.horizontal(|ui| {
+                                                self.icons.show(ui, h.icon_url.as_deref(), &h.title, 48.0);
+                                                ui.vertical(|ui| {
+                                                    ui.set_max_width((ui.available_width() - 120.0).max(200.0));
+                                                    ui.label(RichText::new(&h.title).size(15.5).strong());
+                                                    ui.label(dim(&h.description));
+                                                    ui.horizontal(|ui| {
+                                                        chip(ui, &format!("{} downloads", compact(h.downloads)), DIM);
+                                                        if ui.small_button("Modrinth page").clicked() {
+                                                            action = Some(ModAction::OpenPage(format!("https://modrinth.com/mod/{}", h.slug)));
+                                                        }
+                                                    });
+                                                });
+                                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                    if installed_projects.contains(&h.project_id) {
+                                                        chip(ui, "In pack", accent());
+                                                    } else if ui
+                                                        .add_enabled(!st.working && !playing, primary("Add"))
+                                                        .clicked()
+                                                    {
+                                                        action = Some(ModAction::Add(h.project_id.clone(), h.title.clone()));
+                                                    }
+                                                });
+                                            });
+                                        });
+                                    ui.add_space(4.0);
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+
+        let game_dir = st.inst.game_dir();
+        match action {
+            Some(ModAction::Toggle(file, on)) => match mods::set_enabled(&game_dir, &file, on) {
+                Ok(new_file) => {
+                    if let Some(e) = st.entries.iter_mut().find(|e| e.file == file) {
+                        e.file = new_file;
+                        e.enabled = on;
+                    }
+                    st.message = None;
+                }
+                Err(e) => st.message = Some((false, format!("{e:#}"))),
+            },
+            Some(ModAction::Remove(file)) => match mods::remove(&game_dir, &file) {
+                Ok(()) => {
+                    st.entries.retain(|e| e.file != file);
+                    st.confirm_remove = None;
+                    st.message = Some((true, "Mod removed.".into()));
+                }
+                Err(e) => st.message = Some((false, format!("{e:#}"))),
+            },
+            Some(ModAction::EnableAll) => {
+                let mut failed = 0;
+                for e in st.entries.iter_mut().filter(|e| !e.enabled) {
+                    match mods::set_enabled(&game_dir, &e.file, true) {
+                        Ok(n) => {
+                            e.file = n;
+                            e.enabled = true;
+                        }
+                        Err(_) => failed += 1,
+                    }
+                }
+                st.message =
+                    (failed > 0).then(|| (false, format!("{failed} mod(s) couldn't be enabled.")));
+            }
+            Some(ModAction::OpenFolder) => {
+                let dir = mods::mods_dir(&game_dir);
+                let _ = std::fs::create_dir_all(&dir);
+                open_url(&dir.to_string_lossy());
+            }
+            Some(ModAction::Search) => {
+                st.searching = true;
+                st.message = None;
+                let (q, mc, loader) = (
+                    st.query.clone(),
+                    st.inst.mc_version.clone(),
+                    st.inst.loader.clone(),
+                );
+                let h = self.handle.clone();
+                std::thread::spawn(
+                    move || match h.block_on(mods::search_mods(&q, &mc, &loader)) {
+                        Ok(hits) => events::emit(Event::ModHits(hits)),
+                        Err(e) => events::emit(Event::ModsDone(Err(friendly(&format!("{e:#}"))))),
+                    },
+                );
+            }
+            Some(ModAction::Add(project_id, title)) => {
+                st.working = true;
+                st.message = Some((true, format!("Adding {title}...")));
+                let inst = st.inst.clone();
+                let installed = installed_projects.clone();
+                let h = self.handle.clone();
+                std::thread::spawn(move || {
+                    let r = h
+                        .block_on(mods::add_mod(&inst, &project_id, &installed))
+                        .map_err(|e| friendly(&format!("{e:#}")));
+                    events::emit(Event::ModsDone(r));
+                });
+            }
+            Some(ModAction::OpenPage(url)) => open_url(&url),
+            None => {}
+        }
+        if open {
+            self.mods = Some(st);
+        }
+    }
+
+    /// The per-modpack settings window (Java, memory, JVM and game arguments).
+    pub(super) fn edit_window(&mut self, ctx: &egui::Context) {
+        let Some(mut st) = self.editing.take() else {
+            return;
+        };
+        let validation = st.validate();
+        let java_test = self.java_test.clone();
+        let default_gb = self.settings.memory_gb;
+        let mut open = true;
+        let (mut save, mut cancel, mut reset) = (false, false, false);
+        let mut test: Option<String> = None;
+
+        egui::Window::new(format!("{} - settings", st.name))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(600.0)
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(520.0).auto_shrink([false, true]).show(ui, |ui| {
+                    section_title(ui, "Java");
+                    ui.label(dim("Leave empty to use the managed Java that matches this Minecraft version (downloaded automatically)."));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut st.java_path)
+                            .hint_text("Managed Java (automatic)")
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.small_button("Use managed Java").clicked() {
+                            st.java_path.clear();
+                        }
+                        for (label, path) in st.javas.clone() {
+                            if ui.small_button(label).clicked() {
+                                st.java_path = path;
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let path = st.java_path.trim().to_string();
+                        if ui.add_enabled(!path.is_empty(), egui::Button::new("Test this Java")).clicked() {
+                            test = Some(path);
+                        }
+                        if let Some(t) = &java_test {
+                            let color = if t.starts_with("OK") { accent() } else { DIM };
+                            ui.label(RichText::new(t).color(color));
+                        }
+                    });
+                    ui.add_space(10.0);
+
+                    section_title(ui, "Memory");
+                    ui.checkbox(&mut st.override_max, format!("Set this pack's max memory (default is {default_gb} GB)"));
+                    if st.override_max {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Slider::new(&mut st.max_mb, 1024..=32768).step_by(256.0).suffix(" MB"));
+                            ui.label(dim(&gb(st.max_mb)));
+                        });
+                    }
+                    ui.checkbox(&mut st.override_min, "Set an initial heap size (-Xms)");
+                    if st.override_min {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Slider::new(&mut st.min_mb, 256..=32768).step_by(256.0).suffix(" MB"));
+                            ui.label(dim(&gb(st.min_mb)));
+                        });
+                    }
+                    ui.add_space(10.0);
+
+                    section_title(ui, "JVM arguments");
+                    ui.label(dim("Added after the launcher's own, so they can override them (for example -Xmx or GC flags)."));
+                    ui.add(
+                        egui::TextEdit::multiline(&mut st.jvm_args)
+                            .font(TextStyle::Monospace)
+                            .hint_text("-XX:+UseG1GC -Dsome.property=value")
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(10.0);
+
+                    section_title(ui, "Game arguments");
+                    ui.label(dim("Passed to Minecraft itself, e.g. --quickPlayMultiplayer play.example.com"));
+                    ui.add(
+                        egui::TextEdit::multiline(&mut st.game_args)
+                            .font(TextStyle::Monospace)
+                            .hint_text("--width 1920 --height 1080")
+                            .desired_rows(2)
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.label(dim("Arguments use shell-style quotes: --name \"two words\". They are never run through a shell."));
+                });
+                ui.add_space(8.0);
+                if let Err(e) = &validation {
+                    ui.label(RichText::new(e).color(DANGER));
+                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(validation.is_ok(), primary("Save")).clicked() {
+                        save = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Reset to defaults").clicked() {
+                            reset = true;
+                        }
+                    });
+                });
+            });
+
+        if let Some(p) = test {
+            self.test_java(p);
+        }
+        if reset {
+            st.java_path.clear();
+            st.override_max = false;
+            st.override_min = false;
+            st.jvm_args.clear();
+            st.game_args.clear();
+        }
+        if save && validation.is_ok() {
+            match Instance::load(&st.name) {
+                Ok(mut inst) => {
+                    inst.launch = st.to_settings();
+                    match inst.save() {
+                        Ok(()) => self.status = format!("Saved settings for '{}'.", st.name),
+                        Err(e) => self.status = format!("Error: {e:#}"),
+                    }
+                }
+                Err(e) => self.status = format!("Error: {e:#}"),
+            }
+            self.refresh();
+            return;
+        }
+        if open && !cancel {
+            self.editing = Some(st);
+        }
+    }
+}
