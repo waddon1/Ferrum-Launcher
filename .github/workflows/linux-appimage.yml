@@ -13,6 +13,8 @@ jobs:
   build-linux:
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure Git for this SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
       - name: Check out Linux branch
         uses: actions/checkout@v4
         with:
