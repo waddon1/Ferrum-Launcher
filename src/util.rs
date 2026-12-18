@@ -312,37 +312,92 @@ async fn fetch(d: &Download) -> Result<()> {
     Err(last_err.expect("the loop runs at least once"))
 }
 
-/// Stream the response straight to a `.part` file while hashing it, then rename into place. Memory use
-/// stays constant however large the file is, and a failed or corrupt download never leaves a bad file.
+/// Rebuild the running digest from a partial download without loading the file into memory.
+async fn digest_partial(path: PathBuf, d: Download) -> Result<Digests> {
+    tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(path)?;
+        let mut digests = Digests::for_download(&d);
+        read_chunks(&mut file, |b| {
+            digests.update(b);
+            Ok(())
+        })?;
+        Ok(digests)
+    })
+    .await
+    .context("waiting for partial-download verification")?
+}
+
+/// Stream to a `.part` file and resume with HTTP Range when the server supports it.
+/// A final hash check is always performed before the partial file becomes the destination.
 async fn fetch_once(d: &Download) -> Result<()> {
+    use reqwest::header::RANGE;
     use tokio::io::AsyncWriteExt;
-    let mut resp = http()
-        .get(&d.url)
-        .send()
-        .await
-        .with_context(|| format!("GET {}", d.url))?
-        .error_for_status()
-        .with_context(|| format!("GET {}", d.url))?;
-    if resp
-        .content_length()
-        .is_some_and(|l| l > MAX_DOWNLOAD as u64)
-    {
-        bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
-    }
+
     let mut tmp = d.dest.clone().into_os_string();
     tmp.push(".part");
     let tmp = PathBuf::from(tmp);
 
-    let mut file = tokio::fs::File::create(&tmp).await?;
-    let mut digests = Digests::for_download(d);
-    let mut total = 0usize;
+    // Resuming is only safe when the completed file can be authenticated.
+    let mut offset = if d.sha1.is_some() || d.sha512.is_some() {
+        tokio::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0)
+    } else {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        0
+    };
+    if offset > MAX_DOWNLOAD as u64 {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        offset = 0;
+    }
+
+    let mut request = http().get(&d.url);
+    if offset > 0 {
+        request = request.header(RANGE, format!("bytes={offset}-"));
+    }
+    let mut resp = request
+        .send()
+        .await
+        .with_context(|| format!("GET {}", d.url))?;
+
+    if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        bail!("server rejected the resume range for {}; restarting download", d.url);
+    }
+    if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        let range = resp.headers().get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("bytes "))
+            .and_then(|v| v.split_once('-'))
+            .and_then(|(start, _)| start.parse::<u64>().ok());
+        if range != Some(offset) {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            bail!("server returned an invalid Content-Range for {}", d.url);
+        }
+    } else if resp.status().is_success() {
+        // The server ignored Range (or does not support it): safely start over.
+        offset = 0;
+    } else {
+        return Err(resp.error_for_status_ref().unwrap_err().into());
+    }
+
+    if resp.content_length().is_some_and(|l| l > MAX_DOWNLOAD as u64 - offset) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
+    }
+
+    let mut digests = if offset > 0 {
+        digest_partial(tmp.clone(), d.clone()).await?
+    } else {
+        Digests::for_download(d)
+    };
+    let mut file = if offset > 0 {
+        tokio::fs::OpenOptions::new().append(true).open(&tmp).await?
+    } else {
+        tokio::fs::File::create(&tmp).await?
+    };
+    let mut total = offset as usize;
     let streamed: Result<()> = async {
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .with_context(|| format!("reading {}", d.url))?
-        {
-            total += chunk.len();
+        while let Some(chunk) = resp.chunk().await.with_context(|| format!("reading {}", d.url))? {
+            total = total.checked_add(chunk.len()).context("download size overflow")?;
             if total > MAX_DOWNLOAD {
                 bail!("{} is larger than the allowed {MAX_DOWNLOAD} bytes", d.url);
             }
@@ -351,13 +406,24 @@ async fn fetch_once(d: &Download) -> Result<()> {
         }
         file.flush().await?;
         digests.verify(d.sha1.as_deref(), d.sha512.as_deref(), &d.url)
-    }
-    .await;
+    }.await;
     drop(file);
+
     match streamed {
-        Ok(()) => tokio::fs::rename(&tmp, &d.dest).await.map_err(Into::into),
+        Ok(()) => {
+            // Windows rename does not replace an existing destination.
+            if tokio::fs::try_exists(&d.dest).await.unwrap_or(false) {
+                tokio::fs::remove_file(&d.dest).await?;
+            }
+            tokio::fs::rename(&tmp, &d.dest).await.map_err(Into::into)
+        }
         Err(e) => {
-            let _ = tokio::fs::remove_file(&tmp).await;
+            let message = format!("{e:#}");
+            // Preserve interrupted transfers for the next attempt, but discard completed files
+            // that failed validation and files that exceeded the safety limit.
+            if message.contains("hash mismatch") || message.contains("larger than the allowed") {
+                let _ = tokio::fs::remove_file(&tmp).await;
+            }
             Err(e)
         }
     }
