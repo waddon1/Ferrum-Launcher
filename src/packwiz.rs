@@ -334,17 +334,15 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
         if project.project_type != "mod" {
             bail!("required dependency '{}' is a {}, not a mod", project.title, project.project_type);
         }
-        let pinned;
-        let versions: Vec<ModrinthVersion>;
-        if let Some(version_id) = pinned_version.as_deref() {
-            pinned = crate::util::get_json::<ModrinthVersion>(
+        let (pinned, versions) = if let Some(version_id) = pinned_version.as_deref() {
+            let pinned: ModrinthVersion = crate::util::get_json(
                 &format!("https://api.modrinth.com/v2/version/{version_id}")
             ).await.with_context(|| format!("looking up pinned dependency version {version_id}"))?;
             if !pinned.game_versions.iter().any(|v| v == &pack.versions.minecraft)
                 || !pinned.loaders.iter().any(|v| v == &loader) {
                 bail!("pinned Modrinth dependency version {version_id} is incompatible with Minecraft {} / {}", pack.versions.minecraft, loader);
             }
-            versions = Vec::new();
+            (Some(pinned), Vec::new())
         } else {
             let query = [
                 ("loaders", serde_json::to_string(&[loader.as_str()])?),
@@ -353,18 +351,15 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
             let url = reqwest::Url::parse_with_params(
                 &format!("https://api.modrinth.com/v2/project/{}/version", project.id), &query
             )?;
-            versions = crate::util::get_json(url.as_str()).await
+            let versions: Vec<ModrinthVersion> = crate::util::get_json(url.as_str()).await
                 .with_context(|| format!("finding a compatible version for '{}'", project.title))?;
-        }
-        let version = if pinned_version.is_some() { &pinned } else {
+            (None, versions)
+        };
+        let version = if let Some(pinned) = pinned.as_ref() { pinned } else {
             versions.iter().find(|v| v.version_type == "release")
                 .or(versions.first())
                 .with_context(|| format!("'{}' has no version for Minecraft {} / {}", project.title, pack.versions.minecraft, loader))?
         };
-        let required: Vec<String> = version.dependencies.iter()
-            .filter(|d| d.dependency_type == "required")
-            .filter_map(|d| d.project_id.clone())
-            .collect();
         write_modrinth_metafile(root, &pack, &project, version)
             .with_context(|| format!("adding Modrinth project '{}'", project.title))?;
         refresh(root)?;
