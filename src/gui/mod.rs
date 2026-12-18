@@ -94,6 +94,7 @@ pub struct App {
     create_instance_versions: Vec<crate::mojang::VersionChoice>,
     create_instance_loader_versions: Vec<String>,
     create_instance_choices_loading: bool,
+    create_instance_choices_loaded: bool,
     create_instance_choices_mc: String,
     create_instance_choices_loader: String,
 }
@@ -247,6 +248,7 @@ impl App {
             create_instance_versions: Vec::new(),
             create_instance_loader_versions: Vec::new(),
             create_instance_choices_loading: false,
+            create_instance_choices_loaded: false,
             create_instance_choices_mc: String::new(),
             create_instance_choices_loader: String::new(),
         };
@@ -318,6 +320,7 @@ impl App {
                         self.create_instance_versions = versions;
                         self.create_instance_loader_versions = loader_versions;
                         self.create_instance_choices_loading = false;
+                        self.create_instance_choices_loaded = true;
                         if !self.create_instance_loader_versions.is_empty()
                             && !self.create_instance_loader_versions.contains(&self.create_instance_loader_version)
                         {
@@ -704,6 +707,7 @@ impl App {
         self.create_instance_choices_mc = mc.clone();
         self.create_instance_choices_loader = loader.clone();
         self.create_instance_choices_loading = true;
+        self.create_instance_choices_loaded = false;
         let h = self.handle.clone();
         std::thread::spawn(move || {
             let result = h.block_on(async {
