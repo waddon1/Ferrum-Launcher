@@ -943,7 +943,7 @@ impl App {
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
                         });
                     if studio.source == "CurseForge" {
-                        ui.label(dim("Native CurseForge project and file resolution is not implemented yet. Existing CurseForge Packwiz metafiles can still be loaded and displayed."));
+                        ui.label(dim("Searches CurseForge for compatible files and adds the selected release plus required dependencies to this Packwiz project."));
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut studio.curseforge_query)
                                 .hint_text("CurseForge project/file URL, slug or ID"));
