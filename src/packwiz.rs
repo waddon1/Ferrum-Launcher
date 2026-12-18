@@ -117,9 +117,7 @@ pub fn init(root: &Path, name: &str, minecraft: &str, loader: Option<(&str, &str
     }
     let index = Index { hash_format: "sha256".into(), files: Vec::new() };
     let index_text = toml::to_string_pretty(&index)?;
-    let index_path = crate::util::safe_join(root, &pack.index.file)?;
-    if let Some(parent) = index_path.parent() { std::fs::create_dir_all(parent)?; }
-    std::fs::write(&index_path, &index_text)?;
+    std::fs::write(root.join("index.toml"), &index_text)?;
     let pack = Pack {
         name: name.trim().to_string(),
         pack_format: "packwiz:1.1.0".into(),
@@ -181,7 +179,9 @@ pub fn refresh(root: &Path) -> Result<usize> {
     files.sort_by(|a, b| a.file.cmp(&b.file));
     let index = Index { hash_format: "sha256".into(), files };
     let index_text = toml::to_string_pretty(&index)?;
-    std::fs::write(root.join("index.toml"), &index_text)?;
+    let index_path = crate::util::safe_join(root, &pack.index.file)?;
+    if let Some(parent) = index_path.parent() { std::fs::create_dir_all(parent)?; }
+    std::fs::write(&index_path, &index_text)?;
     pack.index.hash = sha256(index_text.as_bytes());
     std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack)?)?;
     Ok(index.files.len())
