@@ -519,8 +519,7 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
     if total == 0 {
         return Ok(());
     }
-    let gui = events::gui_active();
-    let tty = !gui && std::io::stderr().is_terminal();
+    DOWNLOAD_CANCELLED.store(false, Ordering::Relaxed);\n    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);\n    DOWNLOAD_ACTIVE.store(true, Ordering::Relaxed);\n    let gui = events::gui_active();\n    let tty = !gui && std::io::stderr().is_terminal();
     let step = (total / 100).max(1);
     if gui {
         events::emit(Event::Progress {
@@ -548,8 +547,7 @@ pub async fn download_all(items: Vec<Download>, label: &str) -> Result<()> {
             }
             Ok(())
         })
-        .await?;
-    if tty {
+        .await;\n    DOWNLOAD_ACTIVE.store(false, Ordering::Relaxed);\n    DOWNLOAD_PAUSED.store(false, Ordering::Relaxed);\n    result?;\n    if tty {
         eprintln!();
     } else if !gui {
         eprintln!("{label}: {total} file(s)");
