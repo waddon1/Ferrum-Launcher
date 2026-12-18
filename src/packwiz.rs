@@ -1,5 +1,5 @@
 //! Native Rust support for the Packwiz 1.1.0 project format.
-//! Manages Packwiz project files and delegates source resolution and portable exports to Packwiz CLI.
+//! Manages Packwiz projects, source metadata and portable exports natively in Rust.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -570,10 +570,9 @@ fn cf_update_ids(value: &toml::Value) -> Option<(u64, u64)> {
 /// as CurseForge project/file references. This makes the resulting .mrpack self-contained
 /// for those files while respecting each project's distribution permission.
 pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
-    let mut pack = load_project(root)?;
     let dest = export_destination(root, destination)?;
     let count = refresh(root)?;
-    pack = load_project(root)?;
+    let pack = load_project(root)?;
     let index = read_index(root, &pack)?;
     let cf_key = if index.files.iter().any(|entry| entry.file.ends_with(".pw.toml")) {
         Some(cf_api_key().ok())
