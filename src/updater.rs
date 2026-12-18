@@ -1,0 +1,167 @@
+//! Secure GitHub Releases updater for the launcher itself.
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Waddon1-s-Modpack-Launcher/releases/latest";
+
+#[derive(Clone, Debug)]
+pub struct ReleaseInfo {
+    pub version: String,
+    pub notes: String,
+    pub asset_name: String,
+    download_url: String,
+    checksum_url: String,
+}
+
+#[derive(Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    body: Option<String>,
+    assets: Vec<GithubAsset>,
+}
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+fn asset_name() -> &'static str {
+    #[cfg(target_os = "windows")]
+    { "waddon1-launcher-windows-x86_64.exe" }
+    #[cfg(target_os = "linux")]
+    {
+        if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
+            "waddon1-launcher-linux-vulkan-x86_64.AppImage"
+        } else {
+            "waddon1-launcher-linux-x86_64.AppImage"
+        }
+    }
+}
+
+fn trusted_release_url(raw: &str) -> bool {
+    reqwest::Url::parse(raw).ok().is_some_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some("github.com")
+            && u.path().starts_with("/waddon1/Waddon1-s-Modpack-Launcher/releases/download/")
+    })
+}
+
+fn version_parts(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v')
+        .split('.')
+        .map(|p| p.split(['-', '+']).next().unwrap_or("0").parse().unwrap_or(0))
+        .collect()
+}
+
+fn newer(candidate: &str, current: &str) -> bool {
+    let a = version_parts(candidate);
+    let b = version_parts(current);
+    for i in 0..a.len().max(b.len()) {
+        match a.get(i).copied().unwrap_or(0).cmp(&b.get(i).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Greater => return true,
+            std::cmp::Ordering::Less => return false,
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    false
+}
+
+pub async fn check() -> Result<Option<ReleaseInfo>> {
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let release: GithubRelease = client.get(RELEASE_API).send().await?
+        .error_for_status()?.json().await.context("Invalid GitHub release response")?;
+    let version = release.tag_name.trim_start_matches('v').to_string();
+    if !newer(&version, env!("CARGO_PKG_VERSION")) {
+        return Ok(None);
+    }
+    let wanted = asset_name();
+    let checksum_name = format!("{wanted}.sha256");
+    let asset = release.assets.iter().find(|a| a.name == wanted)
+        .context("The latest GitHub release does not contain a build for this platform")?;
+    let checksum = release.assets.iter().find(|a| a.name == checksum_name)
+        .context("The latest GitHub release is missing its SHA-256 checksum")?;
+    if !trusted_release_url(&asset.browser_download_url) || !trusted_release_url(&checksum.browser_download_url) {
+        bail!("GitHub returned an untrusted release download URL");
+    }
+    Ok(Some(ReleaseInfo {
+        version,
+        notes: release.body.unwrap_or_default(),
+        asset_name: wanted.to_string(),
+        download_url: asset.browser_download_url.clone(),
+        checksum_url: checksum.browser_download_url.clone(),
+    }))
+}
+
+pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let checksum_text = client.get(&info.checksum_url).send().await?
+        .error_for_status()?.text().await?;
+    let expected = checksum_text.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("The release checksum file is invalid");
+    }
+    let bytes = client.get(&info.download_url).send().await?
+        .error_for_status()?.bytes().await?;
+    let actual = format!("{:x}", Sha256::digest(&bytes));
+    if actual != expected {
+        bail!("The downloaded update failed SHA-256 verification");
+    }
+
+    let target = update_target()?;
+    let staged = std::env::temp_dir().join(format!(
+        "waddon1-launcher-update-{}{}",
+        std::process::id(),
+        if cfg!(target_os = "windows") { ".exe" } else { ".AppImage" }
+    ));
+    std::fs::write(&staged, &bytes).context("Could not save the downloaded update")?;
+    launch_replacer(&staged, &target)?;
+    Ok(format!("Update {} verified. Restarting launcher...", info.version))
+}
+
+fn update_target() -> Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(path) = std::env::var_os("APPIMAGE") {
+        return Ok(PathBuf::from(path));
+    }
+    std::env::current_exe().context("Could not locate the running launcher")
+}
+
+#[cfg(target_os = "linux")]
+fn launch_replacer(staged: &Path, target: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let helper = std::env::temp_dir().join(format!("waddon1-update-{}.sh", std::process::id()));
+    let script = "#!/bin/sh\nset -eu\npid=\"$1\"; src=\"$2\"; dst=\"$3\"\nwhile kill -0 \"$pid\" 2>/dev/null; do sleep 0.25; done\nchmod 755 \"$src\"\nmv -f \"$src\" \"$dst\"\nnohup \"$dst\" >/dev/null 2>&1 &\nrm -f \"$0\"\n";
+    std::fs::write(&helper, script)?;
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700))?;
+    Command::new("sh").arg(&helper)
+        .arg(std::process::id().to_string()).arg(staged).arg(target)
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .spawn().context("Could not start the Linux update helper")?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn launch_replacer(staged: &Path, target: &Path) -> Result<()> {
+    let helper = std::env::temp_dir().join(format!("waddon1-update-{}.ps1", std::process::id()));
+    let script = r#"param([int]$PidToWait, [string]$Source, [string]$Target)
+while (Get-Process -Id $PidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }
+Copy-Item -LiteralPath $Source -Destination $Target -Force
+Start-Process -FilePath $Target
+Remove-Item -LiteralPath $Source -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+"#;
+    std::fs::write(&helper, script)?;
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&helper).arg(std::process::id().to_string()).arg(staged).arg(target)
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+        .spawn().context("Could not start the Windows update helper")?;
+    Ok(())
+}
