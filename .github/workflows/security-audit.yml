@@ -15,6 +15,8 @@ jobs:
   cargo-audit:
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure Git for this SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Install Rust
