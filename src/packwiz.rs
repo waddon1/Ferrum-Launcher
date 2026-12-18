@@ -655,6 +655,103 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
     Ok(mods)
 }
 
+/// Toggle a Packwiz Studio version lock without changing standard updater metadata.
+pub fn set_mod_pinned(root: &Path, relative_file: &str, pinned: bool) -> Result<String> {
+    if !relative_file.starts_with("mods/") || !relative_file.ends_with(".pw.toml") {
+        bail!("only indexed mods/*.pw.toml metafiles can be pinned");
+    }
+    let path = crate::util::safe_join(root, relative_file)?;
+    let raw = std::fs::read_to_string(&path)?;
+    let mut lines: Vec<&str> = raw.lines().filter(|line| line.trim() != "# waddon1-pinned = true").collect();
+    if pinned { lines.push("# waddon1-pinned = true"); }
+    let mut updated = lines.join("\n");
+    updated.push('\n');
+    std::fs::write(&path, updated)?;
+    refresh(root)?;
+    Ok(format!("{} version lock for {}", if pinned { "Pinned" } else { "Unpinned" }, relative_file))
+}
+
+/// Select an exact Modrinth version ID or CurseForge file ID for a project mod.
+pub async fn set_mod_version(root: &Path, relative_file: &str, version_id: &str) -> Result<String> {
+    if !relative_file.starts_with("mods/") || !relative_file.ends_with(".pw.toml") {
+        bail!("only indexed mods/*.pw.toml metafiles support version selection");
+    }
+    let version_id = version_id.trim();
+    if version_id.is_empty() { bail!("enter a Modrinth version ID or CurseForge file ID"); }
+    let path = crate::util::safe_join(root, relative_file)?;
+    let raw = std::fs::read_to_string(&path)?;
+    let mut value: toml::Value = toml::from_str(&raw).context("reading mod metafile")?;
+    let mr_project = value.get("update").and_then(|v| v.get("modrinth"))
+        .and_then(|v| v.get("mod-id")).and_then(toml::Value::as_str).map(str::to_owned);
+    let cf_project = value.get("update").and_then(|v| v.get("curseforge"))
+        .and_then(|v| v.get("project-id")).and_then(toml::Value::as_integer);
+
+    let (filename, url, hash_format, hash, source) = if let Some(project_id) = mr_project {
+        let selected: ModrinthVersion = crate::util::get_json(&format!("https://api.modrinth.com/v2/version/{version_id}"))
+            .await.context("looking up selected Modrinth version")?;
+        if selected.project_id.as_deref() != Some(project_id.as_str()) {
+            bail!("selected Modrinth version does not belong to this mod");
+        }
+        let file = selected.files.iter().find(|f| f.primary).or(selected.files.first())
+            .context("selected Modrinth version has no downloadable file")?;
+        safe_filename(&file.filename)?;
+        let parsed = reqwest::Url::parse(&file.url)?;
+        if parsed.scheme() != "https" || parsed.host_str() != Some("cdn.modrinth.com") {
+            bail!("refusing Modrinth download URL outside cdn.modrinth.com");
+        }
+        let (format, digest) = file.hashes.sha1.as_deref().map(|v| ("sha1", v))
+            .or_else(|| file.hashes.sha512.as_deref().map(|v| ("sha512", v)))
+            .context("selected Modrinth file has no supported hash")?;
+        (file.filename.clone(), file.url.clone(), format.to_string(), digest.to_string(), "modrinth")
+    } else if let Some(project_id) = cf_project {
+        let project_id = u64::try_from(project_id).context("invalid CurseForge project ID")?;
+        let file_id: u64 = version_id.parse().context("CurseForge file ID must be numeric")?;
+        let key = cf_api_key_for_runtime()?;
+        let selected: CfApiResponse<CfFileInfo> = cf_api_json(
+            &format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}"), &key
+        ).await.context("looking up selected CurseForge file")?;
+        let file = selected.data;
+        safe_filename(&file.file_name)?;
+        let download_url = file.download_url.context("CurseForge has no downloadable URL for this file")?;
+        let parsed = reqwest::Url::parse(&download_url)?;
+        if parsed.scheme() != "https" || parsed.host_str() != Some("edge.forgecdn.net") {
+            bail!("refusing CurseForge download URL outside edge.forgecdn.net");
+        }
+        let digest = file.hashes.iter().find(|h| h.algo == 1)
+            .context("selected CurseForge file has no SHA-1 hash")?.value.clone();
+        (file.file_name, download_url, "sha1".to_string(), digest, "curseforge")
+    } else {
+        bail!("manual version selection is available for Modrinth and CurseForge mods");
+    };
+
+    safe_filename(&filename)?;
+    value.as_table_mut().context("invalid mod metafile")?
+        .insert("filename".into(), toml::Value::String(filename));
+    {
+        let download = value.get_mut("download").and_then(toml::Value::as_table_mut)
+            .context("download metadata is missing")?;
+        download.insert("url".into(), toml::Value::String(url));
+        download.insert("hash-format".into(), toml::Value::String(hash_format));
+        download.insert("hash".into(), toml::Value::String(hash));
+    }
+    {
+        let updater = value.get_mut("update").and_then(toml::Value::as_table_mut)
+            .context("updater metadata is missing")?;
+        if source == "modrinth" {
+            updater.get_mut("modrinth").and_then(toml::Value::as_table_mut)
+                .context("Modrinth updater metadata is missing")?
+                .insert("version".into(), toml::Value::String(version_id.to_string()));
+        } else {
+            updater.get_mut("curseforge").and_then(toml::Value::as_table_mut)
+                .context("CurseForge updater metadata is missing")?
+                .insert("file-id".into(), toml::Value::Integer(version_id.parse()?));
+        }
+    }
+    std::fs::write(&path, toml::to_string_pretty(&value)?)?;
+    refresh(root)?;
+    Ok(format!("Selected version {version_id} for {}", relative_file))
+}
+
 pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
     refresh(root)?;
     list_studio_mods(root)
