@@ -12,6 +12,7 @@ mod modrinth;
 mod mods;
 mod mojang;
 mod sandbox;
+mod skin;
 mod settings;
 mod util;
 mod updater;
