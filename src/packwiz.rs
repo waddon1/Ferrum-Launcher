@@ -1403,6 +1403,15 @@ mod tests {
     }
 
     #[test]
+    fn curseforge_api_response_reads_pagination_metadata() {
+        let response: CfApiResponse<Vec<CfSearchFile>> = serde_json::from_str(r#"{
+            "data": [],
+            "pagination": {"index": 50, "pageSize": 50, "resultCount": 0, "totalCount": 125}
+        }"#).unwrap();
+        assert_eq!(response.pagination.and_then(|page| page.total_count), Some(125));
+    }
+
+    #[test]
     fn modrinth_version_reads_required_project_and_pinned_dependencies() {
         let version: ModrinthVersion = serde_json::from_str(r#"{
             "id":"version123",
