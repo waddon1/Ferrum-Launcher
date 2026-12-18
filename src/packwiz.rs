@@ -48,6 +48,14 @@ pub struct Index {
 pub struct IndexEntry {
     pub file: String,
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metafile: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    #[serde(rename = "hash-format", default, skip_serializing_if = "Option::is_none")]
+    pub hash_format: Option<String>,
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -141,12 +149,12 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
         } else if ty.is_file() {
             let rel = path.strip_prefix(root)?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
             if rel == "pack.toml" || rel == "index.toml" || rel == ".packwizignore"
-                || rel.ends_with(".pw.toml") || rel.ends_with(".part")
+                || rel.ends_with(".part")
             {
                 continue;
             }
             let bytes = std::fs::read(&path).with_context(|| format!("hashing {}", path.display()))?;
-            out.push(IndexEntry { file: rel, hash: sha256(&bytes) });
+            let metafile = rel.ends_with(".pw.toml");\n            out.push(IndexEntry { file: rel, hash: sha256(&bytes), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None });
         }
     }
     Ok(())
