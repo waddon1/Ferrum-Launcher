@@ -28,7 +28,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build release binary
-        run: cargo build --release --locked
+        run: cargo build --release
       - name: Prepare AppDir and bundle runtime libraries
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
