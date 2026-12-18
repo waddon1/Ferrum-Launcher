@@ -504,7 +504,7 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
         let path = crate::util::safe_join(root, &entry.file)?;
         if entry.file.ends_with(".pw.toml") {
             let text = std::fs::read_to_string(&path)?;
-            let value: toml::Value = toml::from_str(&text).unwrap_or_default();
+            let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
             let title = value.get("name").and_then(toml::Value::as_str)
                 .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod"));
             let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() {
@@ -740,9 +740,7 @@ pub fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn default_project_dir() -> PathBuf {
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-}
+
 
 #[cfg(test)]
 mod tests {
