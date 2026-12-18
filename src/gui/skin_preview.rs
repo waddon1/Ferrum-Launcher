@@ -8,6 +8,7 @@ pub(super) struct SkinPreview {
     cached_path: Option<PathBuf>,
     texture: Option<TextureHandle>,
     yaw: f32,
+    last_drag_delta: Vec2,
 }
 
 #[derive(Clone, Copy)]
@@ -132,9 +133,16 @@ impl SkinPreview {
             ui.label(egui::RichText::new("Drag to rotate").weak());
         });
         let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(260.0).max(150.0), 300.0), Sense::drag());
+        if response.drag_started() {
+            self.last_drag_delta = Vec2::ZERO;
+        }
         if response.dragged() {
-            self.yaw += response.drag_delta().x * 0.012;
+            let current = response.drag_delta();
+            self.yaw += (current.x - self.last_drag_delta.x) * 0.012;
+            self.last_drag_delta = current;
             self.yaw = self.yaw.rem_euclid(std::f32::consts::TAU);
+        } else {
+            self.last_drag_delta = Vec2::ZERO;
         }
         ui.painter().rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
         paint_model(ui, rect.shrink(8.0), texture, self.yaw);
