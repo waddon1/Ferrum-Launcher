@@ -1,6 +1,6 @@
 [package]
 name = "waddon1-launcher"
-version = "1.0.0.1"
+version = "1.0.1"
 edition = "2024"
 rust-version = "1.100"
 description = "Waddon1's cross-platform Minecraft Modpack Launcher"
