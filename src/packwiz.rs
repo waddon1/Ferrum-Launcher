@@ -367,6 +367,213 @@ pub async fn add_modrinth_project(
     Ok(format!("Added {} mod(s), including required dependencies: {}", added.len(), added.join(", ")))
 }
 
+
+
+// ---------------------------------------------------------------------------------------------
+// Modpack Studio inventory and portable exports
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CurseForgeReference {
+    pub project_id: u64,
+    pub file_id: u64,
+    #[serde(default = "default_required")]
+    pub required: bool,
+    #[serde(default)]
+    pub name: String,
+}
+fn default_required() -> bool { true }
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+struct StudioMetadata {
+    #[serde(default)]
+    curseforge: Vec<CurseForgeReference>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StudioMod {
+    pub file: String,
+    pub source: String,
+    pub detail: String,
+}
+
+fn studio_metadata_path(root: &Path) -> PathBuf {
+    root.join("waddon1-studio.json")
+}
+
+fn read_studio_metadata(root: &Path) -> Result<StudioMetadata> {
+    let path = studio_metadata_path(root);
+    if !path.exists() { return Ok(StudioMetadata::default()); }
+    let bytes = std::fs::read(&path)?;
+    Ok(serde_json::from_slice(&bytes).context("parsing Modpack Studio metadata")?)
+}
+
+fn write_studio_metadata(root: &Path, metadata: &StudioMetadata) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(metadata)?;
+    let temp = root.join("waddon1-studio.json.tmp");
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(temp, studio_metadata_path(root))?;
+    Ok(())
+}
+
+/// Inventory Packwiz-managed mods, including local JARs, Modrinth metafiles and
+/// manually linked CurseForge projects. This reads the index rather than guessing
+/// from arbitrary files in the project directory.
+pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
+    let pack = load_project(root)?;
+    let index = read_index(root, &pack)?;
+    let metadata = read_studio_metadata(root)?;
+    let mut mods = Vec::new();
+    for entry in index.files {
+        if !entry.file.starts_with("mods/") { continue; }
+        let path = crate::util::safe_join(root, &entry.file)?;
+        if entry.file.ends_with(".pw.toml") {
+            let text = std::fs::read_to_string(&path)?;
+            let value: toml::Value = toml::from_str(&text).unwrap_or_default();
+            let title = value.get("name").and_then(toml::Value::as_str)
+                .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod"));
+            let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() {
+                "Modrinth"
+            } else if value.get("update").and_then(|v| v.get("curseforge")).is_some() {
+                "CurseForge"
+            } else { "Packwiz" };
+            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title.into() });
+        } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
+            let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or(&entry.file);
+            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name.into() });
+        }
+    }
+    for item in metadata.curseforge {
+        mods.push(StudioMod {
+            file: format!("CurseForge {}/{}", item.project_id, item.file_id),
+            source: "CurseForge reference".into(),
+            detail: if item.name.trim().is_empty() { "Manual project/file reference".into() } else { item.name },
+        });
+    }
+    mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
+    Ok(mods)
+}
+
+/// Record a CurseForge project/file pair without requiring the CurseForge API.
+/// This creates an export reference only; it does not bypass CurseForge download
+/// restrictions or claim that the JAR is locally available.
+pub fn add_curseforge_reference(root: &Path, project_id: u64, file_id: u64, name: &str) -> Result<String> {
+    if project_id == 0 || file_id == 0 { bail!("CurseForge project ID and file ID must be positive numbers"); }
+    load_project(root)?;
+    let mut metadata = read_studio_metadata(root)?;
+    if metadata.curseforge.iter().any(|m| m.project_id == project_id && m.file_id == file_id) {
+        bail!("that CurseForge file is already linked to this project");
+    }
+    metadata.curseforge.push(CurseForgeReference {
+        project_id, file_id, required: true, name: name.trim().to_string(),
+    });
+    write_studio_metadata(root, &metadata)?;
+    refresh(root)?;
+    Ok(format!("Linked CurseForge project {project_id}, file {file_id}. The JAR will be resolved by a CurseForge-compatible launcher."))
+}
+
+fn export_files(root: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
+    fn walk(root: &Path, dir: &Path, writer: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
+        for item in std::fs::read_dir(dir)? {
+            let item = item?;
+            let path = item.path();
+            let ty = item.file_type()?;
+            if ty.is_symlink() { bail!("refusing to export symbolic link {}", path.display()); }
+            if ty.is_dir() {
+                let name = item.file_name();
+                if name == ".git" || name == ".github" || name == "target" { continue; }
+                walk(root, &path, writer)?;
+            } else if ty.is_file() {
+                let rel = path.strip_prefix(root)?.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                if rel == "pack.toml" || rel == "index.toml" || rel == "waddon1-studio.json"
+                    || rel.ends_with(".pw.toml") || rel.ends_with(".part") { continue; }
+                let bytes = std::fs::read(&path)?;
+                writer.start_file(format!("overrides/{rel}"), zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated))?;
+                writer.write_all(&bytes)?;
+            }
+        }
+        Ok(())
+    }
+    walk(root, root, writer)
+}
+
+/// Export a portable Modrinth .mrpack. Packwiz-only metadata is excluded;
+/// project files and local mods are bundled under overrides/.
+pub fn export_mrpack(root: &Path, destination: &Path) -> Result<()> {
+    let pack = load_project(root)?;
+    validate(root)?;
+    let temp = destination.with_extension("mrpack.tmp");
+    let file = std::fs::File::create(&temp)?;
+    let mut writer = zip::ZipWriter::new(file);
+    let mut dependencies = serde_json::Map::new();
+    dependencies.insert("minecraft".into(), serde_json::Value::String(pack.versions.minecraft.clone()));
+    for (key, value) in [
+        ("fabric-loader", pack.versions.fabric.as_ref()),
+        ("quilt-loader", pack.versions.quilt.as_ref()),
+        ("forge", pack.versions.forge.as_ref()),
+        ("neoforge", pack.versions.neoforge.as_ref()),
+    ] {
+        if let Some(value) = value { dependencies.insert(key.into(), serde_json::Value::String(value.clone())); }
+    }
+    let index = serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": pack.version.clone().unwrap_or_else(|| "1.0.0".into()),
+        "name": pack.name,
+        "summary": pack.description.unwrap_or_default(),
+        "files": [],
+        "dependencies": dependencies
+    });
+    writer.start_file("modrinth.index.json", zip::write::SimpleFileOptions::default())?;
+    writer.write_all(&serde_json::to_vec_pretty(&index)?)?;
+    export_files(root, &mut writer)?;
+    writer.finish()?;
+    std::fs::rename(temp, destination)?;
+    Ok(())
+}
+
+/// Export a CurseForge-compatible manifest ZIP. Only explicitly supplied CurseForge
+/// project/file IDs are emitted; local files remain in overrides/.
+pub fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
+    let pack = load_project(root)?;
+    validate(root)?;
+    let metadata = read_studio_metadata(root)?;
+    let mut loaders = Vec::new();
+    for (id, version) in [
+        ("fabric", pack.versions.fabric.as_ref()),
+        ("quilt", pack.versions.quilt.as_ref()),
+        ("forge", pack.versions.forge.as_ref()),
+        ("neoforge", pack.versions.neoforge.as_ref()),
+    ] {
+        if let Some(version) = version {
+            loaders.push(serde_json::json!({"id": format!("{id}-{version}"), "primary": true}));
+        }
+    }
+    let manifest = serde_json::json!({
+        "minecraft": {"version": pack.versions.minecraft, "modLoaders": loaders},
+        "manifestType": "minecraftModpack",
+        "manifestVersion": 1,
+        "name": pack.name,
+        "version": pack.version.unwrap_or_else(|| "1.0.0".into()),
+        "author": pack.author.unwrap_or_default(),
+        "files": metadata.curseforge.iter().map(|m| serde_json::json!({
+            "projectID": m.project_id, "fileID": m.file_id, "required": m.required
+        })).collect::<Vec<_>>(),
+        "overrides": "overrides"
+    });
+    let temp = destination.with_extension("zip.tmp");
+    let file = std::fs::File::create(&temp)?;
+    let mut writer = zip::ZipWriter::new(file);
+    writer.start_file("manifest.json", zip::write::SimpleFileOptions::default())?;
+    writer.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
+    export_files(root, &mut writer)?;
+    writer.finish()?;
+    std::fs::rename(temp, destination)?;
+    Ok(())
+}
+
 pub fn default_project_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
