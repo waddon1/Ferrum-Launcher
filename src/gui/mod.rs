@@ -202,7 +202,7 @@ impl App {
         };
         app.refresh();
         app.load_featured();
-        // Update checks are user-initiated from the Library tab to keep startup fast.
+        app.check_updates(); // look for modpack updates on every start
         app
     }
 
