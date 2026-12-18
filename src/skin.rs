@@ -5,9 +5,10 @@ use std::path::Path;
 pub async fn upload(path: &str, slim: bool) -> Result<String> {
     let account = crate::auth::session().await.context("sign in with Microsoft before changing your skin")?;
     let bytes = std::fs::read(path).with_context(|| format!("could not read skin file: {path}"))?;
-    let decoded = image::load_from_memory(&bytes).context("the selected file is not a valid image")?;
+    if image::guess_format(&bytes).context("could not identify the skin image format")? != image::ImageFormat::Png { bail!("Minecraft skins must be PNG files"); }
+    let decoded = image::load_from_memory(&bytes).context("the selected file is not a valid PNG image")?;
     if decoded.width() != 64 || decoded.height() != 64 { bail!("Minecraft skins must be PNG images measuring exactly 64 × 64 pixels"); }
-    if !Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) { bail!("choose a PNG skin file"); }
+    if !Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) { bail!("choose a PNG skin file"); }
     let boundary = "----Waddon1LauncherSkinUploadBoundary";
     let mut body = Vec::with_capacity(bytes.len() + 512);
     body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{}\r\n", if slim { "SLIM" } else { "CLASSIC" }).as_bytes());
