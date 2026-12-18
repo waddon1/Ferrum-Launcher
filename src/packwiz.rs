@@ -1,6 +1,5 @@
 //! Native Rust support for the Packwiz 1.1.0 project format.
-//! This first implementation manages local files and index integrity. Remote
-//! Modrinth/CurseForge metafiles and export targets are layered on top later.
+//! Manages Packwiz project files, Modrinth/CurseForge source metadata, and portable exports.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -672,6 +671,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     writer.write_all(&serde_json::to_vec_pretty(&index)?)?;
     export_files(root, &mut writer)?;
     writer.finish()?;
+    if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
     Ok(format!("Exported .mrpack with {} downloadable mod(s), including CurseForge files.", index["files"].as_array().map_or(0, Vec::len)))
 }
@@ -712,6 +712,7 @@ pub fn export_curseforge(root: &Path, destination: &Path) -> Result<()> {
     writer.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
     export_files(root, &mut writer)?;
     writer.finish()?;
+    if destination.exists() { std::fs::remove_file(destination)?; }
     std::fs::rename(temp, destination)?;
     Ok(())
 }
