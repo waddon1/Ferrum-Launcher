@@ -421,7 +421,7 @@ async fn fetch_once(d: &Download) -> Result<()> {
             let message = format!("{e:#}");
             // Preserve interrupted transfers for the next attempt, but discard completed files
             // that failed validation and files that exceeded the safety limit.
-            if message.contains("hash mismatch") || message.contains("larger than the allowed") {
+            if message.contains("mismatch") || message.contains("larger than the allowed") {
                 let _ = tokio::fs::remove_file(&tmp).await;
             }
             Err(e)
