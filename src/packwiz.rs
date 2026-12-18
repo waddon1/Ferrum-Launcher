@@ -117,7 +117,9 @@ pub fn init(root: &Path, name: &str, minecraft: &str, loader: Option<(&str, &str
     }
     let index = Index { hash_format: "sha256".into(), files: Vec::new() };
     let index_text = toml::to_string_pretty(&index)?;
-    std::fs::write(root.join("index.toml"), &index_text)?;
+    let index_path = crate::util::safe_join(root, &pack.index.file)?;
+    if let Some(parent) = index_path.parent() { std::fs::create_dir_all(parent)?; }
+    std::fs::write(&index_path, &index_text)?;
     let pack = Pack {
         name: name.trim().to_string(),
         pack_format: "packwiz:1.1.0".into(),
@@ -131,7 +133,7 @@ pub fn init(root: &Path, name: &str, minecraft: &str, loader: Option<(&str, &str
     Ok(())
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<()> {
+fn collect_files(root: &Path, dir: &Path, index_file: &str, out: &mut Vec<IndexEntry>) -> Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -144,10 +146,10 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
             if name == ".git" || name == ".github" || name == "target" {
                 continue;
             }
-            collect_files(root, &path, out)?;
+            collect_files(root, &path, index_file, out)?;
         } else if ty.is_file() {
             let rel = path.strip_prefix(root)?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
-            if rel == "pack.toml" || rel == "index.toml" || rel == ".packwizignore"
+            if rel == "pack.toml" || rel == index_file || rel == ".packwizignore"
                 || rel == "waddon1-studio.json" || rel == "waddon1-studio.json.tmp" || rel.ends_with(".part")
             {
                 continue;
@@ -162,14 +164,11 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<IndexEntry>) -> Result<(
 
 pub fn refresh(root: &Path) -> Result<usize> {
     let mut pack = load_project(root)?;
-    if pack.index.file != "index.toml" {
-        bail!("refresh currently requires the index file to be named index.toml");
-    }
     let previous = read_index(root, &pack)?;
     let previous: std::collections::HashMap<String, IndexEntry> =
         previous.files.into_iter().map(|entry| (entry.file.clone(), entry)).collect();
     let mut files = Vec::new();
-    collect_files(root, root, &mut files)?;
+    collect_files(root, root, &pack.index.file, &mut files)?;
     for entry in &mut files {
         if let Some(old) = previous.get(&entry.file) {
             entry.preserve = old.preserve;
