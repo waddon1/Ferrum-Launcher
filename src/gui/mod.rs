@@ -410,6 +410,10 @@ impl App {
                     self.packwiz_studio.searching = false;
                     match result {
                         Ok(message) => {
+                            let project_dir = std::path::PathBuf::from(self.packwiz_studio.directory.trim());
+                            if let Ok(items) = crate::packwiz::list_studio_mods(&project_dir) {
+                                self.packwiz_studio.inventory = items;
+                            }
                             self.packwiz_studio.message = Some((true, message.clone()));
                             self.status = message.clone();
                             self.push_log(message);
