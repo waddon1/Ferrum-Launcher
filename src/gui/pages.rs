@@ -254,6 +254,7 @@ impl App {
         let mut edit = None;
         let mut mods_open = None;
         let mut content_open: Option<(Instance, ContentKind)> = None;
+        let mut instance_dialog: Option<(Instance, bool)> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -308,6 +309,12 @@ impl App {
                                 if ui.button("Shaders").clicked() {
                                     content_open = Some((i.clone(), ContentKind::ShaderPacks));
                                 }
+                                if ui.button("Rename").clicked() {
+                                    instance_dialog = Some((i.clone(), false));
+                                }
+                                if ui.button("Duplicate").clicked() {
+                                    instance_dialog = Some((i.clone(), true));
+                                }
                             }
                         });
                         ui.add_space(2.0);
@@ -358,6 +365,9 @@ impl App {
         }
         if let Some((i, kind)) = content_open {
             self.open_content(&i, kind);
+        }
+        if let Some((i, duplicate)) = instance_dialog {
+            self.open_instance_dialog(&i, duplicate);
         }
         if let Some(i) = edit {
             self.java_test = None;
