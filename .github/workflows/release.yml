@@ -155,4 +155,4 @@ jobs:
       - name: Upload assets to the existing GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/* --clobber
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Waddon1-s-Modpack-Launcher
