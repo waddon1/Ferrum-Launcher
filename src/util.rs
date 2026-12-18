@@ -129,15 +129,42 @@ pub fn verify_sha256(bytes: &[u8], expected: &str, what: &str) -> Result<()> {
 
 /// Join an untrusted relative path onto `base`, refusing anything that could escape it.
 pub fn safe_join(base: &Path, rel: &str) -> Result<PathBuf> {
+    // Reject Windows separators on every platform and prevent traversal through existing links.
+    if rel.is_empty() || rel.contains('\\') || rel.contains('\0') {
+        bail!("unsafe path in archive: {rel}");
+    }
     let mut out = base.to_path_buf();
     for c in Path::new(rel).components() {
         match c {
-            Component::Normal(s) => out.push(s),
+            Component::Normal(s) => {
+                out.push(s);
+                match std::fs::symlink_metadata(&out) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        bail!("refusing to write through a symbolic link: {}", out.display());
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
             Component::CurDir => {}
             _ => bail!("unsafe path in archive: {rel}"),
         }
     }
     Ok(out)
+}
+
+/// Validate an identifier used as one directory or file-name component.
+pub fn validate_simple_id(id: &str) -> Result<()> {
+    if id.is_empty()
+        || id.len() > 128
+        || id == "."
+        || id == ".."
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
+    {
+        bail!("invalid identifier: {id:?}");
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
