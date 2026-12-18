@@ -506,16 +506,17 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             let text = std::fs::read_to_string(&path)?;
             let Ok(value) = toml::from_str::<toml::Value>(&text) else { continue; };
             let title = value.get("name").and_then(toml::Value::as_str)
-                .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod"));
+                .map(str::to_owned)
+                .unwrap_or_else(|| Path::new(&entry.file).file_stem().and_then(|v| v.to_str()).unwrap_or("Packwiz mod").to_string());
             let source = if value.get("update").and_then(|v| v.get("modrinth")).is_some() {
                 "Modrinth"
             } else if value.get("update").and_then(|v| v.get("curseforge")).is_some() {
                 "CurseForge"
             } else { "Packwiz" };
-            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title.into() });
+            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
-            let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or(&entry.file);
-            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name.into() });
+            let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
+            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name });
         }
     }
     for item in metadata.curseforge {
