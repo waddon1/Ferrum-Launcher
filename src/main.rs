@@ -28,7 +28,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    name = "ferrum-launcher",
+    name = "waddon1-launcher",
     version,
     about = "Ferrum Launcher — cross-platform Minecraft launcher and mod manager"
 )]
