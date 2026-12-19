@@ -28,7 +28,9 @@ jobs:
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg
+          sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg librsvg2-bin
+      - name: Generate Ferrum Launcher icon
+        run: rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
       - name: Generate offline Rust dependency sources
