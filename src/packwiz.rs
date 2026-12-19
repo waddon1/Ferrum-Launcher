@@ -1505,6 +1505,26 @@ mod tests {
     }
 
     #[test]
+    fn refresh_excludes_packwiz_ignored_files_and_keeps_negated_files() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-ignore-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "Ignore Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("config/options.json"), b"ignored").unwrap();
+        std::fs::write(root.join("config/keep.json"), b"kept").unwrap();
+        std::fs::write(root.join("mods/example.jar"), b"mod").unwrap();
+        std::fs::write(root.join(".packwizignore"), "config/*.json\n!config/keep.json\n").unwrap();
+        assert_eq!(refresh(&root).unwrap(), 2);
+        let index = std::fs::read_to_string(root.join("index.toml")).unwrap();
+        assert!(!index.contains("config/options.json"));
+        assert!(index.contains("config/keep.json"));
+        assert!(index.contains("mods/example.jar"));
+        assert_eq!(validate(&root).unwrap(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn packwiz_ignore_matches_globs_and_negations() {
         let ignore = PackwizIgnore {
             rules: vec![
