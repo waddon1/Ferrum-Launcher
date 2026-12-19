@@ -71,13 +71,19 @@ and clean up a `.disabled` file if the pack drops that mod.
 
 ## Modpack Studio
 
-Modpack Studio creates and manages Packwiz projects. It uses the official [Packwiz CLI](https://packwiz.infra.link/installation/) for mod-source resolution, dependency handling, index refreshes and exports. Install `packwiz` and add it to `PATH`, or set `PACKWIZ_BIN` to the executable path.
+Modpack Studio implements Packwiz project handling directly in Rust. It does **not** invoke the Go Packwiz CLI and does not require a separate `packwiz` executable or `PACKWIZ_BIN`.
 
-- Search Modrinth and add a selected project, or add CurseForge mods using a project/file URL, slug or project ID.
-- The inventory reads Packwiz's normal `.pw.toml` metafiles and `index.toml`; there is no launcher-specific mod metadata format.
-- **Export .mrpack** runs `packwiz modrinth export`. CurseForge-only mods are downloaded and bundled into the archive's `overrides/mods` directory, as Packwiz specifies.
-- **Export CurseForge ZIP** runs `packwiz curseforge export`. CurseForge mods are represented by their native project/file IDs; mods from other sources are bundled as overrides.
+- Reads and writes standard `pack.toml`, `index.toml` and `.pw.toml` metadata, including custom index paths, SHA-256 index/file hashes, aliases and preserve flags.
+- Refreshes and validates project indexes natively, and supports `.packwizignore` glob patterns, recursive wildcards and negated rules.
+- Search Modrinth and add compatible projects, including recursively resolved required dependencies. Optional dependencies are not added automatically.
+- Search CurseForge and add compatible files, including required dependencies. Browse compatible releases and select a specific version.
+- Pin mods to exclude them from **Update unpinned mods**; manually changing a pinned mod's version does not remove its pin.
+- **Export .mrpack** creates a Modrinth-compatible archive. CurseForge files are downloaded and embedded under the appropriate overrides directory only when CurseForge permits third-party distribution. Modrinth and direct-download entries retain their normal .mrpack download metadata.
+- **Export CurseForge ZIP** creates a CurseForge manifest with project/file IDs and bundles supported non-CurseForge files and local project content as overrides.
+- The CurseForge API key is read from `WADDON1_CURSEFORGE_API_KEY` in the launcher's runtime environment. A GitHub Actions repository secret is only available to workflows; it is not automatically available to an installed desktop application.
 - Projects created by the earlier Studio prototype are migrated from `waddon1-studio.json` into native Packwiz CurseForge metafiles when refreshed or exported.
+
+**Compatibility scope:** this is a native implementation of the Packwiz project/index features used by Modpack Studio, not yet a complete replacement for every Packwiz CLI command. Advanced Packwiz operations and less common metadata/hash formats still require compatibility testing against real projects. Keep a backup before editing an existing project with this development implementation.
 
 ## Per-modpack settings
 Click **Settings** on a pack in the Library (or use `waddon1-launcher config <pack>`) to set, for that pack only:
