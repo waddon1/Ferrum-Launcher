@@ -11,7 +11,7 @@ The release workflow builds the app, signs an OSTree repository, generates a mat
 Use a dedicated GPG key for this Flatpak repository. Keep the private key secure and do not commit it to the repository. For example, create a signing-only key in a secure local environment:
 
 ```sh
-gpg --quick-generate-key "Waddon1 Flatpak Repository" ed25519 sign 0
+gpg --batch --pinentry-mode loopback --passphrase "" --quick-generate-key "Waddon1 Flatpak Repository" ed25519 sign 0
 gpg --armor --export-secret-keys "Waddon1 Flatpak Repository" > flatpak-signing-private.asc
 ```
 
