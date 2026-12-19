@@ -1,0 +1,51 @@
+name: Dependency audit
+
+on:
+  push:
+    branches: [Linux, Linux-Vulkan, Windows, feature/update-safety-and-mod-diagnostics]
+  pull_request:
+    branches: [Linux, Linux-Vulkan, Windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      # This repository uses SHA-256 Git object IDs. Configure Git before
+      # checkout initializes its local repository.
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev \
+            libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev \
+            libdbus-1-dev
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Refresh Cargo lockfile
+        run: cargo generate-lockfile
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Check for unused direct dependencies
+        run: |
+          cargo install cargo-machete --locked
+          cargo machete
+      - name: Report duplicate dependency versions
+        run: cargo tree --locked -d
+      - name: Check all targets
+        run: cargo check --all-targets --locked
+      - name: Run tests
+        run: cargo test --locked
+      # Keep Clippy advisory while existing lint debt is cleaned up. The
+      # warnings remain visible in the workflow log, but do not block builds.
+      - name: Run Clippy (advisory)
+        run: cargo clippy --all-targets --locked

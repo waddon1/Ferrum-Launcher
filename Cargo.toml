@@ -3,7 +3,7 @@ name = "waddon1-launcher"
 version = "1.0.13"
 edition = "2024"
 rust-version = "1.100"
-description = "Waddon1's cross-platform Minecraft Modpack Launcher"
+description = "Ferrum Launcher — a cross-platform Minecraft launcher and mod manager"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
@@ -26,6 +26,11 @@ tar = "0.4"
 tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "windows-native", "crypto-rust"] }
+
+# md-5 is imported under its Rust crate name `md5`; rustls enables the
+# prefer-post-quantum feature through Cargo feature unification with reqwest.
+[package.metadata.cargo-machete]
+ignored = ["md-5", "rustls"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
 rfd = { version = "0.18", default-features = false }

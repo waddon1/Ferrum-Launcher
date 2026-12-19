@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.waddon1.ModpackLauncher</id>
-  <name>Waddon1 Modpack Launcher</name>
+  <name>Ferrum Launcher</name>
   <summary>Manage Minecraft modpacks</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <description>

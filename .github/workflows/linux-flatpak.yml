@@ -17,10 +17,14 @@ jobs:
     name: Build x86_64 Flatpak
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out Linux Vulkan branch or release tag
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Check out the requested source revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.release.tag_name || 'Linux-Vulkan' }}
+          # Build the PR source, not the target branch. For manual/push runs,
+          # use the triggering branch; for releases, use the release tag.
+          ref: ${{ github.event.pull_request.head.ref || github.event.release.tag_name || github.ref_name }}
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
@@ -39,12 +43,12 @@ jobs:
       - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Upload Flatpak build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: waddon1-modpack-launcher-linux-vulkan-x86_64-Flatpak
-          path: waddon1-modpack-launcher-x86_64.flatpak
+          name: ferrum-launcher-linux-vulkan-x86_64-Flatpak
+          path: ferrum-launcher-x86_64.flatpak
           if-no-files-found: error
       - name: Import Flatpak repository signing key
         if: github.event_name == 'release'
@@ -74,9 +78,9 @@ jobs:
           Version=1
           Name=io.github.waddon1.ModpackLauncher
           Branch=stable
-          Title=Waddon1 Modpack Launcher
+          Title=Ferrum Launcher
           IsRuntime=false
-          Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
+          Url=https://waddon1.github.io/Ferrum-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
           SuggestRemoteName=waddon1
           GPGKey=$GPG_KEY
@@ -86,8 +90,8 @@ jobs:
           <html lang="en">
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Waddon1 Modpack Launcher — Flatpak</title>
-          <h1>Waddon1 Modpack Launcher</h1>
+          <title>Ferrum Launcher — Flatpak</title>
+          <h1>Ferrum Launcher</h1>
           <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
           <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
           </html>
@@ -104,7 +108,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp _site/io.github.waddon1.ModpackLauncher.flatpakref .
-          gh release upload "${GITHUB_REF_NAME}" waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
+          gh release upload "${GITHUB_REF_NAME}" ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
   deploy-flatpak-repository:
     name: Publish signed Flatpak repository
     if: github.event_name == 'release'
