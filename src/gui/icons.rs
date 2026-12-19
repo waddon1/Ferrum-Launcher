@@ -34,7 +34,12 @@ async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
             && u.host_str() == Some("mc-heads.net")
             && u.path().starts_with("/avatar/")
     });
-    if !modrinth::icon_host_ok(url) && !is_player_skin {
+    let is_cape_texture = reqwest::Url::parse(url).ok().is_some_and(|u| {
+        u.scheme() == "https"
+            && u.host_str() == Some("textures.minecraft.net")
+            && u.path().starts_with("/texture/")
+    });
+    if !modrinth::icon_host_ok(url) && !is_player_skin && !is_cape_texture {
         return None;
     }
     let path = icon_cache_path(url);
@@ -110,6 +115,36 @@ impl IconCache {
             let image = load_icon(&url).await;
             events::emit(Event::Icon { url, image });
         });
+    }
+
+    /// Draw an official Minecraft cape texture without stretching its native aspect ratio.
+    pub(super) fn show_cape(&mut self, ui: &mut egui::Ui, url: &str, size: f32) {
+        if !url.is_empty() && !self.slots.contains_key(url) {
+            self.request(url);
+        }
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 8.0, HOVER);
+        if let Some(Slot::Ready(tex)) = self.slots.get(url) {
+            let source = tex.size_vec2();
+            let scale = ((size - 10.0) / source.x.max(1.0))
+                .min((size - 10.0) / source.y.max(1.0));
+            let draw_size = source * scale;
+            let draw_rect = egui::Rect::from_center_size(rect.center(), draw_size);
+            ui.painter().image(
+                tex.id(),
+                draw_rect,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        } else {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Cape",
+                FontId::proportional(size * 0.2),
+                DIM,
+            );
+        }
     }
 
     /// Draw the icon, or a rounded tile with the pack's first letter while it loads / if it has none.
