@@ -61,13 +61,13 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
+          rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
           cargo build --release
           mkdir -p AppDir
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O linuxdeploy
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum --check --status
           chmod +x linuxdeploy
-          ./linuxdeploy --appdir AppDir --executable target/release/waddon1-launcher --desktop-file packaging/waddon1-launcher.desktop --icon-file packaging/icon.png
+          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/ferrum-launcher.desktop --icon-file packaging/icon.png
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
@@ -116,15 +116,15 @@ jobs:
       - name: Build Vulkan AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-          WADDON1_LAUNCHER_VARIANT: linux-vulkan
+          FERRUM_LAUNCHER_VARIANT: linux-vulkan
         run: |
-          rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
+          rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
           cargo build --release
           mkdir -p AppDir
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O linuxdeploy
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum --check --status
           chmod +x linuxdeploy
-          ./linuxdeploy --appdir AppDir --executable target/release/waddon1-launcher --desktop-file packaging/waddon1-launcher.desktop --icon-file packaging/icon.png
+          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/ferrum-launcher.desktop --icon-file packaging/icon.png
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
@@ -172,8 +172,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/waddon1-launcher.exe dist/waddon1-launcher.exe
-          Compress-Archive -Path dist/waddon1-launcher.exe -DestinationPath dist/Ferrum-Launcher-Windows-x86_64.zip
+          Copy-Item target/release/ferrum-launcher.exe dist/ferrum-launcher.exe
+          Compress-Archive -Path dist/ferrum-launcher.exe -DestinationPath dist/Ferrum-Launcher-Windows-x86_64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-release
@@ -197,7 +197,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg librsvg2-bin
       - name: Generate Ferrum Launcher icon
-        run: rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
+        run: rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
       - name: Generate offline Rust dependency sources
@@ -211,8 +211,8 @@ jobs:
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Build Flatpak and local bundle
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.FerrumLauncher.yml
+          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Import Flatpak repository signing key
         env:
           FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
@@ -232,23 +232,23 @@ jobs:
         run: |
           # The summary signature alone is not enough: OSTree also verifies
           # the application commit itself when the remote has GPG verification enabled.
-          flatpak build-sign repo io.github.waddon1.ModpackLauncher stable --gpg-sign="$FLATPAK_GPG_FINGERPRINT"
+          flatpak build-sign repo io.github.waddon1.FerrumLauncher stable --gpg-sign="$FLATPAK_GPG_FINGERPRINT"
           flatpak build-update-repo --generate-static-deltas --gpg-sign="$FLATPAK_GPG_FINGERPRINT" repo
       - name: Prepare Flatpakref site
         run: |
           mkdir -p _site/repo dist-flatpak
           cp -a repo/. _site/repo/
           GPG_KEY="$(gpg --batch --export "$FLATPAK_GPG_FINGERPRINT" | base64 -w0)"
-          cat > _site/io.github.waddon1.ModpackLauncher.flatpakref <<EOF
+          cat > _site/io.github.waddon1.FerrumLauncher.flatpakref <<EOF
           [Flatpak Ref]
           Version=1
-          Name=io.github.waddon1.ModpackLauncher
+          Name=io.github.waddon1.FerrumLauncher
           Branch=stable
           Title=Ferrum Launcher
           IsRuntime=false
           Url=https://waddon1.github.io/Ferrum-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
-          SuggestRemoteName=waddon1
+          SuggestRemoteName=ferrum-launcher
           GPGKey=$GPG_KEY
           EOF
           cat > _site/index.html <<'EOF'
@@ -258,13 +258,13 @@ jobs:
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>Ferrum Launcher — Flatpak</title>
           <h1>Ferrum Launcher</h1>
-          <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
+          <p><a href="./io.github.waddon1.FerrumLauncher.flatpakref">Install the launcher with Flatpak</a></p>
           <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
           </html>
           EOF
           touch _site/.nojekyll
           cp ferrum-launcher-x86_64.flatpak dist-flatpak/
-          cp _site/io.github.waddon1.ModpackLauncher.flatpakref dist-flatpak/
+          cp _site/io.github.waddon1.FerrumLauncher.flatpakref dist-flatpak/
       - name: Upload Flatpak release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
