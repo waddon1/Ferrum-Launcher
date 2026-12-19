@@ -842,6 +842,7 @@ impl App {
         page_header(ui, "Modpack Studio", "Create and manage Packwiz-compatible modpacks with the native Rust engine", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
+        let icon_handle = self.handle.clone();
         {
             let studio = &mut self.packwiz_studio;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -860,6 +861,13 @@ impl App {
                                 match crate::packwiz::load_project(&path) {
                                     Ok(pack) => {
                                         studio.inventory = crate::packwiz::list_studio_mods(&path).unwrap_or_default();
+                                        let icon_dir = path.clone();
+                                        let handle = icon_handle.clone();
+                                        handle.spawn(async move {
+                                            if let Ok(items) = crate::packwiz::refresh_inventory(&icon_dir).await {
+                                                events::emit(Event::PackwizInventory(items));
+                                            }
+                                        });
                                         studio.name = pack.name;
                                         studio.minecraft = pack.versions.minecraft;
                                         studio.author = pack.author.unwrap_or_default();
