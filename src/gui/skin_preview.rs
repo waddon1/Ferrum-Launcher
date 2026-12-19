@@ -87,7 +87,7 @@ fn build_faces(yaw: f32) -> Vec<Face> {
 
 fn paint_model(ui: &mut egui::Ui, rect: Rect, texture: &TextureHandle, yaw: f32) {
     let center = Pos2::new(rect.center().x, rect.center().y + 3.0);
-    let scale = (rect.height() * 0.82 / 36.0).min(rect.width() * 0.72 / 18.0);
+    let scale = (rect.height() * 0.90 / 36.0).min(rect.width() * 0.82 / 18.0);
     let pitch = 0.16_f32;
     let mut mesh = Mesh::with_texture(texture.id());
     for face in build_faces(yaw) {
@@ -130,7 +130,14 @@ impl SkinPreview {
             ui.label(egui::RichText::new("3D skin preview").strong());
             ui.label(egui::RichText::new("Drag to rotate").weak());
         });
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(260.0).max(150.0), 300.0), Sense::drag());
+        let available_width = ui.available_width().max(1.0);
+        // Respect narrow Steam Deck side panels instead of forcing a 150pt minimum
+        // that can overflow the content column. Use the full available width on desktop.
+        let preview_width = available_width.min(340.0);
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(preview_width, 300.0),
+            Sense::drag(),
+        );
         if response.drag_started() {
             self.last_drag_delta = Vec2::ZERO;
         }
