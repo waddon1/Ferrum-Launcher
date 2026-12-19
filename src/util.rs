@@ -115,6 +115,10 @@ pub async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T> {
         .with_context(|| format!("parsing JSON from {url}"))
 }
 
+fn download_chunk_exceeds_limit(current_len: usize, chunk_len: usize, max: usize) -> bool {
+    current_len > max || chunk_len > max.saturating_sub(current_len)
+}
+
 /// Largest single download we accept (mods, modpacks, the Java runtime).
 pub const MAX_DOWNLOAD: usize = 2 * 1024 * 1024 * 1024;
 
@@ -137,7 +141,7 @@ pub async fn get_bytes_capped(url: &str, max: usize) -> Result<Vec<u8>> {
         .await
         .with_context(|| format!("reading {url}"))?
     {
-        if buf.len() + chunk.len() > max {
+        if download_chunk_exceeds_limit(buf.len(), chunk.len(), max) {
             bail!("{url} is larger than the allowed {max} bytes");
         }
         buf.extend_from_slice(&chunk);
@@ -637,6 +641,16 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn download_size_check_handles_boundaries_without_overflow() {
+        assert!(!download_chunk_exceeds_limit(0, 0, 0));
+        assert!(!download_chunk_exceeds_limit(0, 10, 10));
+        assert!(download_chunk_exceeds_limit(0, 11, 10));
+        assert!(!download_chunk_exceeds_limit(5, 5, 10));
+        assert!(download_chunk_exceeds_limit(5, 6, 10));
+        assert!(download_chunk_exceeds_limit(usize::MAX, 1, usize::MAX));
     }
 
     #[test]
