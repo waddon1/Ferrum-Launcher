@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 static SEARCH_CACHE: OnceLock<Mutex<Option<(Instant, String, u32, Vec<Hit>)>>> = OnceLock::new();
 static FEATURED_CACHE: OnceLock<Mutex<Option<(Instant, Vec<Featured>)>>> = OnceLock::new();
+static CONTENT_SEARCH_CACHE: OnceLock<Mutex<Option<(Instant, String, String, String, Vec<ContentHit>)>>> = OnceLock::new();
 
 mod pack;
 pub use pack::{install, update};
@@ -128,6 +129,20 @@ pub async fn search_content(query: &str, mc: &str, kind: &str) -> Result<Vec<Con
     if kind != "resourcepack" && kind != "shader" {
         bail!("unsupported content type: {kind}");
     }
+    let query = query.trim();
+    {
+        let cache = CONTENT_SEARCH_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock()
+            && let Some((saved_at, saved_query, saved_mc, saved_kind, hits)) = guard.as_ref()
+            && saved_at.elapsed() < Duration::from_secs(90)
+            && saved_query == query
+            && saved_mc == mc
+            && saved_kind == kind
+        {
+            return Ok(hits.clone());
+        }
+    }
+
     let facets = serde_json::json!([
         [format!("project_type:{kind}")],
         [format!("versions:{mc}")]
@@ -142,6 +157,18 @@ pub async fn search_content(query: &str, mc: &str, kind: &str) -> Result<Vec<Con
             ("index", index.to_string()),
         ])
         .send().await?.error_for_status()?.json().await?;
+    if let Ok(mut guard) = CONTENT_SEARCH_CACHE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+    {
+        *guard = Some((
+            Instant::now(),
+            query.to_string(),
+            mc.to_string(),
+            kind.to_string(),
+            result.hits.clone(),
+        ));
+    }
     Ok(result.hits)
 }
 
