@@ -17,6 +17,8 @@ jobs:
     name: Build x86_64 Flatpak
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
       - name: Check out the requested source revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
