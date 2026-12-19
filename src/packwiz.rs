@@ -2028,7 +2028,7 @@ mod tests {
 
 
     #[test]
-    fn mrpack_environment_respects_side_and_optional_metadata() {
+    fn mrpack_environment_handles_optional_and_default_metadata() {
         let client_optional: toml::Value = toml::from_str(
             "side = \"client\"\n[option]\noptional = true\n"
         ).unwrap();
