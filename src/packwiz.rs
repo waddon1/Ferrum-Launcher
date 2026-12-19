@@ -131,7 +131,96 @@ pub fn init(root: &Path, name: &str, minecraft: &str, loader: Option<(&str, &str
     Ok(())
 }
 
-fn collect_files(root: &Path, dir: &Path, index_file: &str, out: &mut Vec<IndexEntry>) -> Result<()> {
+#[derive(Default)]
+struct PackwizIgnore {
+    rules: Vec<(bool, String)>,
+}
+
+impl PackwizIgnore {
+    fn load(root: &Path) -> Result<Self> {
+        let path = root.join(".packwizignore");
+        if !path.is_file() {
+            return Ok(Self::default());
+        }
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        let mut rules = Vec::new();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (include, pattern) = if let Some(pattern) = line.strip_prefix('!') {
+                (true, pattern)
+            } else {
+                (false, line)
+            };
+            let pattern = pattern.trim_start_matches('/').trim_end_matches('/');
+            if !pattern.is_empty() {
+                rules.push((include, pattern.to_string()));
+            }
+        }
+        Ok(Self { rules })
+    }
+
+    fn is_ignored(&self, relative: &str) -> bool {
+        let mut ignored = false;
+        for (include, pattern) in &self.rules {
+            if ignore_pattern_matches(pattern, relative) {
+                ignored = !include;
+            }
+        }
+        ignored
+    }
+}
+
+fn wildcard_match(pattern: &[u8], value: &[u8]) -> bool {
+    fn visit(pattern: &[u8], value: &[u8], pi: usize, vi: usize, memo: &mut std::collections::HashMap<(usize, usize), bool>) -> bool {
+        if let Some(result) = memo.get(&(pi, vi)) {
+            return *result;
+        }
+        let result = if pi == pattern.len() {
+            vi == value.len()
+        } else if pattern[pi] == b'*' {
+            let double = pattern.get(pi + 1) == Some(&b'*');
+            let next = pi + if double { 2 } else { 1 };
+            visit(pattern, value, next, vi, memo)
+                || (vi < value.len() && (double || value[vi] != b'/')
+                    && visit(pattern, value, pi, vi + 1, memo))
+        } else if vi < value.len()
+            && (pattern[pi] == b'?' && value[vi] != b'/'
+                || pattern[pi] == value[vi])
+        {
+            visit(pattern, value, pi + 1, vi + 1, memo)
+        } else {
+            false
+        };
+        memo.insert((pi, vi), result);
+        result
+    }
+    visit(pattern, value, 0, 0, &mut std::collections::HashMap::new())
+}
+
+fn ignore_pattern_matches(pattern: &str, relative: &str) -> bool {
+    let anchored = pattern.contains('/');
+    if anchored {
+        let mut candidate = relative;
+        loop {
+            if wildcard_match(pattern.as_bytes(), candidate.as_bytes()) {
+                return true;
+            }
+            match candidate.rsplit_once('/') {
+                Some((parent, _)) => candidate = parent,
+                None => break,
+            }
+        }
+        false
+    } else {
+        relative.split('/').any(|part| wildcard_match(pattern.as_bytes(), part.as_bytes()))
+    }
+}
+
+fn collect_files(root: &Path, dir: &Path, index_file: &str, ignore: &PackwizIgnore, out: &mut Vec<IndexEntry>) -> Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -139,16 +228,19 @@ fn collect_files(root: &Path, dir: &Path, index_file: &str, out: &mut Vec<IndexE
         if ty.is_symlink() {
             bail!("Packwiz project cannot index symbolic links: {}", path.display());
         }
+        let rel = path.strip_prefix(root)?.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>().join("/");
         if ty.is_dir() {
             let name = entry.file_name();
-            if name == ".git" || name == ".github" || name == "target" {
+            if name == ".git" || name == ".github" || name == "target" || ignore.is_ignored(&rel) {
                 continue;
             }
-            collect_files(root, &path, index_file, out)?;
+            collect_files(root, &path, index_file, ignore, out)?;
         } else if ty.is_file() {
-            let rel = path.strip_prefix(root)?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
             if rel == "pack.toml" || rel == index_file || rel == ".packwizignore"
-                || rel == "waddon1-studio.json" || rel == "waddon1-studio.json.tmp" || rel.ends_with(".part")
+                || rel == "waddon1-studio.json" || rel == "waddon1-studio.json.tmp"
+                || rel.ends_with(".part") || ignore.is_ignored(&rel)
             {
                 continue;
             }
@@ -166,7 +258,8 @@ pub fn refresh(root: &Path) -> Result<usize> {
     let previous: std::collections::HashMap<String, IndexEntry> =
         previous.files.into_iter().map(|entry| (entry.file.clone(), entry)).collect();
     let mut files = Vec::new();
-    collect_files(root, root, &pack.index.file, &mut files)?;
+    let ignore = PackwizIgnore::load(root)?;
+    collect_files(root, root, &pack.index.file, &ignore, &mut files)?;
     for entry in &mut files {
         if let Some(old) = previous.get(&entry.file) {
             entry.preserve = old.preserve;
@@ -1404,6 +1497,23 @@ mod tests {
         assert_eq!(json["files"][0]["fileID"], 456);
         assert_eq!(json["files"][0]["required"], true);
         assert_eq!(json["overrides"], "overrides");
+    }
+
+    #[test]
+    fn packwiz_ignore_matches_globs_and_negations() {
+        let ignore = PackwizIgnore {
+            rules: vec![
+                (false, "config/*.json".into()),
+                (true, "config/keep.json".into()),
+                (false, "**/*.tmp".into()),
+                (false, "cache".into()),
+            ],
+        };
+        assert!(ignore.is_ignored("config/options.json"));
+        assert!(!ignore.is_ignored("config/keep.json"));
+        assert!(ignore.is_ignored("mods/nested/download.tmp"));
+        assert!(ignore.is_ignored("cache/data.bin"));
+        assert!(!ignore.is_ignored("mods/example.jar"));
     }
 
     #[test]
