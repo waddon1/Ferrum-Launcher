@@ -87,7 +87,7 @@ fn build_faces(yaw: f32) -> Vec<Face> {
 
 fn paint_model(ui: &mut egui::Ui, rect: Rect, texture: &TextureHandle, yaw: f32) {
     let center = Pos2::new(rect.center().x, rect.center().y + 3.0);
-    let scale = (rect.height() * 0.94 / 36.0).min(rect.width() * 0.82 / 18.0);
+    let scale = (rect.height() * 1.08 / 36.0).min(rect.width() * 0.92 / 18.0);
     let pitch = 0.16_f32;
     let mut mesh = Mesh::with_texture(texture.id());
     for face in build_faces(yaw) {
