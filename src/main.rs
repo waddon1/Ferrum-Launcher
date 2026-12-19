@@ -28,9 +28,9 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    name = "waddon1-launcher",
+    name = "ferrum-launcher",
     version,
-    about = "Waddon1's cross-platform Minecraft Modpack Launcher"
+    about = "Ferrum Launcher — cross-platform Minecraft launcher and mod manager"
 )]
 struct Cli {
     /// Omit to open the graphical launcher
@@ -177,7 +177,7 @@ async fn run(cmd: Cmd) -> Result<()> {
             version,
         } => {
             let n = modrinth::install(&source, name, version).await?;
-            println!("\nDone. Launch with: waddon1-launcher launch \"{n}\"");
+            println!("\nDone. Launch with: ferrum-launcher launch \"{n}\"");
             Ok(())
         }
         Cmd::Config {
