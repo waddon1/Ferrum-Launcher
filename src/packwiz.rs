@@ -238,7 +238,10 @@ fn collect_files(root: &Path, dir: &Path, index_file: &str, ignore: &PackwizIgno
             .collect::<Vec<_>>().join("/");
         if ty.is_dir() {
             let name = entry.file_name();
-            if name == ".git" || name == ".github" || name == "target" || ignore.is_ignored(&rel) {
+            // Keep walking ignored directories: a later negated rule may
+            // re-include a file below them (for example "!cache/keep.txt").
+            // The ignore matcher decides each descendant file independently.
+            if name == ".git" || name == ".github" || name == "target" {
                 continue;
             }
             collect_files(root, &path, index_file, ignore, out)?;
@@ -1540,6 +1543,35 @@ mod tests {
         assert!(ignore.is_ignored("download.tmp"));
         assert!(ignore.is_ignored("cache/data.bin"));
         assert!(!ignore.is_ignored("mods/example.jar"));
+    }
+
+    #[test]
+    fn packwiz_ignore_can_reinclude_a_file_inside_an_ignored_directory() {
+        let ignore = PackwizIgnore {
+            rules: vec![
+                (false, "cache/".into()),
+                (true, "cache/keep.txt".into()),
+            ],
+        };
+        assert!(ignore.is_ignored("cache/discard.txt"));
+        assert!(!ignore.is_ignored("cache/keep.txt"));
+    }
+
+    #[test]
+    fn refresh_reincludes_a_file_inside_an_ignored_directory() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-ignore-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "Ignore Directory Test", "1.21.1", None, None).unwrap();
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(root.join("cache/discard.txt"), b"discard").unwrap();
+        std::fs::write(root.join("cache/keep.txt"), b"keep").unwrap();
+        std::fs::write(root.join(".packwizignore"), "cache/\\n!cache/keep.txt\\n").unwrap();
+        assert_eq!(refresh(&root).unwrap(), 1);
+        let index = std::fs::read_to_string(root.join("index.toml")).unwrap();
+        assert!(!index.contains("cache/discard.txt"));
+        assert!(index.contains("cache/keep.txt"));
+        assert_eq!(validate(&root).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
