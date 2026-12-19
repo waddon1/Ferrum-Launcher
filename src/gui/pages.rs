@@ -1019,6 +1019,7 @@ impl App {
                     }
                     for item in &mut studio.inventory {
                         ui.horizontal_wrapped(|ui| {
+                            self.icons.show(ui, item.icon_url.as_deref(), &item.detail, 40.0);
                             ui.label(RichText::new(&item.detail).strong());
                             ui.label(dim(&format!("{} · {}", item.source, item.file)));
                             if item.source == "CurseForge" {
