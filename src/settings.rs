@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Accent {
-    #[default]
+    Crimson,
     Green,
     Orange,
     Yellow,
@@ -14,7 +14,8 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Crimson,
         Self::Green,
         Self::Orange,
         Self::Yellow,
@@ -24,6 +25,7 @@ impl Accent {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Crimson => "Crimson",
             Self::Green => "Green",
             Self::Orange => "Orange",
             Self::Yellow => "Yellow",
@@ -35,6 +37,7 @@ impl Accent {
     /// Main accent colour.
     pub fn rgb(self) -> [u8; 3] {
         match self {
+            Self::Crimson => [0xd2, 0x3b, 0x46],
             Self::Green => [0x5d, 0xa5, 0x3a],
             Self::Orange => [0xf0, 0x8a, 0x24],
             Self::Yellow => [0xe8, 0xbc, 0x2c],
@@ -46,6 +49,7 @@ impl Accent {
     /// Darker shade for selections and pressed states.
     pub fn dark_rgb(self) -> [u8; 3] {
         match self {
+            Self::Crimson => [0x91, 0x25, 0x30],
             Self::Green => [0x3f, 0x7a, 0x26],
             Self::Orange => [0xb0, 0x61, 0x14],
             Self::Yellow => [0xa8, 0x85, 0x14],
@@ -58,6 +62,7 @@ impl Accent {
     pub fn text_on_rgb(self) -> [u8; 3] {
         match self {
             Self::Orange | Self::Yellow => [0x1a, 0x1a, 0x1a],
+            Self::Crimson => [0xff, 0xff, 0xff],
             _ => [0xff, 0xff, 0xff],
         }
     }
@@ -81,7 +86,7 @@ impl Default for Settings {
             offline: false,
             offline_name: "Player".into(),
             sandbox: false,
-            accent: Accent::Green,
+            accent: Accent::Crimson,
         }
     }
 }
