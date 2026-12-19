@@ -21,6 +21,33 @@ chmod +x waddon1-launcher-linux-x86_64-AppImage
 
 This includes desktop Linux distributions such as Bazzite. On Steam Deck, you may want to add the AppImage to Steam as a non-Steam game to use it in Game Mode.
 
+### Flatpak (Linux Vulkan)
+
+A Flatpak build is provided as a separate Linux option. Download the `.flatpak` bundle from the [latest GitHub release](https://github.com/waddon1/Waddon1-s-Modpack-Launcher/releases), then install it with:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./waddon1-modpack-launcher-x86_64.flatpak
+```
+
+Flathub supplies the shared Freedesktop runtime and SDK only; the launcher is distributed through GitHub Releases, not Flathub. Open it from your application menu or run:
+
+```bash
+flatpak run io.github.waddon1.ModpackLauncher
+```
+
+Updates are delivered by Flatpak rather than the launcher's built-in updater:
+
+```bash
+flatpak update --user io.github.waddon1.ModpackLauncher
+```
+
+The Flatpak keeps its application data separate from AppImage and native installations. It uses the desktop file chooser portal for files you select and does not have unrestricted access to your home directory. To remove it:
+
+```bash
+flatpak uninstall --user io.github.waddon1.ModpackLauncher
+```
+
 ## What it can do
 
 The desktop app is split into four main areas:
