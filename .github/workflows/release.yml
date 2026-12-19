@@ -116,7 +116,7 @@ jobs:
       - name: Build Vulkan AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-          FERRUM_LAUNCHER_VARIANT: linux-vulkan
+          WADDON1_LAUNCHER_VARIANT: linux-vulkan
         run: |
           rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
           cargo build --release
