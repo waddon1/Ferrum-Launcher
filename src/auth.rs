@@ -53,13 +53,19 @@ fn account_path() -> PathBuf {
 }
 
 pub fn load() -> Result<Option<Account>> {
-    match std::fs::read(account_path()) {
-        Ok(data) => Ok(Some(
-            serde_json::from_slice(&data)
-                .context("account.json is corrupt; run `waddon1-launcher login`")?,
-        )),
-        Err(_) => Ok(None),
+    let data = match std::fs::read(account_path()) {
+        Ok(data) => data,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).context("reading account.json"),
+    };
+    let encrypted = crate::secrets::is_encrypted_account(&data);
+    let plaintext = if encrypted { crate::secrets::decrypt_account(&data)? } else { data };
+    let account: Account = serde_json::from_slice(&plaintext)
+        .context("account.json is corrupt; run `waddon1-launcher login`")?;
+    if !encrypted {
+        save(&account).context("encrypting the existing account.json; the original file is replaced only after encryption succeeds")?;
     }
+    Ok(Some(account))
 }
 
 fn save(a: &Account) -> Result<()> {
@@ -76,7 +82,8 @@ fn save(a: &Account) -> Result<()> {
     #[cfg(unix)]
     options.mode(0o600); // tokens: owner-only
     let mut f = options.open(&tmp)?;
-    f.write_all(&serde_json::to_vec_pretty(a)?)?;
+    let encrypted = crate::secrets::encrypt_account(&serde_json::to_vec(a)?)?;
+    f.write_all(&encrypted)?;
     f.sync_all()?;
     std::fs::rename(&tmp, account_path())?;
     Ok(())
