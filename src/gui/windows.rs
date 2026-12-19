@@ -821,6 +821,8 @@ pub(super) struct PackwizStudioState {
     pub(super) message: Option<(bool, String)>,
     pub(super) source: String,
     pub(super) curseforge_query: String,
+    pub(super) curseforge_api_key_input: String,
+    pub(super) curseforge_key_configured: bool,
     pub(super) inventory: Vec<crate::packwiz::StudioMod>,
 }
 
@@ -841,6 +843,8 @@ impl Default for PackwizStudioState {
             message: None,
             source: "Modrinth".into(),
             curseforge_query: String::new(),
+            curseforge_api_key_input: String::new(),
+            curseforge_key_configured: crate::secrets::has_curseforge_api_key(),
             inventory: Vec::new(),
         }
     }
