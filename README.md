@@ -1,4 +1,4 @@
-# Waddon1's Modpack Launcher
+# Ferrum Launcher
 
 A Minecraft launcher for Windows and Linux, built with Rust. It installs Modrinth modpacks, manages your instances and mods, and includes a separate workspace for developing modpacks with Packwiz projects.
 
@@ -8,7 +8,7 @@ The launcher supports Minecraft 1.20.1 and newer, with Microsoft account sign-in
 
 ### Windows
 
-Download the Windows x86-64 ZIP, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\Waddon1Launcher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
+Download the Windows x86-64 ZIP, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
 
 ### Linux
 
@@ -39,6 +39,18 @@ Open **Mods** from an instance in the Library to see its installed mods. You can
 The **Add mods** view searches Modrinth for projects compatible with the instance’s Minecraft version and loader. Required dependencies are added automatically, and the launcher checks downloaded files against their published hashes. Optional dependencies are left for you to choose.
 
 Close Minecraft before changing the mod list. Disabling a mod renames its file to `.jar.disabled`. Pack updates keep your own added mods and preserve disabled pack mods when the underlying file has not changed.
+
+### Update previews and rollback
+
+When an update is available, choose **Update** in the Library to review the installed and available pack versions before proceeding. The launcher creates a complete restore-point ZIP before applying an update and retains the five newest restore points per instance. If an update causes problems, run:
+
+```bash
+waddon1-launcher rollback "mypack"
+```
+
+This restores the newest pre-update snapshot, including the instance metadata, mods, worlds and configuration. The current instance directory is moved aside during restoration and put back if the restore cannot be installed.
+
+The Mods window also reports obvious local conflict candidates, including duplicate enabled mod names and identical mod files. These checks are intentionally conservative and do not claim to detect every loader-level incompatibility.
 
 ### Per-instance settings
 
@@ -86,6 +98,7 @@ waddon1-launcher search "fabulously optimized"
 waddon1-launcher install fabulously-optimized --name mypack --version 1.4.0
 waddon1-launcher launch mypack --memory 6G
 waddon1-launcher update
+waddon1-launcher rollback mypack
 waddon1-launcher list
 waddon1-launcher whoami
 waddon1-launcher logout
@@ -94,7 +107,7 @@ waddon1-launcher remove mypack
 
 For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `waddon1-launcher --help` for the available commands and options.
 
-On Windows, launcher data is stored in `%LOCALAPPDATA%\Waddon1Launcher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
+On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
 
 ## Microsoft sign-in
 
