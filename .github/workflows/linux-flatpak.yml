@@ -4,8 +4,6 @@ on:
     branches: [Linux-Vulkan]
   pull_request:
     branches: [Linux-Vulkan]
-  release:
-    types: [published]
   workflow_dispatch:
 permissions:
   contents: write
