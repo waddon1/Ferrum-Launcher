@@ -1216,6 +1216,7 @@ fn mrpack_env(value: &toml::Value) -> MrpackEnv {
     match side {
         "client" => MrpackEnv { client: installed.into(), server: "unsupported".into() },
         "server" => MrpackEnv { client: "unsupported".into(), server: installed.into() },
+        "unsupported" => MrpackEnv { client: "unsupported".into(), server: "unsupported".into() },
         _ => MrpackEnv { client: installed.into(), server: installed.into() },
     }
 }
@@ -1530,12 +1531,15 @@ mod tests {
         let client: toml::Value = toml::from_str("side = \"client\"").unwrap();
         let server: toml::Value = toml::from_str("side = \"server\"").unwrap();
         let optional: toml::Value = toml::from_str("side = \"both\"\n[option]\noptional = true").unwrap();
+        let unsupported: toml::Value = toml::from_str("side = \"unsupported\"").unwrap();
         assert_eq!(mrpack_env(&client).client, "required");
         assert_eq!(mrpack_env(&client).server, "unsupported");
         assert_eq!(mrpack_env(&server).client, "unsupported");
         assert_eq!(mrpack_env(&server).server, "required");
         assert_eq!(mrpack_env(&optional).client, "optional");
         assert_eq!(mrpack_env(&optional).server, "optional");
+        assert_eq!(mrpack_env(&unsupported).client, "unsupported");
+        assert_eq!(mrpack_env(&unsupported).server, "unsupported");
     }
 
     #[test]
