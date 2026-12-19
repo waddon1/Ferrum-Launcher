@@ -239,7 +239,7 @@ jobs:
           Version=1
           Name=io.github.waddon1.ModpackLauncher
           Branch=stable
-          Title=Waddon1 Modpack Launcher
+          Title=Ferrum Launcher
           IsRuntime=false
           Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
@@ -251,8 +251,8 @@ jobs:
           <html lang="en">
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Waddon1 Modpack Launcher — Flatpak</title>
-          <h1>Waddon1 Modpack Launcher</h1>
+          <title>Ferrum Launcher — Flatpak</title>
+          <h1>Ferrum Launcher</h1>
           <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
           <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
           </html>
@@ -299,4 +299,4 @@ jobs:
       - name: Upload assets to the existing GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Waddon1-s-Modpack-Launcher
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Ferrum-Launcher
