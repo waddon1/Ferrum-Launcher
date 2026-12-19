@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Waddon1 Modpack Launcher
-Comment=Manage and launch Minecraft modpacks
+Name=Ferrum Launcher
+Comment=Manage and launch game modpacks
 Exec=waddon1-launcher
 Icon=icon
 Categories=Game;Utility;
