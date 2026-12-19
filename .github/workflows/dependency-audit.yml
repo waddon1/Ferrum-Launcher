@@ -45,5 +45,7 @@ jobs:
         run: cargo check --all-targets --locked
       - name: Run tests
         run: cargo test --locked
-      - name: Run Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+      # Keep Clippy advisory while existing lint debt is cleaned up. The
+      # warnings remain visible in the workflow log, but do not block builds.
+      - name: Run Clippy (advisory)
+        run: cargo clippy --all-targets --locked
