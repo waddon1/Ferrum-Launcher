@@ -126,7 +126,11 @@ The `Linux` branch builds the Linux AppImage, `Linux-Vulkan` is the separate Lin
 
 The launcher uses HTTPS for network requests, applies download size limits and timeouts, and checks downloaded Minecraft files, libraries, mods and modpacks against published hashes where available. Modpack archives are treated as untrusted input: unsafe paths and oversized archives are rejected.
 
-Microsoft tokens are stored locally in `account.json` with owner-only file permissions and written atomically. Tokens are not printed in logs or dry-run output.
+**Post-quantum transport security:** outbound HTTPS uses Rustls with AWS-LC and prefers the hybrid X25519 + ML-KEM-768 (FIPS 203) TLS 1.3 key exchange. If a server does not support the hybrid group, the connection can fall back to a classical TLS key exchange so Microsoft sign-in and downloads remain compatible. That fallback is encrypted but is not post-quantum secure. The launcher cannot make a remote server support post-quantum TLS, and TLS server authentication still relies on today's certificate infrastructure.
+
+**Local account protection:** Microsoft refresh and Minecraft access tokens are encrypted before being written to `account.json`, using AES-256-GCM with a fresh random nonce for each save. The 256-bit encryption key is kept in the operating system credential store (Secret Service on Linux or Credential Manager on Windows), not beside the encrypted file. Existing plaintext `account.json` files are migrated automatically on successful read. If the credential-store key is removed or the operating-system profile is lost, the encrypted account file cannot be recovered; sign in again. The CurseForge API key continues to be stored in the operating system credential store.
+
+AES-256-GCM is a symmetric algorithm with a strong post-quantum security margin; the account-file encryption key is random and is not exchanged over a network. The security of the operating-system credential store itself remains dependent on the operating system and its configuration. Tokens are not printed in logs or dry-run output.
 
 There is also an optional launch sandbox. On Linux, it uses `bubblewrap` (available on systems such as Bazzite) to give the game a restricted view of the filesystem. The game can write to its instance directory while the rest of the system is read-only and the home directory is hidden. Network, graphics, display and audio access remain available. The sandbox is experimental and disabled by default; turn it off if it causes issues with your setup.
 
