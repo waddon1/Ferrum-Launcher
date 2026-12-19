@@ -207,6 +207,18 @@ impl App {
                             });
                         });
                         ui.add_space(4.0);
+                        let conflicts = mods::detect_conflicts(&st.entries);
+                        if !conflicts.is_empty() {
+                            egui::Frame::NONE.fill(Color32::from_rgb(66, 42, 24))
+                                .corner_radius(8).inner_margin(Margin::same(10)).show(ui, |ui| {
+                                    ui.label(RichText::new(format!("{} possible mod conflict(s)", conflicts.len())).strong().color(WARN));
+                                    for conflict in &conflicts {
+                                        ui.label(RichText::new(conflict).color(WARN));
+                                    }
+                                    ui.label(dim("These are local duplicate checks, not a guarantee of runtime incompatibility."));
+                                });
+                            ui.add_space(4.0);
+                        }
                         let filter = st.filter.to_lowercase();
                         egui::ScrollArea::vertical().max_height(440.0).auto_shrink([false, false]).show(ui, |ui| {
                             gutter(ui);
