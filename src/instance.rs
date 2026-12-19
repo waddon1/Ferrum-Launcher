@@ -170,7 +170,7 @@ fn copy_instance_tree(source: &std::path::Path, target: &std::path::Path) -> Res
             if from.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".part")) {
                 continue;
             }
-            std::fs::copy(&from, &to)
+            crate::storage::copy_file(&from, &to)
                 .with_context(|| format!("copying '{}'", from.display()))?;
         }
     }
