@@ -39,7 +39,10 @@ async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
             && u.host_str() == Some("textures.minecraft.net")
             && u.path().starts_with("/texture/")
     });
-    if !modrinth::icon_host_ok(url) && !is_player_skin && !is_cape_texture {
+    let is_curseforge_icon = reqwest::Url::parse(url).ok().is_some_and(|u| {
+        u.scheme() == "https" && u.host_str() == Some("media.forgecdn.net")
+    });
+    if !modrinth::icon_host_ok(url) && !is_player_skin && !is_cape_texture && !is_curseforge_icon {
         return None;
     }
     let path = icon_cache_path(url);
