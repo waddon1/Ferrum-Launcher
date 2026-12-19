@@ -1,31 +1,57 @@
 # Flatpak builds
 
-The Linux Vulkan build can also be distributed as a Flatpak directly from GitHub Releases. Flathub is used only as the source of the shared Freedesktop runtime and SDK; the launcher itself is not published on Flathub.
+The Linux Vulkan build is distributed as a Flatpak from GitHub. Flathub supplies the shared Freedesktop runtime and SDK; the launcher itself is hosted in this project's GitHub Pages Flatpak repository, not published on Flathub.
 
-## Install a downloaded bundle
+## Release publishing setup
 
-Make sure the Flathub remote is configured:
+The release workflow builds the app, signs an OSTree repository, generates a matching `.flatpakref`, attaches both the standalone `.flatpak` bundle and the `.flatpakref` to the GitHub Release, and deploys the signed repository to GitHub Pages.
+
+### 1. Create a persistent signing key
+
+Use a dedicated GPG key for this Flatpak repository. Keep the private key secure and do not commit it to the repository. For example, create a signing-only key in a secure local environment:
+
+```sh
+gpg --quick-generate-key "Waddon1 Flatpak Repository" ed25519 sign 0
+gpg --armor --export-secret-keys "Waddon1 Flatpak Repository" > flatpak-signing-private.asc
+```
+
+Add the complete contents of `flatpak-signing-private.asc` as a GitHub Actions repository secret named `FLATPAK_GPG_PRIVATE_KEY`. Delete the exported private-key file securely after adding the secret. Do not publish or share it. Keep the same key for future releases so existing installations continue to trust repository updates.
+
+### 2. Enable GitHub Pages
+
+In repository **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. The workflow deploys the repository only when a GitHub Release is published.
+
+Repository URL: `https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/`
+
+### 3. Publish a release
+
+After the signing secret and Pages source are configured, publish a GitHub Release from a commit on `Linux-Vulkan`. The workflow builds the Flatpak and standalone bundle, signs the OSTree repository, generates a `.flatpakref` containing the repository URL, Flathub runtime source and public signing key, attaches both files to the release, and deploys the repository to GitHub Pages.
+
+The release workflow deliberately fails if the signing secret is missing. It does not silently publish an unsigned repository.
+
+## Install using the Flatpak reference
+
+After a release has successfully deployed the repository, install from the downloaded release asset:
+
+```sh
+flatpak install --user ./io.github.waddon1.ModpackLauncher.flatpakref
+```
+
+Or install directly from the hosted reference:
+
+```sh
+flatpak install --user https://waddon1.github.io/Waddon1-s-Modpack-Launcher/io.github.waddon1.ModpackLauncher.flatpakref
+```
+
+Launch with `flatpak run io.github.waddon1.ModpackLauncher`. Updates arrive through `flatpak update --user io.github.waddon1.ModpackLauncher`.
+
+## Standalone bundle
+
+The `.flatpak` bundle remains available as a fallback:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-```
-
-Then install the downloaded bundle:
-
-```sh
 flatpak install --user ./waddon1-modpack-launcher-x86_64.flatpak
-```
-
-Launch it from the desktop application menu or with:
-
-```sh
-flatpak run io.github.waddon1.ModpackLauncher
-```
-
-Updates are delivered through Flatpak. After a new GitHub release is published, update with:
-
-```sh
-flatpak update io.github.waddon1.ModpackLauncher
 ```
 
 ## Sandbox access
@@ -48,5 +74,3 @@ flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.S
 flatpak-builder --force-clean --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
 flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ```
-
-The GitHub Actions workflow performs these steps for pushes to `Linux-Vulkan`, and attaches the resulting bundle to published GitHub releases.
