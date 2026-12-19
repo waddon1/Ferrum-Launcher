@@ -2012,7 +2012,7 @@ mod tests {
         assert!(safe_filename("..").is_err());
         assert!(safe_filename("../outside.jar").is_err());
         assert!(safe_filename("mods\\\\outside.jar").is_err());
-        assert!(safe_filename("bad\\0name.jar").is_err());
+        assert!(safe_filename(&format!("bad{}name.jar", char::from(0))).is_err());
     }
 
     #[test]
