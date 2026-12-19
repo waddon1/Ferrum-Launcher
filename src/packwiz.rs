@@ -1807,8 +1807,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[tokio::test]
-    async fn mrpack_export_embeds_local_files_and_writes_standard_manifest() {
+    #[test]
+    fn mrpack_export_embeds_local_files_and_writes_standard_manifest() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
         let root = std::env::temp_dir().join(format!("w1-mrpack-export-test-{}", std::process::id()));
         let dest = std::env::temp_dir().join(format!("w1-mrpack-export-test-{}.mrpack", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1845,10 +1847,13 @@ mod tests {
 
         let _ = std::fs::remove_file(&dest);
         let _ = std::fs::remove_dir_all(&root);
+        });
     }
 
-    #[tokio::test]
-    async fn curseforge_export_embeds_local_files_and_writes_standard_manifest() {
+    #[test]
+    fn curseforge_export_embeds_local_files_and_writes_standard_manifest() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
         let root = std::env::temp_dir().join(format!("w1-cf-export-test-{}", std::process::id()));
         let dest = std::env::temp_dir().join(format!("w1-cf-export-test-{}.zip", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1881,6 +1886,7 @@ mod tests {
 
         let _ = std::fs::remove_file(&dest);
         let _ = std::fs::remove_dir_all(&root);
+        });
     }
 
 }
