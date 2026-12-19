@@ -2,6 +2,7 @@
 # They are pulled in by keyring's Linux Secret Service backend. RustSec reports
 # that no fixed upgrade is currently available. Keep cargo-audit strict for all
 # other advisories and revisit these exclusions when the upstream chain changes.
+[advisories]
 ignore = [
     "RUSTSEC-2026-0370", # zvariant 4.2.0: unmaintained; no fixed upgrade available
     "RUSTSEC-2026-0371", # zbus_names 3.0.0: unmaintained; no fixed upgrade available
