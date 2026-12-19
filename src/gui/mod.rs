@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use tokio::runtime::{Handle, Runtime};
 
-const TITLE: &str = "Waddon1's Modpack Launcher";
+const TITLE: &str = "Ferrum Launcher";
 const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 
 mod browser;
