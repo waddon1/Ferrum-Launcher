@@ -108,7 +108,7 @@ pub fn run(rt: Runtime) -> eframe::Result<()> {
     let (tx, rx) = mpsc::channel();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(TITLE)
-        .with_app_id("waddon1-launcher")
+        .with_app_id("io.github.waddon1.FerrumLauncher")
         .with_inner_size([900.0, 600.0])
         .with_min_inner_size([560.0, 360.0]);
     if let Ok(img) = image::load_from_memory(LOGO_PNG) {
