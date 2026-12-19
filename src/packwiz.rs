@@ -1566,7 +1566,7 @@ mod tests {
         std::fs::create_dir_all(root.join("cache")).unwrap();
         std::fs::write(root.join("cache/discard.txt"), b"discard").unwrap();
         std::fs::write(root.join("cache/keep.txt"), b"keep").unwrap();
-        std::fs::write(root.join(".packwizignore"), "cache/\\n!cache/keep.txt\\n").unwrap();
+        std::fs::write(root.join(".packwizignore"), "cache/\n!cache/keep.txt\n").unwrap();
         assert_eq!(refresh(&root).unwrap(), 1);
         let index = std::fs::read_to_string(root.join("index.toml")).unwrap();
         assert!(!index.contains("cache/discard.txt"));
