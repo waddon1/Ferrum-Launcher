@@ -602,10 +602,11 @@ fn cf_loader_type(loader: &str) -> Result<u32> {
 }
 
 fn cf_api_key_for_runtime() -> Result<String> {
-    std::env::var("WADDON1_CURSEFORGE_API_KEY")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .context("CurseForge search requires WADDON1_CURSEFORGE_API_KEY in the launcher's runtime environment. GitHub Actions secrets are not shipped with the application.")
+    if let Some(value) = std::env::var("WADDON1_CURSEFORGE_API_KEY").ok().filter(|v| !v.trim().is_empty()) {
+        return Ok(value);
+    }
+    crate::secrets::get_curseforge_api_key()?
+        .context("CurseForge search requires an API key. Add one in Modpack Studio, or set WADDON1_CURSEFORGE_API_KEY in the launcher's environment.")
 }
 
 /// Search CurseForge and add the newest compatible release as a standard Packwiz metafile.
@@ -1117,10 +1118,11 @@ struct CfFileInfo {
     download_url: Option<String>,
 }
 fn cf_api_key() -> Result<String> {
-    std::env::var("WADDON1_CURSEFORGE_API_KEY")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .context("CurseForge downloads in .mrpack export require an official API key. Configure WADDON1_CURSEFORGE_API_KEY; the launcher does not ship a shared or embedded key.")
+    if let Some(value) = std::env::var("WADDON1_CURSEFORGE_API_KEY").ok().filter(|v| !v.trim().is_empty()) {
+        return Ok(value);
+    }
+    crate::secrets::get_curseforge_api_key()?
+        .context("CurseForge downloads in .mrpack export require an API key. Add one in Modpack Studio, or set WADDON1_CURSEFORGE_API_KEY in the launcher's environment.")
 }
 
 async fn cf_api_json<T: for<'de> Deserialize<'de>>(url: &str, key: &str) -> Result<T> {
