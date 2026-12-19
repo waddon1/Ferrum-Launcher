@@ -8,16 +8,11 @@ The launcher supports Minecraft 1.20.1 and newer, with Microsoft account sign-in
 
 ### Windows
 
-Download the Windows x86-64 ZIP, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
+Download `Ferrum-Launcher-Windows-x86_64.zip`, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
 
 ### Linux
 
-The Linux branch produces an x86-64 AppImage. Download the AppImage from the project’s GitHub Actions artifacts, make it executable, then run it:
-
-```bash
-chmod +x waddon1-launcher-linux-x86_64-AppImage
-./waddon1-launcher-linux-x86_64-AppImage
-```
+The `Linux` branch produces the OpenGL AppImage; `Linux-Vulkan` produces the Vulkan AppImage. Download the build for your graphics backend from the GitHub Releases page, make it executable, then run it. The standard Linux release is named `ferrum-launcher-linux-x86_64.AppImage`; the Vulkan release is named `ferrum-launcher-linux-vulkan-x86_64.AppImage`.
 
 This includes desktop Linux distributions such as Bazzite. On Steam Deck, you may want to add the AppImage to Steam as a non-Steam game to use it in Game Mode.
 
