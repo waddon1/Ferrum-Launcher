@@ -38,7 +38,7 @@ impl Accent {
     /// Main accent colour.
     pub fn rgb(self) -> [u8; 3] {
         match self {
-            Self::Crimson => [0xd2, 0x3b, 0x46],
+            Self::Crimson => [0xc5, 0x2b, 0x36],
             Self::Green => [0x5d, 0xa5, 0x3a],
             Self::Orange => [0xf0, 0x8a, 0x24],
             Self::Yellow => [0xe8, 0xbc, 0x2c],
@@ -50,7 +50,7 @@ impl Accent {
     /// Darker shade for selections and pressed states.
     pub fn dark_rgb(self) -> [u8; 3] {
         match self {
-            Self::Crimson => [0x91, 0x25, 0x30],
+            Self::Crimson => [0x8f, 0x20, 0x29],
             Self::Green => [0x3f, 0x7a, 0x26],
             Self::Orange => [0xb0, 0x61, 0x14],
             Self::Yellow => [0xa8, 0x85, 0x14],
