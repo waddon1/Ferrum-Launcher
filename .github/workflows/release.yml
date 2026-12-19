@@ -61,13 +61,13 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
+          rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
           cargo build --release
           mkdir -p AppDir
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O linuxdeploy
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum --check --status
           chmod +x linuxdeploy
-          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/ferrum-launcher.desktop --icon-file packaging/icon.png
+          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/waddon1-launcher.desktop --icon-file packaging/icon.png
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
@@ -118,13 +118,13 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           WADDON1_LAUNCHER_VARIANT: linux-vulkan
         run: |
-          rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
+          rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
           cargo build --release
           mkdir -p AppDir
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O linuxdeploy
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum --check --status
           chmod +x linuxdeploy
-          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/ferrum-launcher.desktop --icon-file packaging/icon.png
+          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/waddon1-launcher.desktop --icon-file packaging/icon.png
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
@@ -197,7 +197,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg librsvg2-bin
       - name: Generate Ferrum Launcher icon
-        run: rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
+        run: rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
       - name: Generate offline Rust dependency sources
@@ -211,7 +211,7 @@ jobs:
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Build Flatpak and local bundle
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.FerrumLauncher.yml
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
           flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Import Flatpak repository signing key
         env:
