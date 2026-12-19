@@ -2027,4 +2027,39 @@ mod tests {
         assert_eq!(export_destination(&root, &outside).unwrap(), outside);
     }
 
+
+    #[test]
+    fn mrpack_environment_respects_side_and_optional_metadata() {
+        let client_optional: toml::Value = toml::from_str(
+            "side = \"client\"\n[option]\noptional = true\n"
+        ).unwrap();
+        let env = mrpack_env(&client_optional);
+        assert_eq!(env.client, "optional");
+        assert_eq!(env.server, "unsupported");
+
+        let server_required: toml::Value = toml::from_str("side = \"server\"\n").unwrap();
+        let env = mrpack_env(&server_required);
+        assert_eq!(env.client, "unsupported");
+        assert_eq!(env.server, "required");
+
+        let unsupported: toml::Value = toml::from_str("side = \"unsupported\"\n").unwrap();
+        let env = mrpack_env(&unsupported);
+        assert_eq!(env.client, "unsupported");
+        assert_eq!(env.server, "unsupported");
+
+        let default_both: toml::Value = toml::from_str("").unwrap();
+        let env = mrpack_env(&default_both);
+        assert_eq!(env.client, "required");
+        assert_eq!(env.server, "required");
+    }
+
+    #[test]
+    fn mrpack_hashes_include_sha1_and_sha512() {
+        let hashes = mrpack_hashes(b"regression test bytes");
+        assert_eq!(hashes.len(), 2);
+        assert_eq!(hashes.get("sha1").map(String::len), Some(40));
+        assert_eq!(hashes.get("sha512").map(String::len), Some(128));
+        assert!(hashes.values().all(|value| value.bytes().all(|byte| byte.is_ascii_hexdigit())));
+    }
+
 }
