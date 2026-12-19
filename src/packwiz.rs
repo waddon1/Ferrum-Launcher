@@ -1634,7 +1634,7 @@ mod tests {
     fn packwiz_ignore_can_reinclude_a_file_inside_an_ignored_directory() {
         let ignore = PackwizIgnore {
             rules: vec![
-                (false, "cache/".into()),
+                (false, "cache".into()),
                 (true, "cache/keep.txt".into()),
             ],
         };
