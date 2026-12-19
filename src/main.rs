@@ -16,6 +16,7 @@ mod sandbox;
 mod secrets;
 mod skin;
 mod settings;
+mod storage;
 mod util;
 mod updater;
 
