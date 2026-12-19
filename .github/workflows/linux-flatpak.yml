@@ -39,12 +39,12 @@ jobs:
       - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Upload Flatpak build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: waddon1-modpack-launcher-linux-vulkan-x86_64-Flatpak
-          path: waddon1-modpack-launcher-x86_64.flatpak
+          name: ferrum-launcher-linux-vulkan-x86_64-Flatpak
+          path: ferrum-launcher-x86_64.flatpak
           if-no-files-found: error
       - name: Import Flatpak repository signing key
         if: github.event_name == 'release'
@@ -74,7 +74,7 @@ jobs:
           Version=1
           Name=io.github.waddon1.ModpackLauncher
           Branch=stable
-          Title=Waddon1 Modpack Launcher
+          Title=Ferrum Launcher
           IsRuntime=false
           Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
@@ -86,8 +86,8 @@ jobs:
           <html lang="en">
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Waddon1 Modpack Launcher — Flatpak</title>
-          <h1>Waddon1 Modpack Launcher</h1>
+          <title>Ferrum Launcher — Flatpak</title>
+          <h1>Ferrum Launcher</h1>
           <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
           <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
           </html>
@@ -104,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp _site/io.github.waddon1.ModpackLauncher.flatpakref .
-          gh release upload "${GITHUB_REF_NAME}" waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
+          gh release upload "${GITHUB_REF_NAME}" ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
   deploy-flatpak-repository:
     name: Publish signed Flatpak repository
     if: github.event_name == 'release'
