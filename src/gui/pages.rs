@@ -804,8 +804,8 @@ impl App {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("Waddon1's").size(13.0).color(DIM));
-                ui.label(RichText::new("Modpack Launcher").size(15.5).strong());
+                ui.label(RichText::new("FERRUM").size(12.0).color(DIM));
+                ui.label(RichText::new("Launcher").size(16.0).strong());
             });
         });
         ui.add_space(18.0);
