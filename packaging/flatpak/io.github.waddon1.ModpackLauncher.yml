@@ -28,9 +28,9 @@ modules:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
       - cargo build --offline --locked --release
       - install -Dm0755 target/release/ferrum-launcher /app/bin/ferrum-launcher
-      - install -Dm0644 packaging/ferrum-launcher.svg /app/share/icons/hicolor/scalable/apps/io.github.waddon1.FerrumLauncher.svg
-      - install -Dm0644 packaging/flatpak/io.github.waddon1.FerrumLauncher.desktop /app/share/applications/io.github.waddon1.FerrumLauncher.desktop
-      - install -Dm0644 packaging/flatpak/io.github.waddon1.FerrumLauncher.metainfo.xml /app/share/metainfo/io.github.waddon1.FerrumLauncher.metainfo.xml
+      - install -Dm0644 packaging/waddon1-launcher.svg /app/share/icons/hicolor/scalable/apps/io.github.waddon1.FerrumLauncher.svg
+      - install -Dm0644 packaging/flatpak/io.github.waddon1.ModpackLauncher.desktop /app/share/applications/io.github.waddon1.FerrumLauncher.desktop
+      - install -Dm0644 packaging/flatpak/io.github.waddon1.ModpackLauncher.metainfo.xml /app/share/metainfo/io.github.waddon1.FerrumLauncher.metainfo.xml
     sources:
       - type: dir
         path: ../..
