@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg librsvg2-bin
       - name: Generate Ferrum Launcher icon
-        run: rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
+        run: rsvg-convert -w 512 -h 512 packaging/ferrum-launcher.svg > packaging/icon.png
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
       - name: Generate offline Rust dependency sources
@@ -44,8 +44,8 @@ jobs:
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Build Flatpak and local bundle
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.FerrumLauncher.yml
+          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Upload Flatpak build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -75,16 +75,16 @@ jobs:
           mkdir -p _site/repo
           cp -a repo/. _site/repo/
           GPG_KEY="$(gpg --batch --export "$FLATPAK_GPG_FINGERPRINT" | base64 -w0)"
-          cat > _site/io.github.waddon1.ModpackLauncher.flatpakref <<EOF
+          cat > _site/io.github.waddon1.FerrumLauncher.flatpakref <<EOF
           [Flatpak Ref]
           Version=1
-          Name=io.github.waddon1.ModpackLauncher
+          Name=io.github.waddon1.FerrumLauncher
           Branch=stable
           Title=Ferrum Launcher
           IsRuntime=false
           Url=https://waddon1.github.io/Ferrum-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
-          SuggestRemoteName=waddon1
+          SuggestRemoteName=ferrum-launcher
           GPGKey=$GPG_KEY
           EOF
           cat > _site/index.html <<'EOF'
@@ -94,7 +94,7 @@ jobs:
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>Ferrum Launcher — Flatpak</title>
           <h1>Ferrum Launcher</h1>
-          <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
+          <p><a href="./io.github.waddon1.FerrumLauncher.flatpakref">Install the launcher with Flatpak</a></p>
           <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
           </html>
           EOF
@@ -109,8 +109,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp _site/io.github.waddon1.ModpackLauncher.flatpakref .
-          gh release upload "${GITHUB_REF_NAME}" ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
+          cp _site/io.github.waddon1.FerrumLauncher.flatpakref .
+          gh release upload "${GITHUB_REF_NAME}" ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher.flatpakref --clobber
   deploy-flatpak-repository:
     name: Publish signed Flatpak repository
     if: github.event_name == 'release'
