@@ -1076,7 +1076,7 @@ impl App {
                                                         &mut item.version_id, version.id.clone(), &version.label
                                                     );
                                                     if selected.clicked() {
-                                                        action = Some((10, Some(format!("{}\\n{}", mod_file, version.id))));
+                                                        action = Some((10, Some(format!("{}\n{}", mod_file, version.id))));
                                                     }
                                                 }
                                             });
@@ -1084,7 +1084,7 @@ impl App {
                                     if item.versions_has_more {
                                         let next_page = item.versions_page + 1;
                                         if ui.add_enabled(!is_busy, egui::Button::new("Load more")).clicked() {
-                                            action = Some((14, Some(format!("{}\\n{}", item.file, next_page))));
+                                            action = Some((14, Some(format!("{}\n{}", item.file, next_page))));
                                         }
                                     }
                                 });
@@ -1098,11 +1098,11 @@ impl App {
                                         .desired_width(180.0)
                                         .hint_text("Enter version or file ID"));
                                     if ui.add_enabled(!is_busy && !item.version_id.trim().is_empty(), egui::Button::new("Set version")).clicked() {
-                                        action = Some((10, Some(format!("{}\\n{}", item.file, item.version_id.trim()))));
+                                        action = Some((10, Some(format!("{}\n{}", item.file, item.version_id.trim()))));
                                     }
                                     let label = if item.pinned { "Unpin" } else { "Pin version" };
                                     if ui.add_enabled(!is_busy, egui::Button::new(label)).clicked() {
-                                        action = Some((11, Some(format!("{}\\n{}", item.file, !item.pinned))));
+                                        action = Some((11, Some(format!("{}\n{}", item.file, !item.pinned))));
                                     }
                                 });
                             }
