@@ -1,0 +1,61 @@
+name: Linux Flatpak build
+on:
+  push:
+    branches: [Linux-Vulkan]
+  pull_request:
+    branches: [Linux-Vulkan]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-flatpak:
+    name: Build x86_64 Flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Linux Vulkan branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: Linux-Vulkan
+
+      - name: Install Flatpak build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder python3-venv git
+
+      - name: Generate offline Rust dependency sources
+        run: |
+          git clone --depth 1 https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/flatpak-builder-tools"
+          python3 -m venv "$RUNNER_TEMP/cargo-generator"
+          "$RUNNER_TEMP/cargo-generator/bin/pip" install --disable-pip-version-check aiohttp tomlkit
+          "$RUNNER_TEMP/cargo-generator/bin/python" "$RUNNER_TEMP/flatpak-builder-tools/cargo/flatpak-cargo-generator.py" Cargo.lock -o packaging/flatpak/cargo-sources.json
+
+      - name: Configure Flathub runtime remote
+        run: |
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --system --noninteractive flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//26.08
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --force-clean --disable-rofiles-fuse --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
+          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload Flatpak build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: waddon1-modpack-launcher-linux-vulkan-x86_64-Flatpak
+          path: waddon1-modpack-launcher-x86_64.flatpak
+          if-no-files-found: error
+
+      - name: Attach Flatpak to GitHub release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" waddon1-modpack-launcher-x86_64.flatpak --clobber
