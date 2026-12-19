@@ -1,0 +1,35 @@
+name: Dependency audit
+
+on:
+  push:
+    branches: [Linux, Linux-Vulkan, Windows, feature/update-safety-and-mod-diagnostics]
+  pull_request:
+    branches: [Linux, Linux-Vulkan, Windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Check for unused direct dependencies
+        run: |
+          cargo install cargo-machete --locked
+          cargo machete
+      - name: Report duplicate dependency versions
+        run: cargo tree --locked -d
+      - name: Check all targets
+        run: cargo check --all-targets --locked
+      - name: Run tests
+        run: cargo test --locked
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
