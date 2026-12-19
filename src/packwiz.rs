@@ -841,26 +841,54 @@ fn safe_mod_icon_url(value: &str) -> bool {
  reqwest::Url::parse(value).ok().is_some_and(|url| url.scheme()=="https" && (url.host_str()==Some("cdn.modrinth.com") || url.host_str()==Some("media.forgecdn.net")))
 }
 /// Fetch source artwork without making missing icons or unavailable API credentials fatal.
+/// Fetch source artwork with a small concurrency limit. Missing icons and unavailable
+/// CurseForge credentials remain non-fatal, and duplicate project IDs are requested once.
 async fn populate_studio_mod_icons(mods: &mut [StudioMod]) {
-    let mut curseforge_key = None;
+    let curseforge_key = cf_api_key_for_runtime().ok();
+    let mut pending = Vec::<(String, String)>::new();
+    let mut seen = std::collections::HashSet::new();
 
-    for item in mods.iter_mut() {
-        let Some(id) = item.icon_project_id.as_deref() else { continue };
+    for item in mods.iter() {
+        let Some(id) = item.icon_project_id.as_ref() else { continue };
+        if item.source == "Modrinth" || (item.source == "CurseForge" && curseforge_key.is_some()) {
+            let key = (item.source.clone(), id.clone());
+            if seen.insert(key.clone()) {
+                pending.push(key);
+            }
+        }
+    }
 
-        if item.source == "Modrinth" {
-            let url = format!("https://api.modrinth.com/v2/project/{id}");
-            if let Ok(project) = crate::util::get_json::<ModrinthProjectIcon>(&url).await {
-                item.icon_url = project.icon_url.filter(|url| safe_mod_icon_url(url));
+    // Four requests at a time avoids serial latency without flooding either API.
+    for batch in pending.chunks(4) {
+        let results = futures_util::future::join_all(batch.iter().map(|(source, id)| {
+            let source = source.clone();
+            let id = id.clone();
+            let key = curseforge_key.clone();
+            async move {
+                let url = if source == "Modrinth" {
+                    let endpoint = format!("https://api.modrinth.com/v2/project/{id}");
+                    crate::util::get_json::<ModrinthProjectIcon>(&endpoint).await
+                        .ok()
+                        .and_then(|project| project.icon_url)
+                } else {
+                    let endpoint = format!("https://api.curseforge.com/v1/mods/{id}");
+                    match key {
+                        Some(key) => cf_api_json::<CfApiResponse<CfModIcon>>(&endpoint, &key).await
+                            .ok()
+                            .and_then(|info| info.data.logo)
+                            .and_then(|logo| logo.url),
+                        None => None,
+                    }
+                };
+                (source, id, url.filter(|value| safe_mod_icon_url(value)))
             }
-        } else if item.source == "CurseForge" {
-            if curseforge_key.is_none() {
-                curseforge_key = cf_api_key_for_runtime().ok();
-            }
-            let Some(key) = curseforge_key.as_deref() else { continue };
-            let url = format!("https://api.curseforge.com/v1/mods/{id}");
-            if let Ok(info) = cf_api_json::<CfApiResponse<CfModIcon>>(&url, key).await {
-                item.icon_url = info.data.logo.and_then(|logo| logo.url)
-                    .filter(|url| safe_mod_icon_url(url));
+        })).await;
+
+        for (source, id, icon_url) in results {
+            if let Some(item) = mods.iter_mut().find(|item| {
+                item.source == source && item.icon_project_id.as_deref() == Some(id.as_str())
+            }) {
+                item.icon_url = icon_url;
             }
         }
     }
