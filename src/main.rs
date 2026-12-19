@@ -13,6 +13,7 @@ mod mods;
 mod packwiz;
 mod mojang;
 mod sandbox;
+mod secrets;
 mod skin;
 mod settings;
 mod util;
