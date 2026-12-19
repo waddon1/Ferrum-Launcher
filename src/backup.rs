@@ -4,11 +4,13 @@
 use crate::instance::{self, Instance};
 use crate::util;
 use anyhow::{Context, Result, bail};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const KEEP_BACKUPS: usize = 5;
 
 fn backup_dir(name: &str) -> Result<PathBuf> {
+    // Reuse instance-name validation before using the name as a path component.
+    let _ = Instance::dir_for(name)?;
     Ok(util::instances_dir().join(".backups").join(name))
 }
 
@@ -77,5 +79,3 @@ pub fn restore_latest(name: &str) -> Result<()> {
 /// List available restore points for diagnostics and UI.
 pub fn list(name: &str) -> Result<Vec<PathBuf>> { list_paths(name) }
 
-#[allow(dead_code)]
-fn _path_is_inside(path: &Path, root: &Path) -> bool { path.starts_with(root) }
