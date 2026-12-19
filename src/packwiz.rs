@@ -1787,4 +1787,81 @@ mod tests {
         assert!(!index.files.iter().any(|entry| entry.file == "waddon1-studio.json"));
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[tokio::test]
+    async fn mrpack_export_embeds_local_files_and_writes_standard_manifest() {
+        let root = std::env::temp_dir().join(format!("w1-mrpack-export-test-{}", std::process::id()));
+        let dest = std::env::temp_dir().join(format!("w1-mrpack-export-test-{}.mrpack", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_file(&dest);
+        init(&root, "Export Test", "1.21.1", Some(("fabric", "0.16.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::write(root.join("mods/local.jar"), b"local mod bytes").unwrap();
+        std::fs::write(root.join("config/options.txt"), b"configuration").unwrap();
+        refresh(&root).unwrap();
+
+        export_mrpack(&root, &dest).await.unwrap();
+
+        let file = std::fs::File::open(&dest).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut manifest_text = String::new();
+        archive.by_name("modrinth.index.json").unwrap()
+            .read_to_string(&mut manifest_text).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+        assert_eq!(manifest["formatVersion"], 1);
+        assert_eq!(manifest["game"], "minecraft");
+        assert_eq!(manifest["name"], "Export Test");
+        assert_eq!(manifest["dependencies"]["minecraft"], "1.21.1");
+        assert_eq!(manifest["dependencies"]["fabric-loader"], "0.16.0");
+        assert_eq!(manifest["files"].as_array().unwrap().len(), 0);
+        let mut mod_bytes = Vec::new();
+        archive.by_name("overrides/mods/local.jar").unwrap()
+            .read_to_end(&mut mod_bytes).unwrap();
+        assert_eq!(mod_bytes, b"local mod bytes");
+        let mut config_bytes = Vec::new();
+        archive.by_name("overrides/config/options.txt").unwrap()
+            .read_to_end(&mut config_bytes).unwrap();
+        assert_eq!(config_bytes, b"configuration");
+
+        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn curseforge_export_embeds_local_files_and_writes_standard_manifest() {
+        let root = std::env::temp_dir().join(format!("w1-cf-export-test-{}", std::process::id()));
+        let dest = std::env::temp_dir().join(format!("w1-cf-export-test-{}.zip", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_file(&dest);
+        init(&root, "CurseForge Export Test", "1.20.1", Some(("forge", "47.2.0")), Some("Author")).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/local.jar"), b"local mod bytes").unwrap();
+        refresh(&root).unwrap();
+
+        export_curseforge(&root, &dest).await.unwrap();
+
+        let file = std::fs::File::open(&dest).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut manifest_text = String::new();
+        archive.by_name("manifest.json").unwrap()
+            .read_to_string(&mut manifest_text).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+        assert_eq!(manifest["manifestType"], "minecraftModpack");
+        assert_eq!(manifest["manifestVersion"], 1);
+        assert_eq!(manifest["name"], "CurseForge Export Test");
+        assert_eq!(manifest["author"], "Author");
+        assert_eq!(manifest["minecraft"]["version"], "1.20.1");
+        assert_eq!(manifest["minecraft"]["modLoaders"][0]["id"], "forge-47.2.0");
+        assert_eq!(manifest["files"].as_array().unwrap().len(), 0);
+        assert_eq!(manifest["overrides"], "overrides");
+        let mut mod_bytes = Vec::new();
+        archive.by_name("overrides/mods/local.jar").unwrap()
+            .read_to_end(&mut mod_bytes).unwrap();
+        assert_eq!(mod_bytes, b"local mod bytes");
+
+        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 }
