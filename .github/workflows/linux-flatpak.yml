@@ -19,7 +19,7 @@ jobs:
       - name: Check out Linux Vulkan branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: Linux-Vulkan
+          ref: ${{ github.event.release.tag_name || 'Linux-Vulkan' }}
 
       - name: Install Flatpak build tools
         run: |
@@ -43,7 +43,7 @@ jobs:
 
       - name: Build Flatpak
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
           flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable \
             --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 
