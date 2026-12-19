@@ -824,6 +824,7 @@ pub(super) struct PackwizStudioState {
     pub(super) curseforge_api_key_input: String,
     pub(super) curseforge_key_configured: bool,
     pub(super) inventory: Vec<crate::packwiz::StudioMod>,
+    pub(super) migration_ids: std::collections::HashMap<String, String>,
 }
 
 impl Default for PackwizStudioState {
@@ -846,6 +847,7 @@ impl Default for PackwizStudioState {
             curseforge_api_key_input: String::new(),
             curseforge_key_configured: crate::secrets::has_curseforge_api_key(),
             inventory: Vec::new(),
+            migration_ids: std::collections::HashMap::new(),
         }
     }
 }

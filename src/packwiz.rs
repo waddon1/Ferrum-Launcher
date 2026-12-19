@@ -622,6 +622,92 @@ fn cf_api_key_for_runtime() -> Result<String> {
 
 /// Search CurseForge and add the newest compatible release as a standard Packwiz metafile.
 /// The API key is read at runtime and is never written to project files.
+
+fn copy_migration_tree(source: &Path, destination: &Path) -> Result<()> {
+    std::fs::create_dir_all(destination)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = destination.join(entry.file_name());
+        if kind.is_symlink() {
+            bail!("source migration will not copy symbolic links: {}", entry.path().display());
+        } else if kind.is_dir() {
+            copy_migration_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Migrate one source-managed mod in an isolated project copy. The original project
+/// remains untouched until the replacement and its dependencies validate successfully.
+pub async fn migrate_studio_mod(root: &Path, relative_file: &str, target_source: &str, target_id: &str) -> Result<String> {
+    if !relative_file.starts_with("mods/") || !relative_file.ends_with(".pw.toml") {
+        bail!("only indexed mods/*.pw.toml entries can be migrated");
+    }
+    if !matches!(target_source, "Modrinth" | "CurseForge") {
+        bail!("unsupported migration target");
+    }
+    if target_id.trim().is_empty() {
+        bail!("enter the destination platform's exact project ID");
+    }
+    let root = root.canonicalize().context("resolving Packwiz project directory")?;
+    let current = list_studio_mods(&root)?.into_iter()
+        .find(|item| item.file == relative_file)
+        .context("the selected mod is no longer in this project; refresh the inventory")?;
+    if !matches!(current.source.as_str(), "Modrinth" | "CurseForge") {
+        bail!("local files and direct Packwiz URLs cannot be source-migrated");
+    }
+    if current.source == target_source {
+        bail!("this mod already uses {target_source}");
+    }
+    let parent = root.parent().context("Packwiz project has no parent directory")?;
+    let leaf = root.file_name().context("Packwiz project has no directory name")?.to_string_lossy();
+    let suffix = format!("{}-{}", std::process::id(), crate::util::timestamp_nonce());
+    let stage = parent.join(format!(".{leaf}.migration-stage-{suffix}"));
+    let backup = parent.join(format!(".{leaf}.migration-backup-{suffix}"));
+    if stage.exists() || backup.exists() {
+        bail!("a migration workspace with this name already exists; retry in a moment");
+    }
+    let result: Result<String> = async {
+        copy_migration_tree(&root, &stage)?;
+        let replacement_summary = match target_source {
+            "Modrinth" => add_modrinth_project(&stage, target_id.trim()).await?,
+            "CurseForge" => add_curseforge_mod(&stage, target_id.trim()).await?,
+            _ => unreachable!(),
+        };
+        let staged_inventory = refresh_inventory(&stage).await?;
+        let expected_id = target_id.trim();
+        let replacement_exists = staged_inventory.iter().any(|item| {
+            item.source == target_source && item.icon_project_id.as_deref() == Some(expected_id)
+        });
+        if !replacement_exists {
+            bail!("the destination project was not present after adding; the original mod was kept");
+        }
+        let old_path = crate::util::safe_join(&stage, relative_file)?;
+        if !old_path.is_file() {
+            bail!("the original metafile is missing from the staged project");
+        }
+        std::fs::remove_file(&old_path).context("removing the original mod from the staged project")?;
+        refresh(&stage)?;
+        validate(&stage).context("validating the migrated Packwiz project")?;
+        std::fs::rename(&root, &backup).context("temporarily preserving the original project")?;
+        if let Err(error) = std::fs::rename(&stage, &root) {
+            let rollback = std::fs::rename(&backup, &root);
+            if let Err(rollback_error) = rollback {
+                bail!("migration swap failed ({error}) and automatic rollback failed ({rollback_error}); original project is preserved at {}", backup.display());
+            }
+            bail!("migration could not be finalized; the original project was restored: {error}");
+        }
+        let _ = std::fs::remove_dir_all(&backup);
+        Ok(format!("Migrated '{}' from {} to {}. {} The replacement and project index were verified before the original entry was removed.", current.detail, current.source, target_source, replacement_summary))
+    }.await;
+    if stage.exists() { let _ = std::fs::remove_dir_all(&stage); }
+    result
+}
+
+
 pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     let query = query.trim();
     if query.is_empty() { bail!("enter a CurseForge mod name to search for"); }
@@ -644,9 +730,10 @@ pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     )?;
     let search: CfApiResponse<Vec<CfSearchMod>> = cf_api_json(search_url.as_str(), &key)
         .await.context("searching CurseForge mods")?;
+    let requested_id = query.parse::<u64>().ok();
     let project = search.data.into_iter()
-        .find(|m| m.class_id == Some(6))
-        .context("no matching CurseForge mods were found")?;
+        .find(|m| m.class_id == Some(6) && requested_id.is_none_or(|id| m.id == id))
+        .context(if requested_id.is_some() { "the exact CurseForge project ID was not returned as a compatible mod" } else { "no matching CurseForge mods were found" })?;
     if curseforge_project_exists(root, project.id)? {
         bail!("'{}' is already in this Packwiz project", project.name);
     }
