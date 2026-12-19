@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   dependency-audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # This repository uses SHA-256 Git object IDs. Configure Git before
       # checkout initializes its local repository.
@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev \
+            libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev \
+            libdbus-1-dev
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
