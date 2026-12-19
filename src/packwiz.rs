@@ -1289,16 +1289,10 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
                     download.get("hash-format").and_then(toml::Value::as_str),
                     download.get("hash").and_then(toml::Value::as_str)
                 ) {
-                    match format {
-                        "sha1" => {
-                            let got = crate::util::hex(sha1::Sha1::digest(&bytes));
-                            if !got.eq_ignore_ascii_case(expected) { bail!("SHA-1 mismatch for {filename}"); }
-                        }
-                        "sha512" => {
-                            let got = crate::util::hex(sha2::Sha512::digest(&bytes));
-                            if !got.eq_ignore_ascii_case(expected) { bail!("SHA-512 mismatch for {filename}"); }
-                        }
-                        _ => bail!("unsupported hash format '{format}' for {filename}"),
+                    let got = packwiz_hash(format, &bytes)
+                        .with_context(|| format!("verifying Packwiz hash for {filename}"))?;
+                    if !got.eq_ignore_ascii_case(expected) {
+                        bail!("{format} hash mismatch for {filename}");
                     }
                 }
                 mr_files.push(MrpackFile {
@@ -1458,12 +1452,11 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String
                     download.get("hash-format").and_then(toml::Value::as_str),
                     download.get("hash").and_then(toml::Value::as_str),
                 ) {
-                    let valid = match format {
-                        "sha1" => crate::util::hex(sha1::Sha1::digest(&bytes)).eq_ignore_ascii_case(expected),
-                        "sha512" => crate::util::hex(sha2::Sha512::digest(&bytes)).eq_ignore_ascii_case(expected),
-                        other => bail!("unsupported hash format '{other}' for {filename}"),
-                    };
-                    if !valid { bail!("download hash verification failed for {filename}"); }
+                    let got = packwiz_hash(format, &bytes)
+                        .with_context(|| format!("verifying Packwiz hash for {filename}"))?;
+                    if !got.eq_ignore_ascii_case(expected) {
+                        bail!("{format} hash mismatch for {filename}");
+                    }
                 }
                 zip_entries.push((format!("overrides/{relative}"), bytes));
             }
