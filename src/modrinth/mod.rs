@@ -386,8 +386,9 @@ fn pick_default(versions: &[Version]) -> Option<usize> {
 
 pub const FEATURED: &[&str] = &[
     "technical-electrical",
-    "quantum-freedom",
     "waddon1sperformancemodpack",
+    "waddon1-and-rhysmcs-cobblemon-pack",
+    "quantum-freedom",
     "hellminers",
 ];
 
