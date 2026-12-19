@@ -44,7 +44,7 @@ jobs:
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Build Flatpak and local bundle
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.FerrumLauncher.yml
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
           flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Upload Flatpak build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
