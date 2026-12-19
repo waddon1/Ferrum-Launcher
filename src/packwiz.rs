@@ -359,6 +359,7 @@ pub struct StudioMod {
     pub file: String,
     pub source: String,
     pub detail: String,
+    pub icon_url: Option<String>,
     pub version_id: String,
     pub pinned: bool,
     pub available_versions: Vec<StudioModVersion>,
@@ -813,16 +814,51 @@ pub fn list_studio_mods(root: &Path) -> Result<Vec<StudioMod>> {
             let version_id = mr.and_then(|v| v.get("version")).and_then(toml::Value::as_str)
                 .map(str::to_owned).or_else(|| cf.and_then(|v| v.get("file-id")).and_then(toml::Value::as_integer).map(|v| v.to_string())).unwrap_or_default();
             let pinned = std::fs::read_to_string(&path).map(|raw| raw.lines().any(|line| line.trim() == "# waddon1-pinned = true")).unwrap_or(false);
-            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, version_id, pinned, available_versions: Vec::new(), versions_page: 0, versions_has_more: false });
+            mods.push(StudioMod { file: entry.file, source: source.into(), detail: title, icon_url: None, version_id, pinned, available_versions: Vec::new(), versions_page: 0, versions_has_more: false });
         } else if entry.file.to_ascii_lowercase().ends_with(".jar") {
             let name = Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Mod JAR").to_string();
-            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name, version_id: String::new(), pinned: false, available_versions: Vec::new(), versions_page: 0, versions_has_more: false });
+            mods.push(StudioMod { file: entry.file, source: "Local file".into(), detail: name, icon_url: None, version_id: String::new(), pinned: false, available_versions: Vec::new(), versions_page: 0, versions_has_more: false });
         }
     }
     mods.sort_by(|a, b| a.detail.to_lowercase().cmp(&b.detail.to_lowercase()));
     Ok(mods)
 }
 
+
+
+#[derive(Deserialize)]
+struct ModrinthProjectIcon { #[serde(default)] icon_url: Option<String> }
+#[derive(Deserialize)]
+struct CfModIcon { logo: Option<CfModLogo> }
+#[derive(Deserialize)]
+struct CfModLogo { url: Option<String> }
+fn safe_mod_icon_url(value: &str) -> bool {
+ reqwest::Url::parse(value).ok().is_some_and(|url| url.scheme()=="https" && (url.host_str()==Some("cdn.modrinth.com") || url.host_str()==Some("media.forgecdn.net")))
+}
+/// Fetch source artwork without making missing icons or unavailable API credentials fatal.
+async fn populate_studio_mod_icons(root: &Path, mods: &mut [StudioMod]) {
+ let mut curseforge_key=None;
+ for item in mods.iter_mut() {
+  if item.source!="Modrinth" && item.source!="CurseForge" { continue; }
+  let Ok(path)=crate::util::safe_join(root,&item.file) else {continue};
+  let Ok(raw)=std::fs::read_to_string(path) else {continue};
+  let Ok(value)=toml::from_str::<toml::Value>(&raw) else {continue};
+  let updater=value.get("update");
+  if item.source=="Modrinth" {
+   let Some(id)=updater.and_then(|v|v.get("modrinth")).and_then(|v|v.get("mod-id")).and_then(toml::Value::as_str) else {continue};
+   if let Ok(project)=crate::util::get_json::<ModrinthProjectIcon>(&format!("https://api.modrinth.com/v2/project/{id}")).await {
+    item.icon_url=project.icon_url.filter(|url|safe_mod_icon_url(url));
+   }
+  } else {
+   let Some(id)=updater.and_then(|v|v.get("curseforge")).and_then(|v|v.get("project-id")).and_then(toml::Value::as_integer) else {continue};
+   if curseforge_key.is_none(){curseforge_key=cf_api_key_for_runtime().ok();}
+   let Some(key)=curseforge_key.as_deref() else {continue};
+   if let Ok(info)=cf_api_json::<CfApiResponse<CfModIcon>>(&format!("https://api.curseforge.com/v1/mods/{id}"),key).await {
+    item.icon_url=info.data.logo.and_then(|logo|logo.url).filter(|url|safe_mod_icon_url(url));
+   }
+  }
+ }
+}
 
 /// Fetch compatible CurseForge releases for a mod already in the Packwiz project.
 pub async fn curseforge_mod_versions(root: &Path, relative_file: &str, page: usize) -> Result<(Vec<StudioModVersion>, bool)> {
@@ -1060,7 +1096,9 @@ pub async fn update_unpinned_mods(root: &Path) -> Result<String> {
 
 pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
     refresh(root)?;
-    list_studio_mods(root)
+    let mut mods = list_studio_mods(root)?;
+    populate_studio_mod_icons(root, &mut mods).await;
+    Ok(mods)
 }
 
 fn export_destination(root: &Path, destination: &Path) -> Result<PathBuf> {
