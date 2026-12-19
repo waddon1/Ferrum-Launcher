@@ -8,7 +8,7 @@ The launcher supports Minecraft 1.20.1 and newer, with Microsoft account sign-in
 
 ### Windows
 
-Download `Ferrum-Launcher-Windows-x86_64.zip`, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
+Download `Ferrum-Launcher-Windows-x86_64.zip`, extract it, and run `ferrum-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
 
 ### Linux
 
@@ -18,16 +18,16 @@ This includes desktop Linux distributions such as Bazzite. On Steam Deck, you ma
 
 ### Flatpak (Linux Vulkan)
 
-The Linux Vulkan build is available as a Flatpak from GitHub Releases. Download `io.github.waddon1.ModpackLauncher.flatpakref` from the [latest GitHub release](https://github.com/waddon1/Ferrum-Launcher/releases) and open it with your software installer, or run:
+The Linux Vulkan build is available as a Flatpak from GitHub Releases. Download `io.github.waddon1.FerrumLauncher.flatpakref` from the [latest GitHub release](https://github.com/waddon1/Ferrum-Launcher/releases) and open it with your software installer, or run:
 
 ```bash
-flatpak install --user ./io.github.waddon1.ModpackLauncher.flatpakref
+flatpak install --user ./io.github.waddon1.FerrumLauncher.flatpakref
 ```
 
 The reference installs the launcher from the project's signed GitHub-hosted Flatpak repository. Flathub supplies the shared Freedesktop runtime and SDK only; the launcher itself is not published on Flathub. Updates arrive through:
 
 ```bash
-flatpak update --user io.github.waddon1.ModpackLauncher
+flatpak update --user io.github.waddon1.FerrumLauncher
 ```
 
 A standalone `.flatpak` bundle is also attached to each release as an alternative. See [Flatpak packaging and release setup](packaging/flatpak/README.md) for repository signing and GitHub Pages configuration.
@@ -57,7 +57,7 @@ Close Minecraft before changing the mod list. Disabling a mod renames its file t
 When an update is available, choose **Update** in the Library to review the installed and available pack versions before proceeding. The launcher creates a complete restore-point ZIP before applying an update and retains the five newest restore points per instance. If an update causes problems, run:
 
 ```bash
-waddon1-launcher rollback "mypack"
+ferrum-launcher rollback "mypack"
 ```
 
 This restores the newest pre-update snapshot, including the instance metadata, mods, worlds and configuration. The current instance directory is moved aside during restoration and put back if the restore cannot be installed.
@@ -73,7 +73,7 @@ Each instance has its own settings for:
 - **JVM arguments** – add flags such as garbage-collector options or system properties.
 - **Game arguments** – pass options directly to Minecraft.
 
-These settings are kept when the pack is updated. You can edit them in the GUI or with `waddon1-launcher config`.
+These settings are kept when the pack is updated. You can edit them in the GUI or with `ferrum-launcher config`.
 
 ## Modpack Studio
 
@@ -104,26 +104,26 @@ Projects made with the earlier Studio prototype are migrated to native Packwiz C
 The GUI is the usual way to use the launcher, but the main actions are also available from a terminal:
 
 ```bash
-waddon1-launcher login
-waddon1-launcher featured
-waddon1-launcher search "fabulously optimized"
-waddon1-launcher install fabulously-optimized --name mypack --version 1.4.0
-waddon1-launcher launch mypack --memory 6G
-waddon1-launcher update
-waddon1-launcher rollback mypack
-waddon1-launcher list
-waddon1-launcher whoami
-waddon1-launcher logout
-waddon1-launcher remove mypack
+ferrum-launcher login
+ferrum-launcher featured
+ferrum-launcher search "fabulously optimized"
+ferrum-launcher install fabulously-optimized --name mypack --version 1.4.0
+ferrum-launcher launch mypack --memory 6G
+ferrum-launcher update
+ferrum-launcher rollback mypack
+ferrum-launcher list
+ferrum-launcher whoami
+ferrum-launcher logout
+ferrum-launcher remove mypack
 ```
 
-For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `waddon1-launcher --help` for the available commands and options.
+For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `ferrum-launcher --help` for the available commands and options.
 
-On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
+On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `FERRUM_LAUNCHER_DIR` to use a different location.
 
 ## Microsoft sign-in
 
-The launcher includes its Microsoft application client ID, so there is no client ID to configure. Choose **Sign in with Microsoft** in the app, or run `waddon1-launcher login`. The launcher displays a code and a link; open the link in your browser, enter the code and approve the sign-in.
+The launcher includes its Microsoft application client ID, so there is no client ID to configure. Choose **Sign in with Microsoft** in the app, or run `ferrum-launcher login`. The launcher displays a code and a link; open the link in your browser, enter the code and approve the sign-in.
 
 If authentication fails, the error identifies which stage failed (Microsoft, Xbox Live or Minecraft). The full details are available in **Show log**.
 
@@ -143,7 +143,7 @@ You’ll need the stable Rust toolchain (Rust 1.100 or newer). Build the launche
 cargo build --release --locked
 ```
 
-The executable is written to `target/release/waddon1-launcher` on Linux and `target\release\waddon1-launcher.exe` on Windows.
+The executable is written to `target/release/ferrum-launcher` on Linux and `target\release\ferrum-launcher.exe` on Windows.
 
 The `Linux` branch builds the Linux AppImage, `Linux-Vulkan` is the separate Linux Vulkan variant, and `Windows` builds the Windows executable and ZIP. Their GitHub Actions workflows run on pushes and pull requests to the matching branch and can also be started manually.
 
