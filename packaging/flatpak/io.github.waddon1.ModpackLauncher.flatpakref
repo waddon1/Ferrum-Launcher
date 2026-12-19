@@ -1,0 +1,7 @@
+[Flatpak Ref]
+Name=io.github.waddon1.ModpackLauncher
+Branch=stable
+Title=Waddon1 Modpack Launcher
+IsRuntime=false
+Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
+RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
