@@ -668,20 +668,28 @@ impl App {
                         }
                     });
                     if !self.owned_capes.is_empty() {
-                        let selected_label = self.owned_capes.iter()
-                            .find(|c| Some(&c.id) == self.selected_cape.as_ref())
-                            .map(|c| if c.alias.is_empty() { "Owned cape".to_string() } else { c.alias.clone() })
-                            .unwrap_or_else(|| "Select a cape".into());
-                        egui::ComboBox::from_id_salt("owned_minecraft_capes")
-                            .selected_text(selected_label)
-                            .show_ui(ui, |ui| {
-                                for cape in &self.owned_capes {
-                                    let label = if cape.alias.is_empty() { "Unnamed cape" } else { &cape.alias };
-                                    ui.selectable_value(&mut self.selected_cape, Some(cape.id.clone()), format!("{}{}", label, if cape.state == "ACTIVE" { " (active)" } else { "" }));
-                                }
-                            });
+                        let capes = &self.owned_capes;
+                        let icons = &mut self.icons;
+                        let mut selected = self.selected_cape.clone();
+                        ui.horizontal_wrapped(|ui| {
+                            for cape in capes {
+                                ui.vertical(|ui| {
+                                    icons.show_cape(ui, &cape.url, 76.0);
+                                    let name = if cape.alias.is_empty() { "Unnamed cape" } else { &cape.alias };
+                                    let label = if cape.state == "ACTIVE" {
+                                        format!("{name} (active)")
+                                    } else {
+                                        name.to_string()
+                                    };
+                                    if ui.selectable_label(selected.as_deref() == Some(&cape.id), label).clicked() {
+                                        selected = Some(cape.id.clone());
+                                    }
+                                });
+                            }
+                        });
+                        self.selected_cape = selected;
                         if let Some(cape) = self.owned_capes.iter().find(|c| Some(&c.id) == self.selected_cape.as_ref()) {
-                            ui.label(dim(if cape.state == "ACTIVE" { "This cape is currently active." } else { "This cape is owned but not currently active." }));
+                            ui.label(dim(if cape.state == "ACTIVE" { "This cape is currently active." } else { "This cape is owned but not currently active. Select it, then choose Wear selected cape to equip it." }));
                         }
                     } else {
                         ui.label(dim("No owned capes loaded. Select Refresh owned capes to check this account."));
