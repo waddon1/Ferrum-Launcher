@@ -2,7 +2,9 @@
 //! Manages Packwiz projects, source metadata and portable exports natively in Rust.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha512};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,6 +64,47 @@ fn sha256(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Compute a Packwiz-supported hash. CurseForge's Murmur2 variant removes
+/// ASCII tab/newline/carriage-return/space bytes and uses seed 1.
+fn packwiz_hash(format: &str, bytes: &[u8]) -> Result<String> {
+    let format = format.to_ascii_lowercase();
+    let digest = match format.as_str() {
+        "sha256" => Sha256::digest(bytes).to_vec(),
+        "sha512" => Sha512::digest(bytes).to_vec(),
+        "sha1" => Sha1::digest(bytes).to_vec(),
+        "md5" => Md5::digest(bytes).to_vec(),
+        "murmur2" => {
+            let data = bytes.iter().copied()
+                .filter(|b| !matches!(*b, 9 | 10 | 13 | 32))
+                .collect::<Vec<_>>();
+            let m = 0x5bd1_e995u32;
+            let mut hash = 1u32 ^ data.len() as u32;
+            let mut chunks = data.chunks_exact(4);
+            for chunk in &mut chunks {
+                let mut k = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                k = k.wrapping_mul(m);
+                k ^= k >> 24;
+                k = k.wrapping_mul(m);
+                hash = hash.wrapping_mul(m);
+                hash ^= k;
+            }
+            let tail = chunks.remainder();
+            if tail.len() == 3 { hash ^= (tail[2] as u32) << 16; }
+            if tail.len() >= 2 { hash ^= (tail[1] as u32) << 8; }
+            if !tail.is_empty() {
+                hash ^= tail[0] as u32;
+                hash = hash.wrapping_mul(m);
+            }
+            hash ^= hash >> 13;
+            hash = hash.wrapping_mul(m);
+            hash ^= hash >> 15;
+            return Ok(hash.to_string());
+        }
+        _ => bail!("unsupported Packwiz hash format '{format}'"),
+    };
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 pub fn load_project(root: &Path) -> Result<Pack> {
     let path = root.join("pack.toml");
     let data = std::fs::read_to_string(&path)
@@ -75,8 +118,9 @@ pub fn load_project(root: &Path) -> Result<Pack> {
     if major.is_none_or(|v| v > 1) {
         bail!("unsupported Packwiz format version '{}'", pack.pack_format);
     }
-    if pack.index.hash_format != "sha256" {
-        bail!("this Rust implementation currently supports sha256 index hashes");
+    // Reject unknown hash algorithms before attempting to read project files.
+    if !matches!(pack.index.hash_format.to_ascii_lowercase().as_str(), "sha256" | "sha512" | "sha1" | "md5" | "murmur2") {
+        bail!("unsupported Packwiz index hash format '{}'", pack.index.hash_format);
     }
     crate::util::safe_join(root, &pack.index.file)?;
     Ok(pack)
@@ -85,11 +129,11 @@ pub fn load_project(root: &Path) -> Result<Pack> {
 fn read_index(root: &Path, pack: &Pack) -> Result<Index> {
     let path = crate::util::safe_join(root, &pack.index.file)?;
     let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-    crate::util::verify_sha256(&bytes, &pack.index.hash, "Packwiz index")?;
-    let index: Index = toml::from_str(std::str::from_utf8(&bytes)?)?;
-    if index.hash_format != "sha256" {
-        bail!("this Rust implementation currently supports sha256 file hashes");
+    let actual_hash = packwiz_hash(&pack.index.hash_format, &bytes)?;
+    if !actual_hash.eq_ignore_ascii_case(&pack.index.hash) {
+        bail!("Packwiz index hash mismatch (expected {}, got {})", pack.index.hash, actual_hash);
     }
+    let index: Index = toml::from_str(std::str::from_utf8(&bytes)?)?;
     Ok(index)
 }
 
@@ -254,7 +298,9 @@ fn collect_files(root: &Path, dir: &Path, index_file: &str, ignore: &PackwizIgno
             }
             let bytes = std::fs::read(&path).with_context(|| format!("hashing {}", path.display()))?;
             let metafile = rel.ends_with(".pw.toml");
-            out.push(IndexEntry { file: rel, hash: sha256(&bytes), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None });
+            let out_entry = IndexEntry { file: rel, hash: String::new(), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None };
+            out.push(out_entry);
+            let _ = bytes;
         }
     }
     Ok(())
@@ -272,10 +318,12 @@ pub fn refresh(root: &Path) -> Result<usize> {
         if let Some(old) = previous.get(&entry.file) {
             entry.preserve = old.preserve;
             entry.alias.clone_from(&old.alias);
-            if old.hash_format.as_deref() == Some("sha256") {
-                entry.hash_format.clone_from(&old.hash_format);
-            }
+            entry.hash_format.clone_from(&old.hash_format);
         }
+        let path = crate::util::safe_join(root, &entry.file)?;
+        let bytes = std::fs::read(&path).with_context(|| format!("hashing {}", path.display()))?;
+        let format = entry.hash_format.as_deref().unwrap_or(&pack.index.hash_format);
+        entry.hash = packwiz_hash(format, &bytes)?;
     }
     files.sort_by(|a, b| a.file.cmp(&b.file));
     let index = Index { hash_format: "sha256".into(), files };
@@ -283,7 +331,7 @@ pub fn refresh(root: &Path) -> Result<usize> {
     let index_path = crate::util::safe_join(root, &pack.index.file)?;
     if let Some(parent) = index_path.parent() { std::fs::create_dir_all(parent)?; }
     std::fs::write(&index_path, &index_text)?;
-    pack.index.hash = sha256(index_text.as_bytes());
+    pack.index.hash = packwiz_hash(&pack.index.hash_format, index_text.as_bytes())?;
     std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack)?)?;
     Ok(index.files.len())
 }
@@ -292,12 +340,11 @@ pub fn validate(root: &Path) -> Result<usize> {
     let pack = load_project(root)?;
     let index = read_index(root, &pack)?;
     for entry in &index.files {
-        if entry.hash_format.as_deref().is_some_and(|format| format != "sha256") {
-            bail!("unsupported hash format '{}' for '{}'", entry.hash_format.as_deref().unwrap_or_default(), entry.file);
-        }
         let path = crate::util::safe_join(root, &entry.file)?;
         let bytes = std::fs::read(&path).with_context(|| format!("missing Packwiz file '{}'", entry.file))?;
-        if sha256(&bytes) != entry.hash.to_ascii_lowercase() {
+        let format = entry.hash_format.as_deref().unwrap_or(&index.hash_format);
+        let actual_hash = packwiz_hash(format, &bytes)?;
+        if !actual_hash.eq_ignore_ascii_case(&entry.hash) {
             bail!("hash mismatch for '{}'; run refresh after editing files", entry.file);
         }
     }
