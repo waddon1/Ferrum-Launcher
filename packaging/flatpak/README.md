@@ -34,16 +34,16 @@ The release workflow deliberately fails if the signing secret is missing. It doe
 After a release has successfully deployed the repository, install from the downloaded release asset:
 
 ```sh
-flatpak install --user ./io.github.waddon1.ModpackLauncher.flatpakref
+flatpak install --user ./io.github.waddon1.FerrumLauncher.flatpakref
 ```
 
 Or install directly from the hosted reference:
 
 ```sh
-flatpak install --user https://waddon1.github.io/Waddon1-s-Modpack-Launcher/io.github.waddon1.ModpackLauncher.flatpakref
+flatpak install --user https://waddon1.github.io/Waddon1-s-Modpack-Launcher/io.github.waddon1.FerrumLauncher.flatpakref
 ```
 
-Launch with `flatpak run io.github.waddon1.ModpackLauncher`. Updates arrive through `flatpak update --user io.github.waddon1.ModpackLauncher`.
+Launch with `flatpak run io.github.waddon1.FerrumLauncher`. Updates arrive through `flatpak update --user io.github.waddon1.FerrumLauncher`.
 
 ## Standalone bundle
 
@@ -51,7 +51,7 @@ The `.flatpak` bundle remains available as a fallback:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./waddon1-modpack-launcher-x86_64.flatpak
+flatpak install --user ./ferrum-launcher-x86_64.flatpak
 ```
 
 ## Sandbox access
@@ -71,6 +71,6 @@ cargo generate-lockfile
 python3 /tmp/flatpak-builder-tools/cargo/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
-flatpak-builder --force-clean --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+flatpak-builder --force-clean --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.FerrumLauncher.yml
+flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 ```
