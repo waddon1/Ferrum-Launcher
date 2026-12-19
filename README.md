@@ -18,7 +18,7 @@ This includes desktop Linux distributions such as Bazzite. On Steam Deck, you ma
 
 ### Flatpak (Linux Vulkan)
 
-The Linux Vulkan build is available as a Flatpak from GitHub Releases. Download `io.github.waddon1.ModpackLauncher.flatpakref` from the [latest GitHub release](https://github.com/waddon1/Waddon1-s-Modpack-Launcher/releases) and open it with your software installer, or run:
+The Linux Vulkan build is available as a Flatpak from GitHub Releases. Download `io.github.waddon1.ModpackLauncher.flatpakref` from the [latest GitHub release](https://github.com/waddon1/Ferrum-Launcher/releases) and open it with your software installer, or run:
 
 ```bash
 flatpak install --user ./io.github.waddon1.ModpackLauncher.flatpakref
