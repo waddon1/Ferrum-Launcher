@@ -177,7 +177,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-release
-          path: dist/waddon1-launcher-windows-x86_64.exe
+          path: dist/Ferrum-Launcher-Windows-x86_64.zip
 
   flatpak:
     name: Build and sign Linux Flatpak
