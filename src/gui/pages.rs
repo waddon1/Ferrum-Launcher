@@ -871,7 +871,6 @@ impl App {
                                                 events::emit(Event::PackwizInventory(items));
                                             }
                                         });
-                    });
                                         studio.name = pack.name;
                                         studio.minecraft = pack.versions.minecraft;
                                         studio.author = pack.author.unwrap_or_default();
