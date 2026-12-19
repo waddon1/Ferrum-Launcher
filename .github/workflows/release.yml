@@ -276,7 +276,7 @@ jobs:
     steps:
       - name: Deploy repository to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   publish:
     name: Upload platform builds to GitHub Release
