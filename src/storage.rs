@@ -1,33 +1,20 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::path::Path;
 
-/// Copy a file using filesystem copy-on-write when the platform supports it.
-///
-/// On Linux, GNU coreutils' --reflink=auto asks Btrfs (and other reflink-capable
-/// filesystems) to share extents and transparently falls back to a normal copy.
-/// Windows keeps the existing standard-library copy path.
+/// Copy a regular file, using filesystem copy-on-write when supported.
+/// Unsupported filesystems transparently use an ordinary byte-for-byte copy.
 pub fn copy_file(source: &Path, target: &Path) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        use std::process::Command;
-
-        match Command::new("cp")
-            .arg("--reflink=auto")
-            .arg("--preserve=mode,timestamps")
-            .arg("--")
-            .arg(source)
-            .arg(target)
-            .status()
-        {
-            Ok(status) if status.success() => Ok(()),
-            Ok(status) => bail!("copy utility exited with status {status}"),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::copy(source, target)
-                    .with_context(|| format!("copying '{}' without reflink support", source.display()))?;
-                Ok(())
-            }
-            Err(error) => Err(error).with_context(|| format!("starting copy of '{}'", source.display())),
-        }
+        reflink_copy::reflink_or_copy(source, target)
+            .with_context(|| format!("copying '{}' (reflink preferred)", source.display()))?;
+        // Match std::fs::copy's permission-preservation behaviour explicitly.
+        let permissions = std::fs::metadata(source)
+            .with_context(|| format!("reading permissions for '{}'", source.display()))?
+            .permissions();
+        std::fs::set_permissions(target, permissions)
+            .with_context(|| format!("preserving permissions for '{}'", target.display()))?;
+        Ok(())
     }
 
     #[cfg(not(target_os = "linux"))]
