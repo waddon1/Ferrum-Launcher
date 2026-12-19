@@ -212,7 +212,7 @@ jobs:
       - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+          flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Import Flatpak repository signing key
         env:
           FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
@@ -263,7 +263,7 @@ jobs:
           </html>
           EOF
           touch _site/.nojekyll
-          cp waddon1-modpack-launcher-x86_64.flatpak dist-flatpak/
+          cp ferrum-launcher-x86_64.flatpak dist-flatpak/
           cp _site/io.github.waddon1.ModpackLauncher.flatpakref dist-flatpak/
       - name: Upload Flatpak release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
