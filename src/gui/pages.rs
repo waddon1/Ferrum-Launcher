@@ -1151,6 +1151,7 @@ impl App {
                     }
                 });
             });
+            });
         }
         if let Some((action, project_id)) = action {
             let studio = &mut self.packwiz_studio;
