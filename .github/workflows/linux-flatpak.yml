@@ -26,6 +26,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git
 
+      - name: Refresh Cargo lockfile
+        run: cargo generate-lockfile
+
       - name: Generate offline Rust dependency sources
         run: |
           git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/flatpak-builder-tools"
