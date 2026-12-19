@@ -1158,10 +1158,10 @@ impl App {
                     });
                 }
                 8 | 9 => {
-                    studio.message = Some((true, if action == 8 { "Starting .mrpack export…".into() } else { "Starting CurseForge export…".into() }));
                     let Some(destination) = rfd::FileDialog::new()
                         .set_file_name(if action == 8 { "modpack.mrpack" } else { "modpack.zip" })
                         .save_file() else { return; };
+                    studio.message = Some((true, if action == 8 { "Starting .mrpack export…".into() } else { "Starting CurseForge export…".into() }));
                     self.busy = true;
                     self.handle.spawn(async move {
                         let result = if action == 8 {
