@@ -86,11 +86,34 @@ fn build_faces(yaw: f32) -> Vec<Face> {
 }
 
 fn paint_model(ui: &mut egui::Ui, rect: Rect, texture: &TextureHandle, yaw: f32) {
-    let center = Pos2::new(rect.center().x, rect.center().y + 3.0);
-    let scale = (rect.height() * 1.08 / 36.0).min(rect.width() * 0.92 / 18.0);
     let pitch = 0.16_f32;
+    let faces = build_faces(yaw);
+    let origin = Pos2::new(0.0, 0.0);
+
+    // Measure the actual projected geometry at this rotation. A fixed assumed
+    // width/height makes the model unnecessarily small on narrow displays.
+    let projected: Vec<Pos2> = faces
+        .iter()
+        .flat_map(|face| face.points.iter())
+        .map(|point| project(*point, origin, 1.0, yaw, pitch))
+        .collect();
+    let min_x = projected.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+    let max_x = projected.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+    let min_y = projected.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+    let max_y = projected.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    let model_width = (max_x - min_x).max(1.0);
+    let model_height = (max_y - min_y).max(1.0);
+
+    let bounds = rect.shrink(12.0);
+    let scale = (bounds.width() * 0.88 / model_width)
+        .min(bounds.height() * 0.90 / model_height);
+    let center = Pos2::new(
+        bounds.center().x - (min_x + max_x) * 0.5 * scale,
+        bounds.center().y - (min_y + max_y) * 0.5 * scale,
+    );
+
     let mut mesh = Mesh::with_texture(texture.id());
-    for face in build_faces(yaw) {
+    for face in faces {
         let base = mesh.vertices.len() as u32;
         for i in 0..4 {
             mesh.vertices.push(Vertex {
@@ -99,11 +122,10 @@ fn paint_model(ui: &mut egui::Ui, rect: Rect, texture: &TextureHandle, yaw: f32)
                 color: Color32::WHITE,
             });
         }
-        mesh.indices.extend_from_slice(&[base,base+1,base+2,base,base+2,base+3]);
+        mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
     ui.painter().with_clip_rect(rect).add(mesh);
 }
-
 impl SkinPreview {
     fn load(&mut self, ctx: &egui::Context, path: &PathBuf) {
         if self.cached_path.as_ref() == Some(path) { return; }
