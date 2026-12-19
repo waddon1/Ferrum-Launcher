@@ -102,7 +102,7 @@ ferrum-launcher remove mypack
 
 For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `ferrum-launcher --help` for the available commands and options.
 
-On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `FERRUM_LAUNCHER_DIR` to use a different location.
+On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
 
 ## Microsoft sign-in
 
