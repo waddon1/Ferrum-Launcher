@@ -1094,7 +1094,7 @@ impl App {
                                         .desired_width(190.0)
                                         .hint_text(if studio.source == "Modrinth" { "Modrinth project ID" } else { "CurseForge project ID" }));
                                     if ui.add_enabled(!is_busy && !migration_id.trim().is_empty(), primary("Migrate safely")).clicked() {
-                                        action = Some((15, Some(format!("{}\\n{}\\n{}", item.file, studio.source, migration_id.trim()))));
+                                        action = Some((15, Some(format!("{}\n{}\n{}", item.file, studio.source, migration_id.trim()))));
                                     }
                                 });
                             }
@@ -1333,7 +1333,7 @@ impl App {
                 }
                 15 => {
                     let payload = project_id.unwrap_or_default();
-                    let mut parts = payload.splitn(3, '\\n');
+                    let mut parts = payload.splitn(3, '\n');
                     let file = parts.next().unwrap_or_default().to_string();
                     let target = parts.next().unwrap_or_default().to_string();
                     let target_id = parts.next().unwrap_or_default().to_string();
