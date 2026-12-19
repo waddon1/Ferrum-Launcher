@@ -839,7 +839,7 @@ impl App {
 
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Modpack Studio", "Create and manage Packwiz-compatible modpacks with the native Rust engine", |_| {});
+        page_header(ui, "Modpack Studio", "Build, manage and export your Packwiz modpack projects", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
         let icon_handle = self.handle.clone();
@@ -847,6 +847,9 @@ impl App {
             let studio = &mut self.packwiz_studio;
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 gutter(ui);
+                egui::CollapsingHeader::new("Project setup")
+                    .default_open(true)
+                    .show(ui, |ui| {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Project setup").size(18.0).strong());
@@ -868,6 +871,7 @@ impl App {
                                                 events::emit(Event::PackwizInventory(items));
                                             }
                                         });
+                    });
                                         studio.name = pack.name;
                                         studio.minecraft = pack.versions.minecraft;
                                         studio.author = pack.author.unwrap_or_default();
@@ -929,6 +933,9 @@ impl App {
                     });
                 });
                 ui.add_space(8.0);
+                egui::CollapsingHeader::new("Mod sources")
+                    .default_open(true)
+                    .show(ui, |ui| {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Mod sources").size(18.0).strong());
@@ -938,6 +945,7 @@ impl App {
                             ui.selectable_value(&mut studio.source, "Modrinth".into(), "Modrinth");
                             ui.selectable_value(&mut studio.source, "CurseForge".into(), "CurseForge");
                         });
+                    });
                     if studio.source == "CurseForge" {
                         ui.label(dim("Searches CurseForge for compatible files and adds the selected release plus required dependencies to this Packwiz project."));
                         ui.horizontal(|ui| {
@@ -984,7 +992,10 @@ impl App {
                 });
                 if studio.source == "Modrinth" {
                     ui.add_space(8.0);
-                    card().show(ui, |ui| {
+                    egui::CollapsingHeader::new("Find mods on Modrinth")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
                     ui.horizontal(|ui| {
@@ -993,6 +1004,7 @@ impl App {
                             action = Some((3, None));
                         }
                         if studio.searching { ui.add(egui::Spinner::new()); }
+                    });
                     });
                     for hit in &studio.results {
                         ui.separator();
@@ -1010,6 +1022,9 @@ impl App {
                     });
                 }
                 ui.add_space(8.0);
+                egui::CollapsingHeader::new("Project maintenance and mod inventory")
+                    .default_open(true)
+                    .show(ui, |ui| {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Project maintenance").size(16.0).strong());
@@ -1025,6 +1040,7 @@ impl App {
                         if ui.add_enabled(!is_busy, egui::Button::new("Update unpinned mods")).clicked() { action = Some((12, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
+                    });
                     });
                     ui.separator();
                     ui.label(RichText::new(format!("Mods in this Packwiz project ({})", studio.inventory.len())).strong());
