@@ -21,7 +21,7 @@ Add the complete contents of `flatpak-signing-private.asc` as a GitHub Actions r
 
 In repository **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. The workflow deploys the repository only when a GitHub Release is published.
 
-Repository URL: `https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/`
+Repository URL: `https://waddon1.github.io/Ferrum-Launcher/repo/`
 
 ### 3. Publish a release
 
@@ -40,7 +40,7 @@ flatpak install --user ./io.github.waddon1.FerrumLauncher.flatpakref
 Or install directly from the hosted reference:
 
 ```sh
-flatpak install --user https://waddon1.github.io/Waddon1-s-Modpack-Launcher/io.github.waddon1.FerrumLauncher.flatpakref
+flatpak install --user https://waddon1.github.io/Ferrum-Launcher/io.github.waddon1.FerrumLauncher.flatpakref
 ```
 
 Launch with `flatpak run io.github.waddon1.FerrumLauncher`. Updates arrive through `flatpak update --user io.github.waddon1.FerrumLauncher`.
