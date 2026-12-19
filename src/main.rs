@@ -117,15 +117,39 @@ enum Cmd {
     /// Delete an instance (shared libraries/assets are kept)
     Remove { instance: String },
     /// Initialise a Packwiz-compatible modpack project
-    PackwizInit { name: String, minecraft: String, #[arg(long)] loader: Option<String>, #[arg(long)] loader_version: Option<String>, #[arg(long)] author: Option<String>, #[arg(long, default_value = ".")] dir: PathBuf },
+    PackwizInit {
+        name: String,
+        minecraft: String,
+        #[arg(long)]
+        loader: Option<String>,
+        #[arg(long)]
+        loader_version: Option<String>,
+        #[arg(long)]
+        author: Option<String>,
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Rebuild the Packwiz index after editing local project files
-    PackwizRefresh { #[arg(long, default_value = ".")] dir: PathBuf },
+    PackwizRefresh {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Verify Packwiz project metadata and file hashes
-    PackwizValidate { #[arg(long, default_value = ".")] dir: PathBuf },
+    PackwizValidate {
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Export an instance to a portable ZIP archive
-    Export { instance: String, destination: PathBuf },
+    Export {
+        instance: String,
+        destination: PathBuf,
+    },
     /// Import an instance from a ZIP archive
-    Import { archive: PathBuf, #[arg(short, long)] name: Option<String> },
+    Import {
+        archive: PathBuf,
+        #[arg(short, long)]
+        name: Option<String>,
+    },
 }
 
 fn main() {
@@ -322,7 +346,14 @@ async fn run(cmd: Cmd) -> Result<()> {
             println!("Removed {instance}");
             Ok(())
         }
-        Cmd::PackwizInit { name, minecraft, loader, loader_version, author, dir } => {
+        Cmd::PackwizInit {
+            name,
+            minecraft,
+            loader,
+            loader_version,
+            author,
+            dir,
+        } => {
             let selected_loader = match (loader.as_deref(), loader_version.as_deref()) {
                 (Some(kind), Some(version)) => Some((kind, version)),
                 (None, None) => None,
