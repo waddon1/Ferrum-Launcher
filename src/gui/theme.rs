@@ -6,13 +6,13 @@ use eframe::egui::{
 };
 
 // ---- palette ---------------------------------------------------------------------------------
-pub(super) const BG: Color32 = Color32::from_rgb(0x17, 0x19, 0x1d);
-pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x1d, 0x21, 0x26);
-pub(super) const CARD: Color32 = Color32::from_rgb(0x25, 0x2a, 0x30);
-pub(super) const HOVER: Color32 = Color32::from_rgb(0x30, 0x36, 0x3d);
-pub(super) const STROKE: Color32 = Color32::from_rgb(0x41, 0x49, 0x52);
+pub(super) const BG: Color32 = Color32::from_rgb(0x16, 0x18, 0x1c);
+pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x1b, 0x20, 0x26);
+pub(super) const CARD: Color32 = Color32::from_rgb(0x21, 0x27, 0x2d);
+pub(super) const HOVER: Color32 = Color32::from_rgb(0x2a, 0x31, 0x38);
+pub(super) const STROKE: Color32 = Color32::from_rgb(0x3a, 0x43, 0x4b);
 pub(super) const TEXT: Color32 = Color32::from_rgb(0xe8, 0xeb, 0xee);
-pub(super) const DIM: Color32 = Color32::from_rgb(0xb8, 0xc1, 0xca);
+pub(super) const DIM: Color32 = Color32::from_rgb(0xa4, 0xad, 0xb5);
 pub(super) static ACCENT_IDX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub(super) fn set_accent(a: Accent) {
@@ -55,7 +55,7 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
         v.window_fill = CARD;
         v.window_corner_radius = egui::CornerRadius::same(14);
         v.window_stroke = Stroke::new(1.0, STROKE);
-        v.extreme_bg_color = Color32::from_rgb(0x11, 0x13, 0x17);
+        v.extreme_bg_color = Color32::from_rgb(0x0d, 0x0f, 0x12);
         v.faint_bg_color = CARD;
         v.override_text_color = Some(TEXT);
         v.hyperlink_color = accent();
@@ -71,11 +71,11 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
         ] {
             w.corner_radius = r;
         }
-        v.widgets.inactive.bg_fill = Color32::from_rgb(0x30, 0x36, 0x3d);
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x2b, 0x31, 0x37);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x41, 0x49, 0x52));
-        v.widgets.hovered.bg_fill = Color32::from_rgb(0x38, 0x40, 0x48);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x34, 0x3b, 0x43);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(0x2a, 0x31, 0x38);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x24, 0x2a, 0x30);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, STROKE);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(0x32, 0x3a, 0x42);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2d, 0x35, 0x3d);
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent_dark());
         v.widgets.active.bg_fill = accent_dark();
         v.widgets.active.weak_bg_fill = accent_dark();
@@ -122,8 +122,9 @@ pub(super) fn primary(text: &str) -> egui::Button<'static> {
             .strong()
             .color(Color32::WHITE),
     )
-    .fill(accent())
-    .corner_radius(8)
+    .fill(accent_dark())
+    .stroke(Stroke::new(1.0, accent()))
+    .corner_radius(7)
     .min_size(egui::vec2(92.0, 34.0))
 }
 
@@ -131,7 +132,7 @@ pub(super) fn accent_outline(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).strong().color(accent()))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::new(1.0, accent()))
-        .corner_radius(8)
+        .corner_radius(7)
         .min_size(egui::vec2(80.0, 34.0))
 }
 
@@ -188,7 +189,7 @@ pub(super) fn nav_item(
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
     let fill = if selected {
-        accent().gamma_multiply(0.18)
+        accent().gamma_multiply(0.13)
     } else if resp.hovered() {
         HOVER
     } else {
