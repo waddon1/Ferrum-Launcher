@@ -223,9 +223,14 @@ jobs:
             exit 1
           fi
           echo "FLATPAK_GPG_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
-      - name: Sign repository and prepare Flatpakref site
+      - name: Sign application commit and repository summary
         run: |
+          # The summary signature alone is not enough: OSTree also verifies
+          # the application commit itself when the remote has GPG verification enabled.
+          flatpak build-sign repo io.github.waddon1.ModpackLauncher stable --gpg-sign="$FLATPAK_GPG_FINGERPRINT"
           flatpak build-update-repo --generate-static-deltas --gpg-sign="$FLATPAK_GPG_FINGERPRINT" repo
+      - name: Prepare Flatpakref site
+        run: |
           mkdir -p _site/repo dist-flatpak
           cp -a repo/. _site/repo/
           GPG_KEY="$(gpg --batch --export "$FLATPAK_GPG_FINGERPRINT" | base64 -w0)"
