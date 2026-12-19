@@ -6,13 +6,13 @@ use eframe::egui::{
 };
 
 // ---- palette ---------------------------------------------------------------------------------
-pub(super) const BG: Color32 = Color32::from_rgb(0x13, 0x15, 0x18);
-pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x19, 0x1c, 0x20);
-pub(super) const CARD: Color32 = Color32::from_rgb(0x20, 0x24, 0x29);
-pub(super) const HOVER: Color32 = Color32::from_rgb(0x2b, 0x31, 0x38);
-pub(super) const STROKE: Color32 = Color32::from_rgb(0x35, 0x3c, 0x44);
+pub(super) const BG: Color32 = Color32::from_rgb(0x17, 0x19, 0x1d);
+pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x1d, 0x21, 0x26);
+pub(super) const CARD: Color32 = Color32::from_rgb(0x25, 0x2a, 0x30);
+pub(super) const HOVER: Color32 = Color32::from_rgb(0x30, 0x36, 0x3d);
+pub(super) const STROKE: Color32 = Color32::from_rgb(0x41, 0x49, 0x52);
 pub(super) const TEXT: Color32 = Color32::from_rgb(0xe8, 0xeb, 0xee);
-pub(super) const DIM: Color32 = Color32::from_rgb(0xa0, 0xa9, 0xb3);
+pub(super) const DIM: Color32 = Color32::from_rgb(0xb8, 0xc1, 0xca);
 pub(super) static ACCENT_IDX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub(super) fn set_accent(a: Accent) {
@@ -55,7 +55,7 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
         v.window_fill = CARD;
         v.window_corner_radius = egui::CornerRadius::same(14);
         v.window_stroke = Stroke::new(1.0, STROKE);
-        v.extreme_bg_color = Color32::from_rgb(0x0d, 0x0f, 0x12);
+        v.extreme_bg_color = Color32::from_rgb(0x11, 0x13, 0x17);
         v.faint_bg_color = CARD;
         v.override_text_color = Some(TEXT);
         v.hyperlink_color = accent();
@@ -71,11 +71,11 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
         ] {
             w.corner_radius = r;
         }
-        v.widgets.inactive.bg_fill = Color32::from_rgb(0x2b, 0x31, 0x37);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(0x30, 0x36, 0x3d);
         v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x2b, 0x31, 0x37);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x3d, 0x45, 0x4e));
-        v.widgets.hovered.bg_fill = Color32::from_rgb(0x3a, 0x40, 0x48);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x37, 0x3f, 0x46);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x41, 0x49, 0x52));
+        v.widgets.hovered.bg_fill = Color32::from_rgb(0x38, 0x40, 0x48);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x34, 0x3b, 0x43);
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent_dark());
         v.widgets.active.bg_fill = accent_dark();
         v.widgets.active.weak_bg_fill = accent_dark();
