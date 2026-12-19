@@ -716,25 +716,33 @@ pub async fn add_curseforge_mod(root: &Path, query: &str) -> Result<String> {
     let pack = load_project(root)?;
     let loader = selected_loader(&pack).context("select a mod loader before adding mods")?;
     let loader_type = cf_loader_type(loader)?;
-    let search_url = reqwest::Url::parse_with_params(
-        "https://api.curseforge.com/v1/mods/search",
-        &[
-            ("gameId", "432"),
-            ("classId", "6"),
-            ("searchFilter", query),
-            ("gameVersion", pack.versions.minecraft.as_str()),
-            ("modLoaderType", &loader_type.to_string()),
-            ("pageSize", "20"),
-            ("sortField", "2"),
-            ("sortOrder", "desc"),
-        ],
-    )?;
-    let search: CfApiResponse<Vec<CfSearchMod>> = cf_api_json(search_url.as_str(), &key)
-        .await.context("searching CurseForge mods")?;
-    let requested_id = query.parse::<u64>().ok();
-    let project = search.data.into_iter()
-        .find(|m| m.class_id == Some(6) && requested_id.is_none_or(|id| m.id == id))
-        .context(if requested_id.is_some() { "the exact CurseForge project ID was not returned as a compatible mod" } else { "no matching CurseForge mods were found" })?;
+    let project = if let Ok(project_id) = query.parse::<u64>() {
+        let endpoint = format!("https://api.curseforge.com/v1/mods/{project_id}");
+        let response: CfApiResponse<CfSearchMod> = cf_api_json(&endpoint, &key)
+            .await.context("looking up the exact CurseForge project ID")?;
+        if response.data.class_id != Some(6) {
+            bail!("the supplied CurseForge ID is not a Minecraft mod project");
+        }
+        response.data
+    } else {
+        let search_url = reqwest::Url::parse_with_params(
+            "https://api.curseforge.com/v1/mods/search",
+            &[
+                ("gameId", "432"),
+                ("classId", "6"),
+                ("searchFilter", query),
+                ("gameVersion", pack.versions.minecraft.as_str()),
+                ("modLoaderType", &loader_type.to_string()),
+                ("pageSize", "20"),
+                ("sortField", "2"),
+                ("sortOrder", "desc"),
+            ],
+        )?;
+        let search: CfApiResponse<Vec<CfSearchMod>> = cf_api_json(search_url.as_str(), &key)
+            .await.context("searching CurseForge mods")?;
+        search.data.into_iter().find(|m| m.class_id == Some(6))
+            .context("no matching CurseForge mods were found")?
+    };
     if curseforge_project_exists(root, project.id)? {
         bail!("'{}' is already in this Packwiz project", project.name);
     }
