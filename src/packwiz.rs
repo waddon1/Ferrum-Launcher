@@ -1526,6 +1526,19 @@ mod tests {
     }
 
     #[test]
+    fn mrpack_environment_respects_side_and_optional_metadata() {
+        let client: toml::Value = toml::from_str("side = \"client\"").unwrap();
+        let server: toml::Value = toml::from_str("side = \"server\"").unwrap();
+        let optional: toml::Value = toml::from_str("side = \"both\"\n[option]\noptional = true").unwrap();
+        assert_eq!(mrpack_env(&client).client, "required");
+        assert_eq!(mrpack_env(&client).server, "unsupported");
+        assert_eq!(mrpack_env(&server).client, "unsupported");
+        assert_eq!(mrpack_env(&server).server, "required");
+        assert_eq!(mrpack_env(&optional).client, "optional");
+        assert_eq!(mrpack_env(&optional).server, "optional");
+    }
+
+    #[test]
     fn packwiz_hashes_support_all_standard_algorithms() {
         assert_eq!(packwiz_hash("sha256", b"hello").unwrap(),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
