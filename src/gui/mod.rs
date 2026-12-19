@@ -79,6 +79,7 @@ pub struct App {
     launcher_update_checking: bool,
     launcher_update_installing: bool,
     launcher_update_message: String,
+    launcher_update_popup: bool,
     skin_slim: bool,
     owned_capes: Vec<crate::skin::Cape>,
     selected_cape: Option<String>,
@@ -234,6 +235,7 @@ impl App {
             launcher_update_checking: false,
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
+            launcher_update_popup: false,
             skin_slim: false,
             owned_capes: Vec::new(),
             selected_cape: None,
@@ -258,6 +260,7 @@ impl App {
         app.refresh();
         app.load_featured(false);
         app.check_updates(); // look for modpack updates on every start
+        app.check_launcher_update(); // notify when a launcher update is available
         app
     }
 
@@ -526,6 +529,7 @@ impl App {
                         Ok(Some(info)) => {
                             self.launcher_update_message = format!("Version {} is available.", info.version);
                             self.launcher_update = Some(info);
+                            self.launcher_update_popup = true;
                         }
                         Ok(None) => {
                             self.launcher_update = None;
@@ -541,7 +545,10 @@ impl App {
                             self.launcher_update_message = message;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        Err(e) => self.launcher_update_message = format!("Update failed: {e}"),
+                        Err(e) => {
+                            self.launcher_update_message = format!("Update failed: {e}");
+                            self.launcher_update_popup = true;
+                        }
                     }
                 }
                 Event::GameExited(r) => {
@@ -1139,6 +1146,44 @@ impl eframe::App for App {
         self.mods_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
+
+        // A release notification is shown automatically after the startup check completes.
+        if self.launcher_update_popup {
+            if let Some(info) = self.launcher_update.clone() {
+                let mut open = true;
+                let mut install = false;
+                let mut dismiss = false;
+                egui::Window::new("Launcher update available")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                    .open(&mut open)
+                    .show(ctx, |ui| {
+                        ui.set_min_width(320.0);
+                        ui.heading(format!("Version {} is available", info.version));
+                        ui.label(format!("You're running version {}.", env!("CARGO_PKG_VERSION")));
+                        ui.label("A newer launcher build is ready to install.");
+                        if !info.notes.trim().is_empty() {
+                            ui.collapsing("Release notes", |ui| { ui.label(&info.notes); });
+                        }
+                        if self.launcher_update_installing {
+                            ui.add(egui::Spinner::new());
+                            ui.label("Downloading and verifying update...");
+                        }
+                        ui.horizontal(|ui| {
+                            let can_install = !self.launcher_update_installing && !self.busy && !self.playing;
+                            if ui.add_enabled(can_install, primary("Install update")).clicked() {
+                                install = true;
+                            }
+                            if ui.button("Later").clicked() { dismiss = true; }
+                        });
+                    });
+                if install { self.install_launcher_update(); }
+                if dismiss || !open { self.launcher_update_popup = false; }
+            } else {
+                self.launcher_update_popup = false;
+            }
+        }
 
         // Feedback while a file is dragged over the window.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
