@@ -296,11 +296,8 @@ fn collect_files(root: &Path, dir: &Path, index_file: &str, ignore: &PackwizIgno
             {
                 continue;
             }
-            let bytes = std::fs::read(&path).with_context(|| format!("hashing {}", path.display()))?;
             let metafile = rel.ends_with(".pw.toml");
-            let out_entry = IndexEntry { file: rel, hash: String::new(), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None };
-            out.push(out_entry);
-            let _ = bytes;
+            out.push(IndexEntry { file: rel, hash: String::new(), metafile: metafile.then_some(true), preserve: None, alias: None, hash_format: None });
         }
     }
     Ok(())
@@ -326,7 +323,7 @@ pub fn refresh(root: &Path) -> Result<usize> {
         entry.hash = packwiz_hash(format, &bytes)?;
     }
     files.sort_by(|a, b| a.file.cmp(&b.file));
-    let index = Index { hash_format: "sha256".into(), files };
+    let index = Index { hash_format: pack.index.hash_format.clone(), files };
     let index_text = toml::to_string_pretty(&index)?;
     let index_path = crate::util::safe_join(root, &pack.index.file)?;
     if let Some(parent) = index_path.parent() { std::fs::create_dir_all(parent)?; }
@@ -1514,6 +1511,45 @@ pub fn default_project_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packwiz_hashes_support_all_standard_algorithms() {
+        assert_eq!(packwiz_hash("sha256", b"hello").unwrap(),
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+        assert_eq!(packwiz_hash("sha512", b"hello").unwrap(),
+            "9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043");
+        assert_eq!(packwiz_hash("sha1", b"hello").unwrap(),
+            "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
+        assert_eq!(packwiz_hash("md5", b"hello").unwrap(),
+            "5d41402abc4b2a76b9719d911017c592");
+        assert_eq!(packwiz_hash("murmur2", b"hello").unwrap(), "2788266382");
+        assert_eq!(packwiz_hash("murmur2", b"he llo\n").unwrap(), "2788266382");
+        assert!(packwiz_hash("unknown", b"hello").is_err());
+    }
+
+    #[test]
+    fn refresh_and_validate_preserve_non_sha256_packwiz_hash_formats() {
+        let root = std::env::temp_dir().join(format!("w1-packwiz-sha1-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        init(&root, "SHA1 Index Test", "1.21.1", None, None).unwrap();
+        let mut pack = load_project(&root).unwrap();
+        pack.index.hash_format = "sha1".into();
+        std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack).unwrap()).unwrap();
+        std::fs::write(root.join("index.toml"), toml::to_string_pretty(&Index {
+            hash_format: "sha1".into(), files: Vec::new(),
+        }).unwrap()).unwrap();
+        pack.index.hash = packwiz_hash("sha1", &std::fs::read(root.join("index.toml")).unwrap()).unwrap();
+        std::fs::write(root.join("pack.toml"), toml::to_string_pretty(&pack).unwrap()).unwrap();
+        std::fs::write(root.join("config.txt"), b"configuration").unwrap();
+        assert_eq!(refresh(&root).unwrap(), 1);
+        let refreshed = load_project(&root).unwrap();
+        assert_eq!(refreshed.index.hash_format, "sha1");
+        assert_eq!(validate(&root).unwrap(), 1);
+        let index = read_index(&root, &refreshed).unwrap();
+        assert_eq!(index.hash_format, "sha1");
+        assert_eq!(index.files[0].hash_format, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn curseforge_manifest_serializes_standard_fields_and_loader() {
