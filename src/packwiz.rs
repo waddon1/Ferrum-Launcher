@@ -1513,6 +1513,7 @@ pub fn default_project_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     #[test]
     fn packwiz_hashes_support_all_standard_algorithms() {
