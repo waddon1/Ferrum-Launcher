@@ -1048,51 +1048,72 @@ impl App {
                         ui.label(dim("No indexed mods found. Add a mod or refresh the mod list."));
                     }
                     for item in &mut studio.inventory {
-                        ui.horizontal_wrapped(|ui| {
-                            self.icons.show(ui, item.icon_url.as_deref(), &item.detail, 40.0);
-                            ui.label(RichText::new(&item.detail).strong());
-                            ui.label(dim(&format!("{} · {}", item.source, item.file)));
-                            if item.source == "CurseForge" {
-                                if ui.add_enabled(!is_busy, egui::Button::new("Browse versions")).clicked() {
-                                    action = Some((13, Some(item.file.clone())));
-                                }
-                                if !item.available_versions.is_empty() {
-                                    let mod_file = item.file.clone();
-                                    egui::ComboBox::from_id_salt(("curseforge-version", &item.file))
-                                        .selected_text(item.available_versions.iter().find(|v| v.id == item.version_id)
-                                            .map(|v| v.label.as_str()).unwrap_or("Choose a release"))
-                                        .width(260.0)
-                                        .show_ui(ui, |ui| {
-                                            for version in &item.available_versions {
-                                                let selected = ui.selectable_value(
-                                                    &mut item.version_id, version.id.clone(), &version.label
-                                                );
-                                                if selected.clicked() {
-                                                    action = Some((10, Some(format!("{}\n{}", mod_file, version.id))));
-                                                }
-                                            }
-                                        });
-                                }
-                                if item.versions_has_more {
-                                    let next_page = item.versions_page + 1;
-                                    if ui.add_enabled(!is_busy, egui::Button::new("Load more releases")).clicked() {
-                                        action = Some((14, Some(format!("{}\n{}", item.file, next_page))));
+                        card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                self.icons.show(ui, item.icon_url.as_deref(), &item.detail, 44.0);
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&item.detail).strong());
+                                    ui.add(egui::Label::new(dim(&format!("{} · {}", item.source, item.file))).truncate());
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if item.pinned {
+                                        ui.colored_label(accent(), "Pinned");
                                     }
-                                }
+                                });
+                            });
+
+                            let has_version_controls = item.source != "Packwiz URL" && item.source != "Local file";
+                            if item.source == "CurseForge" {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.add_enabled(!is_busy, egui::Button::new("Browse versions")).clicked() {
+                                        action = Some((13, Some(item.file.clone())));
+                                    }
+                                    if !item.available_versions.is_empty() {
+                                        let mod_file = item.file.clone();
+                                        egui::ComboBox::from_id_salt(("curseforge-version", &item.file))
+                                            .selected_text(item.available_versions.iter().find(|v| v.id == item.version_id)
+                                                .map(|v| v.label.as_str()).unwrap_or("Choose a release"))
+                                            .width(240.0)
+                                            .show_ui(ui, |ui| {
+                                                for version in &item.available_versions {
+                                                    let selected = ui.selectable_value(
+                                                        &mut item.version_id, version.id.clone(), &version.label
+                                                    );
+                                                    if selected.clicked() {
+                                                        action = Some((10, Some(format!("{}\\n{}", mod_file, version.id))));
+                                                    }
+                                                }
+                                            });
+                                    }
+                                    if item.versions_has_more {
+                                        let next_page = item.versions_page + 1;
+                                        if ui.add_enabled(!is_busy, egui::Button::new("Load more")).clicked() {
+                                            action = Some((14, Some(format!("{}\\n{}", item.file, next_page))));
+                                        }
+                                    }
+                                });
                             }
-                            if item.source != "Packwiz URL" && item.source != "Local file" {
-                                ui.label(dim("Version ID"));
-                                ui.add(egui::TextEdit::singleline(&mut item.version_id).desired_width(110.0));
-                                if ui.add_enabled(!is_busy && !item.version_id.trim().is_empty(), egui::Button::new("Set version")).clicked() {
-                                    action = Some((10, Some(format!("{}\n{}", item.file, item.version_id.trim()))));
-                                }
-                                let label = if item.pinned { "Unpin" } else { "Pin" };
-                                if ui.add_enabled(!is_busy, egui::Button::new(label)).clicked() {
-                                    action = Some((11, Some(format!("{}\n{}", item.file, !item.pinned))));
-                                }
-                                if item.pinned { ui.colored_label(accent(), "Pinned"); }
+
+                            if has_version_controls {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(dim("Version ID"));
+                                    ui.add(egui::TextEdit::singleline(&mut item.version_id)
+                                        .desired_width(180.0)
+                                        .hint_text("Enter version or file ID"));
+                                    if ui.add_enabled(!is_busy && !item.version_id.trim().is_empty(), egui::Button::new("Set version")).clicked() {
+                                        action = Some((10, Some(format!("{}\\n{}", item.file, item.version_id.trim()))));
+                                    }
+                                    let label = if item.pinned { "Unpin" } else { "Pin version" };
+                                    if ui.add_enabled(!is_busy, egui::Button::new(label)).clicked() {
+                                        action = Some((11, Some(format!("{}\\n{}", item.file, !item.pinned))));
+                                    }
+                                });
                             }
                         });
+                        ui.add_space(4.0);
                     }
                 });
             });
