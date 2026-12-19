@@ -40,6 +40,7 @@ From the repository root, install Flatpak, flatpak-builder, Python 3, and the Py
 
 ```sh
 git clone https://github.com/flatpak/flatpak-builder-tools.git /tmp/flatpak-builder-tools
+git -C /tmp/flatpak-builder-tools checkout 9d86d336a39b9af38b86f114b6ce5820fe260f91
 python3 /tmp/flatpak-builder-tools/cargo/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
