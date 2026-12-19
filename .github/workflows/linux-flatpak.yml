@@ -7,57 +7,115 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-
 permissions:
   contents: write
-
+  pages: write
+  id-token: write
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build-flatpak:
     name: Build x86_64 Flatpak
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out Linux Vulkan branch
+      - name: Check out Linux Vulkan branch or release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.release.tag_name || 'Linux-Vulkan' }}
-
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git
-
+          sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg
       - name: Refresh Cargo lockfile
         run: cargo generate-lockfile
-
       - name: Generate offline Rust dependency sources
         run: |
           git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/flatpak-builder-tools"
           git -C "$RUNNER_TEMP/flatpak-builder-tools" checkout 9d86d336a39b9af38b86f114b6ce5820fe260f91
           python3 "$RUNNER_TEMP/flatpak-builder-tools/cargo/flatpak-cargo-generator.py" Cargo.lock -o packaging/flatpak/cargo-sources.json
-
       - name: Configure Flathub runtime remote
         run: |
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          sudo flatpak install --system --noninteractive flathub \
-            org.freedesktop.Platform//26.08 \
-            org.freedesktop.Sdk//26.08 \
-            org.freedesktop.Sdk.Extension.rust-stable//26.08
-
-      - name: Build Flatpak
+          sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
+      - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
-          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable \
-            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
-
+          flatpak build-bundle repo waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Upload Flatpak build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: waddon1-modpack-launcher-linux-vulkan-x86_64-Flatpak
           path: waddon1-modpack-launcher-x86_64.flatpak
           if-no-files-found: error
-
-      - name: Attach Flatpak to GitHub release
+      - name: Import Flatpak repository signing key
+        if: github.event_name == 'release'
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$FLATPAK_GPG_PRIVATE_KEY" ]; then
+            echo "::error::Set the FLATPAK_GPG_PRIVATE_KEY repository secret before publishing a release."
+            exit 1
+          fi
+          printf '%s' "$FLATPAK_GPG_PRIVATE_KEY" | gpg --batch --import
+          FINGERPRINT="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ -z "$FINGERPRINT" ]; then
+            echo "::error::No usable private GPG key was imported."
+            exit 1
+          fi
+          echo "FLATPAK_GPG_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
+      - name: Sign repository and prepare Flatpakref site
+        if: github.event_name == 'release'
+        run: |
+          flatpak build-update-repo --generate-static-deltas --gpg-sign="$FLATPAK_GPG_FINGERPRINT" repo
+          mkdir -p _site/repo
+          cp -a repo/. _site/repo/
+          GPG_KEY="$(gpg --batch --export "$FLATPAK_GPG_FINGERPRINT" | base64 -w0)"
+          cat > _site/io.github.waddon1.ModpackLauncher.flatpakref <<EOF
+          [Flatpak Ref]
+          Version=1
+          Name=io.github.waddon1.ModpackLauncher
+          Branch=stable
+          Title=Waddon1 Modpack Launcher
+          IsRuntime=false
+          Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
+          RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
+          SuggestRemoteName=waddon1
+          GPGKey=$GPG_KEY
+          EOF
+          cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Waddon1 Modpack Launcher — Flatpak</title>
+          <h1>Waddon1 Modpack Launcher</h1>
+          <p><a href="./io.github.waddon1.ModpackLauncher.flatpakref">Install the launcher with Flatpak</a></p>
+          <p>The application is distributed by this GitHub-hosted repository. Flathub provides the shared runtime only.</p>
+          </html>
+          EOF
+          touch _site/.nojekyll
+      - name: Upload Flatpak repository for GitHub Pages
+        if: github.event_name == 'release'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Attach Flatpak and Flatpakref to GitHub release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" waddon1-modpack-launcher-x86_64.flatpak --clobber
+        run: |
+          cp _site/io.github.waddon1.ModpackLauncher.flatpakref .
+          gh release upload "${GITHUB_REF_NAME}" waddon1-modpack-launcher-x86_64.flatpak io.github.waddon1.ModpackLauncher.flatpakref --clobber
+  deploy-flatpak-repository:
+    name: Publish signed Flatpak repository
+    if: github.event_name == 'release'
+    needs: build-flatpak
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy repository to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
