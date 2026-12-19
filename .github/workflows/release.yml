@@ -71,7 +71,7 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
-          ./appimagetool AppDir waddon1-launcher-linux-x86_64.AppImage
+          ./appimagetool AppDir ferrum-launcher-linux-x86_64.AppImage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-release
@@ -128,7 +128,7 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
-          ./appimagetool AppDir waddon1-launcher-linux-vulkan-x86_64.AppImage
+          ./appimagetool AppDir ferrum-launcher-linux-vulkan-x86_64.AppImage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: linux-vulkan-release
@@ -172,7 +172,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/waddon1-launcher.exe dist/waddon1-launcher-windows-x86_64.exe
+          Copy-Item target/release/waddon1-launcher.exe dist/waddon1-launcher.exe
+          Compress-Archive -Path dist/waddon1-launcher.exe -DestinationPath dist/Ferrum-Launcher-Windows-x86_64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-release
