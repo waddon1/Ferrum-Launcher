@@ -1144,6 +1144,9 @@ async fn cf_download(url: &str, key: &str) -> Result<Vec<u8>> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .timeout(std::time::Duration::from_secs(300))
         .build()?;
     for _ in 0..=5 {
         if current.scheme() != "https" || current.host_str() != Some("edge.forgecdn.net") {
