@@ -14,11 +14,12 @@ jobs:
   dependency-audit:
     runs-on: ubuntu-latest
     steps:
+      # This repository uses SHA-256 Git object IDs. Configure Git before
+      # checkout initializes its local repository.
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
-          # Use the PR head branch name. This repository uses SHA-256 object IDs,
-          # and checkout's branch refspec cannot fetch a 64-character object ID
-          # as though it were a branch or tag name.
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
