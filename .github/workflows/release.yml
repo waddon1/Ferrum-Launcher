@@ -262,7 +262,7 @@ jobs:
           path: dist-flatpak/*
           if-no-files-found: error
       - name: Upload signed Flatpak repository for GitHub Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
