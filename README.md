@@ -1,166 +1,143 @@
 # Waddon1's Modpack Launcher
 
-Cross-platform Minecraft launcher for Modrinth modpacks (`.mrpack`), Minecraft 1.20.1 and newer, with Microsoft account login.
-Run it with no arguments for the GUI, or use the command line.
+A Minecraft launcher for Windows and Linux, built with Rust. It installs Modrinth modpacks, manages your instances and mods, and includes a separate workspace for developing modpacks with Packwiz projects.
 
-## Windows 11
+The launcher supports Minecraft 1.20.1 and newer, with Microsoft account sign-in. Start it without arguments to open the desktop app, or use the command line.
 
-The Windows branch builds a 64-bit Windows 11 executable. Download the `waddon1-launcher-windows-x86_64.zip` release, extract it, and run `waddon1-launcher.exe`. The launcher stores its data in `%LOCALAPPDATA%\Waddon1Launcher` and downloads the matching Eclipse Temurin Java runtime automatically when a pack is launched.
+## Getting the launcher
 
-Microsoft sign-in asks the operating system to open the default browser (without private/incognito flags). If your browser still opens a private window, change its own startup/default-profile setting; that behavior is controlled by the browser or desktop association, not by this launcher.
+### Windows
 
-## Linux (including Bazzite / Steam Deck)
+Download the Windows x86-64 ZIP, extract it, and run `waddon1-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\Waddon1Launcher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
 
-The Linux branch builds an x86-64 AppImage with GitHub Actions. Download the `waddon1-launcher-linux-x86_64-AppImage` artifact, make it executable (`chmod +x`), and run it. The AppImage is intended for mainstream x86-64 desktop Linux distributions; Steam Deck's Game Mode may require adding it as a non-Steam game.
+### Linux
 
-## Building from source
+The Linux branch produces an x86-64 AppImage. Download the AppImage from the project’s GitHub Actions artifacts, make it executable, then run it:
 
-Install the stable Rust toolchain, then run `cargo build --release --locked`. On Windows the executable is written to `target\release\waddon1-launcher.exe`; on Linux it is `target/release/waddon1-launcher`. The `Windows` branch has a Windows executable/ZIP workflow, while the `Linux` branch has a Linux AppImage workflow. Each workflow runs on pushes and pull requests to its own branch and can also be started manually.
+```bash
+chmod +x waddon1-launcher-linux-x86_64-AppImage
+./waddon1-launcher-linux-x86_64-AppImage
+```
 
-## GUI
-The sidebar switches between **Featured**, **Library**, **Browse** and **Account & Settings**. The status bar at the
-bottom shows what is happening, with a progress bar and a "Show log" toggle (it opens by itself on errors).
-Drag a `.mrpack` file onto the window to install it, or use **Install from file...** (Library) / **Choose file...**
-(Browse) to pick one with your desktop's file chooser. The Windows build uses the native Windows file picker; you can also drag a `.mrpack` file onto the window.
-The accent colour (green, orange, yellow, blue or purple) is under Account & Settings > Appearance.
-- **Featured**: Technical Electrical, Quantum Freedom, Waddon1's Performance Modpack and Hellminers. Each card
-  has a version picker (pack version, Minecraft version and loader) and a one-click Install.
-- **Library**: your installed modpacks. Play, open the folder, delete, open a pack's **Mods** or its **Settings** (both below). On every start the launcher checks
-  Modrinth for newer versions of your packs; when one exists the tab shows the count, the pack shows
-  "Update available" and an **Update** button appears next to Play. "Check for updates" re-checks on demand.
-- **Browse**: search Modrinth and install, or paste a slug / modrinth.com link / path to a `.mrpack`.
-  You can also drag a `.mrpack` file onto the window.
-- **Account & Settings**: Microsoft sign-in, offline mode, appearance, and memory.
-- Pack logos appear in Featured, Library and Browse. They are downloaded once from Modrinth and cached in
-  `~/.local/share/waddon1-launcher/icons`.
-- The bottom panel shows progress and the game's log output.
+This includes desktop Linux distributions such as Bazzite. On Steam Deck, you may want to add the AppImage to Steam as a non-Steam game to use it in Game Mode.
 
-## Command line
-    waddon1-launcher login
-    waddon1-launcher featured
-    waddon1-launcher search "fabulously optimized"
-    waddon1-launcher install fabulously-optimized [--name mypack] [--version 1.4.0]
-    waddon1-launcher launch mypack [--memory 6G] [--offline --username Steve] [--dry-run]
-    waddon1-launcher update [name]                     # list updates, or update one instance
-    waddon1-launcher list | whoami | logout | remove <name>
+## What it can do
 
-On Windows 11, launcher data lives in `%LOCALAPPDATA%\Waddon1Launcher` (override with `WADDON1_LAUNCHER_DIR`).
+The desktop app is split into four main areas:
 
-## Microsoft login
-The launcher has an Azure application (client) ID built in, so just press **Sign in with Microsoft** (or run
-`waddon1-launcher login`). A code and a link appear; open the link, enter the code, and approve.
+- **Featured** – install one of the featured packs. Choose the pack version, Minecraft version and loader before installing.
+- **Library** – launch, update, open or remove your installed instances. You can also open an instance’s Mods and Settings windows.
+- **Browse** – search Modrinth, install a pack, or install from a Modrinth link, slug or local `.mrpack` file. You can also drag a file onto the window.
+- **Account & Settings** – sign in with Microsoft, use offline mode, and change appearance and memory settings.
 
-If sign-in fails inside the launcher, the message names the step that failed (Microsoft, Xbox Live, Minecraft) and
-shows the server's explanation; **Show log** contains the full detail.
+The status area at the bottom shows download and install progress. Open **Show log** for more detail; it opens automatically when something goes wrong. Pack artwork is cached locally after it has been downloaded.
 
-## Mods
-Click **Mods** on a pack in the Library:
-- **Installed**: every mod in the pack, with its name and version (read from the jar, and matched to Modrinth for the
-  proper name and logo when online). Untick a mod to disable it, tick it again to enable it. A filter box, an
-  *Enable all* button and an *Open folder* button are at the top. Each mod is tagged **From pack** or **Added by you**;
-  only mods you added can be removed.
-- **Add mods**: search Modrinth for mods that work with this pack's Minecraft version and loader (Quilt packs also see
-  Fabric mods). Press **Add** and the mod is downloaded together with every mod it *requires*, which are resolved
-  automatically. Mods already in the pack are marked, and nothing is installed if a requirement can't be met for your
-  version. Each file is checked against Modrinth's hash.
+### Managing mods
 
-Disabling renames the file to `<name>.jar.disabled`, the same convention other launchers use. Close the game before
-changing mods. Pack updates leave your added mods alone, keep a pack mod disabled if the pack's file is unchanged,
-and clean up a `.disabled` file if the pack drops that mod.
+Open **Mods** from an instance in the Library to see its installed mods. You can search the list, disable or re-enable a mod, and open the mods folder. Mods that came with the pack are marked separately from ones you added yourself; only your own additions can be removed from this window.
 
+The **Add mods** view searches Modrinth for projects compatible with the instance’s Minecraft version and loader. Required dependencies are added automatically, and the launcher checks downloaded files against their published hashes. Optional dependencies are left for you to choose.
+
+Close Minecraft before changing the mod list. Disabling a mod renames its file to `.jar.disabled`. Pack updates keep your own added mods and preserve disabled pack mods when the underlying file has not changed.
+
+### Per-instance settings
+
+Each instance has its own settings for:
+
+- **Java** – use a detected system installation or choose a custom path. If left blank, the launcher uses its managed runtime.
+- **Memory** – set the maximum heap and, optionally, the initial heap.
+- **JVM arguments** – add flags such as garbage-collector options or system properties.
+- **Game arguments** – pass options directly to Minecraft.
+
+These settings are kept when the pack is updated. You can edit them in the GUI or with `waddon1-launcher config`.
 
 ## Modpack Studio
 
-Modpack Studio implements Packwiz project handling directly in Rust. It does **not** invoke the Go Packwiz CLI and does not require a separate `packwiz` executable or `PACKWIZ_BIN`.
+Modpack Studio is for working on modpacks rather than playing them. It handles Packwiz projects in Rust; it does not shell out to the Go Packwiz CLI and does not need a separate `packwiz` executable.
 
-- Reads and writes standard `pack.toml`, `index.toml` and `.pw.toml` metadata, including custom index paths, all Packwiz-standard hashes (SHA-256, SHA-512, SHA-1, MD5 and CurseForge Murmur2), aliases and preserve flags.
-- Refreshes and validates project indexes natively, and supports `.packwizignore` glob patterns, recursive wildcards and negated rules.
-- Search Modrinth and add compatible projects, including recursively resolved required dependencies. Optional dependencies are not added automatically.
-- Search CurseForge and add compatible files, including required dependencies. Browse compatible releases and select a specific version.
-- Pin mods to exclude them from **Update unpinned mods**; manually changing a pinned mod's version does not remove its pin.
-- **Export .mrpack** creates a Modrinth-compatible archive. CurseForge files are downloaded and embedded under the appropriate overrides directory only when CurseForge permits third-party distribution. Modrinth and direct-download entries retain their normal .mrpack download metadata.
-- **Export CurseForge ZIP** creates a CurseForge manifest with project/file IDs and bundles supported non-CurseForge files and local project content as overrides.
-- The CurseForge API key can be saved from Modpack Studio into the operating system's secure credential store (Linux Secret Service / Windows Credential Manager). The environment variable `WADDON1_CURSEFORGE_API_KEY` takes precedence when set. A GitHub Actions repository secret is only available to workflows; it is not automatically available to an installed desktop application.
-- Projects created by the earlier Studio prototype are migrated from `waddon1-studio.json` into native Packwiz CurseForge metafiles when refreshed or exported.
+It can:
 
-**Compatibility scope:** this is a native implementation of the Packwiz project/index features used by Modpack Studio, not yet a complete replacement for every Packwiz CLI command. Advanced Packwiz operations and less common metadata/hash formats still require compatibility testing against real projects. Keep a backup before editing an existing project with this development implementation.
+- Read and write the usual `pack.toml`, `index.toml` and `.pw.toml` files, including custom index paths, aliases, preserve flags and Packwiz hash formats (SHA-256, SHA-512, SHA-1, MD5 and CurseForge Murmur2).
+- Refresh and validate a project index, with support for `.packwizignore` patterns, recursive wildcards and negated rules.
+- Search Modrinth and CurseForge, add compatible mods and resolve required dependencies.
+- Browse available releases and choose a specific mod version.
+- Pin mods so **Update unpinned mods** leaves them alone. You can still change a pinned mod’s version manually; changing it does not remove the pin.
+- Export a Modrinth `.mrpack` or a CurseForge ZIP.
 
-## Per-modpack settings
-Click **Settings** on a pack in the Library (or use `waddon1-launcher config <pack>`) to set, for that pack only:
-- **Java**: pick a detected install (managed or system) or type a path, and press *Test this Java*. Empty means the
-  managed runtime that matches the Minecraft version.
-- **Memory**: max heap and an optional initial heap (`-Xms`). Otherwise the global default from Account & Settings applies.
-- **JVM arguments**: extra flags such as GC options or `-Dproperty=value`. They are added after the launcher's own, so
-  they can override them (for example `-Xmx`).
-- **Game arguments**: passed to Minecraft itself, for example `--quickPlayMultiplayer play.example.com`.
+There is an important difference between the two export formats:
 
-Arguments use shell-style quoting (`--name "two words"`) but are never run through a shell. Packs with overrides show
-small badges (RAM, Custom Java, Custom arguments) in the Library. Settings survive pack updates.
+- **Modrinth `.mrpack`:** CurseForge files are downloaded and included in the archive when the project allows third-party distribution. They are placed in the relevant overrides folder. Modrinth and direct-download entries keep their normal `.mrpack` download metadata.
+- **CurseForge ZIP:** CurseForge mods are listed by project and file ID in the manifest. Supported non-CurseForge downloads and local project files are included in the overrides folder.
 
-    waddon1-launcher config MyPack --memory 6G --jvm-args "-XX:+UseG1GC" --game-args "--width 1920"
-    waddon1-launcher config MyPack            # show the current settings
-    waddon1-launcher config MyPack --reset    # back to defaults
+A CurseForge API key can be saved from Modpack Studio in your operating system’s credential store (Secret Service on Linux or Credential Manager on Windows). The `WADDON1_CURSEFORGE_API_KEY` environment variable takes priority if it is set. A key saved as a GitHub Actions secret is only available to the workflow; it is not automatically installed on your computer.
 
-## How updates work
-- An update stays on the instance's Minecraft version and loader, so worlds are never moved to a new game version.
-  Newer-Minecraft releases of a pack are installed as a separate instance instead.
-- Release users are only offered releases; beta/alpha users are offered newer betas/alphas too.
-- Mods the new pack version dropped are removed, new and changed mods are downloaded, and the loader is upgraded
-  if the pack needs a newer build.
-- Your data is kept: worlds, screenshots, `options.txt`, `servers.dat`, and any config file you edited. Config
-  files you did not touch are updated to the new pack's version.
-- Instances installed before update support are linked automatically when the pack title and version number
-  match a Modrinth modpack exactly; otherwise they simply show no update.
+Projects made with the earlier Studio prototype are migrated to native Packwiz CurseForge metadata when they are refreshed or exported.
 
-## Notes
-- Minecraft 1.20.1 and newer; older packs are rejected up front. Without a chosen version, `install` picks the
-  newest pack version that fits. The year-based 26.x versions are offered but untested.
-- Loaders: Fabric, Quilt (profile JSON), Forge, NeoForge (official installer run headless).
-- Downloads a matching Temurin JRE per Minecraft version.
-- Build from source with Rust 1.100 or newer: `cargo build --release --locked`.
+**A note on compatibility:** this is an ongoing Rust implementation of the Packwiz project and index features used by Modpack Studio, not a drop-in replacement for every Packwiz CLI command. Less common metadata and advanced Packwiz workflows still need testing against real projects. Back up an existing project before opening it in Modpack Studio.
+
+## Command line
+
+The GUI is the usual way to use the launcher, but the main actions are also available from a terminal:
+
+```bash
+waddon1-launcher login
+waddon1-launcher featured
+waddon1-launcher search "fabulously optimized"
+waddon1-launcher install fabulously-optimized --name mypack --version 1.4.0
+waddon1-launcher launch mypack --memory 6G
+waddon1-launcher update
+waddon1-launcher list
+waddon1-launcher whoami
+waddon1-launcher logout
+waddon1-launcher remove mypack
+```
+
+For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `waddon1-launcher --help` for the available commands and options.
+
+On Windows, launcher data is stored in `%LOCALAPPDATA%\Waddon1Launcher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
+
+## Microsoft sign-in
+
+The launcher includes its Microsoft application client ID, so there is no client ID to configure. Choose **Sign in with Microsoft** in the app, or run `waddon1-launcher login`. The launcher displays a code and a link; open the link in your browser, enter the code and approve the sign-in.
+
+If authentication fails, the error identifies which stage failed (Microsoft, Xbox Live or Minecraft). The full details are available in **Show log**.
+
+## Updates and keeping your data
+
+When an update is available, the launcher keeps the instance on its existing Minecraft version and loader. A pack release for a newer Minecraft version should be installed as a separate instance instead.
+
+During an update, changed and new pack files are downloaded, removed pack mods are cleaned up, and the loader is updated if needed. Your worlds, screenshots, `options.txt`, `servers.dat` and edited configuration files are kept. Configuration files you have not changed can be updated with the pack.
+
+Release installations are offered release versions. If you installed a beta or alpha, newer versions from that channel can be offered too. Older instances may be linked to a Modrinth pack automatically when the title and version match.
+
+## Building from source
+
+You’ll need the stable Rust toolchain (Rust 1.100 or newer). Build the launcher with:
+
+```bash
+cargo build --release --locked
+```
+
+The executable is written to `target/release/waddon1-launcher` on Linux and `target\release\waddon1-launcher.exe` on Windows.
+
+The `Linux` branch builds the Linux AppImage, `Linux-Vulkan` is the separate Linux Vulkan variant, and `Windows` builds the Windows executable and ZIP. Their GitHub Actions workflows run on pushes and pull requests to the matching branch and can also be started manually.
 
 ## Security
-- Built with Rust 1.100.1 (edition 2024) against the latest release of every dependency. `cargo audit` reported no
-  known vulnerabilities when this was built (430 crates, RustSec database of 1,626 advisories, 2026-12-07). Advisories
-  are published daily, so re-check any time with `cargo audit` and `cargo update`.
-- No `unsafe` code in the launcher itself (`#![forbid(unsafe_code)]`); clippy is clean with `-D warnings`.
-- HTTPS only, with timeouts. Downloads have size limits, and Minecraft files, libraries, mods and modpacks are
-  checked against their published hashes. The Java runtime's sha256 is taken from Adoptium's API, so a tampered
-  download is rejected.
-- Modpack archives are treated as hostile: paths cannot escape the instance folder, downloads are limited to the
-  hosts the .mrpack spec allows, and oversized or zip-bomb style archives are refused. Pack icons are fetched
-  only from Modrinth's CDN, with a size cap and decoder memory limits.
-- Your Microsoft tokens are stored in `account.json` (owner-only permissions, written atomically). They never
-  appear in logs or in `--dry-run` output.
-- The binary is position-independent with full RELRO and a non-executable stack.
 
-**What this cannot do:** a mod is a program. Installing a modpack means running its authors' code with your
-user's permissions. Only install packs you trust. For extra protection, turn on the **sandbox**
-(Account & Settings, or `launch --sandbox`; requires `bubblewrap`, which ships with Flatpak systems such as
-Bazzite). The game then sees a read-only system, an empty home directory, and can write only to its own instance
-folder (plus a private natives folder, which Minecraft 26+ unpacks libraries into), while keeping network, GPU, display and
-audio. It is experimental: it is off by default, and if it
-causes problems (for example no sound on an unusual setup) just switch it off.
+The launcher uses HTTPS for network requests, applies download size limits and timeouts, and checks downloaded Minecraft files, libraries, mods and modpacks against published hashes where available. Modpack archives are treated as untrusted input: unsafe paths and oversized archives are rejected.
 
-## Project layout
-    src/main.rs          command-line entry point and command dispatch
-    src/gui/mod.rs       app state, event handling and background actions
-    src/gui/theme.rs     colours, accent themes, reusable widgets
-    src/gui/icons.rs     pack icon cache (disk cache, off-thread decoding)
-    src/gui/browser.rs   opening links in the default browser
-    src/gui/pages.rs     Featured, Library, Browse, Account & Settings, sidebar
-    src/gui/windows.rs   per-pack Mods and Settings windows
-    src/modrinth/mod.rs  Modrinth API, version selection, featured packs, update checks
-    src/modrinth/pack.rs reading .mrpack files, installing and updating packs
-    src/mods.rs          listing, enabling/disabling, searching and adding mods
-    src/mojang.rs        Minecraft client, libraries and assets
-    src/loaders.rs       Fabric, Quilt, Forge, NeoForge
-    src/launch.rs        building and running the game command
-    src/args.rs          memory sizes and shell-style argument parsing
-    src/sandbox.rs       optional bubblewrap sandbox
-    src/auth.rs          Microsoft / Xbox / Minecraft sign-in
-    src/util.rs          HTTPS client, streaming verified downloads, hashing, safe paths
-    src/java.rs, instance.rs, settings.rs, events.rs
+Microsoft tokens are stored locally in `account.json` with owner-only file permissions and written atomically. Tokens are not printed in logs or dry-run output.
 
-Checks used for releases: `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo audit`.
+There is also an optional launch sandbox. On Linux, it uses `bubblewrap` (available on systems such as Bazzite) to give the game a restricted view of the filesystem. The game can write to its instance directory while the rest of the system is read-only and the home directory is hidden. Network, graphics, display and audio access remain available. The sandbox is experimental and disabled by default; turn it off if it causes issues with your setup.
 
+Remember that Minecraft mods are code. Only install modpacks and mods from sources you trust.
+
+## Checks
+
+The project’s CI workflows run the Rust tests and security audit, and build the relevant platform target. You can run the main checks locally with:
+
+```bash
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+cargo audit
+```
