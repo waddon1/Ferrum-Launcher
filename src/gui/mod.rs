@@ -426,6 +426,9 @@ impl App {
                         else if !studio.loader_versions.contains(&studio.loader_version) { studio.loader_version = studio.loader_versions[0].clone(); }
                     }
                 }
+                Event::PackwizProgress(message) => {
+                    self.packwiz_studio.message = Some((true, message));
+                }
                 Event::PackwizDone(result) => {
                     self.busy = false;
                     self.packwiz_studio.searching = false;
