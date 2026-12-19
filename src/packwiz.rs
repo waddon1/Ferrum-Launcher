@@ -184,7 +184,12 @@ fn wildcard_match(pattern: &[u8], value: &[u8]) -> bool {
         } else if pattern[pi] == b'*' {
             let double = pattern.get(pi + 1) == Some(&b'*');
             let next = pi + if double { 2 } else { 1 };
-            visit(pattern, value, next, vi, memo)
+            // A globstar followed by a slash also matches zero directories:
+            // **/*.tmp therefore matches both file.tmp and nested/file.tmp.
+            let zero_directories = double && pattern.get(next) == Some(&b'/')
+                && visit(pattern, value, next + 1, vi, memo);
+            zero_directories
+                || visit(pattern, value, next, vi, memo)
                 || (vi < value.len() && (double || value[vi] != b'/')
                     && visit(pattern, value, pi, vi + 1, memo))
         } else if vi < value.len()
@@ -1512,6 +1517,7 @@ mod tests {
         assert!(ignore.is_ignored("config/options.json"));
         assert!(!ignore.is_ignored("config/keep.json"));
         assert!(ignore.is_ignored("mods/nested/download.tmp"));
+        assert!(ignore.is_ignored("download.tmp"));
         assert!(ignore.is_ignored("cache/data.bin"));
         assert!(!ignore.is_ignored("mods/example.jar"));
     }
