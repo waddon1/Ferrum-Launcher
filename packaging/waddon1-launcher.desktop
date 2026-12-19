@@ -2,8 +2,8 @@
 Type=Application
 Name=Ferrum Launcher
 Comment=Manage and launch Minecraft modpacks
-Exec=waddon1-launcher
-Icon=waddon1-launcher
+Exec=ferrum-launcher
+Icon=ferrum-launcher
 Categories=Game;Utility;
 Terminal=false
 StartupNotify=true
