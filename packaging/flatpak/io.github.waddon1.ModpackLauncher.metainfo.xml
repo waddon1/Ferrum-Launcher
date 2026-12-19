@@ -2,9 +2,8 @@
 <component type="desktop-application">
   <id>io.github.waddon1.ModpackLauncher</id>
   <name>Waddon1 Modpack Launcher</name>
-  <summary>Manage and launch Minecraft modpacks</summary>
+  <summary>Manage Minecraft modpacks</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
   <description>
     <p>Find, install, manage and launch Minecraft modpacks from Modrinth, with support for Packwiz projects and CurseForge mod sources.</p>
   </description>
@@ -13,5 +12,4 @@
     <binary>waddon1-launcher</binary>
   </provides>
   <url type="homepage">https://github.com/waddon1/Waddon1-s-Modpack-Launcher</url>
-  <content_rating type="oars-1.1"/>
 </component>
