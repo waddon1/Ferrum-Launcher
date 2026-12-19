@@ -80,7 +80,7 @@ jobs:
           Branch=stable
           Title=Ferrum Launcher
           IsRuntime=false
-          Url=https://waddon1.github.io/Waddon1-s-Modpack-Launcher/repo/
+          Url=https://waddon1.github.io/Ferrum-Launcher/repo/
           RuntimeRepo=https://flathub.org/repo/flathub.flatpakrepo
           SuggestRemoteName=waddon1
           GPGKey=$GPG_KEY
