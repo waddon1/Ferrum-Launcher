@@ -579,6 +579,7 @@ impl App {
     }
 
     fn check_launcher_update(&mut self) {
+        if updater::is_flatpak_install() { return; }
         if self.launcher_update_checking || self.launcher_update_installing || self.playing || self.busy { return; }
         self.launcher_update_checking = true;
         self.launcher_update_message = "Checking GitHub Releases...".into();
@@ -590,6 +591,7 @@ impl App {
     }
 
     fn install_launcher_update(&mut self) {
+        if updater::is_flatpak_install() { return; }
         let Some(info) = self.launcher_update.clone() else { return; };
         if self.launcher_update_installing || self.playing || self.busy { return; }
         self.launcher_update_installing = true;
