@@ -580,6 +580,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reports_duplicate_enabled_mods_and_identical_files() {
+        let entry = |file: &str, name: &str, sha1: &str, enabled: bool| ModEntry {
+            file: file.into(), enabled, name: name.into(), version: "1".into(),
+            sha1: sha1.into(), project: None, from_pack: None,
+        };
+        let entries = vec![
+            entry("one.jar", "Example Mod", "same-hash", true),
+            entry("two.jar", "example mod", "same-hash", true),
+            entry("three.jar.disabled", "Example Mod", "different-hash", false),
+        ];
+        let conflicts = detect_conflicts(&entries);
+        assert_eq!(conflicts.len(), 2);
+        assert!(conflicts.iter().any(|c| c.contains("Duplicate mod name")));
+        assert!(conflicts.iter().any(|c| c.contains("Identical mod files")));
+    }
+
+    #[test]
     fn reads_forge_toml() {
         let t = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"jade\"\nversion=\"${file.jarVersion}\"\ndisplayName=\"Jade\"\n[[dependencies.jade]]\nmodId=\"x\"\nversion=\"9\"\n";
         assert_eq!(toml_field(t, "displayName").as_deref(), Some("Jade"));
