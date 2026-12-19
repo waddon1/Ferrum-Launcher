@@ -1980,4 +1980,51 @@ mod tests {
         });
     }
 
+
+    #[test]
+    fn curseforge_update_ids_require_positive_integer_ids() {
+        let valid: toml::Value = toml::from_str(
+            "[update.curseforge]\nproject-id = 1234\nfile-id = 5678\n"
+        ).unwrap();
+        assert_eq!(cf_update_ids(&valid), Some((1234, 5678)));
+
+        let missing_file: toml::Value = toml::from_str(
+            "[update.curseforge]\nproject-id = 1234\n"
+        ).unwrap();
+        assert_eq!(cf_update_ids(&missing_file), None);
+
+        let string_ids: toml::Value = toml::from_str(
+            "[update.curseforge]\nproject-id = \"1234\"\nfile-id = \"5678\"\n"
+        ).unwrap();
+        assert_eq!(cf_update_ids(&string_ids), None);
+
+        let negative_id: toml::Value = toml::from_str(
+            "[update.curseforge]\nproject-id = -1\nfile-id = 5678\n"
+        ).unwrap();
+        assert_eq!(cf_update_ids(&negative_id), None);
+    }
+
+    #[test]
+    fn packwiz_source_filenames_reject_path_traversal() {
+        assert_eq!(safe_filename("example-mod.jar").unwrap(), "example-mod.jar");
+        assert!(safe_filename("").is_err());
+        assert!(safe_filename(".").is_err());
+        assert!(safe_filename("..").is_err());
+        assert!(safe_filename("../outside.jar").is_err());
+        assert!(safe_filename("mods\\\\outside.jar").is_err());
+        assert!(safe_filename("bad\\0name.jar").is_err());
+    }
+
+    #[test]
+    fn export_destination_must_be_outside_project_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "w1-packwiz-export-destination-test-{}", std::process::id()
+        ));
+        assert!(export_destination(&root, &root.join("build/pack.mrpack")).is_err());
+        assert!(export_destination(&root, &root.join("pack.mrpack")).is_err());
+
+        let outside = root.with_extension("mrpack");
+        assert_eq!(export_destination(&root, &outside).unwrap(), outside);
+    }
+
 }
