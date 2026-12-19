@@ -69,7 +69,15 @@ fn newer(candidate: &str, current: &str) -> bool {
     false
 }
 
+/// Flatpak installations are updated by Flatpak, not by replacing the sandboxed executable.
+pub fn is_flatpak_install() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some()
+}
+
 pub async fn check() -> Result<Option<ReleaseInfo>> {
+    if is_flatpak_install() {
+        bail!("launcher self-updates are managed by Flatpak");
+    }
     let client = reqwest::Client::builder()
         .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
