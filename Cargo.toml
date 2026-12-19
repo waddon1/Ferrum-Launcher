@@ -1,6 +1,6 @@
 [package]
 name = "ferrum-launcher"
-version = "1.0.14"
+version = "1.0.15"
 edition = "2024"
 rust-version = "1.100"
 description = "Ferrum Launcher — a cross-platform Minecraft launcher and mod manager"
