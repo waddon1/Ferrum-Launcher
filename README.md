@@ -73,7 +73,7 @@ and clean up a `.disabled` file if the pack drops that mod.
 
 Modpack Studio implements Packwiz project handling directly in Rust. It does **not** invoke the Go Packwiz CLI and does not require a separate `packwiz` executable or `PACKWIZ_BIN`.
 
-- Reads and writes standard `pack.toml`, `index.toml` and `.pw.toml` metadata, including custom index paths, SHA-256 index/file hashes, aliases and preserve flags.
+- Reads and writes standard `pack.toml`, `index.toml` and `.pw.toml` metadata, including custom index paths, all Packwiz-standard hashes (SHA-256, SHA-512, SHA-1, MD5 and CurseForge Murmur2), aliases and preserve flags.
 - Refreshes and validates project indexes natively, and supports `.packwizignore` glob patterns, recursive wildcards and negated rules.
 - Search Modrinth and add compatible projects, including recursively resolved required dependencies. Optional dependencies are not added automatically.
 - Search CurseForge and add compatible files, including required dependencies. Browse compatible releases and select a specific version.
