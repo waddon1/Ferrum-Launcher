@@ -1083,6 +1083,21 @@ impl App {
                                 });
                             });
 
+                            if item.source != studio.source && matches!(item.source.as_str(), "Modrinth" | "CurseForge") {
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.label(RichText::new(format!("Migrate to {}", studio.source)).strong());
+                                ui.label(dim("Enter the exact destination project ID. Check that it is the same mod and supports this pack's Minecraft version and loader."));
+                                ui.horizontal_wrapped(|ui| {
+                                    let migration_id = studio.migration_ids.entry(item.file.clone()).or_default();
+                                    ui.add(egui::TextEdit::singleline(migration_id)
+                                        .desired_width(190.0)
+                                        .hint_text(if studio.source == "Modrinth" { "Modrinth project ID" } else { "CurseForge project ID" }));
+                                    if ui.add_enabled(!is_busy && !migration_id.trim().is_empty(), primary("Migrate safely")).clicked() {
+                                        action = Some((15, Some(format!("{}\\n{}\\n{}", item.file, studio.source, migration_id.trim()))));
+                                    }
+                                });
+                            }
                             let has_version_controls = item.source != "Packwiz URL" && item.source != "Local file";
                             if item.source == "CurseForge" {
                                 ui.add_space(4.0);
@@ -1151,7 +1166,7 @@ impl App {
                 self.status = "Enter a pack name, Minecraft version, and loader version.".into();
                 return;
             }
-            if matches!(action, 3 | 4 | 6) && loader_name.is_empty() {
+            if matches!(action, 3 | 4 | 6 | 15) && loader_name.is_empty() {
                 self.status = "Select a mod loader before searching for mods.".into();
                 return;
             }
@@ -1313,6 +1328,33 @@ impl App {
                         match crate::packwiz::curseforge_mod_versions(&dir, &file, page).await {
                             Ok((versions, has_more)) => events::emit(Event::PackwizVersions { file, page, versions, has_more, error: None }),
                             Err(error) => events::emit(Event::PackwizVersions { file, page, versions: Vec::new(), has_more: false, error: Some(format!("{error:#}")) }),
+                        }
+                    });
+                }
+                15 => {
+                    let payload = project_id.unwrap_or_default();
+                    let mut parts = payload.splitn(3, '\\n');
+                    let file = parts.next().unwrap_or_default().to_string();
+                    let target = parts.next().unwrap_or_default().to_string();
+                    let target_id = parts.next().unwrap_or_default().to_string();
+                    if file.is_empty() || target.is_empty() || target_id.trim().is_empty() {
+                        studio.message = Some((false, "Select a mod and enter an exact destination project ID.".into()));
+                        return;
+                    }
+                    self.busy = true;
+                    studio.message = Some((true, format!("Migrating to {target}. The original entry will remain until the replacement is verified…")));
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::migrate_studio_mod(&dir, &file, &target, &target_id).await
+                            .map_err(|e| format!("{e:#}"));
+                        match result {
+                            Ok(message) => {
+                                events::emit(Event::PackwizDone(Ok(message)));
+                                match crate::packwiz::refresh_inventory(&dir).await {
+                                    Ok(items) => events::emit(Event::PackwizInventory(items)),
+                                    Err(error) => events::emit(Event::PackwizDone(Err(format!("Migration succeeded, but inventory refresh failed: {error:#}")))),
+                                }
+                            }
+                            Err(error) => events::emit(Event::PackwizDone(Err(error))),
                         }
                     });
                 }
