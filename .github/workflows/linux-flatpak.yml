@@ -99,7 +99,7 @@ jobs:
           touch _site/.nojekyll
       - name: Upload Flatpak repository for GitHub Pages
         if: github.event_name == 'release'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - name: Attach Flatpak and Flatpakref to GitHub release
