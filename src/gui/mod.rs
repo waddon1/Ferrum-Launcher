@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use tokio::runtime::{Handle, Runtime};
 
-const TITLE: &str = "Waddon1's Modpack Launcher";
+const TITLE: &str = "Ferrum Launcher";
 const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 
 mod browser;
@@ -50,6 +50,7 @@ pub struct App {
     featured_sel: HashMap<String, usize>,
     icons: IconCache,
     updates: HashMap<String, UpdateInfo>,
+    pending_update: Option<UpdateInfo>,
     checking: bool,
     check_failed: usize,
     instances: Vec<Instance>,
@@ -206,6 +207,7 @@ impl App {
             featured_sel: HashMap::new(),
             icons: IconCache::new(handle),
             updates: HashMap::new(),
+            pending_update: None,
             checking: false,
             check_failed: 0,
             instances: vec![],
