@@ -664,7 +664,8 @@ pub async fn migrate_studio_mod(root: &Path, relative_file: &str, target_source:
     }
     let parent = root.parent().context("Packwiz project has no parent directory")?;
     let leaf = root.file_name().context("Packwiz project has no directory name")?.to_string_lossy();
-    let suffix = format!("{}-{}", std::process::id(), crate::util::timestamp_nonce());
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let suffix = format!("{}-{nonce}", std::process::id());
     let stage = parent.join(format!(".{leaf}.migration-stage-{suffix}"));
     let backup = parent.join(format!(".{leaf}.migration-backup-{suffix}"));
     if stage.exists() || backup.exists() {
