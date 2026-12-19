@@ -430,6 +430,14 @@ fn safe_filename(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// Resolve a Packwiz metafile to the file it describes, preserving its directory.
+fn metafile_target_path(metafile: &str, filename: &str) -> Result<String> {
+    safe_filename(filename)?;
+    let parent = Path::new(metafile).parent().and_then(Path::to_str).unwrap_or("");
+    if parent.is_empty() || parent == "." { Ok(filename.to_string()) }
+    else { Ok(format!("{parent}/{filename}")) }
+}
+
 fn write_modrinth_metafile(root: &Path, pack: &Pack, project: &ModrinthProject, version: &ModrinthVersion) -> Result<()> {
     let file = version.files.iter().find(|f| f.primary).or(version.files.first())
         .context("Modrinth version has no downloadable files")?;
@@ -1257,7 +1265,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
             let filename = meta.get("filename").and_then(toml::Value::as_str)
                 .context("Packwiz metafile has no filename")?;
             safe_filename(filename)?;
-            let relative = format!("mods/{filename}");
+            let relative = metafile_target_path(&entry.file, filename)?;
             let env = mrpack_env(&meta);
             if let Some((project_id, file_id)) = cf_update_ids(&meta) {
                 let key = cf_key.as_ref().and_then(|v| v.as_ref())
@@ -1426,6 +1434,7 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String
             let filename = meta.get("filename").and_then(toml::Value::as_str)
                 .context("Packwiz metafile has no filename")?;
             safe_filename(filename)?;
+            let relative = metafile_target_path(&entry.file, filename)?;
             if let Some((project_id, file_id)) = cf_update_ids(&meta) {
                 if seen_cf.insert((project_id, file_id)) {
                     let optional = meta.get("option").and_then(|v| v.get("optional"))
@@ -1457,7 +1466,7 @@ pub async fn export_curseforge(root: &Path, destination: &Path) -> Result<String
                     };
                     if !valid { bail!("download hash verification failed for {filename}"); }
                 }
-                zip_entries.push((format!("overrides/mods/{filename}"), bytes));
+                zip_entries.push((format!("overrides/{relative}"), bytes));
             }
         } else {
             let bytes = std::fs::read(&source_path)
@@ -1515,6 +1524,14 @@ pub fn default_project_dir() -> PathBuf {
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn metafile_target_path_preserves_the_packwiz_directory() {
+        assert_eq!(metafile_target_path("mods/example.pw.toml", "example.jar").unwrap(), "mods/example.jar");
+        assert_eq!(metafile_target_path("resourcepacks/shader.pw.toml", "shader.zip").unwrap(), "resourcepacks/shader.zip");
+        assert_eq!(metafile_target_path("example.pw.toml", "example.jar").unwrap(), "example.jar");
+        assert!(metafile_target_path("mods/example.pw.toml", "../outside.jar").is_err());
+    }
 
     #[test]
     fn packwiz_hashes_support_all_standard_algorithms() {
