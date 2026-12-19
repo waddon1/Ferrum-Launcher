@@ -355,6 +355,7 @@ impl App {
         if let Some(info) = self.pending_update.clone() {
             let mut open_preview = true;
             let mut confirm_update = false;
+            let mut cancel_update = false;
             egui::Window::new(format!("Update preview - {}", info.instance))
                 .open(&mut open_preview)
                 .collapsible(false)
@@ -376,12 +377,13 @@ impl App {
                     ui.label(dim("Worlds and player-edited configuration files are preserved by the update process."));
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() { open_preview = false; }
+                        if ui.button("Cancel").clicked() { cancel_update = true; }
                         if ui.add_enabled(!self.busy && !self.playing, primary("Back up and update")).clicked() {
                             confirm_update = true;
                         }
                     });
                 });
+            if cancel_update { open_preview = false; }
             if confirm_update {
                 self.pending_update = None;
                 self.start_update(info.instance);
