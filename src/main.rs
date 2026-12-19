@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod backup;
 mod auth;
 mod events;
 mod gui;
@@ -139,6 +140,8 @@ enum Cmd {
         #[arg(long, default_value = ".")]
         dir: PathBuf,
     },
+    /// Restore an instance to the newest automatic pre-update backup
+    Rollback { instance: String },
     /// Export an instance to a portable ZIP archive
     Export {
         instance: String,
@@ -371,6 +374,11 @@ async fn run(cmd: Cmd) -> Result<()> {
         Cmd::PackwizValidate { dir } => {
             let count = packwiz::validate(&dir)?;
             println!("Packwiz project valid: {count} file(s)");
+            Ok(())
+        }
+        Cmd::Rollback { instance } => {
+            backup::restore_latest(&instance)?;
+            println!("Restored '{instance}' from its latest pre-update backup.");
             Ok(())
         }
         Cmd::Export { instance, destination } => {
