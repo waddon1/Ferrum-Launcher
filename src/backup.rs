@@ -57,7 +57,7 @@ pub fn restore_latest(name: &str) -> Result<()> {
     let staged = Instance::dir_for(&staged_name)?;
     let old = Instance::dir_for(&old_name)?;
 
-    let mut restored = Instance::import_archive(&archive, Some(&staged_name))?;
+    let mut restored = instance::import_archive(&archive, Some(&staged_name))?;
     std::fs::rename(&current, &old).context("could not move the current instance aside")?;
     if let Err(error) = std::fs::rename(&staged, &current) {
         let _ = std::fs::rename(&old, &current);
