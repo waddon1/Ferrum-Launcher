@@ -435,9 +435,12 @@ impl App {
                     match result {
                         Ok(message) => {
                             let project_dir = std::path::PathBuf::from(self.packwiz_studio.directory.trim());
-                            if let Ok(items) = crate::packwiz::list_studio_mods(&project_dir) {
-                                self.packwiz_studio.inventory = items;
-                            }
+                            let handle = self.handle.clone();
+                            handle.spawn(async move {
+                                if let Ok(items) = crate::packwiz::refresh_inventory(&project_dir).await {
+                                    events::emit(Event::PackwizInventory(items));
+                                }
+                            });
                             self.packwiz_studio.message = Some((true, message.clone()));
                             self.status = message.clone();
                             self.push_log(message);
