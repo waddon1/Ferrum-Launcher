@@ -1244,6 +1244,7 @@ fn cf_update_ids(value: &toml::Value) -> Option<(u64, u64)> {
 /// as CurseForge project/file references. This makes the resulting .mrpack self-contained
 /// for those files while respecting each project's distribution permission.
 pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
+    crate::events::emit(crate::events::Event::PackwizProgress("Preparing .mrpack export: refreshing Packwiz index…".into()));
     let dest = export_destination(root, destination)?;
     let count = refresh(root)?;
     let pack = load_project(root)?;
@@ -1255,8 +1256,12 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
     let mut mr_files = Vec::new();
     let mut zip_entries: Vec<(String, Vec<u8>)> = Vec::new();
     let mut cf_count = 0usize;
+    let total_entries = index.files.len();
 
-    for entry in &index.files {
+    for (position, entry) in index.files.iter().enumerate() {
+        crate::events::emit(crate::events::Event::PackwizProgress(format!(
+            "Exporting file {}/{}: {}", position + 1, total_entries, entry.file
+        )));
         if entry.file == "pack.toml" || entry.file == pack.index.file || entry.file.ends_with(".pw.toml") {
             if !entry.file.ends_with(".pw.toml") { continue; }
         }
@@ -1320,6 +1325,7 @@ pub async fn export_mrpack(root: &Path, destination: &Path) -> Result<String> {
         }
     }
 
+    crate::events::emit(crate::events::Event::PackwizProgress("Writing .mrpack archive…".into()));
     let mut dependencies = std::collections::BTreeMap::new();
     dependencies.insert("minecraft".to_string(), pack.versions.minecraft.clone());
     for (key, value) in [
