@@ -18,7 +18,7 @@ jobs:
       # checkout initializes its local repository.
       - name: Configure Git for SHA-256 repository
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Install native build dependencies
