@@ -164,6 +164,34 @@ fn entry_for(file: &str, path: &Path, pack_files: &[String]) -> Option<ModEntry>
 
 /// Every `.jar` / `.jar.disabled` in the pack's mods folder, sorted by name. Reading and hashing the jars
 /// is spread over several threads, which is what makes a 150-mod pack list quickly.
+/// Detect obvious local conflicts without making network requests. Only enabled mods are
+/// considered; identical hashes and duplicate mod names are reported as review candidates.
+pub fn detect_conflicts(entries: &[ModEntry]) -> Vec<String> {
+    let mut names: HashMap<String, Vec<&ModEntry>> = HashMap::new();
+    let mut hashes: HashMap<&str, Vec<&ModEntry>> = HashMap::new();
+    for entry in entries.iter().filter(|entry| entry.enabled) {
+        let name = entry.display_name().trim().to_lowercase();
+        if !name.is_empty() {
+            names.entry(name).or_default().push(entry);
+        }
+        if !entry.sha1.is_empty() {
+            hashes.entry(&entry.sha1).or_default().push(entry);
+        }
+    }
+    let mut conflicts = Vec::new();
+    for group in names.values().filter(|group| group.len() > 1) {
+        let files = group.iter().map(|entry| entry.file.as_str()).collect::<Vec<_>>().join(", ");
+        conflicts.push(format!("Duplicate mod name '{}': {files}", group[0].display_name()));
+    }
+    for group in hashes.values().filter(|group| group.len() > 1) {
+        let files = group.iter().map(|entry| entry.file.as_str()).collect::<Vec<_>>().join(", ");
+        conflicts.push(format!("Identical mod files detected: {files}"));
+    }
+    conflicts.sort();
+    conflicts.dedup();
+    conflicts
+}
+
 pub fn list_local(game_dir: &Path, pack_files: &[String]) -> Vec<ModEntry> {
     let Ok(rd) = std::fs::read_dir(mods_dir(game_dir)) else {
         return vec![];
@@ -550,6 +578,23 @@ pub async fn add_mod(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_duplicate_enabled_mods_and_identical_files() {
+        let entry = |file: &str, name: &str, sha1: &str, enabled: bool| ModEntry {
+            file: file.into(), enabled, name: name.into(), version: "1".into(),
+            sha1: sha1.into(), project: None, from_pack: None,
+        };
+        let entries = vec![
+            entry("one.jar", "Example Mod", "same-hash", true),
+            entry("two.jar", "example mod", "same-hash", true),
+            entry("three.jar.disabled", "Example Mod", "different-hash", false),
+        ];
+        let conflicts = detect_conflicts(&entries);
+        assert_eq!(conflicts.len(), 2);
+        assert!(conflicts.iter().any(|c| c.contains("Duplicate mod name")));
+        assert!(conflicts.iter().any(|c| c.contains("Identical mod files")));
+    }
 
     #[test]
     fn reads_forge_toml() {

@@ -265,7 +265,7 @@ impl App {
         let can_play = !self.busy && !self.playing;
         let instances = std::mem::take(&mut self.instances);
         let default_gb = self.settings.memory_gb;
-        let mut update = None;
+        let mut update_preview: Option<UpdateInfo> = None;
         let mut play = None;
         let mut open = None;
         let mut ask_delete = None;
@@ -308,7 +308,7 @@ impl App {
                                 if updates.contains_key(&i.name)
                                     && ui.add_enabled(can_play, accent_outline("Update")).clicked()
                                 {
-                                    update = Some(i.name.clone());
+                                    update_preview = updates.get(&i.name).cloned();
                                 }
                                 if ui.add(danger("Delete")).clicked() {
                                     ask_delete = Some(i.name.clone());
@@ -367,8 +367,47 @@ impl App {
             });
         self.instances = instances;
         self.updates = updates;
-        if let Some(n) = update {
-            self.start_update(n);
+        if let Some(info) = update_preview {
+            self.pending_update = Some(info);
+        }
+        if let Some(info) = self.pending_update.clone() {
+            let mut open_preview = true;
+            let mut confirm_update = false;
+            let mut cancel_update = false;
+            egui::Window::new(format!("Update preview - {}", info.instance))
+                .open(&mut open_preview)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ui.ctx(), |ui| {
+                    ui.set_min_width(360.0);
+                    section_title(ui, "Pack version change");
+                    ui.horizontal(|ui| {
+                        ui.label("Installed:");
+                        ui.label(RichText::new(&info.current).strong());
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Available:");
+                        ui.label(RichText::new(&info.version_number).strong().color(accent()));
+                    });
+                    ui.add_space(6.0);
+                    ui.label(dim("The launcher will create a complete restore point before changing this instance."));
+                    ui.label(dim("Worlds and player-edited configuration files are preserved by the update process."));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() { cancel_update = true; }
+                        if ui.add_enabled(!self.busy && !self.playing, primary("Back up and update")).clicked() {
+                            confirm_update = true;
+                        }
+                    });
+                });
+            if cancel_update { open_preview = false; }
+            if confirm_update {
+                self.pending_update = None;
+                self.start_update(info.instance);
+            } else if !open_preview {
+                self.pending_update = None;
+            }
         }
         if let Some(i) = play {
             self.start_play(i);

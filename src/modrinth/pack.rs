@@ -290,6 +290,10 @@ pub async fn update(name: &str) -> Result<String> {
         info.current, info.version_number
     ));
 
+    // Create a complete restore point before changing any files or loader metadata.
+    let restore_point = crate::backup::create(name)?;
+    events::say(format!("Created rollback restore point: {}", restore_point.display()));
+
     let new_pack = fetch_pack(&slug, Some(&info.version_id)).await?;
     // The version we installed tells us which files are ours to replace or remove.
     let old_bytes = match inst.source_version.clone() {
