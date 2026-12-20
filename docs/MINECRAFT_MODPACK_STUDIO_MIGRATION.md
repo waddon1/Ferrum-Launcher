@@ -92,12 +92,13 @@ The current implementation lives in:
 
 - [x] Create and open Packwiz projects (initial module RPCs)
 - [x] Validate Packwiz metadata and supported Packwiz index/file hashes (SHA-256, SHA-512, SHA-1, MD5 and Murmur2)
-- [x] Refresh Packwiz project/index (initial SHA-256 implementation)
+- [x] Refresh Packwiz project/index (preserves configured index and per-file hash formats)
 - [ ] Edit project name, author, description, Minecraft version and loader
 - [ ] Search and add Modrinth projects
 - [ ] Search and add CurseForge projects
 - [x] Local Packwiz index inventory, including file/hash/alias/size/existence and Modrinth/CurseForge/direct-URL source metadata from `.pw.toml` metafiles
-- [ ] Full mod inventory metadata and source identification
+- [x] Initial Modrinth/CurseForge/direct-URL source identification from Packwiz metafiles
+- [ ] Full mod metadata, icon resolution and richer per-mod details
 - [ ] Pin mods and choose versions
 - [ ] Check updates for all mods
 - [ ] Review and accept/cancel updates per mod
@@ -113,5 +114,5 @@ validate and refresh) plus local index inventory. The Core-side typed adapters,
 capability declarations and permission mappings are in place. The implementation
 currently supports SHA-256 Packwiz indexes only. The Studio UI has not yet been
 migrated; the legacy UI remains available until module feature parity is reached.
-Mod search/addition, metadata editing, source identification, update review, exports
+Mod search/addition, metadata editing, icon resolution, update review, exports
 and UI cutover remain outstanding. Builds and tests remain paused as requested.
