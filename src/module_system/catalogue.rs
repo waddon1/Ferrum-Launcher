@@ -202,6 +202,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_versions_that_are_not_safe_path_components() {
+        for version in ["../outside", "folder/name", r"C:\\outside", ".", ".."] {
+            let invalid = VALID.replace(
+                r#""version": "0.1.0""#,
+                &format!(r#""version": "{version}""#),
+            );
+            assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err(), "accepted {version}");
+        }
+    }
+
+    #[test]
     fn rejects_http_release_urls() {
         let invalid = VALID.replace("https://example.org", "http://example.org");
         assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err());
