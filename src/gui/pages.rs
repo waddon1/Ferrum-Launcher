@@ -1490,7 +1490,7 @@ impl App {
         }
     }
 
-    fn active_module_tab(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
         let Some(module_id) = self.active_module.clone() else {
             page_header(ui, "No active module", "Install and enable a module from the Modules page", |_| {});
             return;
