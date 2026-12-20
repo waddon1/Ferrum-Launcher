@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 /// Module RPC method identifiers. Names are stable protocol surface, not Rust symbols.
 pub mod method {
+    pub const GET_PREFERENCES: &str = "minecraft.settings.preferences.get";
+    pub const UPDATE_PREFERENCES: &str = "minecraft.settings.preferences.update";
     pub const DESCRIBE: &str = "module.describe";
     pub const LIST_INSTANCES: &str = "minecraft.instances.list";
     pub const SEARCH_MODPACKS: &str = "minecraft.modpacks.search";
@@ -45,6 +47,17 @@ pub mod method {
     pub const STUDIO_CURSEFORGE_SET_PIN: &str = "minecraft.studio.curseforge.set_pin";
     pub const STUDIO_DIRECT_URL_APPLY_UPDATE: &str = "minecraft.studio.direct_url.apply_update";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
+}
+
+/// User-wide Minecraft launch preferences owned by the Minecraft module.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct MinecraftPreferences {
+    pub memory_gb: u32,
+    pub offline: bool,
+    pub offline_name: String,
+    pub sandbox: bool,
+    #[serde(default)]
+    pub migration_complete: bool,
 }
 
 /// Public description returned by `module.describe`.
