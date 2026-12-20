@@ -158,6 +158,77 @@ fn replace_file(temp:&Path,destination:&Path)->Result<()> {
 }
 
 
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthSearchEnvelope {
+    #[serde(default)]
+    hits: Vec<ModrinthSearchHit>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthSearchHit {
+    project_id: String,
+    slug: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    icon_url: Option<String>,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModrinthSearchResult {
+    pub project_id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub downloads: u64,
+    pub icon_url: Option<String>,
+}
+
+/// Search Modrinth's mod catalogue for the Minecraft and loader versions in a Packwiz project.
+/// Search is read-only; installing a result is a separate, explicitly authorized operation.
+pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Result<Vec<ModrinthSearchResult>> {
+    let pack = open(root)?;
+    let loader = [
+        ("fabric", pack.versions.fabric.as_deref()),
+        ("quilt", pack.versions.quilt.as_deref()),
+        ("forge", pack.versions.forge.as_deref()),
+        ("neoforge", pack.versions.neoforge.as_deref()),
+        ("liteloader", pack.versions.liteloader.as_deref()),
+    ].into_iter().find_map(|(name, version)| version.map(|_| name))
+        .context("select a mod loader in this Packwiz project before searching")?;
+    let query = query.trim();
+    let limit = limit.clamp(1, 50);
+    let facets = serde_json::json!([
+        ["project_type:mod"],
+        [format!("versions:{}", pack.versions.minecraft)],
+        [format!("categories:{loader}")]
+    ]);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
+        .build()?;
+    let response: ModrinthSearchEnvelope = client.get("https://api.modrinth.com/v2/search")
+        .query(&[
+            ("query", query),
+            ("facets", &facets.to_string()),
+            ("limit", &limit.to_string()),
+            ("index", if query.is_empty() { "downloads" } else { "relevance" }),
+        ])
+        .send().await.context("connecting to Modrinth")?
+        .error_for_status().context("Modrinth search request failed")?
+        .json().await.context("reading Modrinth search results")?;
+    Ok(response.hits.into_iter().map(|hit| ModrinthSearchResult {
+        project_id: hit.project_id,
+        slug: hit.slug,
+        title: hit.title,
+        description: hit.description,
+        downloads: hit.downloads,
+        icon_url: hit.icon_url,
+    }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
