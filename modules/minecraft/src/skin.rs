@@ -43,3 +43,27 @@ pub async fn reset()->Result<Value,String> {
     if !status.is_success(){return Err(format!("Minecraft rejected the skin reset (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
     Ok(json!({"reset":true}))
 }
+
+pub async fn set_cape(cape_id:&str)->Result<Value,String> {
+    if cape_id.trim().is_empty() || cape_id.len()>128 || !cape_id.bytes().all(|b|b.is_ascii_hexdigit()||b=='-') {
+        return Err("Choose a valid cape ID from your Minecraft profile.".into());
+    }
+    let token=crate::auth::session_token().await?;
+    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
+        .put("https://api.minecraftservices.com/minecraft/profile/capes/active")
+        .bearer_auth(token).json(&json!({"capeId":cape_id})).send().await
+        .map_err(|e|format!("Cape change request failed: {e}"))?;
+    let status=response.status();let detail=response.text().await.unwrap_or_default();
+    if !status.is_success(){return Err(format!("Minecraft rejected the cape change (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
+    Ok(json!({"changed":true,"cape_id":cape_id,"message":"Cape changed. It may take a few minutes to appear in-game."}))
+}
+
+pub async fn remove_cape()->Result<Value,String> {
+    let token=crate::auth::session_token().await?;
+    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
+        .delete("https://api.minecraftservices.com/minecraft/profile/capes/active").bearer_auth(token).send().await
+        .map_err(|e|format!("Cape removal request failed: {e}"))?;
+    let status=response.status();let detail=response.text().await.unwrap_or_default();
+    if !status.is_success(){return Err(format!("Minecraft rejected the cape removal (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
+    Ok(json!({"removed":true}))
+}
