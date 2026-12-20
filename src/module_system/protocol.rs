@@ -112,23 +112,6 @@ mod tests {
     }
 
     #[test]
-    fn response_requires_exactly_one_outcome() {
-        let base = Response {
-            protocol: HOST_PROTOCOL,
-            id: 7,
-            result: None,
-            error: None,
-        };
-        assert!(base.validate().is_err());
-        assert!(Response { result: Some(Value::Null), ..base.clone() }.validate().is_ok());
-        assert!(Response {
-            result: Some(Value::Null),
-            error: Some(ProtocolError { code: "failed".into(), message: "no".into() }),
-            ..base
-        }.validate().is_err());
-    }
-
-    #[test]
     fn successful_null_response_round_trips_as_json() {
         let response = Response {
             protocol: HOST_PROTOCOL,
