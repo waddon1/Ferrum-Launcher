@@ -234,8 +234,13 @@ the page requires an explicit confirmation and leaves other versions untouched.
 This is an installed-module management view only. It does not yet browse the remote
 catalogue, install packages from the UI, launch modules, or persist user-approved
 permission grants. Manifest permission declarations are displayed as declarations,
-not treated as grants. Those actions must be connected to a separate permission
-review and consent flow before modules can execute.
+not treated as grants. The core now has a separate permission store at
+`module-permissions.json` beneath the existing data root. Approvals are keyed by
+both module ID and exact version; a new version therefore starts with no approvals.
+The API reports missing approvals, accepts only permissions declared in that
+version's manifest, and can revoke one version's approvals. Missing or invalid
+stores fail closed. The consent UI and module host are not yet wired to this store,
+so it does not currently authorize or launch modules.
 
 ### Catalogue browser
 
