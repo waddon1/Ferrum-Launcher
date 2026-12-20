@@ -30,6 +30,7 @@ pub mod method {
     pub const STUDIO_PROJECT_UPDATE_METADATA: &str = "minecraft.studio.project.update_metadata";
     pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
     pub const STUDIO_MODRINTH_SEARCH: &str = "minecraft.studio.modrinth.search";
+    pub const STUDIO_MODRINTH_VERSIONS: &str = "minecraft.studio.modrinth.versions";
     pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
@@ -182,6 +183,28 @@ pub struct StudioModEntry {
     pub download_url: Option<String>,
 }
 
+
+/// List compatible Modrinth versions for a project in the selected Packwiz Studio project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthVersionsRequest {
+    pub project_path: String,
+    pub project_id: String,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthVersion {
+    pub id: String,
+    pub version_number: String,
+    pub version_type: String,
+    pub game_versions: Vec<String>,
+    pub loaders: Vec<String>,
+    pub date_published: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthVersionsResponse {
+    pub versions: Vec<StudioModrinthVersion>,
+}
 
 /// Add a Modrinth project and its required dependencies to a Packwiz Studio project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
