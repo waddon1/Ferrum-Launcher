@@ -133,7 +133,8 @@ write approvals, and revalidates the selected file's project and compatibility.
 Modrinth and CurseForge pin stores live under `.ferrum/` outside the Packwiz index.
 
 The Studio UI for browsing versions, managing pins, reviewing update proposals and
-approving individual changes is not yet wired. Direct URL sources now support an
+approving individual changes is not yet wired. A host-process integration test now
+covers direct URL update permission enforcement and the complete RPC path. Direct URL sources now support an
 explicit replacement URL selected by the user; the operation checks that the original
 URL has not changed, requires HTTPS, removes the old checksum rather than reusing a
 stale value, preserves unrelated metafile fields, and validates the refreshed Packwiz
