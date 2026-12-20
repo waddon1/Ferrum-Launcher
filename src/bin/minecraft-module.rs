@@ -487,9 +487,16 @@ fn read_instance_metadata(root: &Path, name: &str) -> Result<(PathBuf, Value), S
 
 fn validate_launch_settings(settings: &Value) -> Result<(), String> {
     let object = settings.as_object().ok_or("settings must be a JSON object")?;
-    let java_path = object.get("java_path").and_then(Value::as_str).unwrap_or("");
-    let jvm_args = object.get("jvm_args").and_then(Value::as_str).unwrap_or("");
-    let game_args = object.get("game_args").and_then(Value::as_str).unwrap_or("");
+    const ALLOWED: [&str; 5] = ["java_path", "memory_mb", "min_memory_mb", "jvm_args", "game_args"];
+    if object.keys().any(|key| !ALLOWED.contains(&key.as_str())) {
+        return Err("settings contain an unsupported field".into());
+    }
+    let java_path = object.get("java_path").and_then(Value::as_str)
+        .ok_or("java_path must be a string")?;
+    let jvm_args = object.get("jvm_args").and_then(Value::as_str)
+        .ok_or("jvm_args must be a string")?;
+    let game_args = object.get("game_args").and_then(Value::as_str)
+        .ok_or("game_args must be a string")?;
     if java_path.len() > 4096 || jvm_args.len() > 16384 || game_args.len() > 16384
         || [java_path, jvm_args, game_args].iter().any(|v| v.chars().any(char::is_control)) {
         return Err("Java path and launch arguments contain invalid or oversized values".into());
@@ -534,7 +541,7 @@ fn update_instance_settings(root: &Path, name: &str, settings: &Value) -> Result
             let _ = fs::rename(&backup, &metadata_path);
             return Err(format!("could not publish instance settings: {e}"));
         }
-        fs::remove_file(&backup).map_err(|e| format!("could not clean up metadata backup: {e}"))?;
+        let _ = fs::remove_file(&backup);
         Ok(())
     })();
     if result.is_err() {
