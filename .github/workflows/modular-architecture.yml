@@ -31,4 +31,4 @@ jobs:
       - name: Check formatting
         run: rustfmt --edition 2024 --check src/module_system/host.rs src/module_system/protocol.rs src/module_system/minecraft.rs src/bin/minecraft-module-fixture.rs
       - name: Run tests
-        run: cargo test --features module-fixture
+        run: cargo test --features minecraft-module
