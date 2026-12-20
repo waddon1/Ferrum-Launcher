@@ -229,6 +229,195 @@ pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Resul
     }).collect())
 }
 
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthProject {
+    id: String,
+    title: String,
+    project_type: String,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthVersion {
+    id: String,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    version_number: String,
+    #[serde(default)]
+    version_type: String,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    #[serde(default)]
+    files: Vec<ModrinthFile>,
+    #[serde(default)]
+    dependencies: Vec<ModrinthDependency>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthFile {
+    url: String,
+    filename: String,
+    #[serde(default)]
+    primary: bool,
+    #[serde(default)]
+    hashes: ModrinthHashes,
+}
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+struct ModrinthHashes {
+    sha1: Option<String>,
+    sha512: Option<String>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ModrinthDependency {
+    project_id: Option<String>,
+    version_id: Option<String>,
+    dependency_type: String,
+}
+
+fn modrinth_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+async fn modrinth_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T> {
+    Ok(client.get(url).send().await?.error_for_status()?.json().await?)
+}
+fn selected_loader(pack: &Pack) -> Option<&str> {
+    if pack.versions.quilt.is_some() { Some("quilt") }
+    else if pack.versions.fabric.is_some() { Some("fabric") }
+    else if pack.versions.neoforge.is_some() { Some("neoforge") }
+    else if pack.versions.forge.is_some() { Some("forge") }
+    else if pack.versions.liteloader.is_some() { Some("liteloader") }
+    else { None }
+}
+fn modrinth_project_exists(root: &Path, project_id: &str) -> Result<bool> {
+    let pack = open(root)?;
+    for entry in index(root, &pack)?.files.into_iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")) {
+        let path = join(root, &entry.file)?;
+        if !path.is_file() { continue; }
+        let raw = read(&path, 1024 * 1024)?;
+        let Ok(value) = toml::from_str::<toml::Value>(std::str::from_utf8(&raw)?) else { continue; };
+        let id = value.get("update").and_then(|v|v.get("modrinth"))
+            .and_then(|v|v.get("mod-id")).and_then(toml::Value::as_str);
+        if id == Some(project_id) { return Ok(true); }
+    }
+    Ok(false)
+}
+fn modrinth_metafile(root: &Path, project: &ModrinthProject, version: &ModrinthVersion) -> Result<(PathBuf, String)> {
+    let file = version.files.iter().find(|f|f.primary).or(version.files.first())
+        .context("Modrinth version has no downloadable files")?;
+    if file.filename.is_empty() || file.filename=="." || file.filename==".." ||
+       file.filename.contains('/') || file.filename.contains('\\') || file.filename.contains('\0') {
+        bail!("Modrinth returned an unsafe filename");
+    }
+    let url = reqwest::Url::parse(&file.url).context("invalid Modrinth download URL")?;
+    if url.scheme()!="https" || url.host_str()!=Some("cdn.modrinth.com") {
+        bail!("refusing Modrinth download URL outside cdn.modrinth.com");
+    }
+    let (hash_format, digest) = file.hashes.sha1.as_deref().map(|v|("sha1",v))
+        .or_else(||file.hashes.sha512.as_deref().map(|v|("sha512",v)))
+        .context("Modrinth file has no SHA-1 or SHA-512 hash")?;
+    if digest.len() != if hash_format=="sha1" {40} else {128} || !digest.bytes().all(|b|b.is_ascii_hexdigit()) {
+        bail!("Modrinth returned an invalid file hash");
+    }
+    let stem = Path::new(&file.filename).file_stem().and_then(|v|v.to_str()).filter(|v|!v.is_empty())
+        .context("Modrinth filename has no valid stem")?;
+    let meta_path = join(root, &format!("mods/{stem}.pw.toml"))?;
+    let mut value=toml::map::Map::new();
+    value.insert("name".into(),toml::Value::String(project.title.clone()));
+    value.insert("filename".into(),toml::Value::String(file.filename.clone()));
+    value.insert("side".into(),toml::Value::String("both".into()));
+    let mut download=toml::map::Map::new();
+    download.insert("url".into(),toml::Value::String(file.url.clone()));
+    download.insert("hash-format".into(),toml::Value::String(hash_format.into()));
+    download.insert("hash".into(),toml::Value::String(digest.into()));
+    value.insert("download".into(),toml::Value::Table(download));
+    let mut update=toml::map::Map::new();
+    let mut mr=toml::map::Map::new();
+    mr.insert("mod-id".into(),toml::Value::String(project.id.clone()));
+    mr.insert("version".into(),toml::Value::String(version.id.clone()));
+    update.insert("modrinth".into(),toml::Value::Table(mr));
+    value.insert("update".into(),toml::Value::Table(update));
+    Ok((meta_path,toml::to_string_pretty(&toml::Value::Table(value))?))
+}
+
+/// Add one Modrinth project and its required project/version dependencies to a Packwiz project.
+/// All API responses and target paths are validated before any new metafile is written.
+pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<String> {
+    let project_id=project_id.trim();
+    if !modrinth_id(project_id) { bail!("invalid Modrinth project ID"); }
+    let pack=open(root)?;
+    let loader=selected_loader(&pack).context("select a mod loader before adding mods")?.to_string();
+    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(30))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)").build()?;
+    let mut queue=std::collections::VecDeque::from([(project_id.to_string(),None::<String>)]);
+    let mut visited=std::collections::HashSet::new();
+    let mut pending:Vec<(PathBuf,String)>=Vec::new();
+    while let Some((id,pinned_version))=queue.pop_front() {
+        if visited.len()>=128 { bail!("Modrinth dependency graph exceeded the 128-mod safety limit"); }
+        if !modrinth_id(&id) { bail!("Modrinth returned an invalid dependency ID"); }
+        if !visited.insert(id.clone()) || modrinth_project_exists(root,&id)? { continue; }
+        let project:ModrinthProject=modrinth_json(&client,&format!("https://api.modrinth.com/v2/project/{id}"))
+            .await.with_context(||format!("looking up Modrinth project {id}"))?;
+        if project.project_type!="mod" || project.id!=id { bail!("'{}' is not a valid Modrinth mod project",project.title); }
+        let version:ModrinthVersion=if let Some(version_id)=pinned_version.as_deref() {
+            if !modrinth_id(version_id) { bail!("invalid pinned Modrinth version ID"); }
+            modrinth_json(&client,&format!("https://api.modrinth.com/v2/version/{version_id}"))
+                .await.with_context(||format!("looking up pinned Modrinth version {version_id}"))?
+        } else {
+            let loaders=serde_json::to_string(&[loader.as_str()])?;
+            let games=serde_json::to_string(&[pack.versions.minecraft.as_str()])?;
+            let url=reqwest::Url::parse_with_params(
+                &format!("https://api.modrinth.com/v2/project/{id}/version"),
+                &[("loaders",loaders.as_str()),("game_versions",games.as_str())])?;
+            let versions:Vec<ModrinthVersion>=modrinth_json(&client,url.as_str()).await?;
+            versions.iter().find(|v|v.version_type=="release").or(versions.first())
+                .cloned().context("no compatible Modrinth version was found")?
+        };
+        if version.project_id.as_deref().is_some_and(|v|v!=id)
+            || !version.game_versions.iter().any(|v|v==&pack.versions.minecraft)
+            || !version.loaders.iter().any(|v|v==&loader) {
+            bail!("Modrinth version {} is incompatible with Minecraft {} / {}",version.id,pack.versions.minecraft,loader);
+        }
+        let (path,contents)=modrinth_metafile(root,&project,&version)?;
+        if pending.iter().any(|(existing,_)|existing==&path) || path.exists() {
+            bail!("a Packwiz metafile already exists for '{}'",project.title);
+        }
+        pending.push((path,contents));
+        for dependency in version.dependencies.iter().filter(|d|d.dependency_type=="required") {
+            if let Some(dep_id)=dependency.project_id.clone() {
+                queue.push_back((dep_id,dependency.version_id.clone()));
+            } else if let Some(version_id)=dependency.version_id.as_deref() {
+                if !modrinth_id(version_id) { bail!("Modrinth returned an invalid dependency version ID"); }
+                let pinned:ModrinthVersion=modrinth_json(&client,&format!("https://api.modrinth.com/v2/version/{version_id}")).await?;
+                let dep_id=pinned.project_id.context("pinned Modrinth dependency has no project ID")?;
+                queue.push_back((dep_id,Some(version_id.to_string())));
+            }
+        }
+    }
+    std::fs::create_dir_all(root.join("mods"))?;
+    let mut created=Vec::new();
+    for (path,contents) in &pending {
+        let result=(||->Result<()>{
+            use std::io::Write;
+            let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error)=result {
+            for created_path in &created { let _=std::fs::remove_file(created_path); }
+            return Err(error).context("writing Modrinth Packwiz metafiles");
+        }
+        created.push(path.clone());
+    }
+    if let Err(error)=refresh(root).and_then(|_|validate(root)) {
+        for created_path in &created { let _=std::fs::remove_file(created_path); }
+        let _=refresh(root);
+        return Err(error).context("validating the updated Packwiz project");
+    }
+    Ok(format!("Added {} Modrinth mod(s), including required dependencies, for Minecraft {} / {}.",pending.len(),pack.versions.minecraft,loader))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
