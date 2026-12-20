@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
     time::timeout,
 };
@@ -167,14 +167,42 @@ where
     Ok(())
 }
 
-async fn read_message<T>(reader: &mut BufReader<ChildStdout>) -> Result<T>
+const MAX_PROTOCOL_LINE_BYTES: usize = 1024 * 1024;
+
+async fn read_message<R, T>(reader: &mut R) -> Result<T>
 where
+    R: AsyncBufRead + Unpin,
     T: DeserializeOwned,
 {
-    let mut line = String::new();
-    let bytes = reader.read_line(&mut line).await?;
-    if bytes == 0 {
-        bail!("module closed its protocol output");
+    // Read incrementally so a malformed or hostile module cannot make the host
+    // allocate an unbounded String by sending a line without a newline.
+    let mut line = Vec::with_capacity(4096);
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            if line.is_empty() {
+                bail!("module closed its protocol output");
+            }
+            break;
+        }
+
+        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let count = newline.map_or(available.len(), |index| index + 1);
+        if line.len().saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
+            bail!("module protocol message exceeds the 1 MiB limit");
+        }
+        line.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if newline.is_some() {
+            break;
+        }
     }
-    serde_json::from_str(line.trim_end()).context("module sent invalid JSON")
+
+    if line.last() == Some(&b'\\n') {
+        line.pop();
+    }
+    if line.last() == Some(&b'\\r') {
+        line.pop();
+    }
+    serde_json::from_slice(&line).context("module sent invalid JSON")
 }
