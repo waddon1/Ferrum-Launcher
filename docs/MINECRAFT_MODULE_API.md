@@ -190,3 +190,18 @@ These contracts are scaffolding only. The four Studio RPC handlers and host
 adapters are not implemented yet. The existing `src/packwiz.rs` and
 `src/gui/pages.rs` remain the authoritative implementation until the migration
 phases in `docs/MINECRAFT_MODPACK_STUDIO_MIGRATION.md` are complete.
+
+
+## Initial Modpack Studio project RPCs
+
+The Minecraft module now implements Packwiz project open, create, validate and
+refresh operations. These are exposed as `minecraft.studio.project.open`,
+`create`, `validate` and `refresh`. The host adapters enforce read approval
+for opening/validation, write approval for creation, and read/write approval
+for index refresh.
+
+The module's first implementation currently supports SHA-256 Packwiz index
+hashes. Other Packwiz hash formats and the full Packwiz project editing/search
+workflow remain part of the migration backlog. Project paths are explicit
+user-selected absolute paths; the module rejects symlink roots and symlink
+traversal, and applies file-count and file-size limits.
