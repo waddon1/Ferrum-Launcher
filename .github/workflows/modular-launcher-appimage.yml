@@ -34,6 +34,8 @@ jobs:
         run: cargo test --locked --features minecraft-module
 
       - name: Build Ferrum Launcher
+        env:
+          WADDON1_LAUNCHER_VARIANT: linux-vulkan
         run: cargo build --locked --release --bin ferrum-launcher
 
       - name: Prepare AppDir and bundle runtime libraries
