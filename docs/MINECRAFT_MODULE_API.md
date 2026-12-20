@@ -90,15 +90,15 @@ and must not present a long-running operation as cancellable when it is not.
 
 ## Host-side Minecraft client
 
-`src/module_system/minecraft_client.rs` provides host adapters for instance listing
-and creation. Each discovers the installed first-party module, checks its declared
+`src/module_system/minecraft_client.rs` provides host adapters for instance listing,
+creation, renaming and removal. Each discovers the installed first-party module, checks its declared
 platform target, loads exact-version permission approvals, starts the module through
 `ModuleProcess`, dispatches through the permission-enforcing typed RPC method, and
 terminates the process after the response.
 
 Listing returns no module result when the module is absent or `ReadModuleData` has
-not been approved. Creation returns no module result when the module is absent or
-`WriteModuleData` has not been approved. Callers can then retain their legacy paths
+not been approved. Creation, renaming and removal return no module result when the
+module is absent or `WriteModuleData` has not been approved. Callers can then retain their legacy paths
 without silently granting permission. Invalid installed metadata, unsupported
 platforms, permission-store errors, and process failures are surfaced as errors.
 
@@ -112,12 +112,12 @@ end-to-end regression coverage are ready.
 2. Implement a headless fixture that answers `module.describe` and instance-list
    requests through the real process host.
 3. Move read-only instance listing behind the contract.
-4. Add permission-gated host adapters for instance creation, renaming and removal.
+4. Add permission-gated host adapters for instance creation, renaming and removal. (Implemented.)
 5. Implement real Minecraft/version/loader installation and instance configuration.
 6. Move modpack, Packwiz, authentication, launch and mod-management services.
 7. Move Minecraft UI pages after service parity is demonstrated.
 
-The first real module now implements permission-gated instance listing, creation, renaming and removal. The Core-side list and create adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
+The first real module now implements permission-gated instance listing, creation, renaming and removal. Core-side adapters for all four operations are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
 
 The first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
