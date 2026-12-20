@@ -234,3 +234,12 @@ catalogue, install packages from the UI, launch modules, or persist user-approve
 permission grants. Manifest permission declarations are displayed as declarations,
 not treated as grants. Those actions must be connected to a separate permission
 review and consent flow before modules can execute.
+
+### Catalogue browser
+
+The Modules page fetches and validates the official catalogue from the temporary
+module-repository branch. It displays module descriptions, available non-yanked
+versions, and optional homepage/source links. The catalogue is currently empty;
+this is intentional until the first real module package and release metadata are
+ready. The UI does not fabricate sample modules or imply that installation is
+available yet.
