@@ -1,7 +1,15 @@
 # Minecraft module development package
 
-This directory contains the first installable Ferrum Minecraft module manifest.
-The package is intentionally marked as an experimental development build.
+This directory contains the independently buildable Minecraft module package and its installable Ferrum module manifest. The package owns its executable, Packwiz engine and Modrinth .mrpack validation code. It is intentionally marked as an experimental development build.
+
+The module is a separate Cargo package. Build and test it with:
+
+```sh
+cargo test --manifest-path modules/minecraft/Cargo.toml
+cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+```
+
+The launcher Core does not compile this executable as one of its own feature-gated binaries.
 
 ## Publishing the proof of concept
 
