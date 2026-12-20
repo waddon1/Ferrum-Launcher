@@ -195,3 +195,11 @@ target package, with Core communicating only through the generic module contract
 - Vanilla installs retain the selected version profile ID. Modded installs first install the matching vanilla base version, then use the loader-generated profile ID in instance metadata.
 - Forge/NeoForge setup now creates the `launcher_profiles.json` file expected by their official installer. Quilt library fallback uses the Quilt Maven repository.
 - This is still a partial port: Forge/NeoForge currently use system Java rather than the original launcher's managed Java resolver; loader version discovery and launch are not yet migrated. No compilation or real install test has been run.
+
+
+### Managed Java runtime migration
+- Ported the original launcher's Eclipse Temurin JRE lookup/download workflow into the Minecraft module for Forge and NeoForge installation.
+- Runtime feature selection follows Minecraft compatibility: Java 8 for versions before 1.18, Java 17 for 1.18–1.20.4, and Java 21 for 1.20.5+.
+- Runtime archives are SHA-256 verified against Adoptium metadata and cached in a shared module-level `runtimes` directory rather than per-instance folders.
+- If managed runtime installation fails, the module falls back to `JAVA_HOME` and then `PATH` system Java.
+- This port has not been compiled or tested. Archive extraction, platform permissions, and actual Forge/NeoForge installs still require a manual Linux-Vulkan build and runtime testing.
