@@ -6,5 +6,6 @@ pub mod installer;
 pub mod manifest;
 pub mod manager;
 pub mod protocol;
+pub mod permissions;
 pub mod release;
 pub mod registry;
