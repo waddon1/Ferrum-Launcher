@@ -84,6 +84,7 @@ pub enum UiNode {
     Text { id: String, text: String },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
+    Select { id: String, label: String, options: Vec<String>, default: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Status { id: String, key: String },
 }
@@ -146,6 +147,15 @@ fn validate_ui_nodes(
             UiNode::TextInput { id, label, placeholder } => {
                 if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
                     return Err("invalid text input");
+                }
+                (id, None)
+            }
+            UiNode::Select { id, label, options, default } => {
+                if label.trim().is_empty() || label.len() > 120 || options.is_empty() || options.len() > 64
+                    || options.iter().any(|option| option.is_empty() || option.len() > 120)
+                    || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
+                    || default.as_ref().is_some_and(|value| !options.contains(value)) {
+                    return Err("invalid select control");
                 }
                 (id, None)
             }
