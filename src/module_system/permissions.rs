@@ -545,7 +545,7 @@ mod tests {
         let temp = TestDirectory::new();
         let mut store = PermissionStore::load(&temp.0).unwrap();
         assert!(store.grant_permissions(&manifest("1.0.0"),
-            &[ModulePermission::NetworkAccess], &temp.0).is_err());
+            &[ModulePermission::LaunchGameProcess], &temp.0).is_err());
         assert!(!store_path(&temp.0).exists());
     }
 
