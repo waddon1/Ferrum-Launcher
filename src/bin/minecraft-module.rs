@@ -538,7 +538,7 @@ fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result
         .map_err(|e| format!("could not create archive destination: {e}"))?;
     let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
     let mut archive = tar::Builder::new(encoder);
-    let result = archive.append_dir_all(".", &source)
+    let result = archive.append_dir_all("", &source)
         .map_err(|e| format!("could not write instance archive: {e}"))
         .and_then(|_| archive.finish().map_err(|e| format!("could not finish instance archive: {e}")));
     if let Err(error) = result {
@@ -1270,6 +1270,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.instances.create",
                     "minecraft.instances.settings.get",
                     "minecraft.instances.settings.update",
+                    "minecraft.instances.duplicate",
+                    "minecraft.instances.export",
+                    "minecraft.instances.import",
                     "minecraft.modpacks.inspect"
                 ,
                     "minecraft.studio.project.open",
