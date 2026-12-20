@@ -1429,7 +1429,7 @@ impl App {
                                         let request_path = path_text.clone();
                                         let validation = crate::module_system::minecraft_client::validate_studio_project(
                                             &root,
-                                            crate::module_system::minecraft::StudioProjectPathRequest { project_path: path_text },
+                                            crate::module_system::minecraft::StudioProjectPathRequest { project_path: request_path.clone() },
                                         ).await?
                                             .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
                                         let inventory = crate::module_system::minecraft_client::list_studio_mods(
