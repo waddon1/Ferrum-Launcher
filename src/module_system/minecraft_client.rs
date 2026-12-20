@@ -7,7 +7,8 @@ use crate::module_system::{
     host::ModuleProcess,
     manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     minecraft::{
-        CreateInstanceRequest, CreateInstanceResponse, GetInstanceSettingsRequest,
+        CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,
+        DuplicateInstanceResponse, GetInstanceSettingsRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -120,6 +121,20 @@ pub async fn create_instance(
     request_module(
         data_root,
         method::CREATE_INSTANCE,
+        serde_json::to_value(request)?,
+        ModulePermission::WriteModuleData,
+    )
+    .await
+}
+
+/// Duplicate a complete instance tree through the module after explicit write approval.
+pub async fn duplicate_instance(
+    data_root: &Path,
+    request: DuplicateInstanceRequest,
+) -> Result<Option<DuplicateInstanceResponse>> {
+    request_module(
+        data_root,
+        method::DUPLICATE_INSTANCE,
         serde_json::to_value(request)?,
         ModulePermission::WriteModuleData,
     )
