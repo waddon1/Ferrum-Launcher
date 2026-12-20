@@ -304,6 +304,7 @@ impl App {
             minecraft_studio_project_loading: false,
         };
         app.refresh();
+        app.refresh_module_inventory(); // discover enabled module navigation at startup
         app.check_updates(); // look for modpack updates on every start
         app.check_launcher_update(); // notify when a launcher update is available
         app
