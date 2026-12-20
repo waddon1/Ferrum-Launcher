@@ -454,6 +454,35 @@ mod tests {
     }
 
     #[test]
+    fn curseforge_operations_require_explicit_stored_credential_permission() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        for permission in [
+            ModulePermission::ReadModuleData,
+            ModulePermission::WriteModuleData,
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ] {
+            item.permissions.push(PermissionGrant {
+                permission,
+                reason: "CurseForge integration".into(),
+            });
+        }
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_err());
+        store.grant_permissions(&item, &[
+            ModulePermission::ReadModuleData,
+            ModulePermission::NetworkAccess,
+        ], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_err());
+        store.grant_permissions(&item, &[ModulePermission::UseStoredCredentials], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_ok());
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.add").is_err());
+        store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.add").is_ok());
+    }
+
+    #[test]
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
