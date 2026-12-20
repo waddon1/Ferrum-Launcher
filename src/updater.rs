@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Waddon1-s-Modpack-Launcher/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/releases/latest";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -30,13 +30,13 @@ struct GithubAsset {
 
 fn asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
-    { "waddon1-launcher-windows-x86_64.exe" }
+    { "Ferrum-Launcher-Windows-x86_64.zip" }
     #[cfg(target_os = "linux")]
     {
         if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
-            "waddon1-launcher-linux-vulkan-x86_64.AppImage"
+            "ferrum-launcher-linux-vulkan-x86_64.AppImage"
         } else {
-            "waddon1-launcher-linux-x86_64.AppImage"
+            "ferrum-launcher-linux-x86_64.AppImage"
         }
     }
 }
@@ -45,7 +45,7 @@ fn trusted_release_url(raw: &str) -> bool {
     reqwest::Url::parse(raw).ok().is_some_and(|u| {
         u.scheme() == "https"
             && u.host_str() == Some("github.com")
-            && u.path().starts_with("/waddon1/Waddon1-s-Modpack-Launcher/releases/download/")
+            && u.path().starts_with("/waddon1/Ferrum-Launcher/releases/download/")
     })
 }
 
