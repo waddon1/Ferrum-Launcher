@@ -107,6 +107,8 @@ pub struct App {
     module_status: String,
     module_catalogue: Option<crate::module_system::catalogue::RepositoryCatalogue>,
     module_catalogue_loading: bool,
+    module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
+    module_preview_loading: bool,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -270,6 +272,8 @@ impl App {
             module_status: String::new(),
             module_catalogue: None,
             module_catalogue_loading: false,
+            module_preview: None,
+            module_preview_loading: false,
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -582,6 +586,19 @@ impl App {
                             self.launcher_update_message = format!("You're running the latest version ({}).", env!("CARGO_PKG_VERSION"));
                         }
                         Err(e) => self.launcher_update_message = format!("Update check failed: {e}"),
+                    }
+                }
+                Event::ModuleReleasePreview(result) => {
+                    self.module_preview_loading = false;
+                    match result {
+                        Ok((release, manifest)) => {
+                            self.module_status = format!("Release {} is ready for review. No files have been installed.", release.version);
+                            self.module_preview = Some((release, manifest));
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Release preview failed: {error}");
+                            self.push_log(format!("Module release preview error: {error}"));
+                        }
                     }
                 }
                 Event::ModuleCatalogue(result) => {
