@@ -105,6 +105,8 @@ pub struct App {
     module_report: Option<crate::module_system::registry::DiscoveryReport>,
     module_remove_confirm: Option<(String, String)>,
     module_status: String,
+    module_catalogue: Option<crate::module_system::catalogue::RepositoryCatalogue>,
+    module_catalogue_loading: bool,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -266,6 +268,8 @@ impl App {
             module_report: None,
             module_remove_confirm: None,
             module_status: String::new(),
+            module_catalogue: None,
+            module_catalogue_loading: false,
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -578,6 +582,19 @@ impl App {
                             self.launcher_update_message = format!("You're running the latest version ({}).", env!("CARGO_PKG_VERSION"));
                         }
                         Err(e) => self.launcher_update_message = format!("Update check failed: {e}"),
+                    }
+                }
+                Event::ModuleCatalogue(result) => {
+                    self.module_catalogue_loading = false;
+                    match result {
+                        Ok(catalogue) => {
+                            self.module_status = format!("Loaded {} module(s) from {}.", catalogue.modules.len(), catalogue.name);
+                            self.module_catalogue = Some(catalogue);
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Catalogue refresh failed: {error}");
+                            self.push_log(format!("Module catalogue error: {error}"));
+                        }
                     }
                 }
                 Event::LauncherUpdateReady(result) => {
