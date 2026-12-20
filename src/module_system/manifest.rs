@@ -120,7 +120,7 @@ fn valid_version(version: &str) -> bool {
 fn safe_relative_entrypoint(entrypoint: &str) -> bool {
     !entrypoint.trim().is_empty()
         && !entrypoint.starts_with('/')
-        && !entrypoint.chars().any(|c| matches!(c, '\\\\' | ':' | '\\0'))
+        && !entrypoint.chars().any(|c| matches!(c, '\\' | ':' | '\0'))
         && entrypoint.split('/').all(|component| {
             !component.is_empty() && component != "." && component != ".."
         })
