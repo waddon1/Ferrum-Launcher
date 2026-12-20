@@ -206,3 +206,40 @@ where
     }
     serde_json::from_slice(&line).context("module sent invalid JSON")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncWriteExt, BufReader};
+
+    #[test]
+    fn reads_a_single_json_message() {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (mut writer, reader) = tokio::io::duplex(128);
+                writer.write_all(br#"{"ok":true}"#).await.unwrap();
+                writer.shutdown().await.unwrap();
+                let mut reader = BufReader::new(reader);
+                let value: Value = read_message(&mut reader).await.unwrap();
+                assert_eq!(value["ok"], true);
+            });
+    }
+
+    #[test]
+    fn rejects_oversized_protocol_messages() {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (mut writer, reader) =
+                    tokio::io::duplex(MAX_PROTOCOL_LINE_BYTES + 16);
+                let payload = vec![b'a'; MAX_PROTOCOL_LINE_BYTES + 1];
+                writer.write_all(&payload).await.unwrap();
+                let mut reader = BufReader::new(reader);
+                let result = read_message::<_, Value>(&mut reader).await;
+                assert!(result.is_err());
+            });
+    }
+}
