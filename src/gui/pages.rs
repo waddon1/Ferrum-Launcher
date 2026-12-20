@@ -1393,33 +1393,47 @@ impl App {
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        if nav_item(ui, self.tab == Tab::Featured, "Featured", 0).clicked() {
-            self.tab = Tab::Featured;
-            if self.featured.is_empty() && !self.featured_loading {
-                self.load_featured(false);
+        ui.label(RichText::new("ACTIVE MODULE").size(10.0).color(DIM).strong());
+        let available_modules: Vec<String> = self.module_ui_registry.iter()
+            .map(|(id, _)| id.to_owned()).collect();
+        if self.active_module.as_ref().is_none_or(|id| !available_modules.contains(id)) {
+            self.active_module = available_modules.first().cloned();
+            self.active_module_screen = None;
+        }
+        if available_modules.is_empty() {
+            ui.label(dim("No enabled modules loaded"));
+        } else {
+            for module_id in &available_modules {
+                let selected = self.active_module.as_ref() == Some(module_id);
+                if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_id, 0).clicked() {
+                    self.active_module = Some(module_id.clone());
+                    self.active_module_screen = None;
+                    self.tab = Tab::ActiveModule;
+                }
+                if selected && let Some(contribution) = self.module_ui_registry.get(module_id) {
+                    for screen in &contribution.screens {
+                        let screen_selected = self.tab == Tab::ActiveModule
+                            && self.active_module_screen.as_deref() == Some(screen.id.as_str());
+                        if ui.selectable_label(screen_selected, format!("   {}", screen.title)).clicked() {
+                            self.active_module = Some(module_id.clone());
+                            self.active_module_screen = Some(screen.id.clone());
+                            self.tab = Tab::ActiveModule;
+                        }
+                    }
+                }
             }
         }
-        if nav_item(ui, self.tab == Tab::Library, "Library", self.updates.len()).clicked() {
-            self.tab = Tab::Library;
-        }
-        if nav_item(ui, self.tab == Tab::Browse, "Browse", 0).clicked() {
-            self.tab = Tab::Browse;
-        }
-        if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {
-            self.tab = Tab::Studio;
-            self.load_minecraft_studio_ui();
-        }
-        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
-            self.tab = Tab::Account;
-        }
+        ui.add_space(12.0);
+        ui.separator();
         if nav_item(ui, self.tab == Tab::Modules, "Modules", 0).clicked() {
             self.tab = Tab::Modules;
-            if self.module_report.is_none() {
-                self.refresh_module_inventory();
-            }
+            if self.module_report.is_none() { self.refresh_module_inventory(); }
             if self.module_catalogue.is_none() && !self.module_catalogue_loading {
                 self.refresh_module_catalogue();
             }
+        }
+        if nav_item(ui, self.tab == Tab::Account, "Launcher Settings", 0).clicked() {
+            self.tab = Tab::Account;
         }
 
         // Push the account box to the bottom of the sidebar.
@@ -1473,6 +1487,48 @@ impl App {
             if resp.clicked() {
                 self.tab = Tab::Account;
             }
+        }
+    }
+
+    fn active_module_tab(&mut self, ui: &mut egui::Ui) {
+        let Some(module_id) = self.active_module.clone() else {
+            page_header(ui, "No active module", "Install and enable a module from the Modules page", |_| {});
+            return;
+        };
+        let Some(contribution) = self.module_ui_registry.get(&module_id).cloned() else {
+            page_header(ui, "Module unavailable", &module_id, |_| {});
+            ui.label(dim("Refresh the module list or enable an installed module."));
+            return;
+        };
+        let screen = self.active_module_screen.as_deref()
+            .and_then(|id| contribution.screens.iter().find(|screen| screen.id == id))
+            .or_else(|| contribution.screens.first());
+        let Some(screen) = screen.cloned() else {
+            page_header(ui, &module_id, "This module has not contributed any screens yet", |_| {});
+            return;
+        };
+        page_header(ui, &screen.title, &module_id, |_| {});
+        let selected_contribution = crate::module_system::protocol::UiContribution {
+            schema_version: contribution.schema_version,
+            module_id: contribution.module_id.clone(),
+            screens: vec![screen],
+        };
+        let statuses = std::collections::HashMap::new();
+        let actions = super::module_ui::render(ui, &selected_contribution, &statuses);
+        if let Some(action) = actions.into_iter().next() {
+            self.module_status = format!("Running module action: {}", action.method);
+            let root = crate::util::root();
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
+                    &root, &selected_contribution, &action
+                )).map_err(|error| format!("{error:#}"));
+                events::emit(Event::ModuleUiAction(result));
+            });
+        }
+        if !self.module_status.is_empty() {
+            ui.add_space(8.0);
+            ui.label(dim(&self.module_status));
         }
     }
 
