@@ -43,6 +43,12 @@ pub struct InstanceSummary {
     pub pack_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -127,6 +133,9 @@ mod tests {
             loader_version: Some("0.16.9".into()),
             pack_name: None,
             pack_version: None,
+            project: None,
+            source_version: None,
+            icon_url: None,
         };
         let encoded = serde_json::to_string(&summary).unwrap();
         assert!(!encoded.contains("path"));
