@@ -1,0 +1,97 @@
+# Minecraft Module RPC Contract
+
+## Status
+
+This is the first versioned application-level contract for Ferrum's first-party
+Minecraft module. It is carried by the existing JSON-lines process protocol. It
+defines the public boundary only; it does not claim that the operations have already
+been moved out of the legacy launcher.
+
+Rust DTOs and stable method identifiers live in `src/module_system/minecraft.rs`.
+Changes to this contract must be additive within a protocol minor version. Breaking
+changes require a protocol major-version change and compatibility review.
+
+## Boundary rules
+
+- The Core communicates with a module using method identifiers and JSON values.
+- The contract must not expose Ferrum GUI types, global event enums, internal Rust
+  structs, filesystem implementation details, or secret material.
+- Instance identifiers are stable module-owned IDs; summaries must not expose local
+  absolute paths.
+- Credentials remain in the existing secure credential store. Never send access or
+  refresh tokens in RPC payloads, command-line arguments, or logs.
+- Core owns consent, module process lifetime, cancellation, timeouts, and diagnostics.
+- The module owns Minecraft-specific validation and workflows.
+- The module must not silently perform a privileged operation merely because it was
+  requested. The host must enforce the corresponding permission before dispatch.
+
+## Initial RPC surface
+
+| Method | Purpose | Permission boundary |
+| --- | --- | --- |
+| `module.describe` | Return module identity, supported game IDs and capabilities | None |
+| `minecraft.instances.list` | List safe instance summaries | Read module data |
+| `minecraft.modpacks.search` | Search supported modpack sources | Network access |
+| `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
+| `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
+| `minecraft.instances.update` | Update one selected instance | Network access; read/write module data |
+| `minecraft.instances.launch` | Launch one selected instance | Read module data; launch game process |
+| `minecraft.instances.remove` | Remove one selected instance | Write module data |
+| `minecraft.accounts.status` | Return signed-in status and non-secret account name | None |
+
+Permission labels are coarse declarations at this stage. Before activation, Core must
+map these operations to concrete, canonical data roots and enforce consent. A
+permission declaration is not an operating-system sandbox.
+
+## Request and response shapes
+
+All RPC calls use the common protocol envelope:
+
+- Request: `protocol`, monotonically increasing `id`, `method`, and JSON `params`.
+- Response: matching `protocol` and `id`, with a tagged `success` or `error` outcome.
+
+Initial parameter DTOs:
+
+- `minecraft.modpacks.search`: `{ "query": string, "limit": number }`. Core must
+  cap the requested limit at 100.
+- `minecraft.modpacks.install`: `{ "source": string, "pack_id": string,
+  "version_id"?: string, "instance_name"?: string }`. A missing version means the
+  module's documented default, not an implicit change to an existing instance.
+- `minecraft.instances.launch`: `{ "instance_id": string, "offline"?: boolean,
+  "username"?: string, "memory_mb"?: number, "java_path"?: string,
+  "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
+  mutate persistent instance settings.
+- `minecraft.instances.remove`: `{ "instance_id": string }`.
+
+List operations return an `instances` array of summaries containing IDs, names,
+Minecraft version, loader and optional loader/pack versions. They must not return
+credentials or absolute paths. Account status returns only `signed_in` and an
+optional display username.
+
+## Error and progress behaviour
+
+Errors use stable machine-readable codes plus safe user-facing messages. Initial
+codes should include `invalid_argument`, `not_found`, `permission_denied`,
+`unsupported_source`, `network_error`, `operation_cancelled`, and
+`internal_error`. Do not include tokens, passwords, or full credential-bearing
+URLs in messages.
+
+Long-running operations need a subsequent protocol extension for progress and
+cancellation. Until that extension is implemented, Core must apply request timeouts
+and must not present a long-running operation as cancellable when it is not.
+
+## Migration order
+
+1. Add and test the contract DTOs without changing existing application behaviour.
+2. Implement a headless fixture that answers `module.describe` and instance-list
+   requests through the real process host.
+3. Move one read-only service (instance listing) behind the contract.
+4. Add a legacy adapter so the existing GUI/CLI can consume that service without
+   changing user-visible behaviour.
+5. Move mutating operations only after permission enforcement, cancellation,
+   and data-compatibility tests exist.
+6. Move Minecraft UI pages after service parity is demonstrated.
+
+The first real module must preserve the existing data root, instance layout,
+authentication integration, and all existing Minecraft features. This contract is
+not a justification to remove or rewrite legacy functionality.
