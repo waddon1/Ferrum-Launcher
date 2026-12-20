@@ -1359,7 +1359,7 @@ impl App {
                 ui.label(RichText::new(&contribution.module_id).strong());
                 let statuses = std::collections::HashMap::new();
                 let actions = super::module_ui::render(ui, &contribution, &statuses);
-                if let Some(action) = actions.into_iter().next() {
+                if let Some((action_id, action)) = actions.into_iter().next() {
                     let root = crate::util::root();
                     self.module_status = format!("Running module action: {}", action.method);
                     let handle = self.handle.clone();
@@ -1367,7 +1367,7 @@ impl App {
                         let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
                             &root, &contribution, &action
                         )).map_err(|error| format!("{error:#}"));
-                        events::emit(Event::ModuleUiAction(result.map(|value| (action.method.clone(), value))));
+                        events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
                     });
                 }
             });
@@ -1522,7 +1522,7 @@ impl App {
                 let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
                     &root, &selected_contribution, &action
                 )).map_err(|error| format!("{error:#}"));
-                events::emit(Event::ModuleUiAction(result.map(|value| (action.method.clone(), value))));
+                events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
             });
         }
         if !self.module_status.is_empty() {
@@ -1814,7 +1814,7 @@ impl App {
                 } else if let Some(contribution) = &self.minecraft_studio_ui {
                     let statuses = std::collections::HashMap::new();
                     let selected_actions = super::module_ui::render(ui, contribution, &statuses);
-                    if let Some(action) = selected_actions.into_iter().next() {
+                    if let Some((action_id, action)) = selected_actions.into_iter().next() {
                         let contribution = contribution.clone();
                         let root = crate::util::root();
                         self.module_status = format!("Running module action: {}", action.method);
@@ -1822,7 +1822,7 @@ impl App {
                             let result = crate::module_system::module_client::dispatch_ui_action(
                                 &root, &contribution, &action
                             ).await.map_err(|error| format!("{error:#}"));
-                            events::emit(Event::ModuleUiAction(result.map(|value| (action.method.clone(), value))));
+                            events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
                         });
                     }
                     if !self.module_status.is_empty() {
