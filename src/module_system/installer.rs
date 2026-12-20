@@ -187,7 +187,8 @@ fn extract_zip(bytes: &[u8], root: &Path) -> Result<()> {
         }
         let destination = create_parent_dirs(root, &relative)?;
         let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)?;
-        let copied = std::io::copy(&mut entry, &mut output)?;
+        let mut bounded_entry = (&mut entry).take(expected.saturating_add(1));
+        let copied = std::io::copy(&mut bounded_entry, &mut output)?;
         if copied != expected {
             bail!("module ZIP entry has an unexpected extracted size");
         }
@@ -232,7 +233,8 @@ fn extract_tar_gz(bytes: &[u8], root: &Path) -> Result<()> {
         }
         let destination = create_parent_dirs(root, &relative)?;
         let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)?;
-        let copied = std::io::copy(&mut entry, &mut output)?;
+        let mut bounded_entry = (&mut entry).take(declared.saturating_add(1));
+        let copied = std::io::copy(&mut bounded_entry, &mut output)?;
         if copied != declared {
             bail!("module TAR entry has an unexpected extracted size");
         }
