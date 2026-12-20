@@ -1135,7 +1135,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match (path,name,mc) {
                     (Some(path),Some(name),Some(mc)) => {
                         let loader_pair=match (loader,loader_version) {
-                            (None,None)= > Ok(None),
+                            (None,None)=>Ok(None),
                             (Some(kind),Some(ver))=>Ok(Some((kind,ver))),
                             _=>Err("loader and loader_version must both be supplied or both be null".to_owned()),
                         };
