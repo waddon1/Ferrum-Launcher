@@ -346,6 +346,12 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         return Err("loader_version must be 1-128 non-control characters".into());
     }
 
+    fs::create_dir_all(root).map_err(|error| format!("could not create data root: {error}"))?;
+    let root_metadata = fs::symlink_metadata(root)
+        .map_err(|error| format!("could not inspect data root: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("data root must be a real directory, not a symbolic link".into());
+    }
     let instances = root.join("instances");
     match fs::create_dir(&instances) {
         Ok(()) => {}
@@ -358,8 +364,10 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         return Err("instances path must be a real directory, not a symbolic link".into());
     }
     let target = instances.join(name);
-    if fs::symlink_metadata(&target).is_ok() {
-        return Err("an instance with the requested name already exists".into());
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect target instance path: {error}")),
     }
 
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
