@@ -187,3 +187,51 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
   fs::remove_dir_all(root).unwrap();
  });
 }
+
+
+#[test]
+fn minecraft_module_duplicates_instance_tree_only_with_write_approval() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-mc-duplicate-{}-{n}",std::process::id()));
+  let source=root.join("instances/Original");
+  fs::create_dir_all(source.join("mods/nested")).unwrap();
+  fs::write(source.join("instance.json"),serde_json::json!({
+   "name":"Original","mc_version":"1.21.4","version_id":"fabric-1.21.4","loader":"fabric",
+   "launch":{"memory_mb":8192},"pack_files":[{"path":"mods/example.jar"}]
+  }).to_string()).unwrap();
+  fs::write(source.join("mods/nested/example.jar"),b"mod payload").unwrap();
+  let manifest=manifest();
+  let denied=PermissionStore{schema_version:1,grants:vec![]};
+  let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess,ModulePermission::WriteModuleData],
+  }]};
+  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+  let denied_result=module.request_authorized(&manifest,&denied,"minecraft.instances.duplicate",
+   serde_json::json!({"instance_id":"Original","new_name":"Copy"})).await;
+  assert!(denied_result.is_err(),"duplication must require explicit write approval");
+  let result=module.request_authorized(&manifest,&permissions,"minecraft.instances.duplicate",
+   serde_json::json!({"instance_id":"Original","new_name":"Copy"})).await.unwrap();
+  let ResponseOutcome::Success(result)=result else{panic!("duplication failed: {result:?}")};
+  assert_eq!(result["source_instance_id"],"Original");
+  assert_eq!(result["instance_id"],"Copy");
+  assert_eq!(fs::read(root.join("instances/Copy/mods/nested/example.jar")).unwrap(),b"mod payload");
+  let metadata:Value=serde_json::from_slice(&fs::read(root.join("instances/Copy/instance.json")).unwrap()).unwrap();
+  assert_eq!(metadata["name"],"Copy");
+  assert_eq!(metadata["launch"]["memory_mb"],8192);
+  assert_eq!(metadata["pack_files"][0]["path"],"mods/example.jar");
+  let collision=module.request_authorized(&manifest,&permissions,"minecraft.instances.duplicate",
+   serde_json::json!({"instance_id":"Original","new_name":"Copy"})).await.unwrap();
+  let ResponseOutcome::Error(error)=collision else{panic!("destination collision was accepted")};
+  assert_eq!(error.code,"already_exists");
+  let invalid=module.request_authorized(&manifest,&permissions,"minecraft.instances.duplicate",
+   serde_json::json!({"instance_id":"../Original","new_name":"Unsafe"})).await.unwrap();
+  let ResponseOutcome::Error(error)=invalid else{panic!("traversal source was accepted")};
+  assert_eq!(error.code,"invalid_argument");
+  module.terminate().await.unwrap();
+  fs::remove_dir_all(root).unwrap();
+ });
+}
