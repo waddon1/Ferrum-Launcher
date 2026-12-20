@@ -20,7 +20,7 @@ pub fn render(
     for screen in &contribution.screens {
         ui.heading(&screen.title);
         ui.add_space(6.0);
-        render_nodes(ui, &screen.nodes, status_values, &mut inputs, &mut selected);
+        render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected);
         ui.add_space(16.0);
     }
     selected.into_iter().map(|(id, mut action)| {
@@ -32,6 +32,7 @@ pub fn render(
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
+    module_id: &str,
     status_values: &HashMap<String, String>,
     inputs: &mut HashMap<String, String>,
     selected: &mut Vec<(String, UiAction)>,
@@ -47,7 +48,7 @@ fn render_nodes(
                 }
             }
             UiNode::TextInput { id, label, placeholder } => {
-                let state_id = egui::Id::new(("module-ui-input", id));
+                let state_id = egui::Id::new(("module-ui-input", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
                 ui.horizontal(|ui| {
                     ui.label(label);
@@ -62,7 +63,7 @@ fn render_nodes(
                         ui.strong(label);
                         ui.add_space(4.0);
                     }
-                    render_nodes(ui, children, status_values, inputs, selected);
+                    render_nodes(ui, children, module_id, status_values, inputs, selected);
                 });
             }
             UiNode::Status { key, .. } => {
