@@ -164,6 +164,7 @@ impl PermissionStore {
     /// exact module version. Unknown operations fail closed.
     pub fn authorize_method(&self, manifest: &ModuleManifest, method: &str) -> Result<()> {
         manifest.validate().map_err(anyhow::Error::msg)?;
+        self.validate()?;
         let required: &[ModulePermission] = match method {
             "module.describe" | "minecraft.accounts.status" => &[],
             "minecraft.instances.list" => &[ModulePermission::ReadModuleData],
