@@ -177,3 +177,16 @@ operation is read-only and requires the `ReadModuleData` permission.
 This is the first user-facing module operation in the .mrpack workflow, but it is
 not yet a complete importer: it does not fetch mod files, verify their downloaded
 hashes, extract overrides, install the game/loader, or create a launchable instance.
+
+
+## Modpack Studio migration contracts
+
+The first UI-neutral protocol DTOs and stable method identifiers have been
+introduced for Studio project open, create, validate and refresh operations.
+The request DTOs use a user-selected project directory; the host must authorize
+filesystem access before invoking module operations.
+
+These contracts are scaffolding only. The four Studio RPC handlers and host
+adapters are not implemented yet. The existing `src/packwiz.rs` and
+`src/gui/pages.rs` remain the authoritative implementation until the migration
+phases in `docs/MINECRAFT_MODPACK_STUDIO_MIGRATION.md` are complete.
