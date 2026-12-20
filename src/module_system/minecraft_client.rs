@@ -1,29 +1,32 @@
 //! Host-side client for the installed first-party Minecraft module.
 //!
-//! This adapter deliberately returns `None` when the module is absent or has
-//! not received the read permission it needs. Callers can then retain the
-//! legacy implementation without silently granting authority.
+//! Calls fall back to the legacy implementation when the module is absent or
+//! the required permission has not been approved. No operation grants authority.
 
 use crate::module_system::{
     host::ModuleProcess,
-    manifest::{Architecture, ModuleManifest, OperatingSystem},
-    minecraft::{CreateInstanceRequest, CreateInstanceResponse, ListInstancesResponse, method},
+    manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
+    minecraft::{
+        CreateInstanceRequest, CreateInstanceResponse, InstanceIdRequest,
+        ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
+        RenameInstanceResponse, method,
+    },
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
 };
 use anyhow::{Context, Result, bail};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use std::path::Path;
 
 pub const MINECRAFT_MODULE_ID: &str = "io.github.waddon1.minecraft";
 
-/// Create an instance through the installed Minecraft module.
-///
-/// Returns `None` when the module is absent or the user has not approved
-/// its write permission, allowing the caller to retain the legacy path.
-pub async fn create_instance(
+async fn request_module<T: DeserializeOwned>(
     data_root: &Path,
-    request: CreateInstanceRequest,
-) -> Result<Option<CreateInstanceResponse>> {
+    method_name: &str,
+    params: Value,
+    required_permission: ModulePermission,
+) -> Result<Option<T>> {
     let report = discover_installed_modules(data_root)?;
     let installed: Vec<&InstalledModule> = report
         .modules
@@ -52,19 +55,19 @@ pub async fn create_instance(
 
     let module = installed[0];
     ensure_supported_platform(&module.manifest)?;
-    let permissions = PermissionStore::load(data_root)
-        .context("cannot load module permission approvals; refusing module access")?;
-    let declares_write = module.manifest.permissions.iter().any(|declaration| {
-        declaration.permission == crate::module_system::manifest::ModulePermission::WriteModuleData
-    });
-    if !declares_write {
+    if !module.manifest.permissions.iter().any(|declaration| {
+        declaration.permission == required_permission
+    }) {
         bail!(
-            "Minecraft module does not declare the write permission required to create instances"
+            "Minecraft module does not declare the permission required for {method_name}"
         );
     }
+
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing module access")?;
     if permissions
         .missing_permissions(&module.manifest)?
-        .contains(&crate::module_system::manifest::ModulePermission::WriteModuleData)
+        .contains(&required_permission)
     {
         return Ok(None);
     }
@@ -81,11 +84,11 @@ pub async fn create_instance(
     )
     .await?;
     let result = process
-        .request_authorized_typed::<CreateInstanceResponse>(
+        .request_authorized_typed::<T>(
             &module.manifest,
             &permissions,
-            method::CREATE_INSTANCE,
-            serde_json::to_value(request)?,
+            method_name,
+            params,
         )
         .await;
     let termination = process.terminate().await;
@@ -94,68 +97,60 @@ pub async fn create_instance(
     Ok(Some(response))
 }
 
-/// Read-only result from the independently installed Minecraft module.
+/// Read instance summaries through the module after explicit read approval.
 pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResponse>> {
-    let report = discover_installed_modules(data_root)?;
-    let installed: Vec<&InstalledModule> = report
-        .modules
-        .iter()
-        .filter(|module| module.manifest.id == MINECRAFT_MODULE_ID)
-        .collect();
-
-    if installed.is_empty() {
-        if let Some(issue) = report
-            .issues
-            .iter()
-            .find(|issue| issue.path.to_string_lossy().contains(MINECRAFT_MODULE_ID))
-        {
-            bail!(
-                "installed Minecraft module could not be validated: {}",
-                issue.message
-            );
-        }
-        return Ok(None);
-    }
-    if installed.len() != 1 {
-        bail!(
-            "multiple versions of the first-party Minecraft module are installed; select one version before use"
-        );
-    }
-
-    let module = installed[0];
-    ensure_supported_platform(&module.manifest)?;
-    let permissions = PermissionStore::load(data_root)
-        .context("cannot load module permission approvals; refusing module access")?;
-    if permissions
-        .missing_permissions(&module.manifest)?
-        .contains(&crate::module_system::manifest::ModulePermission::ReadModuleData)
-    {
-        return Ok(None);
-    }
-
-    let args = vec![
-        "--data-root".to_owned(),
-        data_root.to_string_lossy().into_owned(),
-    ];
-    let mut process = ModuleProcess::start(
-        &module.executable,
-        &args,
-        &module.manifest,
-        env!("CARGO_PKG_VERSION"),
+    request_module(
+        data_root,
+        method::LIST_INSTANCES,
+        serde_json::json!({}),
+        ModulePermission::ReadModuleData,
     )
-    .await?;
-    let result = process
-        .request_authorized_typed::<ListInstancesResponse>(
-            &module.manifest,
-            &permissions,
-            method::LIST_INSTANCES,
-            serde_json::json!({}),
-        )
-        .await;
-    let termination = process.terminate().await;
-    let response = result?;
-    termination.context("Minecraft module did not terminate cleanly")?;
-    Ok(Some(response))
+    .await
+}
+
+/// Create instance metadata through the module after explicit write approval.
+///
+/// The current module creates a metadata scaffold; it does not yet download
+/// Minecraft or loader files.
+pub async fn create_instance(
+    data_root: &Path,
+    request: CreateInstanceRequest,
+) -> Result<Option<CreateInstanceResponse>> {
+    request_module(
+        data_root,
+        method::CREATE_INSTANCE,
+        serde_json::to_value(request)?,
+        ModulePermission::WriteModuleData,
+    )
+    .await
+}
+
+/// Rename an instance through the module after explicit write approval.
+pub async fn rename_instance(
+    data_root: &Path,
+    request: RenameInstanceRequest,
+) -> Result<Option<RenameInstanceResponse>> {
+    request_module(
+        data_root,
+        method::RENAME_INSTANCE,
+        serde_json::to_value(request)?,
+        ModulePermission::WriteModuleData,
+    )
+    .await
+}
+
+/// Remove an instance through the module after explicit write approval.
+pub async fn remove_instance(
+    data_root: &Path,
+    request: InstanceIdRequest,
+) -> Result<Option<RemoveInstanceResponse>> {
+    request_module(
+        data_root,
+        method::REMOVE_INSTANCE,
+        serde_json::to_value(request)?,
+        ModulePermission::WriteModuleData,
+    )
+    .await
 }
 
 fn ensure_supported_platform(manifest: &ModuleManifest) -> Result<()> {
