@@ -1103,7 +1103,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "nodes": [
                                 { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
                                 { "type": "group", "id": "create-instance-group", "label": "Create instance metadata", "children": [
-                                    { "type": "text", "id": "create-instance-note", "text": "Downloads the selected vanilla Minecraft version, client, libraries and assets. Mod loaders are not available in this installer yet." },
+                                    { "type": "text", "id": "create-instance-note", "text": "Downloads a vanilla Minecraft installation. Modpack imports install the loader declared by the .mrpack." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
@@ -1111,7 +1111,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" } } }
                                 ] },
                                 { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
-                                    { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance. Vanilla packs are supported; packs requiring Fabric, Quilt, Forge or NeoForge are rejected until their loader installers are available." },
+                                    { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance, including its declared Fabric, Quilt, Forge or NeoForge loader." },
                                     { "type": "text_input", "id": "modrinth-pack-path", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack" },
                                     { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
                                     { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
