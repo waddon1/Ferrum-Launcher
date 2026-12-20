@@ -58,6 +58,106 @@ pub struct InitializeResponse {
     pub capabilities: Vec<String>,
 }
 
+
+/// Versioned declarative UI contribution returned by a module. The host owns
+/// rendering; modules provide data and actions, never executable UI code.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiContribution {
+    pub schema_version: u16,
+    pub module_id: String,
+    pub screens: Vec<UiScreen>,
+}
+
+/// A top-level page contributed to the host application's navigation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiScreen {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub nodes: Vec<UiNode>,
+}
+
+/// A deliberately small, renderer-neutral set of controls.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum UiNode {
+    Text { id: String, text: String },
+    Action { id: String, label: String, action: UiAction },
+    Group { id: String, label: Option<String>, children: Vec<UiNode> },
+    Status { id: String, key: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiAction {
+    /// Stable RPC method. The host MUST run its normal permission checks.
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+impl UiContribution {
+    /// Validate untrusted module-provided UI before displaying or invoking it.
+    pub fn validate(&self, expected_module_id: &str) -> Result<(), &'static str> {
+        if self.schema_version != 1 { return Err("unsupported UI schema version"); }
+        if self.module_id != expected_module_id || self.module_id.is_empty() {
+            return Err("UI contribution module identity mismatch");
+        }
+        if self.screens.len() > 32 { return Err("too many UI screens"); }
+        let mut ids = std::collections::HashSet::new();
+        for screen in &self.screens {
+            if !valid_ui_id(&screen.id) || !ids.insert(screen.id.as_str()) {
+                return Err("invalid or duplicate UI element identifier");
+            }
+            if screen.title.trim().is_empty() || screen.title.len() > 120 {
+                return Err("invalid UI screen title");
+            }
+            validate_ui_nodes(&screen.nodes, &mut ids, 0)?;
+        }
+        Ok(())
+    }
+}
+
+fn valid_ui_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+fn validate_ui_nodes(
+    nodes: &[UiNode],
+    ids: &mut std::collections::HashSet<&str>,
+    depth: usize,
+) -> Result<(), &'static str> {
+    if depth > 8 { return Err("UI nesting limit exceeded"); }
+    if nodes.len() > 256 { return Err("too many UI elements"); }
+    for node in nodes {
+        let (id, children) = match node {
+            UiNode::Text { id, text } => {
+                if text.len() > 16_384 { return Err("UI text is too long"); }
+                (id, None)
+            }
+            UiNode::Action { id, label, action } => {
+                if label.trim().is_empty() || label.len() > 120
+                    || action.method.trim().is_empty() || action.method.len() > 160 {
+                    return Err("invalid UI action");
+                }
+                (id, None)
+            }
+            UiNode::Group { id, children, .. } => (id, Some(children.as_slice())),
+            UiNode::Status { id, key } => {
+                if key.trim().is_empty() || key.len() > 120 { return Err("invalid UI status key"); }
+                (id, None)
+            }
+        };
+        if !valid_ui_id(id) || !ids.insert(id.as_str()) {
+            return Err("invalid or duplicate UI element identifier");
+        }
+        if let Some(children) = children {
+            validate_ui_nodes(children, ids, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
 /// One newline-delimited request from the host to a module.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -94,6 +194,48 @@ pub struct Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_contribution_round_trips_and_validates() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "io.github.waddon1.minecraft".into(),
+            screens: vec![UiScreen {
+                id: "studio".into(),
+                title: "Modpack Studio".into(),
+                nodes: vec![
+                    UiNode::Text { id: "project-summary".into(), text: "Open a project".into() },
+                    UiNode::Action {
+                        id: "refresh-project".into(),
+                        label: "Refresh".into(),
+                        action: UiAction { method: "minecraft.studio.project.refresh".into(), params: serde_json::json!({ "project_path": "/tmp/pack" }) },
+                    },
+                ],
+            }],
+        };
+        contribution.validate("io.github.waddon1.minecraft").unwrap();
+        let encoded = serde_json::to_string(&contribution).unwrap();
+        let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, contribution);
+    }
+
+    #[test]
+    fn ui_contribution_rejects_identity_mismatch_and_duplicate_ids() {
+        let mut contribution = UiContribution {
+            schema_version: 1,
+            module_id: "io.github.waddon1.minecraft".into(),
+            screens: vec![UiScreen {
+                id: "studio".into(),
+                title: "Studio".into(),
+                nodes: vec![UiNode::Text { id: "same".into(), text: "One".into() },
+                    UiNode::Status { id: "same".into(), key: "busy".into() }],
+            }],
+        };
+        assert!(contribution.validate("another.module").is_err());
+        assert!(contribution.validate("io.github.waddon1.minecraft").is_err());
+        contribution.schema_version = 2;
+        assert!(contribution.validate("io.github.waddon1.minecraft").is_err());
+    }
 
     #[test]
     fn negotiates_compatible_minor_version() {

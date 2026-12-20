@@ -42,3 +42,7 @@ mod inventory, Modrinth and CurseForge discovery/add/update/pinning, and direct 
 update operations. The module UI contribution protocol and Core renderer do not exist
 yet. The first UI implementation should establish that generic host contract before
 moving any legacy Studio widgets.
+
+## UI contribution contract milestone
+
+Ferrum Core's game-neutral protocol now defines schema-v1 declarative contributions: screens, text, action, group and status nodes. Contributions are validated for module identity, schema version, unique safe identifiers, bounded element counts, bounded nesting and action metadata before rendering. UI actions remain ordinary module RPC calls and MUST pass through the host's existing permission enforcement. The Minecraft module has not yet begun publishing a contribution and the Core renderer is not yet implemented.
