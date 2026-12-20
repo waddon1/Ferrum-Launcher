@@ -232,3 +232,28 @@ fn validate_id(value: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{maven_path, safe_relative};
+
+    #[test]
+    fn converts_maven_coordinates_to_artifact_paths() {
+        assert_eq!(
+            maven_path("net.fabricmc:fabric-loader:0.16.10").unwrap(),
+            "net/fabricmc/fabric-loader/0.16.10/fabric-loader-0.16.10.jar"
+        );
+        assert_eq!(
+            maven_path("org.lwjgl:lwjgl:3.3.3:natives-linux").unwrap(),
+            "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_library_paths() {
+        assert!(safe_relative("../outside.jar").is_err());
+        assert!(safe_relative("/absolute.jar").is_err());
+        assert!(safe_relative("C:/outside.jar").is_err());
+        assert!(safe_relative("group/library/1.0/library-1.0.jar").is_ok());
+    }
+}
