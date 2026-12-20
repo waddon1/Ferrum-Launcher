@@ -276,6 +276,54 @@ pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Resul
 }
 
 
+/// A user-facing compatible release candidate for a Modrinth project.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModrinthVersionSummary {
+    pub id: String,
+    pub version_number: String,
+    pub version_type: String,
+    pub game_versions: Vec<String>,
+    pub loaders: Vec<String>,
+    pub date_published: Option<String>,
+}
+
+pub async fn list_modrinth_versions(root: &Path, project_id: &str, limit: u32) -> Result<Vec<ModrinthVersionSummary>> {
+    if !modrinth_id(project_id) { bail!("invalid Modrinth project ID"); }
+    let pack = open(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before browsing versions")?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
+        .build()?;
+    let loaders = serde_json::to_string(&[loader])?;
+    let games = serde_json::to_string(&[pack.versions.minecraft.as_str()])?;
+    let url = reqwest::Url::parse_with_params(
+        &format!("https://api.modrinth.com/v2/project/{project_id}/version"),
+        &[("loaders", loaders.as_str()), ("game_versions", games.as_str())],
+    )?;
+    let versions: Vec<ModrinthVersion> = modrinth_json(&client, url.as_str()).await
+        .context("fetching compatible Modrinth versions")?;
+    let mut result = Vec::new();
+    for version in versions {
+        if version.project_id.as_deref() != Some(project_id)
+            || !modrinth_id(&version.id)
+            || !version.game_versions.iter().any(|v| v == &pack.versions.minecraft)
+            || !version.loaders.iter().any(|v| v == loader) {
+            continue;
+        }
+        result.push(ModrinthVersionSummary {
+            id: version.id,
+            version_number: version.version_number,
+            version_type: version.version_type,
+            game_versions: version.game_versions,
+            loaders: version.loaders,
+            date_published: version.date_published,
+        });
+        if result.len() >= limit.clamp(1, 50) as usize { break; }
+    }
+    Ok(result)
+}
+
 #[derive(Clone, Debug, serde::Deserialize)]
 struct ModrinthProject {
     id: String,
@@ -291,6 +339,8 @@ struct ModrinthVersion {
     version_number: String,
     #[serde(default)]
     version_type: String,
+    #[serde(default)]
+    date_published: Option<String>,
     #[serde(default)]
     game_versions: Vec<String>,
     #[serde(default)]
@@ -485,6 +535,7 @@ mod tests {
             project_id: Some(project.id.clone()),
             version_number: "1.0".into(),
             version_type: "release".into(),
+            date_published: None,
             game_versions: vec!["1.21.4".into()],
             loaders: vec!["fabric".into()],
             files: vec![ModrinthFile {
