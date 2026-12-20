@@ -1647,10 +1647,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }),
                 }
             }
-            "minecraft.instances.list" => Outcome::Error(ProtocolError {
-                code: "invalid_argument".into(),
-                message: "instance-list parameters must be an object".into(),
-            }),
+            "minecraft.instances.list" => match list_instances(&root) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: "invalid_argument".into(),
+                    message,
+                }),
+            },
             _ => Outcome::Error(ProtocolError {
                 code: "unsupported_method".into(),
                 message: "The Minecraft module does not implement this method yet".into(),
