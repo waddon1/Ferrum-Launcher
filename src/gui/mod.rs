@@ -109,6 +109,7 @@ pub struct App {
     module_catalogue_loading: bool,
     module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
     module_preview_loading: bool,
+    module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -274,6 +275,7 @@ impl App {
             module_catalogue_loading: false,
             module_preview: None,
             module_preview_loading: false,
+            module_permission_selection: HashSet::new(),
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -592,7 +594,21 @@ impl App {
                     self.module_preview_loading = false;
                     match result {
                         Ok((release, manifest)) => {
-                            self.module_status = format!("Release {} is ready for review. No files have been installed.", release.version);
+                            self.module_permission_selection.clear();
+                            match crate::module_system::permissions::PermissionStore::load(&crate::util::root()) {
+                                Ok(store) => match store.missing_permissions(&manifest) {
+                                    Ok(missing) => {
+                                        for declaration in &manifest.permissions {
+                                            if !missing.contains(&declaration.permission) {
+                                                self.module_permission_selection.insert(declaration.permission);
+                                            }
+                                        }
+                                    }
+                                    Err(error) => self.module_status = format!("Could not load existing permission approvals: {error:#}"),
+                                },
+                                Err(error) => self.module_status = format!("Permission approvals could not be loaded; none will be assumed: {error:#}"),
+                            }
+                            self.module_status = format!("Release {} is ready for permission review. No files have been installed.", release.version);
                             self.module_preview = Some((release, manifest));
                         }
                         Err(error) => {
