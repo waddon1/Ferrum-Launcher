@@ -147,6 +147,47 @@ fn valid_instance_name(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
+fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
+    if !valid_instance_name(name)
+        || name.contains([':', '<', '>', '"', '|', '?', '*'])
+        || name.ends_with(['.', ' '])
+    {
+        return Err("invalid instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let target = instances.join(name);
+    let target_metadata = fs::symlink_metadata(&target)
+        .map_err(|error| if error.kind() == io::ErrorKind::NotFound {
+            "instance does not exist".to_owned()
+        } else {
+            format!("could not inspect instance directory: {error}")
+        })?;
+    if target_metadata.file_type().is_symlink() || !target_metadata.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    let metadata_path = target.join("instance.json");
+    let metadata = fs::symlink_metadata(&metadata_path)
+        .map_err(|error| format!("could not inspect instance metadata: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > MAX_INSTANCE_METADATA {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let bytes = fs::read(&metadata_path)
+        .map_err(|error| format!("could not read instance metadata: {error}"))?;
+    let instance: InstanceMetadata = serde_json::from_slice(&bytes)
+        .map_err(|_| "instance metadata is invalid".to_owned())?;
+    if instance.name != name {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    fs::remove_dir_all(&target)
+        .map_err(|error| format!("could not remove instance: {error}"))?;
+    Ok(json!({ "removed": name }))
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -310,12 +351,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "minecraft.instances.remove" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(instance_id) => match remove_instance(&root, instance_id) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "instance_id must be a string".into(),
+                    }),
+                }
+            }
             "module.describe" => Outcome::Success(json!({
                 "id": ID,
                 "name": "Ferrum Minecraft",
                 "version": VERSION,
                 "game_ids": ["minecraft"],
-                "capabilities": ["minecraft.instances.list"]
+                "capabilities": ["minecraft.instances.list", "minecraft.instances.remove"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
