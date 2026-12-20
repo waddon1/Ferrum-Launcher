@@ -277,7 +277,8 @@
       "permissions": [
         "network_access",
         "write_module_data",
-        "use_stored_credentials"
+        "use_stored_credentials",
+        "read_module_data"
       ]
     },
     {
@@ -291,7 +292,8 @@
       "method": "minecraft.skin.profile",
       "permissions": [
         "network_access",
-        "use_stored_credentials"
+        "use_stored_credentials",
+        "read_module_data"
       ]
     },
     {
@@ -299,14 +301,16 @@
       "permissions": [
         "network_access",
         "write_module_data",
-        "use_stored_credentials"
+        "use_stored_credentials",
+        "read_module_data"
       ]
     },
     {
       "method": "minecraft.skin.reset",
       "permissions": [
         "network_access",
-        "use_stored_credentials"
+        "use_stored_credentials",
+        "read_module_data"
       ]
     }
   ]
