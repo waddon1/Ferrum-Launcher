@@ -337,7 +337,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             module_id: ID.into(),
             module_version: VERSION.into(),
             protocol: PROTOCOL,
-            capabilities: vec!["module.describe".into(), "minecraft.instances.list".into()],
+            capabilities: vec!["module.describe".into(), "minecraft.instances.list".into(), "minecraft.instances.remove".into()],
         },
     )?;
 
