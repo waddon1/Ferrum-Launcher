@@ -1,0 +1,99 @@
+# Core-to-module extraction tracker
+
+This document tracks source ownership, not just feature parity. A feature is not
+considered migrated while its implementation, state, event types, settings, or
+game-specific dependencies remain compiled into Ferrum Core.
+
+## Target workspace boundary
+
+- **Ferrum Core**: application shell, module catalogue and lifecycle, generic
+  protocol, permission consent/enforcement, generic UI renderer, platform services.
+- **Minecraft module**: all Minecraft launcher, account, instance, Java/runtime,
+  loader, mod, modpack, Packwiz, skin, backup, sandbox and Studio functionality.
+- **Future game modules**: independent packages and processes; no dependency on
+  Minecraft module internals.
+
+The existing `src/bin/minecraft-module.rs` is the starting executable for the
+Minecraft module, not proof that the extraction is complete. The current Cargo
+package still builds the legacy launcher and its game-specific modules together.
+
+## Source ownership inventory
+
+| Current source | Target owner | Required action |
+|---|---|---|
+| `src/args.rs` | Minecraft module | Move argument parsing used by Minecraft launch/config workflows. |
+| `src/auth.rs`, `src/mojang.rs` | Minecraft module | Move Microsoft/Mojang authentication and profile APIs; use host credential mediation. |
+| `src/backup.rs`, `src/sandbox.rs` | Minecraft module | Move Minecraft instance backup and launch sandbox workflows. |
+| `src/instance.rs`, `src/java.rs`, `src/launch.rs`, `src/loaders.rs` | Minecraft module | Move instance lifecycle, Java management, launch and loader installation. |
+| `src/modrinth.rs`, `src/mods.rs`, `src/packwiz.rs` | Minecraft module | Move source clients, mod management and the Packwiz engine. |
+| `src/skin.rs` | Minecraft module | Move Minecraft skin/cape functionality. |
+| `src/events.rs` | Split | Replace game-specific variants with generic host events; module results remain module-owned. |
+| `src/settings.rs` | Split | Keep accent/theme/accessibility preferences in Core; move memory/offline/sandbox launch defaults to Minecraft. Preserve legacy settings compatibility. |
+| `src/util.rs` | Split | Retain only genuinely generic path, logging and platform helpers; move Minecraft data-root and workflow state to module services. |
+| `src/storage.rs` | Core candidate | Keep only after confirming it has no game-specific assumptions and its filesystem behaviour is tested. |
+| `src/updater.rs` | Core | Keep launcher self-update functionality in the host. |
+| `src/module_system/protocol.rs` | Core | Keep versioned, game-neutral transport and generic UI contribution types. |
+| `src/module_system/manifest.rs`, `catalogue.rs`, `release.rs`, `installer.rs`, `registry.rs`, `manager.rs` | Core | Keep module package metadata, discovery, installation and lifecycle. |
+| `src/module_system/host.rs`, `permissions.rs` | Core | Keep generic process and permission enforcement; remove game-specific RPC method knowledge. |
+| `src/module_system/minecraft.rs` | Minecraft module / shared API | Move Minecraft DTOs and method identifiers out of Core. Publish only a versioned module-owned contract. |
+| `src/module_system/minecraft_client.rs` | Minecraft module integration boundary | Replace the hard-coded first-party adapter with generic module discovery and module-owned UI/RPC contributions. |
+| `src/module_system/packwiz.rs` | Minecraft module | Move the Packwiz implementation and its tests with the Minecraft module. |
+| `src/gui/module_ui.rs` | Core | Retain the generic, declarative UI renderer; it must not import game DTOs. |
+| `src/gui/pages.rs`, `windows.rs`, `mod.rs` | Split | Keep the host shell and module manager; move every game screen, game state and game-specific event handler into the module. |
+| `src/main.rs`, `src/bin/*` | Split | Make the Core binary game-neutral; move Minecraft CLI commands into the Minecraft module executable. |
+
+## Extraction sequence and gates
+
+1. **Generic host boundary**
+   - Remove hard-coded Minecraft method names and DTO imports from generic host
+     protocol/permission code.
+   - Define generic module navigation, screen state, action dispatch and typed
+     host-mediated capabilities.
+   - Core must render a module contribution without knowing its game identifier.
+2. **Separate build/package boundary**
+   - Introduce a workspace/package for the Minecraft module with its own dependency
+     graph, executable, tests and assets.
+   - Keep the existing data root and file formats readable; do not relocate or
+     delete user data during extraction.
+3. **Move domain services**
+   - Move authentication, instance/launch, Java/loaders, mod sources, Packwiz,
+     skins, backup and sandbox code with their tests.
+   - Replace direct host event-bus usage with module-owned asynchronous tasks and
+     protocol progress/result messages.
+4. **Move complete user experience**
+   - The Minecraft module supplies all navigation, account, library, browse,
+     instance, settings, mods and Modpack Studio screens and workflows.
+   - Preserve Microsoft authentication, Modrinth and CurseForge flows, Packwiz
+     management, and all existing import/export/update/rollback operations.
+5. **Remove the legacy implementation**
+   - Delete Minecraft modules from Core's `main.rs` declarations and remove
+     Minecraft-specific GUI state, events, settings, CLI commands and adapters.
+   - No fallback path may silently execute the old in-process implementation.
+6. **Prove the boundary**
+   - Core builds and starts with zero modules.
+   - Minecraft installs, starts and works as the sole module.
+   - Two unrelated modules can coexist without cross-module state or dependencies.
+   - Linux OpenGL, Linux Vulkan, Windows, upgrade, rollback and existing-data
+     compatibility tests pass before release-branch integration.
+
+## Current blocking violations
+
+The following are confirmed in the current source and must be treated as unfinished:
+
+- `src/main.rs` still declares Minecraft services and exposes Minecraft CLI
+  commands; its package description is still Minecraft-specific.
+- `src/gui/mod.rs` imports Minecraft account, instance, launch, Modrinth and mod
+  domain types. Its App state owns game screens and workflows.
+- `src/events.rs` imports Minecraft types and exposes game-specific event variants.
+- `src/settings.rs` mixes global accent colour with Minecraft launch preferences.
+- `src/module_system/minecraft.rs` and `minecraft_client.rs` put the first-party
+  module's DTOs, method names and adapter in Core.
+- `src/module_system/permissions.rs` contains a hard-coded allowlist of
+  `minecraft.*` RPC methods.
+- `src/module_system/packwiz.rs` keeps the Packwiz engine in Core.
+- The module executable exists, but it is not yet the sole owner of the Minecraft
+  application experience.
+
+Do not mark a row complete because an RPC wrapper or a second UI panel exists.
+Completion requires the implementation and its domain state to be owned by the
+target package, with Core communicating only through the generic module contract.

@@ -117,7 +117,7 @@ Capabilities should be narrow and declared, for example:
 The host should request consent when a module needs a capability that has not already
 been granted.
 
-The modular-architecture branch runs its cross-platform checks automatically after each push while this implementation is being validated. Formatting checks are deliberately limited to the standalone protocol host files; the legacy GUI files are not reformatted as part of this branch. The test matrix covers Linux and Windows. The protocol host and installer are compiled in both jobs. Compiler errors discovered in the first full test pass are fixed before the next verification run. ZIP entry-name handling now follows the stable Rust API. A regression test now places a mismatched manifest beneath a different module ID directory, matching the actual on-disk layout. A module is native executable code, so the permission model is a host
+The modular-architecture workflow is currently manual-dispatch only; automatic builds are paused by request. Formatting checks are deliberately limited to the standalone protocol host files; the legacy GUI files are not reformatted as part of this branch. The last recorded successful cross-platform run predates the latest architecture commits, so the current branch head is not build-verified. Run the manual Linux and Windows matrix after the next agreed verification checkpoint. A module is native executable code, so the permission model is a host
 policy and transparency boundary, not a perfect operating-system sandbox. Strong
 isolation would require platform-specific sandboxing and is a separate design task.
 
@@ -284,3 +284,8 @@ services and the GUI/CLI have not yet switched to module RPC.
 The cross-platform workflow checks formatting and runs the module-host integration
 test on Ubuntu 24.04 and Windows 2022. The first run against the formatted
 first-party module is in progress; results will be recorded after both jobs finish.
+
+
+## Source-level extraction tracker
+
+See [CORE_EXTRACTION_TRACKER.md](CORE_EXTRACTION_TRACKER.md) for the file-by-file ownership map, confirmed remaining violations, and completion gates. This tracker is authoritative for physical extraction: RPC wrappers alone do not count as migration.
