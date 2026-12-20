@@ -1017,6 +1017,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.create".into(),
                 "minecraft.studio.project.validate".into(),
                 "minecraft.studio.project.refresh".into(),
+                "minecraft.studio.project.update_metadata".into(),
                 "minecraft.studio.mods.list".into(),
                 "minecraft.studio.modrinth.search".into(),
                 "minecraft.studio.modrinth.add".into(),
@@ -1120,6 +1121,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
                     },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into() }),
+                }
+            },
+            "minecraft.studio.project.update_metadata" => {
+                let path=request.params.get("project_path").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                let mc=request.params.get("minecraft_version").and_then(Value::as_str);
+                let loader=request.params.get("loader").and_then(Value::as_str);
+                let loader_version=request.params.get("loader_version").and_then(Value::as_str);
+                let author=request.params.get("author").and_then(Value::as_str);
+                let description=request.params.get("description").and_then(Value::as_str);
+                let version=request.params.get("version").and_then(Value::as_str);
+                match (path,name,mc) {
+                    (Some(path),Some(name),Some(mc)) => {
+                        let loader_pair=match (loader,loader_version) {
+                            (None,None)= > Ok(None),
+                            (Some(kind),Some(ver))=>Ok(Some((kind,ver))),
+                            _=>Err("loader and loader_version must both be supplied or both be null".to_owned()),
+                        };
+                        match loader_pair {
+                            Ok(loader_pair)=>match packwiz::update_metadata(Path::new(path),name,mc,loader_pair,author,description,version) {
+                                Ok(())=>match packwiz::open(Path::new(path)) {
+                                    Ok(pack)=>{
+                                        let (loader,loader_version)=[
+                                            ("fabric",pack.versions.fabric),("quilt",pack.versions.quilt),
+                                            ("forge",pack.versions.forge),("neoforge",pack.versions.neoforge),
+                                            ("liteloader",pack.versions.liteloader),
+                                        ].into_iter().find_map(|(kind,value)|value.map(|v|(kind.to_owned(),v))).unwrap_or_default();
+                                        Outcome::Success(json!({
+                                            "name":pack.name,"pack_format":pack.pack_format,
+                                            "minecraft_version":pack.versions.minecraft,
+                                            "loader":if loader.is_empty(){None}else{Some(loader)},
+                                            "loader_version":if loader_version.is_empty(){None}else{Some(loader_version)},
+                                            "author":pack.author,"description":pack.description,
+                                            "version":pack.version,"mod_count":packwiz::validate(Path::new(path)).unwrap_or(0)
+                                        }))
+                                    },
+                                    Err(error)=>Outcome::Error(ProtocolError{code:"project_update_failed".into(),message:format!("{error:#}")}),
+                                },
+                                Err(error)=>Outcome::Error(ProtocolError{code:"project_update_failed".into(),message:format!("{error:#}")}),
+                            },
+                            Err(message)=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message}),
+                        }
+                    },
+                    _=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into()}),
                 }
             },
             "minecraft.studio.project.validate" => {
@@ -1305,6 +1350,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.project.create",
                     "minecraft.studio.project.validate",
                     "minecraft.studio.project.refresh",
+                    "minecraft.studio.project.update_metadata",
                     "minecraft.studio.mods.list",
                     "minecraft.studio.modrinth.search",
                     "minecraft.studio.modrinth.add"]
