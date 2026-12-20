@@ -68,6 +68,7 @@ pub enum ModulePermission {
     ReadModuleData,
     WriteModuleData,
     NetworkAccess,
+    UseStoredCredentials,
     LaunchGameProcess,
 }
 
