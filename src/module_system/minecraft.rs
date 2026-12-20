@@ -40,6 +40,7 @@ pub mod method {
     pub const STUDIO_CURSEFORGE_ADD: &str = "minecraft.studio.curseforge.add";
     pub const STUDIO_CURSEFORGE_CHECK_UPDATES: &str = "minecraft.studio.curseforge.check_updates";
     pub const STUDIO_CURSEFORGE_APPLY_UPDATE: &str = "minecraft.studio.curseforge.apply_update";
+    pub const STUDIO_CURSEFORGE_SET_PIN: &str = "minecraft.studio.curseforge.set_pin";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -272,6 +273,19 @@ pub struct StudioCurseForgeAddResponse {
     pub file_id: u64,
 }
 
+/// Pin or unpin one CurseForge-managed mod in a Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeSetPinRequest {
+    pub project_path: String,
+    pub metafile_path: String,
+    pub pinned: bool,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeSetPinResponse {
+    pub metafile_path: String,
+    pub pinned: bool,
+    pub message: String,
+}
 /// Check CurseForge-managed Packwiz metafiles for newer compatible files.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioCurseForgeCheckUpdatesRequest {
