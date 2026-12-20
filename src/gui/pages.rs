@@ -1106,11 +1106,47 @@ impl App {
                     }
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!is_busy, egui::Button::new("Refresh mod list")).clicked() { action = Some((7, None)); }
-                        if ui.add_enabled(!is_busy, egui::Button::new("Update unpinned mods")).clicked() { action = Some((12, None)); }
+                        if ui.add_enabled(!is_busy && !studio.update_checking, primary("Check for all updates")).clicked() { action = Some((16, None)); }
+                        if studio.update_checking { ui.add(egui::Spinner::new()); ui.label(dim("Checking supported mod sources...")); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export .mrpack")).clicked() { action = Some((8, None)); }
                         if ui.add_enabled(!is_busy, egui::Button::new("Export CurseForge ZIP")).clicked() { action = Some((9, None)); }
                     });
                     });
+                    if !studio.updates.is_empty() || !studio.update_errors.is_empty() {
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.label(RichText::new(format!("Available mod updates ({})", studio.updates.len())).strong());
+                        ui.label(dim("Each update is optional. Accept or cancel every mod separately; pinned mods are excluded."));
+                        for update in &studio.updates {
+                            card().show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(RichText::new(&update.detail).strong());
+                                        ui.label(dim(&format!("{} · {}", update.source, update.file)));
+                                        ui.label(format!("{}  →  {}", update.current_version, update.available_version));
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.add_enabled(!is_busy, primary("Update")).clicked() {
+                                            action = Some((17, Some(format!("{}\n{}", update.file, update.available_id))));
+                                        }
+                                        if ui.add_enabled(!is_busy, egui::Button::new("Cancel")).clicked() {
+                                            action = Some((18, Some(update.file.clone())));
+                                        }
+                                    });
+                                });
+                            });
+                            ui.add_space(3.0);
+                        }
+                        if !studio.update_errors.is_empty() {
+                            egui::CollapsingHeader::new(format!("{} mod update check(s) failed", studio.update_errors.len()))
+                                .show(ui, |ui| {
+                                    for error in &studio.update_errors {
+                                        ui.colored_label(DANGER, error);
+                                    }
+                                });
+                        }
+                    }
                     ui.separator();
                     ui.label(RichText::new(format!("Mods in this Packwiz project ({})", studio.inventory.len())).strong());
                     if studio.inventory.is_empty() {
@@ -1216,7 +1252,7 @@ impl App {
                 self.status = "Enter a pack name, Minecraft version, and loader version.".into();
                 return;
             }
-            if matches!(action, 3 | 4 | 6 | 15) && loader_name.is_empty() {
+            if matches!(action, 3 | 4 | 6 | 15 | 16) && loader_name.is_empty() {
                 self.status = "Select a mod loader before searching for mods.".into();
                 return;
             }
@@ -1345,6 +1381,57 @@ impl App {
                         let result = tokio::task::spawn_blocking(move || {
                             crate::packwiz::set_mod_pinned(&dir, &file, pinned)
                         }).await.unwrap_or_else(|e| Err(anyhow::anyhow!("pin operation failed: {e}")))
+                            .map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                16 => {
+                    self.busy = true;
+                    studio.update_checking = true;
+                    studio.update_errors.clear();
+                    studio.message = Some((true, "Checking supported mod sources for updates...".into()));
+                    self.handle.spawn(async move {
+                        match crate::packwiz::check_studio_updates(&dir).await {
+                            Ok((updates, errors)) => events::emit(Event::PackwizUpdates { updates, errors }),
+                            Err(error) => events::emit(Event::PackwizUpdates {
+                                updates: Vec::new(),
+                                errors: vec![format!("{error:#}")],
+                            }),
+                        }
+                    });
+                }
+                17 => {
+                    let payload = project_id.unwrap_or_default();
+                    let Some((file, version_id)) = payload.split_once('\n') else {
+                        studio.message = Some((false, "The selected mod update is invalid.".into()));
+                        return;
+                    };
+                    let file = file.to_string();
+                    let version_id = version_id.to_string();
+                    self.busy = true;
+                    studio.message = Some((true, format!("Applying update to {}...", file)));
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::apply_studio_mod_update(&dir, &file, &version_id).await
+                            .map_err(|error| format!("{error:#}"));
+                        events::emit(Event::PackwizModUpdate { file, result });
+                    });
+                }
+                18 => {
+                    let file = project_id.unwrap_or_default();
+                    studio.updates.retain(|update| update.file != file);
+                }
+                12 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::update_unpinned_mods(&dir).await
+                            .map_err(|e| format!("{e:#}"));
+                        events::emit(Event::PackwizDone(result));
+                    });
+                }
+                12 => {
+                    self.busy = true;
+                    self.handle.spawn(async move {
+                        let result = crate::packwiz::update_unpinned_mods(&dir).await
                             .map_err(|e| format!("{e:#}"));
                         events::emit(Event::PackwizDone(result));
                     });
