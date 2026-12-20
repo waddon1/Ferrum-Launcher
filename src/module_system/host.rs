@@ -74,7 +74,7 @@ impl ModuleProcess {
 
         let response = match timeout(
             HANDSHAKE_TIMEOUT,
-            read_message::<InitializeResponse>(&mut output),
+            read_message::<_, InitializeResponse>(&mut output),
         )
         .await
         {
@@ -127,7 +127,7 @@ impl ModuleProcess {
         write_message(&mut self.input, &request)
             .await
             .with_context(|| format!("failed to send request to module '{}'", self.module_id))?;
-        let response = timeout(REQUEST_TIMEOUT, read_message::<Response>(&mut self.output))
+        let response = timeout(REQUEST_TIMEOUT, read_message::<_, Response>(&mut self.output))
             .await
             .context("module request timed out")?
             .context("failed to read module response")?;
