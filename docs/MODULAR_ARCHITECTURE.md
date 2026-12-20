@@ -2,9 +2,11 @@
 
 ## Status
 
-This document records the initial architecture direction for the `modular-architecture`
-development branch. It is a design baseline, not a claim that the module system is
-implemented. The Linux, Linux-Vulkan, and Windows release branches remain unchanged.
+This is the active implementation plan for the `modular-architecture` development
+branch. The game-neutral manifest, protocol types, and first process-host prototype
+are now present. Catalogue installation, lifecycle management, and the Minecraft
+extraction remain future milestones. The Linux, Linux-Vulkan, and Windows release
+branches remain unchanged.
 
 ## Goals
 
@@ -126,8 +128,10 @@ requires an explicit, tested compatibility plan.
    data paths, background tasks, GUI state, and build/packaging assumptions.
 2. **Core contracts** — add protocol and manifest types with unit tests. Keep them
    independent from Minecraft implementation details.
-3. **Module host prototype** — launch a small test module, negotiate protocol
-   compatibility, exchange requests, and handle errors/timeouts.
+3. **Module host prototype** — launch a module executable, negotiate protocol
+   compatibility, exchange requests, and handle errors/timeouts. The first host
+   implementation now performs the handshake and serial request/response exchange;
+   an executable fixture and integration tests are still required.
 4. **Core shell integration** — add module discovery and an empty-state experience;
    do not remove or relocate Minecraft code yet.
 5. **Minecraft extraction** — move game-specific services incrementally behind the
