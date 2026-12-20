@@ -1203,20 +1203,30 @@ impl App {
             });
         }
 
+        let lifecycle_root = crate::util::root();
+        let mut lifecycle = match crate::module_system::lifecycle::ModuleLifecycleStore::load(&lifecycle_root) {
+            Ok(store) => store,
+            Err(error) => {
+                self.module_status = format!("Could not load module activation state: {error:#}");
+                return;
+            }
+        };
         let modules: Vec<_> = report.modules.iter().map(|module| {
             (
                 module.manifest.id.clone(),
                 module.manifest.name.clone(),
                 module.manifest.version.clone(),
                 module.manifest.description.clone(),
+                lifecycle.is_enabled(&module.manifest.id).unwrap_or(true),
                 module.manifest.permissions.iter().map(|permission| {
                     format!("{:?}: {}", permission.permission, permission.reason)
                 }).collect::<Vec<_>>(),
             )
         }).collect();
+        let mut activation_change: Option<(String, bool)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             gutter(ui);
-            for (id, name, version, description, permissions) in modules {
+            for (id, name, version, description, mut enabled, permissions) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -1228,6 +1238,12 @@ impl App {
                     ui.label(dim(&id));
                     if !description.is_empty() {
                         ui.label(&description);
+                    }
+                    if ui.checkbox(&mut enabled, "Module enabled").changed() {
+                        activation_change = Some((id.clone(), enabled));
+                    }
+                    if !enabled {
+                        ui.label(dim("Disabled modules cannot receive RPC requests or contribute active module UI."));
                     }
                     if !permissions.is_empty() {
                         ui.collapsing("Declared permissions", |ui| {
@@ -1257,6 +1273,16 @@ impl App {
                 }
             }
         });
+        if let Some((module_id, enabled)) = activation_change {
+            match crate::module_system::manager::set_module_enabled(&lifecycle_root, &module_id, enabled) {
+                Ok(()) => self.module_status = format!(
+                    "{} {module_id}.",
+                    if enabled { "Enabled" } else { "Disabled" }
+                ),
+                Err(error) => self.module_status = format!("Could not change module state: {error:#}"),
+            }
+            self.refresh_module_inventory();
+        }
     }
 
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {

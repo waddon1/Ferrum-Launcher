@@ -78,7 +78,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Define the initial generic declarative UI action dispatch path; Core validates the contribution, accepts only an action declared by that contribution, and dispatches it through manifest-enforced permissions.
    - [x] Add a validated, module-keyed UI contribution registry that supports multiple modules, module-scoped screen IDs, safe refresh and isolated removal.
    - [x] Add persistent host-owned module activation state; unrecorded modules default to enabled for upgrade compatibility.
-   - [ ] Enforce activation state in module discovery, UI navigation, RPC dispatch and the module manager.
+   - [x] Enforce activation state at the generic RPC client boundary and expose enable/disable controls in the Modules screen.
+   - [ ] Filter disabled modules from generic UI discovery/navigation and complete version-aware activation when multiple versions are installed.
    - [ ] Wire generic contribution discovery, navigation and screen state into the host GUI without Minecraft-specific loading or state.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
@@ -109,7 +110,7 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 
 ## Module lifecycle groundwork
 
-`src/module_system/lifecycle.rs` persists enabled/disabled overrides in `module-state.json` under the data root. Disabling a module does not delete its package or module-owned data. Missing entries default to enabled for compatibility with existing installations. State is validated and written through a temporary file. This is the persistence layer only; the GUI, discovery and RPC paths must still enforce enabled state before lifecycle management is complete.
+`src/module_system/lifecycle.rs` persists enabled/disabled overrides in `module-state.json` under the data root. The Modules screen now exposes the toggle, and the generic module RPC client refuses requests to disabled modules. Disabling a module does not delete its package or module-owned data. Missing entries default to enabled for compatibility with existing installations. Generic UI discovery still needs to omit disabled modules, and multiple installed versions currently require a future explicit version-selection policy.
 
 ## Completed generic-host groundwork
 

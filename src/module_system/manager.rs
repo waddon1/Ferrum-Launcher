@@ -15,6 +15,20 @@ pub fn installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
     discover_installed_modules(data_root)
 }
 
+/// Persist the activation preference for one installed module ID. Disabling a
+/// module does not remove its installed files or module-owned data.
+pub fn set_module_enabled(data_root: &Path, module_id: &str, enabled: bool) -> Result<()> {
+    if !valid_module_id(module_id) {
+        bail!("invalid module identifier");
+    }
+    let report = discover_installed_modules(data_root)?;
+    if !report.modules.iter().any(|module| module.manifest.id == module_id) {
+        bail!("module '{module_id}' is not installed");
+    }
+    crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)?
+        .set_enabled(module_id, enabled)
+}
+
 /// Remove one exact installed version. The caller must obtain explicit user
 /// confirmation before invoking this operation.
 pub fn remove_module_version(data_root: &Path, module_id: &str, version: &str) -> Result<()> {

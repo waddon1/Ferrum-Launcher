@@ -21,6 +21,11 @@ pub async fn request<T: DeserializeOwned>(
     method: &str,
     params: Value,
 ) -> Result<T> {
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing module access")?;
+    if !lifecycle.is_enabled(module_id)? {
+        bail!("module '{module_id}' is disabled in Ferrum; enable it in the Modules screen before invoking it");
+    }
     let module = find_installed_module(data_root, module_id)?;
     ensure_supported_platform(&module.manifest)?;
 
