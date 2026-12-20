@@ -1822,7 +1822,7 @@ impl App {
                             let result = crate::module_system::module_client::dispatch_ui_action(
                                 &root, &contribution, &action
                             ).await.map_err(|error| format!("{error:#}"));
-                            events::emit(Event::ModuleUiAction(result));
+                            events::emit(Event::ModuleUiAction(result.map(|value| (action.method.clone(), value))));
                         });
                     }
                     if !self.module_status.is_empty() {
