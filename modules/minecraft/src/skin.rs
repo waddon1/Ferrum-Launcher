@@ -45,7 +45,7 @@ pub async fn reset()->Result<Value,String> {
 }
 
 pub async fn set_cape(cape_id:&str)->Result<Value,String> {
-    if cape_id.trim().is_empty() || cape_id.len()>128 || !cape_id.bytes().all(|b|b.is_ascii_hexdigit()||b=='-') {
+    if cape_id.trim().is_empty() || cape_id.len()>128 || !cape_id.bytes().all(|b|b.is_ascii_hexdigit()||b==b'-') {
         return Err("Choose a valid cape ID from your Minecraft profile.".into());
     }
     let token=crate::auth::session_token().await?;
