@@ -1031,6 +1031,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.curseforge.check_updates".into(),
                 "minecraft.studio.curseforge.apply_update".into(),
                 "minecraft.studio.curseforge.set_pin".into(),
+                "minecraft.studio.direct_url.apply_update".into(),
             ],
         },
     )?;
@@ -1287,6 +1288,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and host-supplied api_key are required".into() }),
                 }
             },
+            "minecraft.studio.direct_url.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let expected = request.params.get("expected_current_url").and_then(Value::as_str);
+                let replacement = request.params.get("replacement_url").and_then(Value::as_str);
+                match (path, metafile, expected, replacement) {
+                    (Some(path), Some(metafile), Some(expected), Some(replacement)) =>
+                        match packwiz::apply_direct_url_update(Path::new(path), metafile, expected, replacement) {
+                            Ok((previous_url, replacement_url)) => Outcome::Success(json!({
+                                "metafile_path":metafile,
+                                "previous_url":previous_url,
+                                "replacement_url":replacement_url,
+                                "message":"Updated the selected direct-source URL. The previous download checksum was cleared because it does not apply to the replacement file."
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"direct_url_update_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, expected_current_url and replacement_url are required".into() }),
+                }
+            },
             "minecraft.studio.curseforge.set_pin" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let metafile = request.params.get("metafile_path").and_then(Value::as_str);
@@ -1520,7 +1540,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.curseforge.add",
                     "minecraft.studio.curseforge.check_updates",
                     "minecraft.studio.curseforge.apply_update",
-                    "minecraft.studio.curseforge.set_pin"]
+                    "minecraft.studio.curseforge.set_pin",
+                    "minecraft.studio.direct_url.apply_update"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
