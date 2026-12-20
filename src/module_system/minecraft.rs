@@ -204,6 +204,8 @@ pub struct StudioModEntry {
     pub project_id: Option<String>,
     pub version_id: Option<String>,
     pub download_url: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 

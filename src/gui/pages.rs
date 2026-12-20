@@ -1723,11 +1723,37 @@ impl App {
                             }
                             ui.separator();
                             ui.strong(format!("Tracked files ({})", inventory.mods.len()));
-                            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                            egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                                let mut pin_change: Option<(String, String, bool)> = None;
                                 for item in &inventory.mods {
-                                    ui.horizontal(|ui| {
-                                        ui.label(&item.file);
-                                        ui.weak(format!("{} · {} bytes", if item.exists { &item.source } else { "Missing" }, item.bytes));
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(if item.detail.is_empty() { &item.file } else { &item.detail }).strong());
+                                            ui.weak(format!("{} · {} · {} bytes", if item.exists { &item.source } else { "Missing" }, item.file, item.bytes));
+                                        });
+                                        if item.metafile && item.exists && (item.source == "Modrinth" || item.source == "CurseForge") {
+                                            if ui.small_button(if item.pinned { "Unpin" } else { "Pin" }).clicked() {
+                                                pin_change = Some((item.file.clone(), item.source.clone(), !item.pinned));
+                                            }
+                                        }
+                                    });
+                                    ui.separator();
+                                }
+                                if let Some((metafile_path, source, pinned)) = pin_change {
+                                    let handle = self.handle.clone();
+                                    let root = crate::util::root();
+                                    let pin_project_path = self.minecraft_studio_project_path.clone().unwrap_or_default();
+                                    std::thread::spawn(move || {
+                                        let result = handle.block_on(async move {
+                                            if source == "Modrinth" {
+                                                crate::module_system::minecraft_client::set_studio_modrinth_pin(&root,
+                                                    crate::module_system::minecraft::StudioModrinthSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
+                                            } else {
+                                                crate::module_system::minecraft_client::set_studio_curseforge_pin(&root,
+                                                    crate::module_system::minecraft::StudioCurseForgeSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
+                                            }.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))
+                                        }).map(|response| response.message).map_err(|error| format!("{error:#}"));
+                                        events::emit(Event::MinecraftStudioModAdded(result));
                                     });
                                 }
                             });

@@ -82,7 +82,7 @@ fn index(root:&Path,p:&Pack)->Result<Index>{
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ModEntry {
  pub file:String, pub hash:String, pub metafile:bool, pub alias:Option<String>, pub bytes:u64, pub exists:bool,
- pub source:String, pub detail:String, pub project_id:Option<String>, pub version_id:Option<String>, pub download_url:Option<String>
+ pub source:String, pub detail:String, pub project_id:Option<String>, pub version_id:Option<String>, pub download_url:Option<String>, pub pinned:bool
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,6 +177,8 @@ pub fn set_modrinth_pin(root: &Path, metafile_path: &str, pinned: bool) -> Resul
 
 pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  let p=open(root)?;let i=index(root,&p)?;let mut out=Vec::with_capacity(i.files.len());
+ let modrinth_pins=load_modrinth_pins(root)?;
+ let curseforge_pins=load_curseforge_pins(root)?;
  for f in i.files {
   if !f.file.starts_with("mods/") { continue; }
   let path=join(root,&f.file)?;
@@ -203,7 +205,10 @@ pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
    } else if download_url.is_some(){source="Direct URL".into();}
    if let Some(filename)=value.get("filename").and_then(toml::Value::as_str){detail=format!("{detail} ({filename})");}
   }
-  out.push(ModEntry{file:f.file,hash:f.hash,metafile:is_metafile,alias:f.alias,bytes,exists,source,detail,project_id,version_id,download_url});
+  let pinned=if source=="Modrinth" { modrinth_pins.pins.iter().any(|pin|pin.metafile_path==f.file) }
+   else if source=="CurseForge" { curseforge_pins.pins.iter().any(|pin|pin.metafile_path==f.file) }
+   else { false };
+  out.push(ModEntry{file:f.file,hash:f.hash,metafile:is_metafile,alias:f.alias,bytes,exists,source,detail,project_id,version_id,download_url,pinned});
  }
  Ok(out)
 }
