@@ -44,8 +44,15 @@ impl DiscoveryReport {
 /// `<data-root>/modules/<module-id>/<version>/module.json`
 pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
     let modules_root = data_root.join("modules");
-    if !modules_root.exists() {
-        return Ok(DiscoveryReport::default());
+    let modules_metadata = match fs::symlink_metadata(&modules_root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DiscoveryReport::default());
+        }
+        Err(error) => return Err(error).context("failed to inspect module directory"),
+    };
+    if modules_metadata.file_type().is_symlink() || !modules_metadata.is_dir() {
+        bail!("module installation root must be a real directory, not a symbolic link");
     }
     let canonical_modules_root = modules_root.canonicalize().with_context(|| {
         format!(
@@ -127,6 +134,14 @@ fn load_installed_version(
     }
 
     let manifest_path = install_dir.join("module.json");
+    let manifest_metadata = fs::symlink_metadata(&manifest_path)
+        .with_context(|| format!("cannot inspect {}", manifest_path.display()))?;
+    if manifest_metadata.file_type().is_symlink() || !manifest_metadata.is_file() {
+        bail!("module manifest must be a regular file, not a symbolic link");
+    }
+    if manifest_metadata.len() > 1024 * 1024 {
+        bail!("module manifest exceeds the 1 MiB limit");
+    }
     let manifest_text = fs::read_to_string(&manifest_path)
         .with_context(|| format!("cannot read {}", manifest_path.display()))?;
     let manifest: ModuleManifest = serde_json::from_str(&manifest_text)
@@ -268,6 +283,34 @@ mod tests {
         let report = discover_installed_modules(&temp.0).unwrap();
         assert!(report.modules.is_empty());
         assert!(report.issues.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_modules_root_symlink() {
+        use std::os::unix::fs::symlink;
+        let temp = TestDirectory::new();
+        let outside = temp.0.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, temp.0.join("modules")).unwrap();
+        assert!(discover_installed_modules(&temp.0).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_manifest_symlink() {
+        use std::os::unix::fs::symlink;
+        let temp = TestDirectory::new();
+        let manifest = fixture();
+        let version_dir = temp.0.join("modules").join(&manifest.id).join(&manifest.version);
+        fs::create_dir_all(version_dir.join("bin")).unwrap();
+        fs::write(version_dir.join("bin/minecraft-module"), b"test executable").unwrap();
+        let outside = temp.0.join("outside-manifest.json");
+        fs::write(&outside, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        symlink(outside, version_dir.join("module.json")).unwrap();
+        let report = discover_installed_modules(&temp.0).unwrap();
+        assert!(report.modules.is_empty());
+        assert_eq!(report.issues.len(), 1);
     }
 
     #[test]
