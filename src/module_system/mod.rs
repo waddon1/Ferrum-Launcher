@@ -8,6 +8,7 @@ pub mod manager;
 pub mod minecraft;
 pub mod minecraft_client;
 pub mod mrpack;
+pub mod portable;
 pub mod protocol;
 pub mod permissions;
 pub mod release;

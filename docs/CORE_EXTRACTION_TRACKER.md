@@ -42,6 +42,32 @@ package still builds the legacy launcher and its game-specific modules together.
 | `src/gui/pages.rs`, `windows.rs`, `mod.rs` | Split | Keep the host shell and module manager; move every game screen, game state and game-specific event handler into the module. |
 | `src/main.rs`, `src/bin/*` | Split | Make the Core binary game-neutral; move Minecraft CLI commands into the Minecraft module executable. |
 
+## Portable export and migration
+
+Portable exports are a Core capability with module-owned payloads. The initial
+versioned contract lives in `src/module_system/portable.rs`:
+
+- Full-launcher scope may include Core preferences and any selected installed
+  modules, each with its own version and enabled state.
+- Single-module scope contains exactly one module and cannot include Core settings.
+- Module payloads are opaque to Core; a module defines logical payload names for
+  settings, modpack definitions, and any additional user-selected data it supports.
+- Every payload declares an archive-relative path, byte size, and SHA-256 digest.
+  Paths are scoped to Core or the owning module and traversal/duplicate paths are
+  rejected before extraction.
+- Import must preview changes and support merge/replace policies before writing.
+  Missing modules and incompatible module versions must be reported, not silently
+  ignored or overwritten.
+- Authentication tokens, passwords, API keys and other credentials are excluded.
+  Users authenticate again on the destination installation.
+- Game binaries, Java runtimes, caches and large mod files are not implicit
+  payloads. A future explicit "include downloaded files" option can be added
+  without making ordinary settings exports enormous.
+
+The manifest contract is groundwork only: ZIP creation, payload collection,
+import preview/transactional restore, and module export/import RPCs remain to be
+implemented. Do not advertise portable export as a usable UI feature yet.
+
 ## Extraction sequence and gates
 
 1. **Generic host boundary**
