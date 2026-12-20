@@ -95,7 +95,8 @@ The current implementation lives in:
 - [x] Refresh Packwiz project/index (preserves configured index and per-file hash formats)
 - [x] Edit project name, author, description, Minecraft version and loader through the module RPC
 - [x] Search and add Modrinth projects, including required dependencies
-- [ ] Search and add CurseForge projects
+- [x] Search CurseForge projects and browse/add an exact compatible file
+- [x] Resolve required CurseForge dependencies recursively with bounded depth and graph size
 - [x] Local Packwiz index inventory, including file/hash/alias/size/existence and Modrinth/CurseForge/direct-URL source metadata from `.pw.toml` metafiles
 - [x] Initial Modrinth/CurseForge/direct-URL source identification from Packwiz metafiles
 - [ ] Full mod metadata, icon resolution and richer per-mod details
@@ -132,9 +133,6 @@ Modrinth and CurseForge pin stores live under `.ferrum/` outside the Packwiz ind
 
 The Studio UI for browsing versions, managing pins, reviewing update proposals and
 approving individual changes is not yet wired. The legacy UI remains available until
-feature parity is reached.
-
-The Studio UI has not been migrated; the legacy UI remains available until feature
-parity is reached. Direct-source update discovery, CurseForge icon resolution, export,
+feature parity is reached. Direct-source update discovery, CurseForge icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
