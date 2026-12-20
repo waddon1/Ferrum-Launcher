@@ -174,6 +174,8 @@ impl PermissionStore {
             "minecraft.studio.mods.list" => &[ModulePermission::ReadModuleData],
             "minecraft.studio.modrinth.search" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
             "minecraft.studio.modrinth.versions" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+            "minecraft.studio.modrinth.check_updates" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+            "minecraft.studio.modrinth.apply_update" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
             "minecraft.studio.modrinth.add" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
             "minecraft.studio.project.create" | "minecraft.studio.project.update_metadata" => &[ModulePermission::WriteModuleData],
             "minecraft.studio.project.refresh" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
