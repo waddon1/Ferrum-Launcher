@@ -21,7 +21,7 @@ pub mod method {
     pub const UPDATE_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.update";
     pub const DUPLICATE_INSTANCE: &str = "minecraft.instances.duplicate";
     pub const EXPORT_INSTANCE: &str = "minecraft.instances.export";
-    pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";
+    pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";\n    pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -144,6 +144,23 @@ pub struct ExportInstanceResponse {
 pub struct ImportInstanceRequest {
     pub archive_path: String,
     pub new_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InspectMrpackRequest {
+    pub archive_path: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct MrpackPreview {
+    pub name: String,
+    pub version_id: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub distributable_files: usize,
+    pub override_files: usize,
+    pub expanded_bytes: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
