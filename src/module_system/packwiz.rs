@@ -72,6 +72,7 @@ pub struct ModEntry {
 pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  let p=open(root)?;let i=index(root,&p)?;let mut out=Vec::with_capacity(i.files.len());
  for f in i.files {
+  if !f.file.starts_with("mods/") { continue; }
   let path=join(root,&f.file)?;
   let meta=std::fs::symlink_metadata(&path);
   let (bytes,exists)=match meta {
