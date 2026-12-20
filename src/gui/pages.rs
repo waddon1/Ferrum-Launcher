@@ -887,6 +887,13 @@ impl App {
         if let Some(catalogue) = self.module_catalogue.as_ref() {
             let catalogue_name = catalogue.name.clone();
             let catalogue_description = catalogue.description.clone();
+            if catalogue.modules.is_empty() {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("No modules have been published yet").strong());
+                    ui.label(dim("The official repository is connected, but its catalogue is currently empty. Minecraft will be the first official module."));
+                });
+            }
             let modules: Vec<_> = catalogue.modules.iter().map(|module| {
                 let versions: Vec<String> = catalogue.available_versions(&module.id)
                     .map(|version| version.version.clone()).collect();
@@ -988,7 +995,7 @@ impl App {
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new("No modules installed").strong());
-                ui.label(dim("The module catalogue and installation workflow will appear here as they are connected to the host."));
+                ui.label(dim("Browse the catalogue above to see published game modules. Installation is not enabled yet."));
             });
         }
 
