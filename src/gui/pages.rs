@@ -740,6 +740,43 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "CurseForge");
+                ui.label(dim("Add your CurseForge API key to enable CurseForge mod searches and Packwiz imports. The key is stored in your operating system's secure credential store."));
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.packwiz_studio.curseforge_api_key_input)
+                        .password(true)
+                        .hint_text("Paste CurseForge API key")
+                        .desired_width(320.0));
+                    if ui.add_enabled(!self.packwiz_studio.curseforge_api_key_input.trim().is_empty(), primary("Save securely")).clicked() {
+                        match crate::secrets::set_curseforge_api_key(&self.packwiz_studio.curseforge_api_key_input) {
+                            Ok(()) => {
+                                self.packwiz_studio.curseforge_api_key_input.clear();
+                                self.packwiz_studio.curseforge_key_configured = true;
+                                self.status = "CurseForge API key saved securely.".into();
+                            }
+                            Err(error) => self.status = format!("Could not save CurseForge API key: {error:#}"),
+                        }
+                    }
+                    if self.packwiz_studio.curseforge_key_configured && ui.button("Remove saved key").clicked() {
+                        match crate::secrets::delete_curseforge_api_key() {
+                            Ok(()) => {
+                                self.packwiz_studio.curseforge_key_configured = false;
+                                self.status = "Saved CurseForge API key removed.".into();
+                            }
+                            Err(error) => self.status = format!("Could not remove CurseForge API key: {error:#}"),
+                        }
+                    }
+                });
+                ui.label(dim(if self.packwiz_studio.curseforge_key_configured {
+                    "A CurseForge API key is saved in the secure credential store."
+                } else {
+                    "No saved CurseForge API key. Paste one above to configure CurseForge."
+                }));
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Playing");
                 let mut changed = false;
                 changed |= ui
@@ -794,7 +831,7 @@ impl App {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("FERRUM").size(12.0).color(DIM));
+                ui.label(RichText::new("FERRUM").size(12.0).color(DIM).strong());
                 ui.label(RichText::new("Launcher").size(16.0).strong());
             });
         });
