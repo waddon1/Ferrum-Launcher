@@ -218,6 +218,43 @@ fn render_avatar_preview(
             if valid { add_box(&mut faces,model_center,size,&uvs,angle,center,4.2); }
         }
     }
+    if let Some(cape_encoded)=data.get("cape_png_base64").and_then(serde_json::Value::as_str) {
+        if let Ok(cape_bytes)=base64::engine::general_purpose::STANDARD.decode(cape_encoded) {
+            let mut hasher=std::collections::hash_map::DefaultHasher::new();
+            cape_encoded.hash(&mut hasher);
+            let fingerprint=hasher.finish();
+            let cape_id=egui::Id::new(("module-avatar-cape-texture",module_id,element_id));
+            let cached=ui.ctx().data(|data|data.get_temp::<(u64,egui::TextureHandle)>(cape_id))
+                .filter(|(saved,_)|*saved==fingerprint).map(|(_,texture)|texture);
+            let cape_texture=cached.or_else(|| {
+                let image=image::load_from_memory(&cape_bytes).ok()?.to_rgba8();
+                let width=image.width() as usize;
+                let height=image.height() as usize;
+                if width>128||height>128||width<32||height<16{return None;}
+                let texture=ui.ctx().load_texture(
+                    format!("avatar-cape-{module_id}-{element_id}"),
+                    egui::ColorImage::from_rgba_unmultiplied([width,height],image.as_raw()),
+                    egui::TextureOptions::NEAREST,
+                );
+                ui.ctx().data_mut(|data|data.insert_temp(cape_id,(fingerprint,texture.clone())));
+                Some(texture)
+            });
+            if let Some(cape_texture)=cape_texture {
+                let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
+                let points=[[-5.0,12.0,-3.0],[5.0,12.0,-3.0],[5.0,-12.0,-3.0],[-5.0,-12.0,-3.0]];
+                for (index,[x,y,z]) in points.into_iter().enumerate() {
+                    let rx=x*angle.cos()+z*angle.sin();
+                    let rz=-x*angle.sin()+z*angle.cos();
+                    let perspective=150.0/(150.0-rz);
+                    let pos=egui::pos2(center.x+rx*4.2*perspective,center.y-y*4.2*perspective);
+                    let uv=match index {0=>egui::pos2(0.0,0.0),1=>egui::pos2(1.0,0.0),2=>egui::pos2(1.0,1.0),_=>egui::pos2(0.0,1.0)};
+                    cape_mesh.vertices.push(egui::epaint::Vertex{pos,uv,color:egui::Color32::WHITE});
+                }
+                cape_mesh.indices.extend_from_slice(&[0,1,2,0,2,3]);
+                painter.add(egui::Shape::mesh(cape_mesh));
+            }
+        }
+    }
     faces.sort_by(|a,b| a.0.total_cmp(&b.0));
     let mut mesh = egui::Mesh::with_texture(texture.id());
     for (_, vertices) in faces {
