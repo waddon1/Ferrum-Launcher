@@ -112,6 +112,9 @@ pub struct App {
     module_preview_loading: bool,
     module_install_loading: bool,
     module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
+    module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry,
+    module_ui_report: Option<crate::module_system::module_client::UiDiscoveryReport>,
+    module_ui_loading: bool,
     minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
     minecraft_studio_ui_loading: bool,
     minecraft_studio_ui_error: Option<String>,
@@ -285,6 +288,9 @@ impl App {
             module_preview_loading: false,
             module_install_loading: false,
             module_permission_selection: HashSet::new(),
+            module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry::default(),
+            module_ui_report: None,
+            module_ui_loading: false,
             minecraft_studio_ui: None,
             minecraft_studio_ui_loading: false,
             minecraft_studio_ui_error: None,
@@ -755,6 +761,20 @@ impl App {
                         Err(error) => {
                             self.module_status = format!("Module action failed: {error}");
                             self.push_log(format!("Module UI action error: {error}"));
+                        }
+                    }
+                }
+                Event::ModuleUiDiscovered(result) => {
+                    self.module_ui_loading = false;
+                    match result {
+                        Ok((registry, report)) => {
+                            self.module_ui_registry = registry;
+                            self.module_ui_report = Some(report);
+                        }
+                        Err(error) => {
+                            self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+                            self.module_ui_report = None;
+                            self.push_log(format!("Module UI discovery failed: {error}"));
                         }
                     }
                 }
