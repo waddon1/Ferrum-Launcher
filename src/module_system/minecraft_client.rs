@@ -87,7 +87,7 @@ async fn request_module<T: DeserializeOwned>(
         return Ok(None);
     }
 
-    super::module_client::request::<T>(data_root, MINECRAFT_MODULE_ID, method_name, params)
+    crate::module_system::module_client::request::<T>(data_root, MINECRAFT_MODULE_ID, method_name, params)
         .await
         .map(Some)
 }
