@@ -65,6 +65,7 @@ pub enum Event {
     GameExited(Result<(), String>),
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
+    ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
 }
 
 static SINK: Mutex<Option<Sender<Event>>> = Mutex::new(None);
