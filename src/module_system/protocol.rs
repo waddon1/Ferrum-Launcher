@@ -269,6 +269,26 @@ mod tests {
     }
 
     #[test]
+    fn avatar_preview_node_round_trips_and_validates() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "profile".into(),
+                title: "Profile".into(),
+                nodes: vec![UiNode::AvatarPreview {
+                    id: "avatar".into(),
+                    key: "avatar-data".into(),
+                }],
+            }],
+        };
+        contribution.validate("example.module").unwrap();
+        let encoded = serde_json::to_string(&contribution).unwrap();
+        let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, contribution);
+    }
+
+    #[test]
     fn negotiates_compatible_minor_version() {
         let range = ProtocolRange {
             major: 1,
