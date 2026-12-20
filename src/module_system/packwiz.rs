@@ -115,8 +115,11 @@ pub fn create(root:&Path,name:&str,mc:&str,loader:Option<(&str,&str)>,author:Opt
  if let Some((kind,ver))=loader{if ver.trim().is_empty(){bail!("loader version is required")}match kind{"fabric"=>v.fabric=Some(ver.into()),"quilt"=>v.quilt=Some(ver.into()),"forge"=>v.forge=Some(ver.into()),"neoforge"=>v.neoforge=Some(ver.into()),_=>bail!("unsupported loader")}}
  let i=Index{hash_format:"sha256".into(),files:vec![]};let it=toml::to_string_pretty(&i)?;
  let p=Pack{name:name.trim().into(),pack_format:"packwiz:1.1.0".into(),index:IndexRef{file:"index.toml".into(),hash_format:"sha256".into(),hash:hash("sha256",it.as_bytes())?},versions:v,author:author.map(str::trim).filter(|s|!s.is_empty()).map(str::to_string),description:None,version:Some("1.0.0".into())};
- std::fs::write(root.join("index.toml.tmp"),it)?;std::fs::write(root.join("pack.toml.tmp"),toml::to_string_pretty(&p)?)?;
- std::fs::rename(root.join("index.toml.tmp"),root.join("index.toml"))?;std::fs::rename(root.join("pack.toml.tmp"),root.join("pack.toml"))?;Ok(())
+ let pt=toml::to_string_pretty(&p)?;
+ write_staged(root,"index.toml.tmp",&it)?;write_staged(root,"pack.toml.tmp",&pt)?;
+ replace_file(&root.join("index.toml.tmp"),&root.join("index.toml"))?;
+ replace_file(&root.join("pack.toml.tmp"),&root.join("pack.toml"))?;
+ Ok(())
 }
 pub fn refresh(root:&Path)->Result<usize>{
  let mut p=open(root)?;let old=index(root,&p).ok();let mut files=Vec::new();
