@@ -122,7 +122,7 @@ pub fn refresh(root:&Path)->Result<usize>{
  let mut p=open(root)?;let old=index(root,&p).ok();let mut files=Vec::new();
  fn walk(root:&Path,dir:&Path,out:&mut Vec<IndexEntry>)->Result<()>{for e in std::fs::read_dir(dir)?{let e=e?;let path=e.path();let t=e.file_type()?;if t.is_symlink(){bail!("Packwiz project contains a symbolic link")}if t.is_dir(){if matches!(e.file_name().to_str(),Some(".git"|"target"|".github")){continue}walk(root,&path,out)?}else if t.is_file(){let rel=path.strip_prefix(root)?.components().map(|c|c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");if !matches!(rel.as_str(),"pack.toml"|"index.toml"|".packwizignore")&&!rel.ends_with(".part"){out.push(IndexEntry{file:rel,hash:String::new(),metafile:None,preserve:None,alias:None,hash_format:None});if out.len()>50_000{bail!("too many project files")}}}}Ok(())}
  walk(root,root,&mut files)?;
- for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(f.hash_format.as_deref().unwrap_or("sha256"),&read(&join(root,&f.file)?,2*1024*1024*1024)?)?;}
+ for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(f.hash_format.as_deref().unwrap_or(&p.index.hash_format),&read(&join(root,&f.file)?,2*1024*1024*1024)?)?;}
  files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:p.index.hash_format.clone(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(&p.index.hash_format,it.as_bytes())?;let pt=toml::to_string_pretty(&p)?;
  std::fs::write(root.join("index.toml.tmp"),it)?;std::fs::write(root.join("pack.toml.tmp"),pt)?;std::fs::rename(root.join("index.toml.tmp"),root.join("index.toml"))?;std::fs::rename(root.join("pack.toml.tmp"),root.join("pack.toml"))?;Ok(i.files.len())
 }
@@ -157,6 +157,23 @@ mod tests {
         assert_eq!(validate(&root).unwrap(),1);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn refresh_uses_the_existing_index_hash_format_for_new_files() {
+        let root=temp_project("sha1-index");
+        create(&root,"SHA1 Pack","1.21.4",None,None).unwrap();
+        let mut pack=open(&root).unwrap();
+        pack.index.hash_format="sha1".into();
+        let index=Index{hash_format:"sha1".into(),files:vec![]};
+        let index_text=toml::to_string_pretty(&index).unwrap();
+        pack.index.hash=hash("sha1",index_text.as_bytes()).unwrap();
+        std::fs::write(root.join("index.toml"),index_text).unwrap();
+        std::fs::write(root.join("pack.toml"),toml::to_string_pretty(&pack).unwrap()).unwrap();
+        std::fs::write(root.join("config.txt"),"hello").unwrap();
+        refresh(&root).unwrap();
+        assert_eq!(validate(&root).unwrap(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn inventory_extracts_modrinth_and_curseforge_metafile_metadata() {
         let root=temp_project("source-inventory");
