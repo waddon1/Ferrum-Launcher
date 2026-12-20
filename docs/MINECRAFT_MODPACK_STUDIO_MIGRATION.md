@@ -1,0 +1,107 @@
+# Minecraft Module: Modpack Studio Migration
+
+## Goal
+
+Move the existing Modpack Studio and Packwiz project functionality into the
+first-party Minecraft module without rewriting the Packwiz implementation or
+changing the user-visible workflow prematurely. Ferrum Core remains game-neutral;
+the module owns Minecraft modpack project formats, metadata, mod discovery,
+dependency resolution and project operations.
+
+## Existing implementation to preserve
+
+The current implementation lives in:
+
+- `src/packwiz.rs`: Packwiz project parsing, initialization, index refresh and
+  validation; Modrinth and CurseForge project additions; local mod inventory;
+  pinning and version selection; update checks and selective update application;
+  Packwiz sync; Modrinth and CurseForge export.
+- `src/gui/pages.rs`: the existing Modpack Studio UI, including project
+  directory selection, project setup, mod search/addition, inventory, update
+  review and export controls.
+- `src/modrinth/pack.rs`: existing Modrinth pack import/update behavior.
+- `src/secrets.rs`: secure storage for the CurseForge API key. The module must
+  request credentials through a host-mediated secret API; it must not read the
+  Core's credential store directly.
+- `src/events.rs`: existing progress and inventory events. These should become
+  protocol progress notifications or pollable operation status, not a dependency
+  on the Core event bus.
+
+## Migration principles
+
+1. Keep Packwiz parsing, hashing, validation and project semantics in Rust.
+2. Do not expose Ferrum GUI types, internal event types, account secrets or
+   absolute internal data paths as public protocol DTOs.
+3. Studio project roots are user-selected folders. The host must authorize
+   filesystem access before the module can operate on them.
+4. Network operations must use an explicit host-mediated network permission and
+   supported source policy. CurseForge requires the user's configured API key;
+   secrets must never be included in logs, manifests or RPC responses.
+5. Preserve update preview and per-mod accept/cancel behavior. Never silently
+   apply all discovered updates.
+6. Keep Modrinth `.mrpack` export/import distinct from Packwiz project export
+   and complete-instance backups.
+
+## Delivery phases
+
+### Phase 1 — Project foundation
+
+- Add stable DTOs for project summary, create/open, validate and refresh.
+- Add `minecraft.studio.project.open`, `create`, `validate` and `refresh`
+  RPCs with explicit read/write permissions.
+- Move the pure Packwiz project model and local filesystem operations into the
+  module, retaining compatibility with current `pack.toml` and `index.toml`.
+- Add host adapters and tests for malformed projects, unsupported formats,
+  unsafe paths and hash mismatches.
+
+### Phase 2 — Mod inventory and editing
+
+- Migrate local mod inventory and source metadata.
+- Add and remove Modrinth and CurseForge project entries.
+- Preserve pinning, aliases, metafile and version selection.
+- Add explicit write and network permissions where required.
+- Keep source API credentials behind a host-mediated secret request.
+
+### Phase 3 — Update review
+
+- Migrate update discovery and version listing.
+- Return a stable preview of each proposed change.
+- Support applying or rejecting each selected mod update independently.
+- Preserve user changes and pinned versions.
+
+### Phase 4 — Export and interoperability
+
+- Migrate Packwiz refresh/sync and validation.
+- Migrate Packwiz export and CurseForge export.
+- Complete Modrinth `.mrpack` export and connect it to the Studio project.
+- Import/export tests must cover file hashes, overrides, metadata and safe paths.
+
+### Phase 5 — UI cutover
+
+- Rebuild the Studio screen as module-owned UI contributions or a Core-rendered
+  view model; do not move egui widgets into the module protocol.
+- Keep the current Studio available until the module reaches feature parity.
+- Only then remove the legacy Core implementation.
+
+## Feature parity checklist
+
+- [ ] Create and open Packwiz projects
+- [ ] Edit project name, author, description, Minecraft version and loader
+- [ ] Validate Packwiz metadata and index hashes
+- [ ] Refresh Packwiz project/index
+- [ ] Search and add Modrinth projects
+- [ ] Search and add CurseForge projects
+- [ ] Local mod inventory and metadata
+- [ ] Pin mods and choose versions
+- [ ] Check updates for all mods
+- [ ] Review and accept/cancel updates per mod
+- [ ] Packwiz sync and export
+- [ ] CurseForge export
+- [ ] Modrinth `.mrpack` export
+- [ ] Preserve project backups/recovery behavior
+
+## Current status
+
+Planning and source inventory only. No Studio functionality has been moved into
+the Minecraft module yet. The legacy implementation remains authoritative until
+each phase is migrated and verified.
