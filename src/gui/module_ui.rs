@@ -14,7 +14,7 @@ pub fn render(
     ui: &mut egui::Ui,
     contribution: &UiContribution,
     status_values: &HashMap<String, String>,
-) -> Vec<UiAction> {
+) -> Vec<(String, UiAction)> {
     let mut selected = Vec::new();
     for screen in &contribution.screens {
         ui.heading(&screen.title);
@@ -29,16 +29,16 @@ fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
     status_values: &HashMap<String, String>,
-    selected: &mut Vec<UiAction>,
+    selected: &mut Vec<(String, UiAction)>,
 ) {
     for node in nodes {
         match node {
             UiNode::Text { text, .. } => {
                 ui.label(text);
             }
-            UiNode::Action { label, action, .. } => {
+            UiNode::Action { id, label, action } => {
                 if ui.button(label).clicked() {
-                    selected.push(action.clone());
+                    selected.push((id.clone(), action.clone()));
                 }
             }
             UiNode::Group { label, children, .. } => {
