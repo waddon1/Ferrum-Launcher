@@ -34,13 +34,14 @@ changes require a protocol major-version change and compatibility review.
 | Method | Purpose | Permission boundary |
 | --- | --- | --- |
 | `module.describe` | Return module identity, supported game IDs and capabilities | None |
-| `minecraft.instances.list` | List safe instance summaries | Read module data |\n| `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
+| `minecraft.instances.list` | List safe instance summaries | Read module data |
+| `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
+| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
 | `minecraft.instances.update` | Update one selected instance | Network access; read/write module data |
 | `minecraft.instances.launch` | Launch one selected instance | Read module data; launch game process |
-| `minecraft.instances.remove` | Remove one selected instance | Write module data |
 | `minecraft.accounts.status` | Return signed-in status and non-secret account name | None |
 
 Permission labels are coarse declarations at this stage. The host now enforces
