@@ -165,62 +165,10 @@ impl PermissionStore {
     pub fn authorize_method(&self, manifest: &ModuleManifest, method: &str) -> Result<()> {
         manifest.validate().map_err(anyhow::Error::msg)?;
         self.validate()?;
-        let required: &[ModulePermission] = match method {
-            "module.describe" | "minecraft.accounts.status" => &[],
-            "minecraft.instances.list" => &[ModulePermission::ReadModuleData],
-            "minecraft.modpacks.search" => &[ModulePermission::NetworkAccess],
-            "minecraft.modpacks.inspect" => &[ModulePermission::ReadModuleData],
-            "minecraft.studio.ui.describe" | "minecraft.studio.project.open" | "minecraft.studio.project.validate" => &[ModulePermission::ReadModuleData],
-            "minecraft.studio.mods.list" => &[ModulePermission::ReadModuleData],
-            "minecraft.studio.modrinth.search" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
-            "minecraft.studio.modrinth.versions" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
-            "minecraft.studio.modrinth.check_updates" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
-            "minecraft.studio.modrinth.apply_update" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
-            "minecraft.studio.modrinth.set_pin" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.studio.modrinth.add" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
-            "minecraft.studio.curseforge.search" | "minecraft.studio.curseforge.versions" => &[
-                ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
-            ],
-            "minecraft.studio.curseforge.add" => &[
-                ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
-                ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
-            ],
-            "minecraft.studio.curseforge.check_updates" => &[
-                ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
-            ],
-            "minecraft.studio.curseforge.apply_update" => &[
-                ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
-                ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
-            ],
-            "minecraft.studio.curseforge.set_pin" => &[
-                ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
-            ],
-            "minecraft.studio.direct_url.apply_update" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.studio.export.packwiz_archive" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.studio.project.create" | "minecraft.studio.project.update_metadata" => &[ModulePermission::WriteModuleData],
-            "minecraft.studio.project.refresh" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.modpacks.install" => &[
-                ModulePermission::NetworkAccess,
-                ModulePermission::WriteModuleData,
-            ],
-            "minecraft.instances.check_updates" => &[
-                ModulePermission::NetworkAccess,
-                ModulePermission::ReadModuleData,
-            ],
-            "minecraft.instances.update" => &[
-                ModulePermission::NetworkAccess,
-                ModulePermission::ReadModuleData,
-                ModulePermission::WriteModuleData,
-            ],
-            "minecraft.instances.launch" => &[
-                ModulePermission::ReadModuleData,
-                ModulePermission::LaunchGameProcess,
-            ],
-            "minecraft.instances.remove" | "minecraft.instances.rename" | "minecraft.instances.create" | "minecraft.instances.duplicate" | "minecraft.instances.settings.update" => &[ModulePermission::WriteModuleData],
-            "minecraft.instances.export" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.instances.import" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
-            "minecraft.instances.settings.get" => &[ModulePermission::ReadModuleData],
-            _ => bail!("module operation is not registered with the host"),
+        let required: &[ModulePermission] = if method == "module.describe" {
+            &[]
+        } else {
+            self.rpc_permissions_for(manifest, method)?
         };
 
         let declared: BTreeSet<_> = manifest.permissions.iter()
@@ -236,6 +184,14 @@ impl PermissionStore {
             }
         }
         Ok(())
+    }
+
+
+    fn rpc_permissions_for<'a>(&self, manifest: &'a ModuleManifest, method: &str) -> Result<&'a [ModulePermission]> {
+        manifest.rpc_permissions.iter()
+            .find(|operation| operation.method == method)
+            .map(|operation| operation.permissions.as_slice())
+            .ok_or_else(|| anyhow::anyhow!("module operation is not registered in its manifest"))
     }
 
     fn approved_set(&self, module_id: &str, version: &str) -> BTreeSet<ModulePermission> {
@@ -345,7 +301,7 @@ fn valid_version(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::module_system::manifest::{
-        Architecture, CoreCompatibility, OperatingSystem, PermissionGrant, PlatformTarget,
+        Architecture, CoreCompatibility, OperatingSystem, PermissionGrant, PlatformTarget, RpcPermissionGrant,
     };
     use crate::module_system::protocol::ProtocolRange;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -392,7 +348,18 @@ mod tests {
                     reason: "Deploy mod files".into(),
                 },
             ],
-            game_ids: vec!["minecraft".into()],
+            game_ids: vec!["example-game".into()],
+            rpc_permissions: vec![
+                RpcPermissionGrant { method: "example.instances.list".into(), permissions: vec![ModulePermission::ReadModuleData] },
+                RpcPermissionGrant { method: "example.studio.modrinth.check_updates".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::NetworkAccess] },
+                RpcPermissionGrant { method: "example.studio.modrinth.apply_update".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess] },
+                RpcPermissionGrant { method: "example.studio.modrinth.set_pin".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData] },
+                RpcPermissionGrant { method: "example.studio.curseforge.search".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
+                RpcPermissionGrant { method: "example.studio.curseforge.add".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
+                RpcPermissionGrant { method: "example.studio.curseforge.check_updates".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
+                RpcPermissionGrant { method: "example.studio.curseforge.apply_update".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
+                RpcPermissionGrant { method: "example.studio.direct_url.apply_update".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData] }
+            ],
         }
     }
 
@@ -405,17 +372,17 @@ mod tests {
             reason: "Read Minecraft instance metadata".into(),
         });
         let mut store = PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.instances.list").is_err());
+        assert!(store.authorize_method(&item, "example.instances.list").is_err());
         store.grant_permissions(
             &item,
             &[ModulePermission::ReadModuleData],
             &temp.0,
         ).unwrap();
         let reloaded = PermissionStore::load(&temp.0).unwrap();
-        assert!(reloaded.authorize_method(&item, "minecraft.instances.list").is_ok());
-        assert!(reloaded.authorize_method(&manifest("2.0.0"), "minecraft.instances.list").is_err());
-        assert!(reloaded.authorize_method(&item, "minecraft.unregistered.operation").is_err());
-        assert!(reloaded.authorize_method(&item, "minecraft.instances.remove").is_err());
+        assert!(reloaded.authorize_method(&item, "example.instances.list").is_ok());
+        assert!(reloaded.authorize_method(&manifest("2.0.0"), "example.instances.list").is_err());
+        assert!(reloaded.authorize_method(&item, "example.unregistered.operation").is_err());
+        assert!(reloaded.authorize_method(&item, "example.instances.remove").is_err());
     }
 
     #[test]
@@ -433,16 +400,16 @@ mod tests {
             });
         }
         let mut store = PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.check_updates").is_err());
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_err());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.check_updates").is_err());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.apply_update").is_err());
         store.grant_permissions(&item, &[
             ModulePermission::ReadModuleData,
             ModulePermission::NetworkAccess,
         ], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.check_updates").is_ok());
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_err());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.check_updates").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.apply_update").is_err());
         store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.apply_update").is_ok());
     }
 
     #[test]
@@ -458,11 +425,11 @@ mod tests {
             reason: "Save pin preferences".into(),
         });
         let mut store = PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.set_pin").is_err());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.set_pin").is_err());
         store.grant_permissions(&item, &[ModulePermission::ReadModuleData], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.set_pin").is_err());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.set_pin").is_err());
         store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.set_pin").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.modrinth.set_pin").is_ok());
     }
 
     #[test]
@@ -481,17 +448,17 @@ mod tests {
             });
         }
         let mut store = PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_err());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.search").is_err());
         store.grant_permissions(&item, &[
             ModulePermission::ReadModuleData,
             ModulePermission::NetworkAccess,
         ], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_err());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.search").is_err());
         store.grant_permissions(&item, &[ModulePermission::UseStoredCredentials], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.search").is_ok());
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.add").is_err());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.search").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.add").is_err());
         store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.add").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.add").is_ok());
     }
 
     #[test]
@@ -515,10 +482,10 @@ mod tests {
             ModulePermission::NetworkAccess,
             ModulePermission::UseStoredCredentials,
         ], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.check_updates").is_ok());
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.apply_update").is_err());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.check_updates").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.apply_update").is_err());
         store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
-        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.apply_update").is_ok());
+        assert!(store.authorize_method(&item, "example.studio.curseforge.apply_update").is_ok());
     }
 
     #[test]
@@ -532,11 +499,11 @@ mod tests {
             permission: ModulePermission::WriteModuleData, reason: "Apply selected URL replacement".into(),
         });
         let mut store=PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_err());
+        assert!(store.authorize_method(&item,"example.studio.direct_url.apply_update").is_err());
         store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_err());
+        assert!(store.authorize_method(&item,"example.studio.direct_url.apply_update").is_err());
         store.grant_permissions(&item,&[ModulePermission::WriteModuleData],&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_ok());
+        assert!(store.authorize_method(&item,"example.studio.direct_url.apply_update").is_ok());
     }
 
     #[test]

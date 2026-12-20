@@ -22,6 +22,9 @@ pub struct ModuleManifest {
     pub permissions: Vec<PermissionGrant>,
     #[serde(default)]
     pub game_ids: Vec<String>,
+    /// Host-enforced permission requirements for opaque module RPC methods.
+    #[serde(default)]
+    pub rpc_permissions: Vec<RpcPermissionGrant>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -51,6 +54,14 @@ pub enum OperatingSystem {
 pub enum Architecture {
     X86_64,
     Aarch64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RpcPermissionGrant {
+    pub method: String,
+    #[serde(default)]
+    pub permissions: Vec<ModulePermission>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -106,8 +117,29 @@ impl ModuleManifest {
         if self.permissions.iter().any(|p| p.reason.trim().is_empty()) {
             return Err("every declared permission must include a reason".into());
         }
+        let declared: std::collections::BTreeSet<_> = self.permissions.iter().map(|grant| grant.permission).collect();
+        let mut methods = std::collections::BTreeSet::new();
+        for operation in &self.rpc_permissions {
+            if !valid_rpc_method(&operation.method) || operation.method == "module.describe" {
+                return Err("RPC permission entries must use a valid non-reserved method identifier".into());
+            }
+            if !methods.insert(operation.method.as_str()) {
+                return Err(format!("duplicate RPC permission entry for '{}'", operation.method));
+            }
+            let unique: std::collections::BTreeSet<_> = operation.permissions.iter().collect();
+            if unique.len() != operation.permissions.len() || operation.permissions.iter().any(|permission| !declared.contains(permission)) {
+                return Err(format!("RPC permission entry '{}' has duplicate or undeclared permissions", operation.method));
+            }
+        }
         Ok(())
     }
+}
+
+fn valid_rpc_method(method: &str) -> bool {
+    !method.is_empty() && method.len() <= 160 && method.split('.').all(|part| {
+        !part.is_empty() && part.as_bytes()[0].is_ascii_lowercase()
+            && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-')
+    })
 }
 
 fn valid_module_id(id: &str) -> bool {
@@ -174,7 +206,8 @@ mod tests {
                 permission: ModulePermission::ReadGameDirectory,
                 reason: "Detect the selected game installation".into(),
             }],
-            game_ids: vec!["minecraft".into()],
+            game_ids: vec!["example-game".into()],
+            rpc_permissions: vec![],
         }
     }
 
