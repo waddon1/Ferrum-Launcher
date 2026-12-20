@@ -1036,6 +1036,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "module.describe".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
+                "minecraft.account.launch_session".into(),
                 "minecraft.account.begin_login".into(),
                 "minecraft.account.complete_login".into(),
                 "minecraft.account.logout".into(),
@@ -1675,6 +1676,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError { code: "credential_error".into(), message }),
             },
+            "minecraft.account.launch_session" => match runtime.block_on(auth::launch_session()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
             "minecraft.account.status" => match auth::status() {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
@@ -1834,6 +1839,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.curseforge.set_pin",
                     "minecraft.studio.direct_url.apply_update",
                     "minecraft.account.status",
+                    "minecraft.account.launch_session",
                     "minecraft.account.begin_login",
                     "minecraft.account.complete_login",
                     "minecraft.account.logout",
