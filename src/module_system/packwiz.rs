@@ -358,6 +358,15 @@ pub struct CurseForgeFile {
     pub download_url: Option<String>,
     #[serde(default)]
     pub hashes: Vec<CurseForgeHash>,
+    #[serde(default)]
+    pub dependencies: Vec<CurseForgeDependency>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct CurseForgeDependency {
+    #[serde(rename = "modId")]
+    pub mod_id: u64,
+    #[serde(rename = "relationType")]
+    pub relation_type: u32,
 }
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct CurseForgeHash { pub value: String, pub algo: u32 }
