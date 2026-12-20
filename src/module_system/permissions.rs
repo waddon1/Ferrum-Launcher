@@ -195,6 +195,7 @@ impl PermissionStore {
             "minecraft.studio.curseforge.set_pin" => &[
                 ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
             ],
+            "minecraft.studio.direct_url.apply_update" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
             "minecraft.studio.project.create" | "minecraft.studio.project.update_metadata" => &[ModulePermission::WriteModuleData],
             "minecraft.studio.project.refresh" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
             "minecraft.modpacks.install" => &[
