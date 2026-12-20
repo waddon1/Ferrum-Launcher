@@ -123,6 +123,21 @@ pub struct RenameInstanceRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CreatedInstance {
+    pub name: String,
+    pub minecraft_version: String,
+    pub version_id: String,
+    pub loader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader_version: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CreateInstanceResponse {
+    pub instance: CreatedInstance,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AccountStatus {
     pub signed_in: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
