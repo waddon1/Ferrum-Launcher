@@ -70,6 +70,13 @@
       ]
     },
     {
+      "method": "minecraft.modpacks.install",
+      "permissions": [
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
       "method": "minecraft.instances.create",
       "permissions": [
         "write_module_data",
