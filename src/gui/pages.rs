@@ -1443,6 +1443,35 @@ impl App {
                                 });
                             }
                         });
+                    if self.minecraft_studio_project.is_some() {
+                        if ui.button("Refresh project inventory").clicked() && !self.minecraft_studio_project_loading {
+                            if let Some(path_text) = self.minecraft_studio_project_path.clone() {
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let request = crate::module_system::minecraft::StudioProjectPathRequest {
+                                            project_path: path_text.clone(),
+                                        };
+                                        let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone())
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: path_text },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        }
+                    }
                     if let Some((project, validation, inventory)) = &self.minecraft_studio_project {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             ui.heading(&project.name);
