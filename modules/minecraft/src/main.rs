@@ -1101,7 +1101,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": "vanilla" } } }
                                 ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
-                                { "type": "status", "id": "instances-status", "key": "refresh-instances" }
+                                { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
+                                    { "type": "text_input", "id": "manage-instance-id", "label": "Instance name / ID", "placeholder": "Enter the exact instance folder name" },
+                                    { "type": "text_input", "id": "manage-instance-new-name", "label": "New instance name", "placeholder": "New name or duplicate destination" },
+                                    { "type": "action", "id": "rename-instance", "label": "Rename instance", "action": { "method": "minecraft.instances.rename", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
+                                    { "type": "action", "id": "duplicate-instance", "label": "Duplicate instance", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
+                                    { "type": "action", "id": "get-instance-settings", "label": "Load instance settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "manage-instance-id" } } } }
+                                ] },
+                                { "type": "group", "id": "instance-archive-group", "label": "Import and export", "children": [
+                                    { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.zip" },
+                                    { "type": "text_input", "id": "import-instance-name", "label": "Imported instance name", "placeholder": "Name for imported instance" },
+                                    { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
+                                    { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
+                                ] },
+                                { "type": "status", "id": "instances-status", "key": "refresh-instances" },
+                                { "type": "status", "id": "instance-create-status", "key": "create-instance" },
+                                { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
+                                { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
+                                { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
+                                { "type": "status", "id": "instance-export-status", "key": "export-instance" },
+                                { "type": "status", "id": "instance-import-status", "key": "import-instance" }
                             ]
                         },
                         {
