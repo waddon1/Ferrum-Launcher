@@ -1367,6 +1367,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.project.update_metadata",
                     "minecraft.studio.mods.list",
                     "minecraft.studio.modrinth.search",
+                    "minecraft.studio.modrinth.versions",
                     "minecraft.studio.modrinth.add"]
             })),
             "minecraft.instances.list"
