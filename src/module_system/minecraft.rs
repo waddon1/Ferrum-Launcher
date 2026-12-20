@@ -15,6 +15,7 @@ pub mod method {
     pub const UPDATE_INSTANCE: &str = "minecraft.instances.update";
     pub const LAUNCH_INSTANCE: &str = "minecraft.instances.launch";
     pub const REMOVE_INSTANCE: &str = "minecraft.instances.remove";
+    pub const RENAME_INSTANCE: &str = "minecraft.instances.rename";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -102,6 +103,12 @@ pub struct LaunchInstanceRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct InstanceIdRequest {
     pub instance_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RenameInstanceRequest {
+    pub instance_id: String,
+    pub new_name: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
