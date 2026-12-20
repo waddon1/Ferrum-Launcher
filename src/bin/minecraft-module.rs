@@ -622,8 +622,13 @@ fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Va
         }
         let mut metadata: Value = serde_json::from_slice(&fs::read(&metadata_path).map_err(|e| e.to_string())?)
             .map_err(|_| "archive instance metadata is invalid".to_owned())?;
-        if metadata.as_object().is_none() { return Err("archive instance metadata must be a JSON object".into()); }
-        metadata.as_object_mut().unwrap().insert("name".into(), Value::String(new_name.into()));
+        let parsed: InstanceMetadata = serde_json::from_value(metadata.clone())
+            .map_err(|_| "archive instance metadata is missing required fields".to_owned())?;
+        if !valid_instance_name(&parsed.name) || parsed.version_id.is_empty() {
+            return Err("archive instance metadata contains invalid identifiers".into());
+        }
+        metadata.as_object_mut().ok_or("archive instance metadata must be a JSON object")?
+            .insert("name".into(), Value::String(new_name.into()));
         let mut output = fs::OpenOptions::new().write(true).truncate(true).open(&metadata_path).map_err(|e| e.to_string())?;
         serde_json::to_writer_pretty(&mut output, &metadata).map_err(|e| e.to_string())?;
         output.sync_all().map_err(|e| e.to_string())?;
