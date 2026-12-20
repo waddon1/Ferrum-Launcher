@@ -127,10 +127,13 @@ impl ModuleProcess {
         write_message(&mut self.input, &request)
             .await
             .with_context(|| format!("failed to send request to module '{}'", self.module_id))?;
-        let response = timeout(REQUEST_TIMEOUT, read_message::<_, Response>(&mut self.output))
-            .await
-            .context("module request timed out")?
-            .context("failed to read module response")?;
+        let response = timeout(
+            REQUEST_TIMEOUT,
+            read_message::<_, Response>(&mut self.output),
+        )
+        .await
+        .context("module request timed out")?
+        .context("failed to read module response")?;
         if response.id != id {
             bail!(
                 "module response ID mismatch: expected {id}, received {}",
