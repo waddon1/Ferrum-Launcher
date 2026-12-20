@@ -31,6 +31,8 @@ pub mod method {
     pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
     pub const STUDIO_MODRINTH_SEARCH: &str = "minecraft.studio.modrinth.search";
     pub const STUDIO_MODRINTH_VERSIONS: &str = "minecraft.studio.modrinth.versions";
+    pub const STUDIO_MODRINTH_CHECK_UPDATES: &str = "minecraft.studio.modrinth.check_updates";
+    pub const STUDIO_MODRINTH_APPLY_UPDATE: &str = "minecraft.studio.modrinth.apply_update";
     pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
@@ -204,6 +206,43 @@ pub struct StudioModrinthVersion {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModrinthVersionsResponse {
     pub versions: Vec<StudioModrinthVersion>,
+}
+
+/// Preview available Modrinth updates without changing project files.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthCheckUpdatesRequest {
+    pub project_path: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthUpdateProposal {
+    pub metafile_path: String,
+    pub project_id: String,
+    pub project_title: String,
+    pub current_version_id: String,
+    pub current_version_number: Option<String>,
+    pub available_version_id: String,
+    pub available_version_number: String,
+    pub version_type: String,
+    pub date_published: Option<String>,
+    pub filename: String,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthCheckUpdatesResponse {
+    pub updates: Vec<StudioModrinthUpdateProposal>,
+}
+/// Apply one explicitly selected update proposal.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthApplyUpdateRequest {
+    pub project_path: String,
+    pub metafile_path: String,
+    pub project_id: String,
+    pub version_id: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthApplyUpdateResponse {
+    pub message: String,
+    pub previous_version_id: String,
+    pub updated_version_id: String,
 }
 
 /// Add a Modrinth project and its required dependencies to a Packwiz Studio project.
