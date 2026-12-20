@@ -36,7 +36,9 @@ pub struct ReleaseAsset {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ArchiveFormat {
+    #[serde(rename = "tar.zst")]
     TarZst,
+    #[serde(rename = "tar.gz")]
     TarGz,
     Zip,
 }
