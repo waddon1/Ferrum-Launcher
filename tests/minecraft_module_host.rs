@@ -101,6 +101,10 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
   };
   assert!(module_system::minecraft_client::create_instance(&root,request.clone()).await.unwrap().is_none(),
    "creation must fall back until write permission is explicitly approved");
+  assert!(module_system::minecraft_client::get_instance_settings(
+   &root,
+   minecraft_impl::GetInstanceSettingsRequest { instance_id:"CreatedByCore".into() },
+  ).await.unwrap().is_none(),"settings reads must fall back until read permission is approved");
 
   let permissions=PermissionStore {
    schema_version:1,
