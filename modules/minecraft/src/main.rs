@@ -17,10 +17,63 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.5";
+const VERSION: &str = "0.1.6";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool }
+impl Default for MinecraftPreferences {
+    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false } }
+}
+fn preferences_path(root: &Path) -> PathBuf { root.join("modules").join(ID).join("preferences.json") }
+fn read_preferences(root: &Path) -> Result<Value, String> {
+    let path = preferences_path(root);
+    let prefs = match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => return Err("Minecraft preferences path must be a regular file".into()),
+        Ok(meta) if meta.len() > 65536 => return Err("Minecraft preferences file is too large".into()),
+        Ok(_) => serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?).map_err(|e| format!("Invalid Minecraft preferences: {e}"))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => MinecraftPreferences::default(),
+        Err(e) => return Err(e.to_string()),
+    };
+    validate_preferences(&prefs)?;
+    serde_json::to_value(prefs).map_err(|e| e.to_string())
+}
+fn validate_preferences(p: &MinecraftPreferences) -> Result<(), String> {
+    if !(1..=32).contains(&p.memory_gb) { return Err("Default memory must be between 1 and 32 GB".into()); }
+    if p.offline_name.is_empty() || p.offline_name.len() > 16 || !p.offline_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err("Offline player name must be 1-16 letters, numbers or underscores".into());
+    }
+    Ok(())
+}
+fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
+    let memory_gb = params.get("memory_gb").and_then(Value::as_str).ok_or("memory_gb must be a number")?.parse::<u32>().map_err(|_| "memory_gb must be a whole number")?;
+    let parse_bool = |key: &str| -> Result<bool, String> { match params.get(key).and_then(Value::as_str) {
+        Some("true") => Ok(true), Some("false") => Ok(false), _ => Err(format!("{key} must be true or false"))
+    }};
+    let prefs = MinecraftPreferences {
+        memory_gb, offline: parse_bool("offline")?,
+        offline_name: params.get("offline_name").and_then(Value::as_str).ok_or("offline_name is required")?.trim().to_string(),
+        sandbox: parse_bool("sandbox")?,
+    };
+    validate_preferences(&prefs)?;
+    let path = preferences_path(root);
+    let dir = path.parent().ok_or("Invalid preferences path")?;
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create settings directory: {e}"))?;
+    let tmp = dir.join(format!(".preferences-{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        serde_json::to_writer_pretty(&mut file, &prefs).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    })();
+    if result.is_err() { let _ = fs::remove_file(&tmp); }
+    result?;
+    serde_json::to_value(prefs).map_err(|e| e.to_string())
+}
+
 
 #[derive(Deserialize)]
 struct InitializeRequest {
@@ -1101,7 +1154,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
         let outcome = match request.method.as_str() {
             
-            "minecraft.instances.settings.get" => {
+            "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },\n            "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },\n            "minecraft.instances.settings.get" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(name) => match get_instance_settings(&root, name) {
                         Ok(result) => Outcome::Success(result),
@@ -1191,6 +1244,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Minecraft Settings",
                             "nodes": [
                                 { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
+                                { "type": "text", "id": "preferences-heading", "text": "Game preferences" },
+                                { "type": "action", "id": "load-minecraft-preferences", "label": "Load current preferences", "action": { "method": "minecraft.settings.preferences.get", "params": {} } },
+                                { "type": "text_input", "id": "default-memory-gb", "label": "Default memory (GB)", "placeholder": "4" },
+                                { "type": "select", "id": "offline-mode", "label": "Offline mode", "options": ["false", "true"], "default": "false" },
+                                { "type": "text_input", "id": "offline-player-name", "label": "Offline player name", "placeholder": "Player" },
+                                { "type": "select", "id": "sandbox-mode", "label": "Sandbox game process", "options": ["false", "true"], "default": "false" },
+                                { "type": "action", "id": "save-minecraft-preferences", "label": "Save Minecraft preferences", "action": { "method": "minecraft.settings.preferences.update", "params": { "memory_gb": { "$input": "default-memory-gb" }, "offline": { "$input": "offline-mode" }, "offline_name": { "$input": "offline-player-name" }, "sandbox": { "$input": "sandbox-mode" } } } },
+                                { "type": "status", "id": "preferences-loaded", "key": "load-minecraft-preferences" },
+                                { "type": "status", "id": "preferences-saved", "key": "save-minecraft-preferences" },
                                 { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
                                 { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
                                 { "type": "action", "id": "curseforge-save-key", "label": "Save API key securely", "action": { "method": "minecraft.settings.curseforge.save", "params": { "api_key": { "$input": "curseforge-api-key" } } } },
