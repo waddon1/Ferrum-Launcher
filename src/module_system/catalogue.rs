@@ -50,15 +50,18 @@ impl RepositoryCatalogue {
         if bytes.len() > MAX_CATALOGUE_BYTES {
             bail!("module catalogue exceeds the 4 MiB size limit");
         }
-        let catalogue: Self = serde_json::from_slice(bytes)
-            .context("module repository returned invalid JSON")?;
+        let catalogue: Self =
+            serde_json::from_slice(bytes).context("module repository returned invalid JSON")?;
         catalogue.validate()?;
         Ok(catalogue)
     }
 
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != 1 {
-            bail!("unsupported module catalogue schema {}", self.schema_version);
+            bail!(
+                "unsupported module catalogue schema {}",
+                self.schema_version
+            );
         }
         if !valid_reverse_domain_id(&self.repository_id) {
             bail!("invalid module repository identifier");
@@ -94,7 +97,11 @@ impl RepositoryCatalogue {
                     bail!("module '{}' has an invalid version", module.id);
                 }
                 if !versions.insert(&version.version) {
-                    bail!("module '{}' has duplicate version '{}'", module.id, version.version);
+                    bail!(
+                        "module '{}' has duplicate version '{}'",
+                        module.id,
+                        version.version
+                    );
                 }
                 validate_https_url(&version.release_metadata, "release metadata URL")?;
             }
@@ -103,7 +110,10 @@ impl RepositoryCatalogue {
     }
 
     /// Return published versions that have not been yanked.
-    pub fn available_versions<'a>(&'a self, module_id: &str) -> impl Iterator<Item = &'a CatalogueVersion> {
+    pub fn available_versions<'a>(
+        &'a self,
+        module_id: &str,
+    ) -> impl Iterator<Item = &'a CatalogueVersion> {
         self.modules
             .iter()
             .find(|module| module.id == module_id)
@@ -125,7 +135,8 @@ pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
 pub async fn fetch_catalogue(url: &str) -> Result<RepositoryCatalogue> {
     validate_https_url(url, "module repository URL")?;
-    let bytes = crate::util::get_bytes_capped(url, MAX_CATALOGUE_BYTES).await
+    let bytes = crate::util::get_bytes_capped(url, MAX_CATALOGUE_BYTES)
+        .await
         .with_context(|| format!("failed to download module catalogue from {url}"))?;
     RepositoryCatalogue::parse(&bytes)
 }
@@ -146,7 +157,9 @@ fn valid_reverse_domain_id(value: &str) -> bool {
         && parts.iter().all(|part| {
             !part.is_empty()
                 && part.as_bytes()[0].is_ascii_lowercase()
-                && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
                 && !part.ends_with('-')
         })
 }
@@ -160,7 +173,11 @@ fn validate_optional_https_url(value: Option<&str>, label: &str) -> Result<()> {
 
 fn validate_https_url(value: &str, label: &str) -> Result<()> {
     let url = reqwest::Url::parse(value).with_context(|| format!("invalid {label}"))?;
-    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         bail!("{label} must be an HTTPS URL without embedded credentials");
     }
     Ok(())
@@ -189,7 +206,12 @@ mod tests {
     fn parses_valid_catalogue() {
         let catalogue = RepositoryCatalogue::parse(VALID.as_bytes()).unwrap();
         assert_eq!(catalogue.modules.len(), 1);
-        assert_eq!(catalogue.available_versions("io.github.example.minecraft").count(), 1);
+        assert_eq!(
+            catalogue
+                .available_versions("io.github.example.minecraft")
+                .count(),
+            1
+        );
     }
 
     #[test]
