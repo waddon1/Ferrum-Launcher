@@ -437,6 +437,7 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         "loader": loader,
         "loader_version": loader_version,
         "version_id": version_id,
+        "game_directory": ".minecraft",
         "project": null,
         "source_version": null,
         "icon_url": null,
