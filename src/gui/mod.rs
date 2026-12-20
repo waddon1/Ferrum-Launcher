@@ -991,12 +991,6 @@ impl App {
         if self.busy || self.playing {
             return;
         }
-        if !self.settings.offline && self.account.is_none() {
-            self.status =
-                "Sign in with Microsoft first, or enable offline mode (Account & Settings).".into();
-            self.tab = Tab::Account;
-            return;
-        }
         let opts = launch::Opts {
             offline: self.settings.offline,
             username: self.settings.offline_name.trim().to_string(),
