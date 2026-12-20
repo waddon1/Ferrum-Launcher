@@ -1253,7 +1253,7 @@ pub async fn check_studio_updates(root: &Path) -> Result<(Vec<StudioModUpdate>, 
 
 /// Apply one previously reviewed mod update. Only the selected metafile is changed.
 pub async fn apply_studio_mod_update(root: &Path, relative_file: &str, version_id: &str) -> Result<String> {
-    let message = set_mod_version(root, relative_file, version_id).await?;
+    let _message = set_mod_version(root, relative_file, version_id).await?;
     Ok(format!("Updated {}", relative_file))
 }
 
