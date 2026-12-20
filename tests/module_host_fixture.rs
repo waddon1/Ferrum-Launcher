@@ -1,8 +1,18 @@
-use ferrum_launcher::module_system::{
-    host::ModuleProcess,
-    manifest::{Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget},
-    protocol::{ProtocolRange, ResponseOutcome},
-};
+#[path = "../src/module_system/protocol.rs"]
+mod protocol;
+#[path = "../src/module_system/manifest.rs"]
+mod manifest;
+#[path = "../src/module_system/host.rs"]
+mod host;
+
+mod module_system {
+    pub use crate::manifest;
+    pub use crate::protocol;
+}
+
+use host::ModuleProcess;
+use manifest::{Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget};
+use protocol::{ProtocolRange, ResponseOutcome};
 use serde_json::Value;
 use std::path::Path;
 
