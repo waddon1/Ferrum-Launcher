@@ -601,7 +601,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
                 "minecraft.instances.create".into(),
-                "minecraft.instances.create".into(),
             ],
         },
     )?;
@@ -677,7 +676,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "name": "Ferrum Minecraft",
                 "version": VERSION,
                 "game_ids": ["minecraft"],
-                "capabilities": ["minecraft.instances.list", "minecraft.instances.remove", "minecraft.instances.rename"]
+                "capabilities": [
+                    "minecraft.instances.list",
+                    "minecraft.instances.remove",
+                    "minecraft.instances.rename",
+                    "minecraft.instances.create"
+                ]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
