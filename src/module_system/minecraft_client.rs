@@ -10,7 +10,7 @@ use crate::module_system::{
         CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,
         DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
-        StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh,
+        StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -146,6 +146,11 @@ pub async fn validate_studio_project(data_root: &Path, request: StudioProjectPat
 /// Refresh a Packwiz project's index from its local files.
 pub async fn refresh_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectRefresh>> {
     request_module(data_root, method::STUDIO_PROJECT_REFRESH, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData]).await
+}
+
+/// List files tracked by an existing Packwiz Studio project.
+pub async fn list_studio_mods(data_root: &Path, request: StudioModsListRequest) -> Result<Option<StudioModsListResponse>> {
+    request_module(data_root, method::STUDIO_MODS_LIST, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
 }
 
 /// Inspect a user-selected Modrinth .mrpack archive before installation.
