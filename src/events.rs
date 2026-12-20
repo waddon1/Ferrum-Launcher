@@ -68,6 +68,11 @@ pub enum Event {
     ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
     MinecraftStudioUi(Result<crate::module_system::protocol::UiContribution, String>),
     MinecraftStudioProject(Result<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation, crate::module_system::minecraft::StudioModsListResponse), String>),
+    MinecraftStudioModrinthSearch(Result<crate::module_system::minecraft::StudioModrinthSearchResponse, String>),
+    MinecraftStudioCurseForgeSearch(Result<crate::module_system::minecraft::StudioCurseForgeSearchResponse, String>),
+    MinecraftStudioModrinthVersions(Result<crate::module_system::minecraft::StudioModrinthVersionsResponse, String>),
+    MinecraftStudioCurseForgeVersions(Result<crate::module_system::minecraft::StudioCurseForgeVersionsResponse, String>),
+    MinecraftStudioModAdded(Result<String, String>),
     ModuleReleasePreview(Result<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest), String>),
 }
 

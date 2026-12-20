@@ -1307,6 +1307,166 @@ impl App {
         }
     }
 
+    /// Module-backed mod discovery and exact-version installation for the active Packwiz project.
+    fn module_studio_sources(&mut self, ui: &mut egui::Ui) {
+        let Some(project_path) = self.minecraft_studio_project_path.clone() else { return; };
+        let studio = &mut self.packwiz_studio;
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Discover mods through the Minecraft module");
+            ui.label(dim("Searches are filtered against this project's Minecraft version and loader. Adding a mod resolves required dependencies in the module."));
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut studio.source, "Modrinth".to_owned(), "Modrinth");
+                ui.selectable_value(&mut studio.source, "CurseForge".to_owned(), "CurseForge");
+            });
+            let mut do_search = false;
+            if studio.source == "Modrinth" {
+                ui.horizontal(|ui| {
+                    ui.label("Search");
+                    ui.text_edit_singleline(&mut studio.query);
+                    if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search Modrinth")).clicked() { do_search = true; }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Search");
+                    ui.text_edit_singleline(&mut studio.curseforge_query);
+                    if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search CurseForge")).clicked() { do_search = true; }
+                });
+                if !studio.curseforge_key_configured {
+                    ui.label(dim("CurseForge requires an API key saved in Account & Settings. The key is supplied by Core and is not shown to the module UI."));
+                }
+            }
+            if studio.module_searching || studio.module_loading_versions || studio.module_adding {
+                ui.horizontal(|ui| { ui.spinner(); ui.label(if studio.module_adding { "Adding mod and resolving dependencies…" } else if studio.module_loading_versions { "Loading compatible versions…" } else { "Searching…" }); });
+            }
+            if do_search {
+                studio.module_searching = true;
+                studio.module_modrinth_results.clear();
+                studio.module_curseforge_results.clear();
+                let handle = self.handle.clone();
+                let root = crate::util::root();
+                let query = if studio.source == "Modrinth" { studio.query.trim().to_owned() } else { studio.curseforge_query.trim().to_owned() };
+                let source = studio.source.clone();
+                std::thread::spawn(move || {
+                    let result = handle.block_on(async move {
+                        if source == "Modrinth" {
+                            crate::module_system::minecraft_client::search_studio_modrinth(&root,
+                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path, query, limit: 30 })
+                                .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or network/read permissions are not approved"))
+                        } else {
+                            crate::module_system::minecraft_client::search_studio_curseforge(&root,
+                                crate::module_system::minecraft::StudioCurseForgeSearchRequest { project_path, query, limit: 30, api_key: String::new() })
+                                .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or CurseForge credential/network permissions are not approved"))
+                        }
+                    }).map_err(|error| format!("{error:#}"));
+                    if source == "Modrinth" { events::emit(Event::MinecraftStudioModrinthSearch(result)); }
+                    else { events::emit(Event::MinecraftStudioCurseForgeSearch(result)); }
+                });
+            }
+            if studio.source == "Modrinth" {
+                let mut selected: Option<String> = None;
+                egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
+                    for item in &studio.module_modrinth_results {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&item.title).strong());
+                            ui.label(dim(&format!("{} downloads", compact(item.downloads))));
+                            if ui.small_button("Versions…").clicked() { selected = Some(item.project_id.clone()); }
+                        });
+                        ui.label(dim(&item.description));
+                        ui.separator();
+                    }
+                });
+                if let Some(project_id) = selected {
+                    studio.module_selected_project = Some(project_id.clone());
+                    studio.module_selected_version = None;
+                    studio.module_modrinth_versions.clear();
+                    studio.module_loading_versions = true;
+                    let handle = self.handle.clone();
+                    let root = crate::util::root();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(crate::module_system::minecraft_client::list_studio_modrinth_versions(&root,
+                            crate::module_system::minecraft::StudioModrinthVersionsRequest { project_path, project_id, limit: 50 }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or version lookup was not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioModrinthVersions(result));
+                    });
+                }
+                if let Some(project_id) = studio.module_selected_project.clone() {
+                    ui.label("Select an exact compatible version");
+                    egui::ComboBox::from_id_salt("module-studio-modrinth-version")
+                        .selected_text(studio.module_modrinth_versions.iter().find(|v| Some(&v.id) == studio.module_selected_version.as_ref()).map(|v| format!("{} · {}", v.version_number, v.version_type)).unwrap_or_else(|| "Choose version".into()))
+                        .show_ui(ui, |ui| for version in &studio.module_modrinth_versions {
+                            ui.selectable_value(&mut studio.module_selected_version, Some(version.id.clone()), format!("{} · {} · {}", version.version_number, version.version_type, version.game_versions.join(", ")));
+                        });
+                    if ui.add_enabled(studio.module_selected_version.is_some() && !studio.module_adding, egui::Button::new("Add selected Modrinth version")).clicked() {
+                        let version_id = studio.module_selected_version.clone().unwrap();
+                        studio.module_adding = true;
+                        let handle = self.handle.clone();
+                        let root = crate::util::root();
+                        std::thread::spawn(move || {
+                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_modrinth(&root,
+                                crate::module_system::minecraft::StudioModrinthAddRequest { project_path, project_id, version_id: Some(version_id) }))
+                                .map_err(|error| format!("{error:#}"))
+                                .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or write/network permissions are not approved".to_owned()));
+                            events::emit(Event::MinecraftStudioModAdded(result));
+                        });
+                    }
+                }
+            } else {
+                let mut selected: Option<u64> = None;
+                egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
+                    for item in &studio.module_curseforge_results {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&item.name).strong());
+                            ui.label(dim(&format!("{} downloads", compact(item.downloads))));
+                            if ui.small_button("Files…").clicked() { selected = Some(item.project_id); }
+                        });
+                        ui.label(dim(&item.summary));
+                        ui.separator();
+                    }
+                });
+                if let Some(project_id) = selected {
+                    studio.module_selected_cf_project = Some(project_id);
+                    studio.module_selected_cf_version = None;
+                    studio.module_curseforge_versions.clear();
+                    studio.module_loading_versions = true;
+                    let handle = self.handle.clone();
+                    let root = crate::util::root();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(crate::module_system::minecraft_client::list_studio_curseforge_versions(&root,
+                            crate::module_system::minecraft::StudioCurseForgeVersionsRequest { project_path, project_id, limit: 50, api_key: String::new() }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/version permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioCurseForgeVersions(result));
+                    });
+                }
+                if let Some(project_id) = studio.module_selected_cf_project {
+                    ui.label("Select an exact compatible file");
+                    egui::ComboBox::from_id_salt("module-studio-curseforge-version")
+                        .selected_text(studio.module_curseforge_versions.iter().find(|v| Some(v.file_id) == studio.module_selected_cf_version).map(|v| v.display_name.clone()).unwrap_or_else(|| "Choose file".into()))
+                        .show_ui(ui, |ui| for version in &studio.module_curseforge_versions {
+                            ui.selectable_value(&mut studio.module_selected_cf_version, Some(version.file_id), format!("{} · {}", version.display_name, version.file_name));
+                        });
+                    if ui.add_enabled(studio.module_selected_cf_version.is_some() && !studio.module_adding, egui::Button::new("Add selected CurseForge file")).clicked() {
+                        let file_id = studio.module_selected_cf_version.unwrap();
+                        studio.module_adding = true;
+                        let handle = self.handle.clone();
+                        let root = crate::util::root();
+                        std::thread::spawn(move || {
+                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_curseforge(&root,
+                                crate::module_system::minecraft::StudioCurseForgeAddRequest { project_path, project_id, file_id, api_key: String::new() }))
+                                .map_err(|error| format!("{error:#}"))
+                                .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));
+                            events::emit(Event::MinecraftStudioModAdded(result));
+                        });
+                    }
+                }
+            }
+            if let Some((success, message)) = &studio.message {
+                ui.colored_label(if *success { accent() } else { DANGER }, message);
+            }
+        });
+    }
+
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
         if self.minecraft_studio_ui.is_none() && !self.minecraft_studio_ui_loading && self.minecraft_studio_ui_error.is_none() {
@@ -1501,6 +1661,7 @@ impl App {
             });
             ui.add_space(10.0);
         }
+        if self.minecraft_studio_project.is_some() { self.module_studio_sources(ui); }
         page_header(ui, "Modpack Studio", "Build, manage and export your Packwiz modpack projects", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;

@@ -648,6 +648,47 @@ impl App {
                         }
                     }
                 }
+                Event::MinecraftStudioModrinthSearch(result) => {
+                    self.packwiz_studio.module_searching = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_modrinth_results = response.results;
+                            self.packwiz_studio.message = Some((true, format!("Found {} compatible Modrinth project(s).", self.packwiz_studio.module_modrinth_results.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Modrinth search failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeSearch(result) => {
+                    self.packwiz_studio.module_searching = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_curseforge_results = response.projects;
+                            self.packwiz_studio.message = Some((true, format!("Found {} compatible CurseForge project(s).", self.packwiz_studio.module_curseforge_results.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("CurseForge search failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioModrinthVersions(result) => {
+                    self.packwiz_studio.module_loading_versions = false;
+                    match result {
+                        Ok(response) => self.packwiz_studio.module_modrinth_versions = response.versions,
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not load Modrinth versions: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeVersions(result) => {
+                    self.packwiz_studio.module_loading_versions = false;
+                    match result {
+                        Ok(response) => self.packwiz_studio.module_curseforge_versions = response.versions,
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not load CurseForge versions: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioModAdded(result) => {
+                    self.packwiz_studio.module_adding = false;
+                    match result {
+                        Ok(message) => self.packwiz_studio.message = Some((true, message)),
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not add mod: {error}"))),
+                    }
+                }
                 Event::MinecraftStudioUi(result) => {
                     self.minecraft_studio_ui_loading = false;
                     match result {
