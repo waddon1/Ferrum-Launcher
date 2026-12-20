@@ -435,7 +435,8 @@ pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api
     validate_curseforge_key(api_key)?;
     if project_id == 0 || file_id == 0 { bail!("invalid CurseForge project or file ID"); }
     let (pack, loader, _) = curseforge_context(root)?;
-    if list_mods(root)?.iter().any(|entry| entry.source == "CurseForge" && entry.project_id.as_deref() == Some(&project_id.to_string())) {
+    let project_id_text = project_id.to_string();
+    if list_mods(root)?.iter().any(|entry| entry.source == "CurseForge" && entry.project_id.as_deref() == Some(project_id_text.as_str())) {
         bail!("this CurseForge project is already in the Packwiz project");
     }
     let client = curseforge_client()?;
