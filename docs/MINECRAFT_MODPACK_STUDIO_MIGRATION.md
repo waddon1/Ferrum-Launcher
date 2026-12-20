@@ -147,3 +147,36 @@ exports, authentication and the remaining parity checklist are migrated. Automat
 remain paused; manual workflow dispatch is available for deliberate validation checkpoints.
 Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
+
+
+## Legacy Studio removal gate
+
+**Policy:** the legacy Core-owned Modpack Studio must not be removed until every capability below is implemented in the Minecraft module, exposed through permission-checked host adapters, and verified by tests. The module-backed Studio will then be the only Studio UI and the only implementation path. Do not leave a hidden legacy fallback or silently route actions into `crate::packwiz`.
+
+| Capability | Module-owned implementation required | Current status |
+|---|---|---|
+| Project lifecycle | Create/open/recent projects, metadata editing, loader selection and compatible loader-version discovery | Partial: create/open and metadata RPC exist; metadata editor and loader catalogue UI are missing |
+| Packwiz integrity | Refresh, validate, repair/rebuild index, hash-format compatibility, useful validation diagnostics | Partial: module operations exist; recovery UX and diagnostics parity need work |
+| Inventory | Rich metadata, icons/source details, missing-file states, remove/restore, local file add, direct URL add, refresh | Partial: read-only inventory exists |
+| Modrinth | Search/filter/sort, compatible version browser, exact version install, required dependencies, pin/unpin, update review/apply/cancel | Partial: basic search/version/add and update review/apply; filters, pin controls and complete inventory presentation remain |
+| CurseForge | Credential setup/removal through Core secure storage, project/file search, pagination, exact file install, dependencies, version browsing, pin/unpin, update review/apply/cancel | Partial: search/version/add and update review/apply; credential management UI, pagination, pins and inventory controls remain |
+| Other sources | Direct Packwiz URL/metafile management, local files, safe source migration between Modrinth and CurseForge | Partial: direct URL update backend exists; UI and migration parity remain |
+| Version controls | Browse/select exact managed versions, validate compatibility, persist selected version, pin/unpin | Partial |
+| Updates | Aggregate checks across supported sources, per-item errors, individual apply/cancel, pin exclusions, rollback and inventory refresh | Partial: Modrinth/CurseForge review/apply exists; unified results, direct URL proposals and robust refresh/error UX remain |
+| Exports | Packwiz archive, Modrinth `.mrpack`, CurseForge ZIP, file-picker destination, dependency/license handling and export diagnostics | Partial: Packwiz archive RPC exists; `.mrpack` and CurseForge ZIP module exports are not migrated |
+| Authentication/secrets | Save/replace/remove CurseForge API key through Core secure storage; no secret in module UI, files or logs | Partial: host injection exists; module Studio credential management UX is missing |
+| UX and safety | Progress, cancellation where supported, confirmations for destructive actions, recoverable errors, no blocking network work on UI thread | Partial |
+| Tests | Unit, RPC contract, module-host permission, integration, Linux and Windows build/test verification | Not complete |
+
+### Cutover acceptance criteria
+
+1. Every legacy Studio workflow has an equivalent module capability and documented user flow.
+2. Every mutating action is handled by the Minecraft module and permission-checked by Core; UI code never edits Packwiz files directly.
+3. User-selected project/export paths are explicit host inputs. The module never receives unrestricted Core filesystem access.
+4. Credential management stays in Core secure storage; modules receive only transient credentials for approved operations.
+5. Every migrated operation has tests for success, invalid input, failure/rollback and relevant path/hash/permission boundaries.
+6. A parity review against the old Studio is complete, with no unimplemented or silently dropped workflows.
+7. Linux and Windows test workflows pass after automatic builds are deliberately re-enabled for the cutover checkpoint.
+8. Only after all gates pass: remove the legacy Studio UI, its state/events and obsolete Core Packwiz Studio handlers; retain shared utilities only where another feature still uses them.
+
+Until then, the old Studio may remain available solely as a temporary migration reference/fallback. It must not be described as removed or feature parity complete.
