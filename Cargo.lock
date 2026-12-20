@@ -4320,7 +4320,7 @@ dependencies = [
  "tar",
  "tokio",
  "toml",
- "wgpu 31.0.1",
+ "wgpu 30.0.2",
  "zip",
 ]
 
