@@ -563,6 +563,25 @@ mod tests {
     }
 
     #[test]
+    fn studio_curseforge_contracts_round_trip() {
+        assert_eq!(method::STUDIO_CURSEFORGE_SEARCH, "minecraft.studio.curseforge.search");
+        assert_eq!(method::STUDIO_CURSEFORGE_VERSIONS, "minecraft.studio.curseforge.versions");
+        assert_eq!(method::STUDIO_CURSEFORGE_ADD, "minecraft.studio.curseforge.add");
+        let search = StudioCurseForgeSearchRequest {
+            project_path: "/packs/example".into(), query: "sodium".into(), limit: 20, api_key: String::new(),
+        };
+        assert_eq!(serde_json::from_str::<StudioCurseForgeSearchRequest>(&serde_json::to_string(&search).unwrap()).unwrap(), search);
+        let versions = StudioCurseForgeVersionsRequest {
+            project_path: "/packs/example".into(), project_id: 12345, limit: 30, api_key: String::new(),
+        };
+        assert_eq!(serde_json::from_str::<StudioCurseForgeVersionsRequest>(&serde_json::to_string(&versions).unwrap()).unwrap(), versions);
+        let add = StudioCurseForgeAddRequest {
+            project_path: "/packs/example".into(), project_id: 12345, file_id: 67890, api_key: String::new(),
+        };
+        assert_eq!(serde_json::from_str::<StudioCurseForgeAddRequest>(&serde_json::to_string(&add).unwrap()).unwrap(), add);
+    }
+
+    #[test]
     fn studio_modrinth_update_review_contract_round_trips() {
         assert_eq!(method::STUDIO_MODRINTH_CHECK_UPDATES, "minecraft.studio.modrinth.check_updates");
         assert_eq!(method::STUDIO_MODRINTH_APPLY_UPDATE, "minecraft.studio.modrinth.apply_update");
