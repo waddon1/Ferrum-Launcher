@@ -30,13 +30,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
-      - name: Run launcher and module integration tests
-        run: cargo test --locked --features minecraft-module
+      - name: Test Ferrum Launcher
+        run: cargo test --locked
+
+      - name: Test Minecraft module
+        run: cargo test --manifest-path modules/minecraft/Cargo.toml
 
       - name: Build Ferrum Launcher
         env:
           WADDON1_LAUNCHER_VARIANT: linux-vulkan
         run: cargo build --locked --release --bin ferrum-launcher
+
+      - name: Build Minecraft module
+        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
 
       - name: Prepare AppDir and bundle runtime libraries
         env:
@@ -66,4 +72,10 @@ jobs:
         with:
           name: ferrum-launcher-modular-linux-vulkan-x86_64-AppImage
           path: ferrum-launcher-modular-linux-vulkan-x86_64.AppImage
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ferrum-minecraft-module-linux-x86_64
+          path: target/release/ferrum-minecraft-module
           if-no-files-found: error
