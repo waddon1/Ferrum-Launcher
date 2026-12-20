@@ -554,14 +554,13 @@ pub async fn check_curseforge_updates(root: &Path, api_key: &str) -> Result<Vec<
 
 fn update_curseforge_metafile(original: &str, replacement: &CurseForgeFile, project_id: u64) -> Result<(toml::Value, String)> {
     let mut value: toml::Value = toml::from_str(original).context("parsing existing Packwiz metafile")?;
-    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
-    let update = table.get_mut("update").and_then(toml::Value::as_table_mut)
-        .context("existing Packwiz metafile has no update table")?;
-    let curseforge = update.get_mut("curseforge").and_then(toml::Value::as_table_mut)
-        .context("existing Packwiz metafile has no CurseForge update table")?;
-    if curseforge.get("project-id").and_then(toml::Value::as_integer).and_then(|v|u64::try_from(v).ok()) != Some(project_id) {
+    let existing_project = value.get("update").and_then(|v|v.get("curseforge"))
+        .and_then(|v|v.get("project-id")).and_then(toml::Value::as_integer)
+        .and_then(|v|u64::try_from(v).ok());
+    if existing_project != Some(project_id) {
         bail!("selected metafile no longer matches the CurseForge project");
     }
+    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
     table.insert("filename".into(), toml::Value::String(replacement.file_name.clone()));
     if let Some(url) = replacement.download_url.as_deref().filter(|u| {
         reqwest::Url::parse(u).ok().is_some_and(|url|url.scheme()=="https" && url.host_str().is_some_and(|h|h=="edge.forgecdn.net" || h=="media.forgecdn.net"))
@@ -576,7 +575,10 @@ fn update_curseforge_metafile(original: &str, replacement: &CurseForgeFile, proj
     } else {
         table.remove("download");
     }
-    curseforge.insert("file-id".into(),toml::Value::Integer(replacement.id as i64));
+    table.get_mut("update").and_then(toml::Value::as_table_mut)
+        .and_then(|update|update.get_mut("curseforge")).and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no CurseForge update table")?
+        .insert("file-id".into(),toml::Value::Integer(replacement.id as i64));
     let contents=toml::to_string_pretty(&value)?;
     Ok((value,contents))
 }
