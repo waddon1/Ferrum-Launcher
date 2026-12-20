@@ -336,6 +336,7 @@ fn java_feature_for_minecraft(version: &str) -> u32 {
     let third = parts.next().unwrap_or(0);
     if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
     else if second >= 18 { 17 }
+    else if second == 17 { 16 }
     else { 8 }
 }
 
@@ -353,6 +354,15 @@ mod tests {
             maven_path("org.lwjgl:lwjgl:3.3.3:natives-linux").unwrap(),
             "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar"
         );
+    }
+
+    #[test]
+    fn selects_java_runtime_for_minecraft_generation() {
+        assert_eq!(super::java_feature_for_minecraft("1.16.5"), 8);
+        assert_eq!(super::java_feature_for_minecraft("1.17.1"), 16);
+        assert_eq!(super::java_feature_for_minecraft("1.20.4"), 17);
+        assert_eq!(super::java_feature_for_minecraft("1.20.5"), 21);
+        assert_eq!(super::java_feature_for_minecraft("1.21.4"), 21);
     }
 
     #[test]
