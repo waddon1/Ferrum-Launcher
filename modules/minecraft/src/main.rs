@@ -8,13 +8,15 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod auth;
+mod skin;
 mod installer;
 mod loaders;
 mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.3";
+const VERSION: &str = "0.1.4";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
@@ -138,6 +140,12 @@ fn data_root() -> Result<PathBuf, String> {
         (Some(flag), Some(path), None) if flag == "--data-root" => Ok(path.into()),
         _ => Err("usage: ferrum-minecraft-module [--data-root PATH]".into()),
     }
+}
+
+
+/// Resolve the module data root for module-owned account and skin storage.
+pub(crate) fn module_root() -> PathBuf {
+    data_root().unwrap_or_else(|_| PathBuf::from("."))
 }
 
 fn valid_instance_name(name: &str) -> bool {
@@ -1026,6 +1034,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             capabilities: vec![
                 "module.describe".into(),
                 "module.ui.describe".into(),
+                "minecraft.account.status".into(),
+                "minecraft.account.begin_login".into(),
+                "minecraft.account.complete_login".into(),
+                "minecraft.account.logout".into(),
+                "minecraft.skin.profile".into(),
+                "minecraft.skin.upload".into(),
+                "minecraft.skin.reset".into(),
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
@@ -1112,6 +1127,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "nodes": [
                                 { "type": "text", "id": "featured-intro", "text": "Minecraft content discovery belongs to this module. Featured modpacks and curated releases will be presented here." },
                                 { "type": "status", "id": "featured-status", "key": "featured_status" }
+                            ]
+                        },
+                        {
+                            "id": "account",
+                            "title": "Account & Skins",
+                            "nodes": [
+                                { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
+                                { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
+                                { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
+                                { "type": "text", "id": "microsoft-sign-in-instructions", "text": "After starting sign-in, open the verification link and enter the displayed code. Then select Complete Microsoft sign-in." },
+                                { "type": "action", "id": "microsoft-sign-in-complete", "label": "Complete Microsoft sign-in", "action": { "method": "minecraft.account.complete_login", "params": {} } },
+                                { "type": "action", "id": "microsoft-sign-out", "label": "Sign out", "action": { "method": "minecraft.account.logout", "params": {} } },
+                                { "type": "status", "id": "account-status-result", "key": "account-status" },
+                                { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
+                                { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
+                                { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
+                                { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
+                                    { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                    { "type": "text_input", "id": "skin-file-path", "label": "PNG skin file path", "placeholder": "/path/to/skin.png" },
+                                    { "type": "select", "id": "skin-model", "label": "Player model", "options": ["CLASSIC", "SLIM"], "default": "CLASSIC" },
+                                    { "type": "action", "id": "skin-upload", "label": "Upload skin", "action": { "method": "minecraft.skin.upload", "params": { "path": { "$input": "skin-file-path" }, "model": { "$input": "skin-model" } } } },
+                                    { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } },
+                                    { "type": "status", "id": "skin-profile-result", "key": "skin-profile" },
+                                    { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
+                                    { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
+                                ] }
                             ]
                         },
                         {
@@ -1591,6 +1632,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
                 }
+            },
+            "minecraft.account.status" => match auth::status() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
+            },
+            "minecraft.account.begin_login" => match runtime.block_on(auth::begin_login()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
+            "minecraft.account.complete_login" => match runtime.block_on(auth::complete_login()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
+            "minecraft.account.logout" => match auth::logout() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
+            },
+            "minecraft.skin.profile" => match runtime.block_on(skin::profile()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "skin_error".into(), message }),
+            },
+            "minecraft.skin.upload" => {
+                let path=request.params.get("path").and_then(Value::as_str);
+                let model=request.params.get("model").and_then(Value::as_str).unwrap_or("CLASSIC");
+                match path {
+                    Some(path) if model=="CLASSIC" || model=="SLIM" => match runtime.block_on(skin::upload(path,model=="SLIM")) {
+                        Ok(result)=>Outcome::Success(result),
+                        Err(message)=>Outcome::Error(ProtocolError {code:"skin_error".into(),message}),
+                    },
+                    _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"path and a CLASSIC or SLIM model are required".into()}),
+                }
+            },
+            "minecraft.skin.reset" => match runtime.block_on(skin::reset()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_error".into(),message}),
             },
             "minecraft.loaders.available_versions" => {
                 let loader = request.params.get("loader").and_then(Value::as_str);
