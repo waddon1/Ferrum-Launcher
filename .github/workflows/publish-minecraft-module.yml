@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Module version to publish (for example 0.1.0)
+        description: Must match modules/minecraft/module.json
         required: true
         default: "0.1.5"
 
@@ -59,7 +59,8 @@ jobs:
           python3 - "$STAGE/module.json" "$MODULE_VERSION" <<'PY'
           import json, pathlib, sys
           manifest = json.loads(pathlib.Path("modules/minecraft/module.json").read_text())
-          manifest["version"] = sys.argv[2]
+          if manifest.get("version") != sys.argv[2]:
+            raise SystemExit("Requested release version does not match modules/minecraft/module.json")
           pathlib.Path(sys.argv[1]).write_text(json.dumps(manifest, indent=2) + "\n")
           PY
           tar -C "$STAGE" -czf "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" .
