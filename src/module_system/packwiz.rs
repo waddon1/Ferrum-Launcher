@@ -1211,6 +1211,27 @@ version = "V1a2B3c4"
     }
 
     #[test]
+    fn curseforge_metafile_creation_records_exact_project_and_file_ids() {
+        let root = temp_project("curseforge-add");
+        create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
+        let file = CurseForgeFile {
+            id: 67890, mod_id: Some(12345), display_name: Some("Example Mod".into()),
+            file_name: "example-1.0.jar".into(), release_type: 1,
+            date_published: None, download_url: Some("https://edge.forgecdn.net/example.jar".into()),
+            hashes: vec![CurseForgeHash { value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(), algo: 1 }],
+            dependencies: Vec::new(),
+        };
+        let path = create_curseforge_metafile(&root, 12345, "Example Mod", &file).unwrap();
+        let value: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["update"]["curseforge"]["project-id"].as_integer(), Some(12345));
+        assert_eq!(value["update"]["curseforge"]["file-id"].as_integer(), Some(67890));
+        assert_eq!(value["download"]["url"].as_str(), Some("https://edge.forgecdn.net/example.jar"));
+        refresh(&root).unwrap();
+        assert_eq!(list_mods(&root).unwrap().iter().filter(|entry|entry.source=="CurseForge").count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn curseforge_update_patch_preserves_custom_fields_and_changes_selected_file() {
         let original = r#"
 name = "Example"
