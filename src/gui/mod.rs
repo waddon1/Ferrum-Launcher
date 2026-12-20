@@ -39,6 +39,7 @@ enum Tab {
     Studio,
     Account,
     Modules,
+    ActiveModule,
 }
 
 pub struct App {
@@ -47,6 +48,8 @@ pub struct App {
     rx: Receiver<Event>,
     logo: Option<egui::TextureHandle>,
     tab: Tab,
+    active_module: Option<String>,
+    active_module_screen: Option<String>,
     featured: Vec<Featured>,
     featured_loading: bool,
     featured_sel: HashMap<String, usize>,
@@ -222,7 +225,9 @@ impl App {
             _rt: rt,
             rx,
             logo,
-            tab: Tab::Featured,
+            tab: Tab::Modules,
+            active_module: None,
+            active_module_screen: None,
             featured: vec![],
             featured_loading: false,
             featured_sel: HashMap::new(),
@@ -1391,6 +1396,12 @@ impl eframe::App for App {
                         .id_salt("modules-page-scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.modules_tab(ui));
+                },
+                Tab::ActiveModule => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("active-module-page-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.active_module_tab(ui));
                 },
             });
 
