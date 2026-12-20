@@ -24,7 +24,7 @@ fn validate_id(id: &str) -> Result<(), String> {
 
 fn safe_relative(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
-    if value.is_empty() || value.contains('\\\\') || value.contains(':')
+    if value.is_empty() || value.contains('\\') || value.contains(':')
         || path.components().any(|part| !matches!(part, Component::Normal(_)))
     {
         return Err("loader metadata contains an unsafe relative path".into());
