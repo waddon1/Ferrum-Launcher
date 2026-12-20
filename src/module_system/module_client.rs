@@ -5,6 +5,7 @@
 
 use crate::module_system::{
     host::ModuleProcess,
+    protocol::{UiAction, UiContribution, UiNode},
     manifest::{Architecture, ModuleManifest, OperatingSystem},
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
@@ -98,4 +99,78 @@ fn ensure_supported_platform(manifest: &ModuleManifest) -> Result<()> {
         bail!("module '{}' does not support this platform", manifest.id);
     }
     Ok(())
+}
+
+
+/// Dispatch a user-selected action from a previously validated module UI
+/// contribution. The action must still be present in that exact contribution;
+/// manifest permission checks are then applied by the normal RPC client.
+pub async fn dispatch_ui_action(
+    data_root: &Path,
+    contribution: &UiContribution,
+    action: &UiAction,
+) -> Result<Value> {
+    contribution
+        .validate(&contribution.module_id)
+        .map_err(|error| anyhow::anyhow!("invalid module UI contribution: {error}"))?;
+    if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
+        bail!("requested UI action was not declared by the module contribution");
+    }
+    request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
+}
+
+fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
+    nodes.iter().any(|node| match node {
+        UiNode::Action { action, .. } => action == requested,
+        UiNode::Group { children, .. } => contains_action(children, requested),
+        UiNode::Text { .. } | UiNode::Status { .. } => false,
+    })
+}
+
+#[cfg(test)]
+mod ui_action_tests {
+    use super::*;
+    use crate::module_system::protocol::{UiScreen};
+
+    fn contribution() -> UiContribution {
+        UiContribution {
+            schema_version: 1,
+            module_id: "io.github.example.game".into(),
+            screens: vec![UiScreen {
+                id: "home".into(),
+                title: "Home".into(),
+                nodes: vec![UiNode::Group {
+                    id: "tools".into(),
+                    label: Some("Tools".into()),
+                    children: vec![UiNode::Action {
+                        id: "refresh".into(),
+                        label: "Refresh".into(),
+                        action: UiAction {
+                            method: "game.refresh".into(),
+                            params: serde_json::json!({"scope":"all"}),
+                        },
+                    }],
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn accepts_only_actions_declared_in_the_contribution() {
+        let ui = contribution();
+        let declared = UiAction {
+            method: "game.refresh".into(),
+            params: serde_json::json!({"scope":"all"}),
+        };
+        let forged = UiAction {
+            method: "game.delete_everything".into(),
+            params: serde_json::json!({}),
+        };
+        assert!(contains_action(&ui.screens[0].nodes, &declared));
+        assert!(!contains_action(&ui.screens[0].nodes, &forged));
+        assert!(!contains_action(&ui.screens[0].nodes, &UiAction {
+            method: declared.method.clone(),
+            params: serde_json::json!({"scope":"one"}),
+        }));
+    }
 }
