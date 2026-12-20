@@ -93,6 +93,7 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Make action-result routing game-neutral: the generic renderer returns the selected UI element ID with its RPC action, and Core stores the response under that ID for the module's contributed status node. Removed the Minecraft-specific `minecraft.instances.list` response parser from Core.
    - [x] Add a generic module text-input control with input-token binding in action parameters; add the Minecraft module's instance metadata creation form using `minecraft.instances.create`.
    - [x] Add generic module select controls and use them for Minecraft loader selection; connect module-owned rename, duplicate, settings-read, archive export and archive import actions to the existing instance RPC methods.
+   - [x] Add a generic structured data-list UI node and render Minecraft instance names, game versions and loaders as rows; connect the instance-list RPC handler to the module's existing filesystem-backed listing implementation.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
    - [x] Create `modules/minecraft/Cargo.toml` as an independently buildable package with its own dependency graph and executable.
