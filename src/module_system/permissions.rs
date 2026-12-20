@@ -178,6 +178,13 @@ impl PermissionStore {
             "minecraft.studio.modrinth.apply_update" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
             "minecraft.studio.modrinth.set_pin" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
             "minecraft.studio.modrinth.add" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+            "minecraft.studio.curseforge.search" | "minecraft.studio.curseforge.versions" => &[
+                ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
+            ],
+            "minecraft.studio.curseforge.add" => &[
+                ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
+                ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
+            ],
             "minecraft.studio.project.create" | "minecraft.studio.project.update_metadata" => &[ModulePermission::WriteModuleData],
             "minecraft.studio.project.refresh" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
             "minecraft.modpacks.install" => &[
