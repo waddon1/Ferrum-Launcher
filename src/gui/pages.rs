@@ -1138,7 +1138,7 @@ impl App {
                                     });
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         if ui.add_enabled(!is_busy, primary("Update")).clicked() {
-                                            action = Some((17, Some(format!("{}\\n{}", update.file, update.available_id))));
+                                            action = Some((17, Some(format!("{}\n{}", update.file, update.available_id))));
                                         }
                                         if ui.add_enabled(!is_busy, egui::Button::new("Cancel")).clicked() {
                                             action = Some((18, Some(update.file.clone())));
@@ -1412,7 +1412,7 @@ impl App {
                 }
                 17 => {
                     let payload = project_id.unwrap_or_default();
-                    let Some((file, version_id)) = payload.split_once('\\n') else {
+                    let Some((file, version_id)) = payload.split_once('\n') else {
                         studio.message = Some((false, "The selected mod update is invalid.".into()));
                         return;
                     };
