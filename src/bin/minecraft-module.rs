@@ -191,11 +191,7 @@ fn list_instances(root: &Path) -> Result<Value, String> {
         }));
     }
 
-    instances.sort_by(|a, b| {
-        a["name"]
-            .as_str()
-            .cmp(&b["name"].as_str())
-    });
+    instances.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(json!({ "instances": instances }))
 }
 
