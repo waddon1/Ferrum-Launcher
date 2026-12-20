@@ -358,6 +358,26 @@
         "write_module_data",
         "use_stored_credentials"
       ]
+    },
+    {
+      "method": "minecraft.skin.library.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.skin.library.import_url",
+      "permissions": [
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.skin.library.import_username",
+      "permissions": [
+        "write_module_data",
+        "network_access"
+      ]
     }
   ]
 }
