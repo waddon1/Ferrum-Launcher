@@ -255,17 +255,10 @@ pub async fn set_studio_modrinth_pin(
     .await
 }
 
-fn curseforge_request_with_host_key<T: serde::Serialize>(request: T) -> Result<serde_json::Value> {
-    let key = (if let Some(value) = std::env::var("WADDON1_CURSEFORGE_API_KEY")
-        .ok().filter(|value| !value.trim().is_empty()) {
-        Some(value)
-    } else {
-        crate::secrets::get_curseforge_api_key()?
-    }).context("save a CurseForge API key in Account & Settings or set WADDON1_CURSEFORGE_API_KEY before using CurseForge")?;
-    let mut value = serde_json::to_value(request)?;
-    let object = value.as_object_mut().context("CurseForge request must serialize as an object")?;
-    object.insert("api_key".into(), serde_json::Value::String(key));
-    Ok(value)
+fn curseforge_request_for_module<T: serde::Serialize>(request: T) -> Result<serde_json::Value> {
+    // The Minecraft module reads its own API key from the OS credential store.
+    // The legacy api_key request field remains for protocol compatibility only.
+    Ok(serde_json::to_value(request)?)
 }
 
 /// Search CurseForge with the API key supplied from the Core credential store.
@@ -277,7 +270,7 @@ pub async fn search_studio_curseforge(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_SEARCH,
-        curseforge_request_with_host_key(request)?,
+        curseforge_request_for_module(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
 }
@@ -291,7 +284,7 @@ pub async fn list_studio_curseforge_versions(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_VERSIONS,
-        curseforge_request_with_host_key(request)?,
+        curseforge_request_for_module(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
 }
@@ -305,7 +298,7 @@ pub async fn add_studio_curseforge_file(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_ADD,
-        curseforge_request_with_host_key(request)?,
+        curseforge_request_for_module(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
 }
@@ -319,7 +312,7 @@ pub async fn check_studio_curseforge_updates(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_CHECK_UPDATES,
-        curseforge_request_with_host_key(request)?,
+        curseforge_request_for_module(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
 }
@@ -333,7 +326,7 @@ pub async fn apply_studio_curseforge_update(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_APPLY_UPDATE,
-        curseforge_request_with_host_key(request)?,
+        curseforge_request_for_module(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
 }
