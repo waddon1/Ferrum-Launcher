@@ -28,6 +28,7 @@ pub mod method {
     pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
     pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
     pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
+    pub const STUDIO_MODRINTH_SEARCH: &str = "minecraft.studio.modrinth.search";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -178,6 +179,32 @@ pub struct StudioModEntry {
     pub version_id: Option<String>,
     pub download_url: Option<String>,
 }
+
+/// Search Modrinth mods compatible with the selected Packwiz project's Minecraft version and loader.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthSearchRequest {
+    pub project_path: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+}
+fn default_search_limit() -> u32 { 20 }
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthSearchResult {
+    pub project_id: String,
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub downloads: u64,
+    pub icon_url: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthSearchResponse {
+    pub results: Vec<StudioModrinthSearchResult>,
+}
+
 /// Result of opening a Packwiz project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioProjectOpenResponse {
