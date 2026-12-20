@@ -30,6 +30,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
+      - name: Build Minecraft module for host integration tests
+        run: cargo build --manifest-path modules/minecraft/Cargo.toml --target-dir target --bin ferrum-minecraft-module
+
       - name: Test Ferrum Launcher
         run: cargo test --locked
 
