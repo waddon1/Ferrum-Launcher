@@ -84,6 +84,43 @@ fn render_nodes(
                     render_nodes(ui, children, module_id, status_values, inputs, selected);
                 });
             }
+            UiNode::DataList { key, collection, primary_field, secondary_fields, .. } => {
+                let Some(raw) = status_values.get(key) else {
+                    ui.label("Refresh to load data.");
+                    continue;
+                };
+                match serde_json::from_str::<serde_json::Value>(raw) {
+                    Ok(value) => {
+                        let items = value.get(collection).and_then(serde_json::Value::as_array);
+                        if let Some(items) = items {
+                            if items.is_empty() {
+                                ui.label("No entries found.");
+                            }
+                            for item in items {
+                                ui.group(|ui| {
+                                    let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
+                                    ui.strong(primary);
+                                    for field in secondary_fields {
+                                        if let Some(value) = item.get(field) {
+                                            let display = value.as_str().map(str::to_owned)
+                                                .unwrap_or_else(|| value.to_string());
+                                            if !display.is_empty() && display != "null" {
+                                                ui.horizontal(|ui| {
+                                                    ui.weak(field.replace('_', " "));
+                                                    ui.label(display);
+                                                });
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        } else {
+                            ui.label("The module returned data in an unexpected format.");
+                        }
+                    }
+                    Err(_) => { ui.label(raw); }
+                }
+            }
             UiNode::Status { key, .. } => {
                 let value = status_values
                     .get(key)
