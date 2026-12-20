@@ -214,20 +214,24 @@ async fn resolve_managed_java(runtime_root: &Path, feature: u32) -> Result<PathB
     }
     fs::create_dir_all(&directory).await.map_err(|e| format!("could not create runtime directory: {e}"))?;
     if archive == "zip" {
-        let cursor = std::io::Cursor::new(bytes);
-        let mut zip = zip::ZipArchive::new(cursor).map_err(|e| format!("invalid Java ZIP: {e}"))?;
-        for index in 0..zip.len() {
-            let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
-            let Some(relative) = entry.enclosed_name().map(|p| p.to_owned()) else { continue; };
-            let destination = directory.join(relative);
-            if entry.is_dir() {
-                fs::create_dir_all(&destination).await.map_err(|e| e.to_string())?;
-            } else {
-                if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
-                let mut output = fs::File::create(&destination).await.map_err(|e| e.to_string())?;
-                tokio::io::copy(&mut entry, &mut output).await.map_err(|e| e.to_string())?;
+        let directory_clone = directory.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let cursor = std::io::Cursor::new(bytes);
+            let mut zip = zip::ZipArchive::new(cursor).map_err(|e| format!("invalid Java ZIP: {e}"))?;
+            for index in 0..zip.len() {
+                let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
+                let Some(relative) = entry.enclosed_name().map(|p| p.to_owned()) else { continue; };
+                let destination = directory_clone.join(relative);
+                if entry.is_dir() {
+                    std::fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
+                } else {
+                    if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+                    let mut output = std::fs::File::create(&destination).map_err(|e| e.to_string())?;
+                    std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
+                }
             }
-        }
+            Ok(())
+        }).await.map_err(|e| format!("Java ZIP extraction task failed: {e}"))??;
     } else {
         let directory_clone = directory.clone();
         tokio::task::spawn_blocking(move || {
