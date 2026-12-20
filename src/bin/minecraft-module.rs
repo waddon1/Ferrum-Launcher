@@ -79,6 +79,7 @@ struct InstanceMetadata {
     pack_version: String,
     #[serde(default)]
     mc_version: String,
+    version_id: String,
     #[serde(default)]
     loader: String,
     #[serde(default)]
@@ -184,6 +185,7 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "id": metadata.name,
             "name": metadata.name,
             "minecraft_version": metadata.mc_version,
+            "version_id": metadata.version_id,
             "loader": metadata.loader,
             "loader_version": metadata.loader_version,
             "pack_name": metadata.pack_name,
