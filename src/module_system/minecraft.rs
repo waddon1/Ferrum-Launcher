@@ -471,6 +471,35 @@ mod tests {
     }
 
     #[test]
+    fn studio_modrinth_update_review_contract_round_trips() {
+        assert_eq!(method::STUDIO_MODRINTH_CHECK_UPDATES, "minecraft.studio.modrinth.check_updates");
+        assert_eq!(method::STUDIO_MODRINTH_APPLY_UPDATE, "minecraft.studio.modrinth.apply_update");
+        let check = StudioModrinthCheckUpdatesRequest { project_path: "/packs/example".into() };
+        assert_eq!(serde_json::from_str::<StudioModrinthCheckUpdatesRequest>(&serde_json::to_string(&check).unwrap()).unwrap(), check);
+        let proposal = StudioModrinthUpdateProposal {
+            metafile_path: "mods/example.pw.toml".into(),
+            project_id: "A1b2C3d4".into(),
+            project_title: "Example Mod".into(),
+            current_version_id: "OldVersion1".into(),
+            current_version_number: Some("1.0.0".into()),
+            available_version_id: "NewVersion2".into(),
+            available_version_number: "1.1.0".into(),
+            version_type: "release".into(),
+            date_published: Some("2026-12-20T00:00:00Z".into()),
+            filename: "example-1.1.0.jar".into(),
+        };
+        let response = StudioModrinthCheckUpdatesResponse { updates: vec![proposal] };
+        assert_eq!(serde_json::from_str::<StudioModrinthCheckUpdatesResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+        let apply = StudioModrinthApplyUpdateRequest {
+            project_path: "/packs/example".into(),
+            metafile_path: "mods/example.pw.toml".into(),
+            project_id: "A1b2C3d4".into(),
+            version_id: "NewVersion2".into(),
+        };
+        assert_eq!(serde_json::from_str::<StudioModrinthApplyUpdateRequest>(&serde_json::to_string(&apply).unwrap()).unwrap(), apply);
+    }
+
+    #[test]
     fn studio_modrinth_versions_contract_round_trips() {
         assert_eq!(method::STUDIO_MODRINTH_VERSIONS, "minecraft.studio.modrinth.versions");
         let request = StudioModrinthVersionsRequest {
