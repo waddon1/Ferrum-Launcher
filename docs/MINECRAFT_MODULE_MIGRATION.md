@@ -99,3 +99,8 @@ Minecraft is considered extracted only when:
 - All current Minecraft workflows have feature-parity regression coverage.
 - Module failure does not corrupt Core or another module's data.
 - Linux OpenGL, Linux Vulkan, Flatpak, and Windows builds pass before release.
+
+
+## First real module capability: instance discovery
+
+The headless fixture has been replaced by the first-party `ferrum-minecraft-module` executable. It negotiates the module protocol, reports its identity and capabilities, and implements `minecraft.instances.list` by reading the existing `<Ferrum data root>/instances/*/instance.json` metadata. It uses the same `WADDON1_LAUNCHER_DIR` / `RUSTLAUNCH_DIR` overrides and platform default data-root conventions as the launcher; tests pass an explicit `--data-root` to avoid changing the test process environment. Discovery is read-only, excludes symlinked or malformed entries, sorts by instance name, and returns summaries without filesystem paths or credentials. Other Minecraft operations remain unsupported until migrated and tested.
