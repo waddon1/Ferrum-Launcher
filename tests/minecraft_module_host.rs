@@ -3,7 +3,8 @@
 #[path = "../src/module_system/permissions.rs"] mod permissions_impl;
 #[path = "../src/module_system/minecraft.rs"] mod minecraft_impl;
 #[path = "../src/module_system/host.rs"] mod host_impl;
-mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
+#[path = "../src/module_system/minecraft_client.rs"] mod minecraft_client_impl;
+mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::minecraft_client_impl as minecraft_client; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
 use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},minecraft::ListInstancesResponse,protocol::{ProtocolRange,ResponseOutcome}};
 use serde_json::Value;
 use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
@@ -24,3 +25,39 @@ fn manifest()->ModuleManifest{
  let denied=PermissionStore{schema_version:1,grants:vec![]};assert!(module.request_authorized_typed::<ListInstancesResponse>(&manifest,&denied,"minecraft.instances.list",serde_json::json!({})).await.is_err());let v:ListInstancesResponse=module.request_authorized_typed(&manifest,&permissions,"minecraft.instances.list",serde_json::json!({})).await.unwrap();assert_eq!(v.instances.len(),1);assert_eq!(v.instances[0].id,"Survival");assert_eq!(v.instances[0].minecraft_version,"1.21.4");assert_eq!(v.instances[0].version_id,"fabric-loader");assert_eq!(v.instances[0].loader,"fabric");assert_eq!(v.instances[0].pack_name.as_deref(),Some("Vanilla Plus"));assert_eq!(v.instances[0].project.as_deref(),Some("vanilla-plus"));assert_eq!(v.instances[0].source_version.as_deref(),Some("v2.4.0"));
  let bad=module.request_authorized(&manifest,&permissions,"minecraft.instances.launch",serde_json::json!({})).await.unwrap();let ResponseOutcome::Error(e)=bad else{panic!("unsupported method succeeded")};assert_eq!(e.code,"unsupported_method");module.terminate().await.unwrap();fs::remove_dir_all(root).unwrap();
  });}
+
+#[test]
+fn minecraft_client_falls_back_without_consent_and_uses_module_after_approval() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-mc-client-{}-{n}",std::process::id()));
+  let version_dir=root.join("modules/io.github.waddon1.minecraft/0.1.0");
+  let instances=root.join("instances/ClientTest");
+  fs::create_dir_all(version_dir.join("bin")).unwrap();
+  fs::create_dir_all(&instances).unwrap();
+  fs::write(instances.join("instance.json"),serde_json::json!({"name":"ClientTest","mc_version":"1.21.4","version_id":"vanilla-1.21.4","loader":"vanilla"}).to_string()).unwrap();
+  let executable=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let target=version_dir.join(if cfg!(windows) {"ferrum-minecraft-module.exe"} else {"ferrum-minecraft-module"});
+  fs::copy(executable,&target).unwrap();
+  #[cfg(unix)] {
+   use std::os::unix::fs::PermissionsExt;
+   fs::set_permissions(&target,fs::Permissions::from_mode(0o755)).unwrap();
+  }
+  let manifest=manifest();
+  fs::write(version_dir.join("module.json"),serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+  assert!(module_system::minecraft_client::list_instances(&root).await.unwrap().is_none(),
+   "module access must fall back until read permission is explicitly approved");
+
+  let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData],
+  }]};
+  fs::write(root.join("module-permissions.json"),serde_json::to_vec(&permissions).unwrap()).unwrap();
+  let response=module_system::minecraft_client::list_instances(&root).await.unwrap().unwrap();
+  assert_eq!(response.instances.len(),1);
+  assert_eq!(response.instances[0].id,"ClientTest");
+  fs::remove_dir_all(root).unwrap();
+ });
+}
