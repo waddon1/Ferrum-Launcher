@@ -450,13 +450,18 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     });
     let result = async {
         let game_dir = staging.join(".minecraft");
-        installer::install_vanilla(&game_dir, minecraft_version, minecraft_version).await?;
-        let installed_version_id = loaders::install_loader(
-            &game_dir,
-            loader,
-            loader_version,
-            minecraft_version,
-        ).await?;
+        let base_version_id = if loader == "vanilla" { version_id } else { minecraft_version };
+        installer::install_vanilla(&game_dir, minecraft_version, base_version_id).await?;
+        let installed_version_id = if loader == "vanilla" {
+            version_id.to_owned()
+        } else {
+            loaders::install_loader(
+                &game_dir,
+                loader,
+                loader_version,
+                minecraft_version,
+            ).await?
+        };
         let mut metadata = metadata;
         metadata["version_id"] = json!(installed_version_id);
         let path = staging.join("instance.json");
