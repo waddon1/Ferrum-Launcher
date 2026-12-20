@@ -7,6 +7,119 @@ use tokio::fs;
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 
+
+pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_name: &str) -> Result<Value, String> {
+    if instance_name.trim().is_empty() || instance_name.len() > 100
+        || instance_name != instance_name.trim()
+        || instance_name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err("invalid instance name".into());
+    }
+    let manifest = crate::mrpack::load_manifest(archive_path)?;
+    let (loader, loader_version) = crate::mrpack::loader_info(&manifest.dependencies)?;
+    if loader != "vanilla" {
+        return Err(format!("This modpack requires {loader} {version}; loader installation is not yet implemented. The pack has not been installed.", version=loader_version.as_deref().unwrap_or("an unspecified version")));
+    }
+    let instances = root.join("instances");
+    fs::create_dir_all(&instances).await.map_err(|e| format!("could not create instances directory: {e}"))?;
+    let target = instances.join(instance_name);
+    if fs::symlink_metadata(&target).await.is_ok() {
+        return Err("an instance with that name already exists".into());
+    }
+    let staging = instances.join(format!(".install-{}-{}", std::process::id(), instance_name));
+    if fs::symlink_metadata(&staging).await.is_ok() { fs::remove_dir_all(&staging).await.map_err(|e| format!("could not clear old staging directory: {e}"))?; }
+    fs::create_dir_all(&staging).await.map_err(|e| format!("could not create staging directory: {e}"))?;
+    let result = async {
+        let game_dir = staging.join(".minecraft");
+        crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft).await?;
+        let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.0").build().map_err(|e| e.to_string())?;
+        let mut jobs = Vec::new();
+        for file in &manifest.files {
+            if file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported") { continue; }
+            let relative = safe_relative(&file.path)?;
+            let url = file.downloads.first().ok_or_else(|| format!("no download URL for {}", file.path))?;
+            jobs.push((url.clone(), game_dir.join(relative), file.hashes.sha1.clone(), file.hashes.sha512.clone(), file.file_size));
+        }
+        let client = Arc::new(client);
+        let results = stream::iter(jobs.into_iter().map(|(url, path, sha1, sha512, size)| {
+            let client = Arc::clone(&client);
+            async move { download_mod_file(&client, &url, &path, sha1.as_deref(), sha512.as_deref(), size).await }
+        })).buffer_unordered(8).collect::<Vec<_>>().await;
+        for item in results { item?; }
+        extract_overrides(archive_path, &game_dir)?;
+        let metadata = serde_json::json!({
+            "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
+            "mc_version": manifest.dependencies.minecraft, "loader": loader, "loader_version": loader_version,
+            "version_id": manifest.dependencies.minecraft, "game_directory": ".minecraft",
+            "project": null, "source_version": null, "icon_url": null,
+            "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
+            "pack_files": []
+        });
+        let metadata_path = staging.join("instance.json");
+        fs::write(&metadata_path, serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
+            .await.map_err(|e| format!("could not write instance metadata: {e}"))?;
+        fs::rename(&staging, &target).await.map_err(|e| format!("could not publish modpack instance: {e}"))?;
+        Ok::<(), String>(())
+    }.await;
+    if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
+    result?;
+    Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"installed":true}))
+}
+
+fn safe_relative(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    if path.as_os_str().is_empty() || value.contains('\\\\') || value.contains(':')
+        || path.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return Err("modpack contains an unsafe file path".into());
+    }
+    Ok(path.to_path_buf())
+}
+
+async fn download_mod_file(client: &reqwest::Client, url: &str, path: &Path, sha1: Option<&str>, sha512: Option<&str>, expected_size: u64) -> Result<(), String> {
+    if !url.starts_with("https://") { return Err("Modrinth file URLs must use HTTPS".into()); }
+    if expected_size > MAX_DOWNLOAD as u64 { return Err(format!("modpack file exceeds download size limit: {}", path.display())); }
+    if let Some(parent) = path.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
+    let response = client.get(url).send().await.map_err(|e| format!("modpack download failed: {e}"))?
+        .error_for_status().map_err(|e| format!("modpack download request failed: {e}"))?;
+    if response.content_length().is_some_and(|n| n != expected_size) { return Err(format!("file size mismatch for {}", path.display())); }
+    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != expected_size { return Err(format!("file size mismatch for {}", path.display())); }
+    if let Some(expected) = sha1 {
+        let actual = format!("{:x}", Sha1::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-1 verification failed for {}", path.display())); }
+    }
+    if let Some(expected) = sha512 {
+        let actual = format!("{:x}", sha2::Sha512::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-512 verification failed for {}", path.display())); }
+    }
+    let temporary = path.with_extension(format!("download-{}", std::process::id()));
+    fs::write(&temporary, &bytes).await.map_err(|e| e.to_string())?;
+    fs::rename(&temporary, path).await.map_err(|e| format!("could not publish mod file: {e}"))?;
+    Ok(())
+}
+
+fn extract_overrides(archive_path: &Path, game_dir: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(archive_path).map_err(|e| format!("could not open modpack archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| "invalid modpack ZIP archive".to_owned())?;
+    let mut total = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = entry.name().to_owned();
+        let prefix = if name.starts_with("overrides/") { "overrides/" } else if name.starts_with("client-overrides/") { "client-overrides/" } else { continue };
+        if entry.is_dir() { continue; }
+        let relative = &name[prefix.len()..];
+        let relative_path = safe_relative(relative)?;
+        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) { return Err("modpack override symlinks are not permitted".into()); }
+        total = total.checked_add(entry.size()).ok_or_else(|| "override size overflow".to_owned())?;
+        if total > 10 * 1024 * 1024 * 1024 { return Err("modpack overrides exceed 10 GiB".into()); }
+        let destination = game_dir.join(relative_path);
+        if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+        let mut output = std::fs::File::create(&destination).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut output).map_err(|e| format!("could not extract modpack override: {e}"))?;
+    }
+    Ok(())
+}
+
 pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .user_agent("Ferrum-Launcher/0.1.0")
