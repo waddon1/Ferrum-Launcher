@@ -72,7 +72,8 @@
     {
       "method": "minecraft.instances.create",
       "permissions": [
-        "write_module_data"
+        "write_module_data",
+        "network_access"
       ]
     },
     {
