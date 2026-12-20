@@ -116,6 +116,7 @@ pub struct App {
     module_install_loading: bool,
     module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
     module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry,
+    module_ui_status: HashMap<String, String>,
     module_ui_report: Option<crate::module_system::module_client::UiDiscoveryReport>,
     module_ui_loading: bool,
     minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
@@ -294,6 +295,7 @@ impl App {
             module_install_loading: false,
             module_permission_selection: HashSet::new(),
             module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry::default(),
+            module_ui_status: HashMap::new(),
             module_ui_report: None,
             module_ui_loading: false,
             minecraft_studio_ui: None,
@@ -761,11 +763,31 @@ impl App {
                 }
                 Event::ModuleUiAction(result) => {
                     match result {
-                        Ok(value) => {
-                            self.module_status = format!("Module action completed: {}", value);
+                        Ok((method, value)) => {
+                            if method == "minecraft.instances.list" {
+                                let instances = value.get("instances").and_then(serde_json::Value::as_array);
+                                let summary = match instances {
+                                    Some(items) if items.is_empty() => "No Minecraft instances found.".to_string(),
+                                    Some(items) => {
+                                        let mut lines = vec![format!("{} instance(s):", items.len())];
+                                        for item in items.iter().take(40) {
+                                            let name = item.get("name").and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
+                                            let version = item.get("minecraft_version").and_then(serde_json::Value::as_str).unwrap_or("unknown version");
+                                            let loader = item.get("loader").and_then(serde_json::Value::as_str).unwrap_or("vanilla");
+                                            lines.push(format!("{name} — Minecraft {version} ({loader})"));
+                                        }
+                                        if items.len() > 40 { lines.push(format!("…and {} more", items.len() - 40)); }
+                                        lines.join("\\n")
+                                    }
+                                    None => format!("Unexpected response: {value}"),
+                                };
+                                self.module_ui_status.insert("instances_status".into(), summary);
+                            }
+                            self.module_status = format!("Module action completed: {}", method);
                         }
                         Err(error) => {
                             self.module_status = format!("Module action failed: {error}");
+                            self.module_ui_status.insert("instances_status".into(), format!("Error: {error}"));
                             self.push_log(format!("Module UI action error: {error}"));
                         }
                     }
