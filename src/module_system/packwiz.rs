@@ -920,6 +920,76 @@ pub struct ModrinthUpdateProposal {
     pub filename: String,
 }
 
+/// Apply an explicit replacement URL to one direct-source Packwiz metafile.
+pub fn apply_direct_url_update(
+    root: &Path,
+    metafile_path: &str,
+    expected_current_url: &str,
+    replacement_url: &str,
+) -> Result<(String, String)> {
+    if !metafile_path.starts_with("mods/") || !metafile_path.ends_with(".pw.toml") {
+        bail!("update target must be a Packwiz metafile under mods/");
+    }
+    let validate_url = |value: &str| -> Result<()> {
+        let url = reqwest::Url::parse(value).context("parsing direct-source URL")?;
+        if url.scheme() != "https" || url.host_str().is_none()
+            || !url.username().is_empty() || url.password().is_some()
+            || url.fragment().is_some() {
+            bail!("direct-source update URLs must use HTTPS, have a host, and contain no credentials or fragment");
+        }
+        Ok(())
+    };
+    validate_url(expected_current_url)?;
+    validate_url(replacement_url)?;
+    if expected_current_url == replacement_url { bail!("replacement URL is already installed"); }
+    let entry = list_mods(root)?.into_iter()
+        .find(|entry| entry.file == metafile_path && entry.metafile && entry.exists)
+        .context("direct-source update target is not an existing indexed Packwiz metafile")?;
+    if entry.source != "Direct URL" || entry.download_url.as_deref() != Some(expected_current_url) {
+        bail!("selected metafile is no longer the expected direct-source entry");
+    }
+    let target = join(root, metafile_path)?;
+    let metadata = std::fs::symlink_metadata(&target)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 1024 * 1024 {
+        bail!("update target must be a regular Packwiz metafile no larger than 1 MiB");
+    }
+    let original = std::fs::read_to_string(&target)?;
+    let mut value: toml::Value = toml::from_str(&original).context("parsing direct-source Packwiz metafile")?;
+    if value.get("update").is_some() {
+        bail!("only direct-source metafiles without provider update metadata can use URL replacement");
+    }
+    let download = value.get_mut("download").and_then(toml::Value::as_table_mut)
+        .context("direct-source metafile has no download table")?;
+    if download.get("url").and_then(toml::Value::as_str) != Some(expected_current_url) {
+        bail!("direct-source URL changed since the update was reviewed");
+    }
+    download.insert("url".into(), toml::Value::String(replacement_url.to_string()));
+    // The old checksum describes the old download and must never be retained for a new URL.
+    download.remove("hash");
+    download.remove("hash-format");
+    let contents = toml::to_string_pretty(&value)?;
+    let temp = target.with_file_name(format!(".{}.ferrum-direct-update", target.file_name().and_then(|v|v.to_str()).unwrap_or("mod.pw.toml")));
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+            .context("creating staged direct-source update metafile")?;
+        if let Err(error) = file.write_all(contents.as_bytes()).and_then(|_|file.sync_all()) {
+            let _=std::fs::remove_file(&temp);
+            return Err(error.into());
+        }
+    }
+    if let Err(error) = replace_file(&temp, &target) {
+        let _=std::fs::remove_file(&temp);
+        return Err(error);
+    }
+    if let Err(error) = refresh(root).and_then(|_|validate(root)) {
+        std::fs::write(&target, &original).context("restoring metafile after failed direct-source update validation")?;
+        let _=refresh(root);
+        return Err(error).context("validating direct-source update");
+    }
+    Ok((expected_current_url.to_string(), replacement_url.to_string()))
+}
+
 pub async fn check_modrinth_updates(root: &Path) -> Result<Vec<ModrinthUpdateProposal>> {
     let pack = open(root)?;
     let loader = selected_loader(&pack).context("select a mod loader before checking updates")?.to_string();
@@ -1326,6 +1396,44 @@ file-id = 67890
         set_curseforge_pin(&root,"mods/example.pw.toml",false).unwrap();
         assert!(load_curseforge_pins(&root).unwrap().pins.is_empty());
         assert_eq!(validate(&root).unwrap(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn direct_url_update_changes_only_selected_metafile_and_removes_stale_hash() {
+        let root = temp_project("direct-url-update");
+        create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        let original = r#"
+name = "Direct Mod"
+filename = "direct.jar"
+side = "both"
+[download]
+url = "https://downloads.example.com/old.jar"
+hash-format = "sha256"
+hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+[custom]
+keep = "yes"
+"#;
+        std::fs::write(root.join("mods/direct.pw.toml"), original).unwrap();
+        refresh(&root).unwrap();
+        let (old, new) = apply_direct_url_update(
+            &root, "mods/direct.pw.toml",
+            "https://downloads.example.com/old.jar",
+            "https://downloads.example.com/new.jar",
+        ).unwrap();
+        assert_eq!(old, "https://downloads.example.com/old.jar");
+        assert_eq!(new, "https://downloads.example.com/new.jar");
+        let updated: toml::Value = toml::from_str(&std::fs::read_to_string(root.join("mods/direct.pw.toml")).unwrap()).unwrap();
+        assert_eq!(updated["download"]["url"].as_str(), Some("https://downloads.example.com/new.jar"));
+        assert!(updated["download"].get("hash").is_none());
+        assert_eq!(updated["custom"]["keep"].as_str(), Some("yes"));
+        assert_eq!(list_mods(&root).unwrap()[0].download_url.as_deref(), Some("https://downloads.example.com/new.jar"));
+        assert_eq!(validate(&root).unwrap(), 1);
+        assert!(apply_direct_url_update(&root, "mods/direct.pw.toml",
+            "https://downloads.example.com/old.jar", "https://downloads.example.com/other.jar").is_err());
+        assert!(apply_direct_url_update(&root, "mods/direct.pw.toml",
+            "https://downloads.example.com/new.jar", "http://downloads.example.com/insecure.jar").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
