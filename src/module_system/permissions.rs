@@ -165,7 +165,7 @@ impl PermissionStore {
     pub fn authorize_method(&self, manifest: &ModuleManifest, method: &str) -> Result<()> {
         manifest.validate().map_err(anyhow::Error::msg)?;
         self.validate()?;
-        let required: &[ModulePermission] = if method == "module.describe" {
+        let required: &[ModulePermission] = if method == "module.describe" || method == "module.ui.describe" {
             &[]
         } else {
             self.rpc_permissions_for(manifest, method)?
@@ -346,6 +346,22 @@ mod tests {
                 PermissionGrant {
                     permission: ModulePermission::WriteGameDirectory,
                     reason: "Deploy mod files".into(),
+                },
+                PermissionGrant {
+                    permission: ModulePermission::ReadModuleData,
+                    reason: "Read module-owned metadata".into(),
+                },
+                PermissionGrant {
+                    permission: ModulePermission::WriteModuleData,
+                    reason: "Update module-owned data".into(),
+                },
+                PermissionGrant {
+                    permission: ModulePermission::NetworkAccess,
+                    reason: "Access mod provider APIs".into(),
+                },
+                PermissionGrant {
+                    permission: ModulePermission::UseStoredCredentials,
+                    reason: "Use user-approved provider credentials".into(),
                 },
             ],
             game_ids: vec!["example-game".into()],
