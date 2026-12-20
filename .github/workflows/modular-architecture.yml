@@ -29,6 +29,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Check formatting
-        run: rustfmt --edition 2024 --check src/module_system/host.rs src/module_system/protocol.rs src/module_system/minecraft.rs src/bin/minecraft-module-fixture.rs
+        run: rustfmt --edition 2024 --check src/module_system/host.rs src/module_system/protocol.rs src/module_system/minecraft.rs src/bin/minecraft-module.rs
       - name: Run tests
         run: cargo test --features minecraft-module
