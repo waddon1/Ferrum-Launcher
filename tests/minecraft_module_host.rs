@@ -107,7 +107,7 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
    grants:vec![ModuleVersionGrant {
     module_id:manifest.id.clone(),
     version:manifest.version.clone(),
-    permissions:vec![ModulePermission::WriteModuleData],
+    permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
    }],
   };
   fs::write(root.join("module-permissions.json"),serde_json::to_vec(&permissions).unwrap()).unwrap();
@@ -117,6 +117,32 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
   assert_eq!(created.instance.minecraft_version,"1.21.4");
   assert_eq!(created.instance.loader,"vanilla");
   assert!(root.join("instances/CreatedByCore/instance.json").is_file());
+
+  let initial_settings=module_system::minecraft_client::get_instance_settings(
+   &root,
+   minecraft_impl::GetInstanceSettingsRequest { instance_id:"CreatedByCore".into() },
+  ).await.unwrap().unwrap();
+  assert_eq!(initial_settings.settings.memory_mb,None);
+  let configured=module_system::minecraft_client::update_instance_settings(
+   &root,
+   minecraft_impl::UpdateInstanceSettingsRequest {
+    instance_id:"CreatedByCore".into(),
+    settings:minecraft_impl::InstanceLaunchSettings {
+     java_path:"/usr/bin/java".into(),
+     memory_mb:Some(8192),
+     min_memory_mb:Some(2048),
+     jvm_args:"-XX:+UseG1GC".into(),
+     game_args:"--demo".into(),
+    },
+   },
+  ).await.unwrap().unwrap();
+  assert_eq!(configured.settings.memory_mb,Some(8192));
+  assert_eq!(configured.settings.java_path,"/usr/bin/java");
+  let reread=module_system::minecraft_client::get_instance_settings(
+   &root,
+   minecraft_impl::GetInstanceSettingsRequest { instance_id:"CreatedByCore".into() },
+  ).await.unwrap().unwrap();
+  assert_eq!(reread.settings.jvm_args,"-XX:+UseG1GC");
 
   let duplicate=module_system::minecraft_client::create_instance(&root,request).await;
   assert!(duplicate.is_err(),"duplicate instance names must be rejected by the module");
