@@ -229,3 +229,12 @@ target package, with Core communicating only through the generic module contract
 - Not compiled or integration-tested. Microsoft app registration approval and real account sign-in remain unverified; device-code completion can wait until approval/expiry.
 
 - Device-code completion is non-blocking: each click checks Microsoft approval once and returns a pending state if the browser step is not finished, rather than holding the module request open for the entire device-code lifetime.
+
+
+### Cape management and animated 3D player preview
+- Added Minecraft Java profile cape selection and active-cape removal through Minecraft Services. The module profile action lists the account's available capes; the user can enter a cape ID to equip it.
+- Added a preview-assets operation that fetches the active skin and cape textures from the profile, validates the skin texture dimensions and returns texture data for the host renderer.
+- Extended the generic module UI protocol with an avatar-preview node. Core renders a textured, block-style 3D avatar using the Minecraft skin atlas and a cape texture when equipped. The avatar rotates slowly around its vertical axis and uses the profile's CLASSIC/SLIM model selection.
+- Added the preview and cape controls to the Minecraft Account & Skins screen, registered RPC permissions/capabilities, and bumped the Minecraft module package/manifest to 0.1.5.
+- This is an initial player renderer: outer skin layers (hat/jacket/sleeves/trousers), walking animation, camera controls and detailed preview polish remain future work. Cape rendering is a flat cape plane behind the model.
+- Not compiled or runtime-tested. The Minecraft Services cape endpoints and live profile payload shape still require verification with an account that owns a cape.
