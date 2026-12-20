@@ -47,6 +47,26 @@ fn index(root:&Path,p:&Pack)->Result<Index>{
  let i:Index=toml::from_str(std::str::from_utf8(&bytes)?)?;
  if i.files.len()>50_000{bail!("Packwiz index has too many entries")}Ok(i)
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ModEntry {
+ pub file:String, pub hash:String, pub metafile:bool, pub alias:Option<String>, pub bytes:u64, pub exists:bool
+}
+pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
+ let p=open(root)?;let i=index(root,&p)?;let mut out=Vec::with_capacity(i.files.len());
+ for f in i.files {
+  let path=join(root,&f.file)?;
+  let meta=std::fs::symlink_metadata(&path);
+  let (bytes,exists)=match meta {
+   Ok(m) if m.file_type().is_symlink()=>bail!("Packwiz mod entry '{}' is a symbolic link",f.file),
+   Ok(m) if m.is_file()=>(m.len(),true),
+   Ok(_)=>bail!("Packwiz mod entry '{}' is not a regular file",f.file),
+   Err(e) if e.kind()==std::io::ErrorKind::NotFound=>(0,false),
+   Err(e)=>return Err(e.into())
+  };
+  out.push(ModEntry{file:f.file,hash:f.hash,metafile:f.metafile.unwrap_or(false),alias:f.alias,bytes,exists});
+ }
+ Ok(out)
+}
 pub fn validate(root:&Path)->Result<usize>{
  let p=open(root)?;let i=index(root,&p)?;
  for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if f.hash_format.as_deref().unwrap_or(&i.hash_format)!="sha256"||!hash(&b).eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
