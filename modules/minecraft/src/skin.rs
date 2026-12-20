@@ -78,6 +78,49 @@ fn secure_texture_url(raw:&str)->Result<String,String> {
     Ok(url.to_string())
 }
 
+
+fn skin_uv(x0:f32,y0:f32,x1:f32,y1:f32)->Value {
+    json!([x0/64.0,y0/64.0,x1/64.0,y1/64.0])
+}
+fn preview_part(center:[f32;3],size:[f32;3],uvs:[Value;6])->Value {
+    json!({"center":center,"size":size,"uvs":uvs})
+}
+fn preview_parts(slim:bool)->Value {
+    let head=[
+        skin_uv(8.0,8.0,16.0,16.0),skin_uv(24.0,8.0,32.0,16.0),
+        skin_uv(0.0,8.0,8.0,16.0),skin_uv(16.0,8.0,24.0,16.0),
+        skin_uv(8.0,0.0,16.0,8.0),skin_uv(16.0,0.0,24.0,8.0)];
+    let torso=[
+        skin_uv(20.0,20.0,28.0,32.0),skin_uv(32.0,20.0,40.0,32.0),
+        skin_uv(16.0,20.0,20.0,32.0),skin_uv(28.0,20.0,32.0,32.0),
+        skin_uv(20.0,16.0,28.0,20.0),skin_uv(28.0,16.0,36.0,20.0)];
+    let right_arm=[
+        skin_uv(44.0,20.0,48.0,32.0),skin_uv(52.0,20.0,56.0,32.0),
+        skin_uv(40.0,20.0,44.0,32.0),skin_uv(48.0,20.0,52.0,32.0),
+        skin_uv(44.0,16.0,48.0,20.0),skin_uv(48.0,16.0,52.0,20.0)];
+    let left_arm=[
+        skin_uv(36.0,52.0,40.0,64.0),skin_uv(44.0,52.0,48.0,64.0),
+        skin_uv(32.0,52.0,36.0,64.0),skin_uv(40.0,52.0,44.0,64.0),
+        skin_uv(36.0,48.0,40.0,52.0),skin_uv(40.0,48.0,44.0,52.0)];
+    let right_leg=[
+        skin_uv(4.0,20.0,8.0,32.0),skin_uv(12.0,20.0,16.0,32.0),
+        skin_uv(0.0,20.0,4.0,32.0),skin_uv(8.0,20.0,12.0,32.0),
+        skin_uv(4.0,16.0,8.0,20.0),skin_uv(8.0,16.0,12.0,20.0)];
+    let left_leg=[
+        skin_uv(20.0,52.0,24.0,64.0),skin_uv(28.0,52.0,32.0,64.0),
+        skin_uv(16.0,52.0,20.0,64.0),skin_uv(24.0,52.0,28.0,64.0),
+        skin_uv(20.0,48.0,24.0,52.0),skin_uv(24.0,48.0,28.0,52.0)];
+    let arm_width=if slim {3.0}else{4.0};
+    json!([
+        preview_part([0.0,16.0,0.0],[8.0,8.0,8.0],head),
+        preview_part([0.0,6.0,0.0],[8.0,12.0,4.0],torso),
+        preview_part([-6.0,6.0,0.0],[arm_width,12.0,4.0],right_arm),
+        preview_part([6.0,6.0,0.0],[arm_width,12.0,4.0],left_arm),
+        preview_part([-2.0,-6.0,0.0],[4.0,12.0,4.0],right_leg),
+        preview_part([2.0,-6.0,0.0],[4.0,12.0,4.0],left_leg)
+    ])
+}
+
 pub async fn preview_assets()->Result<Value,String> {
     use base64::{engine::general_purpose::STANDARD,Engine as _};
     let profile=profile().await?;
@@ -104,9 +147,11 @@ pub async fn preview_assets()->Result<Value,String> {
             Some(STANDARD.encode(bytes))
         } else { None }
     } else { None };
+    let model=skin["variant"].as_str().unwrap_or("CLASSIC");
     Ok(json!({
         "skin_png_base64":STANDARD.encode(&skin_bytes),
-        "skin_model":skin["variant"].as_str().unwrap_or("CLASSIC"),
+        "skin_model":model,
+        "parts":preview_parts(model.eq_ignore_ascii_case("SLIM")),
         "cape_png_base64":cape_texture,
         "username":profile["name"],
         "uuid":profile["id"]
