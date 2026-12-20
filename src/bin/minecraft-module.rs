@@ -986,7 +986,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.settings.update".into(),
                 "minecraft.instances.duplicate".into(),
                 "minecraft.instances.export".into(),
-                "minecraft.instances.import".into(),\n                "minecraft.modpacks.inspect".into(),
+                "minecraft.instances.import".into(),
+                "minecraft.modpacks.inspect".into(),
             ],
         },
     )?;
