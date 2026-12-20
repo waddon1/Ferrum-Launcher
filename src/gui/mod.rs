@@ -1,6 +1,5 @@
 //! Graphical front end (egui). Long jobs run on background threads and report through `events`.
 
-use crate::auth::{self, Account};
 use crate::events::{self, Event};
 use crate::instance::{Instance, LaunchSettings};
 use crate::launch;
@@ -22,7 +21,6 @@ mod browser;
 mod module_ui;
 mod icons;
 mod pages;
-mod skin_preview;
 mod theme;
 mod windows;
 
@@ -66,7 +64,6 @@ pub struct App {
     instance_dialog: Option<InstanceDialog>,
     java_test: Option<String>,
     settings: Settings,
-    account: Option<Account>,
     query: String,
     hits: Vec<Hit>,
     searched: bool,
@@ -86,14 +83,6 @@ pub struct App {
     launcher_update_installing: bool,
     launcher_update_message: String,
     launcher_update_popup: bool,
-    skin_slim: bool,
-    owned_capes: Vec<crate::skin::Cape>,
-    selected_cape: Option<String>,
-    skin_import_url: String,
-    skin_import_name: String,
-    skin_lookup_username: String,
-    selected_saved_skin: Option<String>,
-    skin_preview: skin_preview::SkinPreview,
     create_instance_open: bool,
     create_instance_name: String,
     create_instance_mc: String,
@@ -245,7 +234,6 @@ impl App {
             instance_dialog: None,
             java_test: None,
             settings,
-            account: None,
             query: String::new(),
             hits: vec![],
             searched: false,
@@ -265,14 +253,6 @@ impl App {
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
             launcher_update_popup: false,
-            skin_slim: false,
-            owned_capes: Vec::new(),
-            selected_cape: None,
-            skin_import_url: String::new(),
-            skin_import_name: String::new(),
-            skin_lookup_username: String::new(),
-            selected_saved_skin: None,
-            skin_preview: skin_preview::SkinPreview::default(),
             create_instance_open: false,
             create_instance_name: String::new(),
             create_instance_mc: String::new(),
@@ -314,7 +294,6 @@ impl App {
 
     fn refresh(&mut self) {
         self.instances = Instance::list().unwrap_or_default();
-        self.account = auth::load().ok().flatten();
     }
 
     fn push_log(&mut self, line: String) {
@@ -567,18 +546,6 @@ impl App {
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
-                    }
-                }
-                Event::CapeList(result) => {
-                    self.busy = false;
-                    match result {
-                        Ok(capes) => {
-                            self.selected_cape = capes.iter().find(|c| c.state == "ACTIVE").map(|c| c.id.clone())
-                                .or_else(|| capes.first().map(|c| c.id.clone()));
-                            self.owned_capes = capes;
-                            self.status = format!("Loaded {} owned cape(s).", self.owned_capes.len());
-                        }
-                        Err(e) => self.fail(&e),
                     }
                 }
                 Event::TaskDone(r) => {
@@ -938,114 +905,6 @@ impl App {
             Err(e) => events::emit(Event::TaskDone(Err(format!("{e:#}")))),
         });
     }
-
-    fn start_skin_upload(&mut self, path: String) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
-        let slim = self.skin_slim;
-        self.busy = true;
-        self.status = "Uploading Minecraft skin...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h.block_on(crate::skin::upload(&path, slim)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-
-    fn reset_skin(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
-        self.busy = true;
-        self.status = "Resetting Minecraft skin...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h.block_on(crate::skin::reset()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-    fn refresh_capes(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
-        self.busy = true;
-        self.status = "Loading owned Minecraft capes...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::owned_capes()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::CapeList(result));
-        });
-    }
-
-    fn activate_selected_cape(&mut self) {
-        if self.busy || self.playing { return; }
-        let Some(id) = self.selected_cape.clone() else {
-            self.status = "Select an owned cape first.".into();
-            return;
-        };
-        self.busy = true;
-        self.status = "Changing Minecraft cape...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::activate_cape(&id)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn hide_active_cape(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
-        self.busy = true;
-        self.status = "Hiding Minecraft cape...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::hide_cape()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn import_skin_url(&mut self) {
-        if self.busy || self.playing { return; }
-        let url = self.skin_import_url.trim().to_string();
-        let name = self.skin_import_name.trim().to_string();
-        if url.is_empty() || name.is_empty() { self.status = "Enter both a skin URL and a library name.".into(); return; }
-        self.busy = true;
-        self.status = "Downloading skin into your library...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::import_url(&url, &name)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn import_skin_username(&mut self) {
-        if self.busy || self.playing { return; }
-        let username = self.skin_lookup_username.trim().to_string();
-        if username.is_empty() { self.status = "Enter a Minecraft username.".into(); return; }
-        self.busy = true;
-        self.status = format!("Looking up {username}'s Minecraft skin...");
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::import_username(&username)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn start_login(&mut self) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        self.status = "Waiting for Microsoft sign-in...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h
-                .block_on(auth::login())
-                .map(|a| format!("Signed in as {}", a.username))
-                .map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-
-
 
     fn load_instance_choices(&mut self) {
         if self.create_instance_choices_loading { return; }
