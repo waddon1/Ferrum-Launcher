@@ -42,7 +42,7 @@ changes require a protocol major-version change and compatibility review.
 | `minecraft.instances.settings.update` | Update persistent launch settings for one instance | Write module data |
 | `minecraft.instances.duplicate` | Copy a complete instance tree under a new name | Write module data |
 | `minecraft.instances.export` | Write a selected instance to a tar.gz archive | Read and write module data |
-| `minecraft.instances.import` | Import a tar.gz archive as a new instance | Read and write module data |
+| `minecraft.instances.import` | Import a tar.gz archive as a new instance | Read and write module data |\n| `minecraft.modpacks.inspect` | Validate and preview a selected Modrinth `.mrpack` archive | Read module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -163,3 +163,17 @@ instance, or expose an RPC/UI action. Those steps must be implemented before
 claiming .mrpack import support. Export will be a separate operation that emits a
 spec-compliant manifest and packages eligible overrides; it must not be confused
 with a full-instance backup.
+
+
+### Modrinth archive inspection RPC
+
+`minecraft.modpacks.inspect` accepts
+`{ "archive_path": "absolute-or-selected-file-path" }` and returns the
+validated pack summary: pack name/version, Minecraft version, loader and loader
+version, distributable-file count, override-file count, and expanded archive size.
+The module rejects symlinked/non-regular input files before reading them. The
+operation is read-only and requires the `ReadModuleData` permission.
+
+This is the first user-facing module operation in the .mrpack workflow, but it is
+not yet a complete importer: it does not fetch mod files, verify their downloaded
+hashes, extract overrides, install the game/loader, or create a launchable instance.
