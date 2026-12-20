@@ -52,6 +52,18 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
                 let sha = artifact.get("sha1").and_then(Value::as_str).map(str::to_owned);
                 library_jobs.push((url.to_owned(), libraries_dir.join(relative_path), sha));
             }
+            let os_name = if cfg!(target_os = "windows") { "windows" } else if cfg!(target_os = "macos") { "osx" } else { "linux" };
+            let arch_bits = if cfg!(target_arch = "x86_64") { "64" } else { "32" };
+            if let Some(native_key) = library.get("natives").and_then(|v| v.get(os_name)).and_then(Value::as_str) {
+                let classifier_key = native_key.replace("${arch}", arch_bits);
+                if let Some(classifier) = library.get("downloads").and_then(|v| v.get("classifiers")).and_then(|v| v.get(&classifier_key)) {
+                    let Some(relative) = classifier.get("path").and_then(Value::as_str) else { continue; };
+                    let relative_path = safe_relative(relative)?;
+                    let Some(url) = classifier.get("url").and_then(Value::as_str) else { continue; };
+                    let sha = classifier.get("sha1").and_then(Value::as_str).map(str::to_owned);
+                    library_jobs.push((url.to_owned(), libraries_dir.join(relative_path), sha));
+                }
+            }
         }
     }
     download_many(client.clone(), library_jobs).await?;
