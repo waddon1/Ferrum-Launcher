@@ -11,7 +11,7 @@ use crate::module_system::{
         DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
         StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
-        StudioModrinthSearchRequest, StudioModrinthSearchResponse,
+        StudioModrinthSearchRequest, StudioModrinthSearchResponse, StudioModrinthAddRequest, StudioModrinthAddResponse,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -154,6 +154,20 @@ pub async fn list_studio_mods(data_root: &Path, request: StudioModsListRequest) 
     request_module(data_root, method::STUDIO_MODS_LIST, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
 }
 
+
+/// Add a Modrinth mod and required dependencies to the selected Packwiz Studio project.
+pub async fn add_studio_modrinth(
+    data_root: &Path,
+    request: StudioModrinthAddRequest,
+) -> Result<Option<StudioModrinthAddResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_ADD,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
 
 /// Search Modrinth mods using the Minecraft version and loader in the selected Studio project.
 pub async fn search_studio_modrinth(
