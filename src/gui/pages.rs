@@ -1307,6 +1307,28 @@ impl App {
         }
     }
 
+    pub(super) fn reload_minecraft_studio_project(&mut self) {
+        let Some(path_text) = self.minecraft_studio_project_path.clone() else { return; };
+        if self.minecraft_studio_project_loading { return; }
+        self.minecraft_studio_project_loading = true;
+        let handle = self.handle.clone();
+        let root = crate::util::root();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async move {
+                let request = crate::module_system::minecraft::StudioProjectPathRequest { project_path: path_text.clone() };
+                let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone()).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                let inventory = crate::module_system::minecraft_client::list_studio_mods(&root,
+                    crate::module_system::minecraft::StudioModsListRequest { project_path: path_text }).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                Ok::<_, anyhow::Error>((opened, validation, inventory))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::MinecraftStudioProject(result));
+        });
+    }
+
     /// Module-backed mod discovery and exact-version installation for the active Packwiz project.
     fn module_studio_sources(&mut self, ui: &mut egui::Ui) {
         let Some(project_path) = self.minecraft_studio_project_path.clone() else { return; };
@@ -1530,7 +1552,7 @@ impl App {
                         let root = crate::util::root();
                         let add_path = project_path.clone();
                         std::thread::spawn(move || {
-                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_curseforge(&root,
+                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_curseforge_file(&root,
                                 crate::module_system::minecraft::StudioCurseForgeAddRequest { project_path: add_path, project_id, file_id, api_key: String::new() }))
                                 .map_err(|error| format!("{error:#}"))
                                 .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));

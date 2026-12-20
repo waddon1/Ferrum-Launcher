@@ -705,7 +705,10 @@ impl App {
                 Event::MinecraftStudioModAdded(result) => {
                     self.packwiz_studio.module_adding = false;
                     match result {
-                        Ok(message) => self.packwiz_studio.message = Some((true, message)),
+                        Ok(message) => {
+                            self.packwiz_studio.message = Some((true, message));
+                            self.reload_minecraft_studio_project();
+                        },
                         Err(error) => self.packwiz_studio.message = Some((false, format!("Could not add mod: {error}"))),
                     }
                 }
