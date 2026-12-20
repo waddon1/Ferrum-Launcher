@@ -83,6 +83,7 @@ pub struct UiScreen {
 pub enum UiNode {
     Text { id: String, text: String },
     Action { id: String, label: String, action: UiAction },
+    TextInput { id: String, label: String, placeholder: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Status { id: String, key: String },
 }
@@ -139,6 +140,12 @@ fn validate_ui_nodes(
                 if label.trim().is_empty() || label.len() > 120
                     || action.method.trim().is_empty() || action.method.len() > 160 {
                     return Err("invalid UI action");
+                }
+                (id, None)
+            }
+            UiNode::TextInput { id, label, placeholder } => {
+                if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
+                    return Err("invalid text input");
                 }
                 (id, None)
             }
