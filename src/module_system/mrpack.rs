@@ -55,9 +55,9 @@ pub struct MrpackEnvironment {
 #[derive(Clone, Debug, Deserialize)]
 pub struct MrpackDependencies {
     pub minecraft: String,
-    #[serde(default)]
+    #[serde(default, rename = "fabric-loader")]
     pub fabric_loader: Option<String>,
-    #[serde(default)]
+    #[serde(default, rename = "quilt-loader")]
     pub quilt_loader: Option<String>,
     #[serde(default)]
     pub forge: Option<String>,
