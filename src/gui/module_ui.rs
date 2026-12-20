@@ -294,7 +294,7 @@ fn add_box(
 ) {
     let [cx,cy,cz]=center;
     let [sx,sy,sz]=[size[0]/2.0,size[1]/2.0,size[2]/2.0];
-    let corners: [[f32;3];6] = [
+    let corners: [[f32;3];24] = [
         [cx-sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx-sx,cy+sy,cz+sz],
         [cx+sx,cy-sy,cz-sz], [cx-sx,cy-sy,cz-sz], [cx-sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz-sz],
         [cx+sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz+sz],
