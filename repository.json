@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "repository_id": "io.github.waddon1.ferrum-modules",
+  "name": "Ferrum Official Modules",
+  "description": "Official game modules for Ferrum Launcher.",
+  "homepage": "https://github.com/waddon1/Ferrum-Modules",
+  "modules": []
+}
