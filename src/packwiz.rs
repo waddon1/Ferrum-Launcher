@@ -1236,8 +1236,14 @@ pub async fn check_studio_updates(root: &Path) -> Result<(Vec<StudioModUpdate>, 
 
 /// Apply one previously reviewed mod update. Only the selected metafile is changed.
 pub async fn apply_studio_mod_update(root: &Path, relative_file: &str, version_id: &str) -> Result<String> {
+    let inventory = list_studio_mods(root)?;
+    let item = inventory.iter().find(|item| item.file == relative_file)
+        .context("the selected mod is no longer in this Packwiz project")?;
+    if item.pinned {
+        bail!("this mod has been pinned since the update check; unpin it before updating");
+    }
     let _message = set_mod_version(root, relative_file, version_id).await?;
-    Ok(format!("Updated {}", relative_file))
+    Ok(format!("Updated {}", item.detail))
 }
 
 pub async fn refresh_inventory(root: &Path) -> Result<Vec<StudioMod>> {
