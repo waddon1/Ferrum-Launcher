@@ -1,7 +1,9 @@
 //! Standalone Packwiz project operations for the first-party Minecraft module.
 use anyhow::{Context, Result, bail};
+use md5::Md5;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha512};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -20,7 +22,22 @@ pub struct Index { #[serde(rename="hash-format")] pub hash_format:String, #[serd
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct IndexEntry { pub file:String, pub hash:String, #[serde(default)] pub metafile:Option<bool>, #[serde(default)] pub preserve:Option<bool>, #[serde(default)] pub alias:Option<String>, #[serde(rename="hash-format",default)] pub hash_format:Option<String> }
 
-fn hash(bytes:&[u8])->String { Sha256::digest(bytes).iter().map(|b|format!("{b:02x}")).collect() }
+fn hash(format:&str,bytes:&[u8])->Result<String> {
+ let digest=match format.to_ascii_lowercase().as_str() {
+  "sha256"=>Sha256::digest(bytes).to_vec(),
+  "sha512"=>Sha512::digest(bytes).to_vec(),
+  "sha1"=>Sha1::digest(bytes).to_vec(),
+  "md5"=>Md5::digest(bytes).to_vec(),
+  "murmur2"=>{
+   let data=bytes.iter().copied().filter(|b|!matches!(*b,9|10|13|32)).collect::<Vec<_>>();
+   let m=0x5bd1_e995u32;let mut h=1u32^(data.len() as u32);let mut chunks=data.chunks_exact(4);
+   for chunk in &mut chunks {let mut k=u32::from_le_bytes([chunk[0],chunk[1],chunk[2],chunk[3]]);k=k.wrapping_mul(m);k^=k>>24;k=k.wrapping_mul(m);h=h.wrapping_mul(m);h^=k;}
+   let tail=chunks.remainder();if tail.len()==3{h^=(tail[2] as u32)<<16;}if tail.len()>=2{h^=(tail[1] as u32)<<8;}if !tail.is_empty(){h^=tail[0] as u32;h=h.wrapping_mul(m);}h^=h>>13;h=h.wrapping_mul(m);h^=h>>15;return Ok(h.to_string());
+  },
+  other=>bail!("unsupported Packwiz hash format '{other}'"),
+ };
+ Ok(digest.iter().map(|b|format!("{b:02x}")).collect())
+}
 fn root_ok(root:&Path)->Result<()> {
  if !root.is_absolute(){bail!("project path must be absolute")}
  let m=std::fs::symlink_metadata(root).context("cannot inspect project directory")?;
@@ -38,18 +55,19 @@ pub fn open(root:&Path)->Result<Pack>{
  root_ok(root)?;let bytes=read(&root.join("pack.toml"),1024*1024)?;
  let p:Pack=toml::from_str(std::str::from_utf8(&bytes)?).context("parsing pack.toml")?;
  if !p.pack_format.starts_with("packwiz:1.")||p.name.trim().is_empty()||p.versions.minecraft.trim().is_empty(){bail!("unsupported or incomplete Packwiz project")}
- if p.index.hash_format!="sha256"{bail!("module currently supports SHA-256 Packwiz indexes only")}
+ if !matches!(p.index.hash_format.to_ascii_lowercase().as_str(),"sha256"|"sha512"|"sha1"|"md5"|"murmur2"){bail!("unsupported Packwiz index hash format '{}'",p.index.hash_format)}
  join(root,&p.index.file)?;Ok(p)
 }
 fn index(root:&Path,p:&Pack)->Result<Index>{
  let bytes=read(&join(root,&p.index.file)?,16*1024*1024)?;
- if !hash(&bytes).eq_ignore_ascii_case(&p.index.hash){bail!("Packwiz index hash mismatch")}
+ if !hash(&p.index.hash_format,&bytes)?.eq_ignore_ascii_case(&p.index.hash){bail!("Packwiz index hash mismatch")}
  let i:Index=toml::from_str(std::str::from_utf8(&bytes)?)?;
  if i.files.len()>50_000{bail!("Packwiz index has too many entries")}Ok(i)
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ModEntry {
- pub file:String, pub hash:String, pub metafile:bool, pub alias:Option<String>, pub bytes:u64, pub exists:bool
+ pub file:String, pub hash:String, pub metafile:bool, pub alias:Option<String>, pub bytes:u64, pub exists:bool,
+ pub source:String, pub detail:String, pub project_id:Option<String>, pub version_id:Option<String>, pub download_url:Option<String>
 }
 pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  let p=open(root)?;let i=index(root,&p)?;let mut out=Vec::with_capacity(i.files.len());
@@ -63,13 +81,28 @@ pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
    Err(e) if e.kind()==std::io::ErrorKind::NotFound=>(0,false),
    Err(e)=>return Err(e.into())
   };
-  out.push(ModEntry{file:f.file,hash:f.hash,metafile:f.metafile.unwrap_or(false),alias:f.alias,bytes,exists});
+  let is_metafile=f.metafile.unwrap_or_else(||f.file.ends_with(".pw.toml"));
+  let mut source="Local".to_string();let mut detail=f.alias.clone().unwrap_or_else(||Path::new(&f.file).file_name().and_then(|v|v.to_str()).unwrap_or(&f.file).to_string());
+  let mut project_id=None;let mut version_id=None;let mut download_url=None;
+  if is_metafile && exists {
+   let meta_bytes=read(&path,1024*1024)?;
+   let value:toml::Value=toml::from_str(std::str::from_utf8(&meta_bytes)?).context("parsing Packwiz mod metafile")?;
+   if let Some(name)=value.get("name").and_then(toml::Value::as_str){detail=name.to_string();}
+   download_url=value.get("download").and_then(|v|v.get("url")).and_then(toml::Value::as_str).map(str::to_string);
+   if let Some(mr)=value.get("update").and_then(|v|v.get("modrinth")) {
+    source="Modrinth".into();project_id=mr.get("mod-id").and_then(toml::Value::as_str).map(str::to_string);version_id=mr.get("version").and_then(toml::Value::as_str).map(str::to_string);
+   } else if let Some(cf)=value.get("update").and_then(|v|v.get("curseforge")) {
+    source="CurseForge".into();project_id=cf.get("project-id").and_then(toml::Value::as_integer).map(|v|v.to_string());version_id=cf.get("file-id").and_then(toml::Value::as_integer).map(|v|v.to_string());
+   } else if download_url.is_some(){source="Direct URL".into();}
+   if let Some(filename)=value.get("filename").and_then(toml::Value::as_str){detail=format!("{detail} ({filename})");}
+  }
+  out.push(ModEntry{file:f.file,hash:f.hash,metafile:is_metafile,alias:f.alias,bytes,exists,source,detail,project_id,version_id,download_url});
  }
  Ok(out)
 }
 pub fn validate(root:&Path)->Result<usize>{
  let p=open(root)?;let i=index(root,&p)?;
- for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if f.hash_format.as_deref().unwrap_or(&i.hash_format)!="sha256"||!hash(&b).eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
+ for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if !hash(f.hash_format.as_deref().unwrap_or(&i.hash_format),&b)?.eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
  Ok(i.files.len())
 }
 pub fn create(root:&Path,name:&str,mc:&str,loader:Option<(&str,&str)>,author:Option<&str>)->Result<()>{
@@ -88,8 +121,8 @@ pub fn refresh(root:&Path)->Result<usize>{
  let mut p=open(root)?;let old=index(root,&p).ok();let mut files=Vec::new();
  fn walk(root:&Path,dir:&Path,out:&mut Vec<IndexEntry>)->Result<()>{for e in std::fs::read_dir(dir)?{let e=e?;let path=e.path();let t=e.file_type()?;if t.is_symlink(){bail!("Packwiz project contains a symbolic link")}if t.is_dir(){if matches!(e.file_name().to_str(),Some(".git"|"target"|".github")){continue}walk(root,&path,out)?}else if t.is_file(){let rel=path.strip_prefix(root)?.components().map(|c|c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");if !matches!(rel.as_str(),"pack.toml"|"index.toml"|".packwizignore")&&!rel.ends_with(".part"){out.push(IndexEntry{file:rel,hash:String::new(),metafile:None,preserve:None,alias:None,hash_format:None});if out.len()>50_000{bail!("too many project files")}}}}Ok(())}
  walk(root,root,&mut files)?;
- for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(&read(&join(root,&f.file)?,2*1024*1024*1024)?);}
- files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:"sha256".into(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(it.as_bytes());let pt=toml::to_string_pretty(&p)?;
+ for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(f.hash_format.as_deref().unwrap_or(&"sha256"),&read(&join(root,&f.file)?,2*1024*1024*1024)?)?;}
+ files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:p.index.hash_format.clone(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(&p.index.hash_format,it.as_bytes())?;let pt=toml::to_string_pretty(&p)?;
  std::fs::write(root.join("index.toml.tmp"),it)?;std::fs::write(root.join("pack.toml.tmp"),pt)?;std::fs::rename(root.join("index.toml.tmp"),root.join("index.toml"))?;std::fs::rename(root.join("pack.toml.tmp"),root.join("pack.toml"))?;Ok(i.files.len())
 }
 
