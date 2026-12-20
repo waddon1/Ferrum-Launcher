@@ -76,25 +76,20 @@ pub struct ProtocolError {
     pub message: String,
 }
 
+/// Outcome carried by one module response.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", content = "data", rename_all = "snake_case")]
+pub enum ResponseOutcome {
+    Success(Value),
+    Error(ProtocolError),
+}
+
 /// One newline-delimited response from a module.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub protocol: ProtocolVersion,
     pub id: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<ProtocolError>,
-}
-
-impl Response {
-    pub fn validate(&self) -> Result<(), &'static str> {
-        match (&self.result, &self.error) {
-            (Some(_), None) | (None, Some(_)) => Ok(()),
-            (None, None) => Err("response must contain either result or error"),
-            (Some(_), Some(_)) => Err("response cannot contain both result and error"),
-        }
-    }
+    pub outcome: ResponseOutcome,
 }
 
 #[cfg(test)]
@@ -131,6 +126,33 @@ mod tests {
             error: Some(ProtocolError { code: "failed".into(), message: "no".into() }),
             ..base
         }.validate().is_err());
+    }
+
+    #[test]
+    fn successful_null_response_round_trips_as_json() {
+        let response = Response {
+            protocol: HOST_PROTOCOL,
+            id: 8,
+            outcome: ResponseOutcome::Success(Value::Null),
+        };
+        let encoded = serde_json::to_string(&response).unwrap();
+        let decoded: Response = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, response);
+    }
+
+    #[test]
+    fn error_response_round_trips_as_json() {
+        let response = Response {
+            protocol: HOST_PROTOCOL,
+            id: 9,
+            outcome: ResponseOutcome::Error(ProtocolError {
+                code: "unsupported_method".into(),
+                message: "The requested method is not supported".into(),
+            }),
+        };
+        let encoded = serde_json::to_string(&response).unwrap();
+        let decoded: Response = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, response);
     }
 
     #[test]
