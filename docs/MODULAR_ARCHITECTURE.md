@@ -31,25 +31,38 @@ The Linux, Linux-Vulkan, and Windows release branches remain unchanged.
 
 ### Ferrum Core
 
-Core owns application-wide capabilities:
+Ferrum Core is a game-neutral application shell and module platform. It is not a
+Minecraft launcher with optional plugins. It must remain useful with zero game
+modules installed and must not contain game-specific workflows.
 
-- Application shell, navigation, theme, and global settings.
-- Module discovery, installation, update, disable, and removal.
-- Module catalogue and manifest validation.
-- Version compatibility checks and protocol negotiation.
-- Shared logging, diagnostics, and user-visible operation progress.
-- A permission and consent boundary for module operations.
+Core owns only shared platform capabilities:
 
-Core must start successfully when no modules are installed.
+- Application window, navigation host, themes, accessibility and global UI preferences.
+- Module catalogue, discovery, installation, update, enable/disable and removal.
+- Module process lifecycle, protocol negotiation and version compatibility.
+- Host-enforced permissions, user consent and secure credential storage.
+- Shared file-picker, download/cache, logging, diagnostics and progress primitives.
+- A stable, game-neutral module UI contribution and RPC host.
+
+Core must not own game tabs, game accounts, game data models, game-specific settings,
+game launchers, mod managers, modpack formats, game-specific network clients or
+game-specific CLI commands. Shared services must remain genuinely game-neutral;
+a convenience wrapper around game-specific logic does not make that logic a Core
+responsibility.
 
 ### Game modules
 
-A game module owns game-specific behaviour and UI contributions, including game
-detection, installation layouts, mod formats, launch/deployment operations, and
-game-specific validation. The Minecraft module is the first migration target.
-Mass Effect Legendary Edition Multiplayer is a later official module. See
-MINECRAFT_MODULE_MIGRATION.md for the feature preservation checklist and staged
-extraction plan.
+A game module owns the complete experience for its game: its screens and navigation
+contributions, data models, authentication, installation and launch lifecycle,
+modding workflows, game-specific network clients, settings, caches and migrations.
+The module may use any implementation language supported by the versioned protocol.
+It communicates with the host only through documented, permission-checked contracts.
+
+Minecraft is the first module and must absorb every existing Minecraft capability,
+not just Modpack Studio. Mass Effect Legendary Edition Multiplayer (LMP) is planned
+as a separate module, followed by other game-modding modules. Installing or removing
+one module must not add or remove unrelated game functionality from Core. See
+MINECRAFT_MODULE_MIGRATION.md for the full extraction inventory and acceptance gates.
 
 Modules are independently versioned executables, not Rust `.so`/DLL plugins. This
 avoids Rust ABI instability and lets modules use their own dependency graph and
@@ -166,10 +179,12 @@ Platform-specific graphics dependencies and lockfiles must remain branch-specifi
 
 ## Initial repository assessment
 
-The current default-branch code is a single Cargo binary rather than a workspace.
-The GUI, CLI, services, and Minecraft domain types are compiled into one executable.
-This means the migration should introduce boundaries before physically moving large
-parts of the code.
+The current application is still a transitional monolith: its GUI, CLI, services
+and Minecraft domain types are compiled into one executable. The target is a small,
+game-neutral Ferrum host plus separately installed game-module executables. The
+migration must physically move game-specific code and data ownership out of Core;
+adding an RPC façade while retaining game logic in the host does not satisfy the
+architecture.
 
 ### Current boundary observations
 
@@ -212,14 +227,17 @@ new Ferrum-named directories while retaining compatibility and explicit migratio
 
 ### Recommended extraction order
 
-1. Keep the protocol and manifest layer game-neutral.
-2. Finalize the Minecraft RPC contract and validate it with the first-party module executable and host integration tests.
-3. Enforce module permissions at the host dispatch boundary.
-4. Move read-only Minecraft services behind the contract, beginning with instance
-   listing, and provide a legacy adapter for the existing GUI/CLI.
-5. Move mutating workflows only after cancellation, permission enforcement, and
-   data-compatibility tests exist.
-6. Extract Minecraft GUI pages only after service parity is demonstrated.
+1. Keep the host protocol, module manager, permissions and UI renderer game-neutral.
+2. Move all Minecraft domain code, settings, credentials, events, CLI commands and
+   filesystem ownership into the Minecraft module behind versioned RPC.
+3. Make the Minecraft module provide its complete UI, including every existing launcher,
+   account, instance, mod, Packwiz and Modpack Studio workflow.
+4. Move all other game-specific code out of Core; shared code may remain only when it
+   has no game-specific concepts or dependencies.
+5. Prove feature parity and data migration, then delete the old in-process Minecraft
+   implementations, GUI state, event variants and CLI commands.
+6. Test that Core starts, builds and operates with no game modules installed, and that
+   installing/removing one module does not affect another.
 
 This order avoids making a large GUI rewrite and keeps the current application
 usable while the architecture changes.

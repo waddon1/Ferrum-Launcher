@@ -88,10 +88,13 @@ GUI behaviour until the module can own the corresponding operation end to end.
 
 Minecraft is considered extracted only when:
 
-- A fresh Ferrum Core installation starts without Minecraft code being required.
-- The Minecraft module can be installed from the catalogue and launched by Core.
+- A fresh Ferrum Core installation contains no Minecraft domain code and starts without any game module installed.
+- The Minecraft module can be installed from the catalogue and supplies the complete Minecraft experience through its own module UI.
 - Existing users retain their instances, accounts, settings, libraries, and runtimes.
 - All current Minecraft workflows have feature-parity regression coverage.
+- The Core binary, GUI, event bus, settings, CLI and dependencies contain no Minecraft-specific
+  imports, routes, screens, data types or fallback implementations.
+- Removing the Minecraft module leaves Ferrum Core and other installed modules usable.
 - Module failure does not corrupt Core or another module's data.
 - Linux OpenGL, Linux Vulkan, Flatpak, and Windows builds pass before release.
 

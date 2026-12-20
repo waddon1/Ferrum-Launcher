@@ -1,8 +1,19 @@
 # Ferrum Launcher
 
-A Minecraft launcher for Windows and Linux, built with Rust. It installs Modrinth modpacks, manages your instances and mods, and includes a separate workspace for developing modpacks with Packwiz projects.
+Ferrum is a cross-platform, modular game-modding platform built with Rust. The Ferrum
+Core application provides the desktop UI, module catalogue, module lifecycle,
+permissions and shared host services. Game-specific functionality is delivered by
+independently installable modules.
 
-The launcher supports Minecraft 1.20.1 and newer, with Microsoft account sign-in. Start it without arguments to open the desktop app, or use the command line.
+The Minecraft module is the first planned full game module. Mass Effect Legendary
+Edition Multiplayer (LMP) and additional game-modding modules are planned. Core is
+designed to run without any game modules installed; it is not intended to contain
+game-specific launcher or mod-management features.
+
+**Architecture status:** migration is in progress. Some existing Minecraft features
+are still in the Core application while they are being moved into the Minecraft module.
+The intended final architecture is strict: game-specific code, UI, data and workflows
+belong to their respective modules.
 
 ## Getting the launcher
 
