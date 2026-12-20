@@ -636,6 +636,21 @@ mod tests {
     }
 
     #[test]
+    fn studio_curseforge_pin_contract_round_trips() {
+        assert_eq!(method::STUDIO_CURSEFORGE_SET_PIN, "minecraft.studio.curseforge.set_pin");
+        let request = StudioCurseForgeSetPinRequest {
+            project_path: "/packs/example".into(),
+            metafile_path: "mods/example.pw.toml".into(),
+            pinned: true,
+        };
+        assert_eq!(serde_json::from_str::<StudioCurseForgeSetPinRequest>(&serde_json::to_string(&request).unwrap()).unwrap(), request);
+        let response = StudioCurseForgeSetPinResponse {
+            metafile_path: request.metafile_path.clone(), pinned: true, message: "Pinned".into(),
+        };
+        assert_eq!(serde_json::from_str::<StudioCurseForgeSetPinResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+    }
+
+    #[test]
     fn studio_curseforge_update_contracts_round_trip() {
         assert_eq!(method::STUDIO_CURSEFORGE_CHECK_UPDATES, "minecraft.studio.curseforge.check_updates");
         assert_eq!(method::STUDIO_CURSEFORGE_APPLY_UPDATE, "minecraft.studio.curseforge.apply_update");
