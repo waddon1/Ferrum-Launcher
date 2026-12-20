@@ -318,19 +318,53 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
 }
 
 fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
-    let name = params.get("name").and_then(Value::as_str)
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
         .ok_or_else(|| "name must be a string".to_owned())?;
-    let minecraft_version = params.get("minecraft_version").and_then(Value::as_str)
+    let minecraft_version = params
+        .get("minecraft_version")
+        .and_then(Value::as_str)
         .ok_or_else(|| "minecraft_version must be a string".to_owned())?;
-    let version_id = params.get("version_id").and_then(Value::as_str)
+    let version_id = params
+        .get("version_id")
+        .and_then(Value::as_str)
         .ok_or_else(|| "version_id must be a string".to_owned())?;
     let loader = params.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
     let loader_version = params.get("loader_version").and_then(Value::as_str);
     if !valid_instance_name(name)
         || name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
-        || name.ends_with('.') || name.ends_with(' ')
-        || matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || matches!(
+            name.split('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
     {
         return Err("invalid instance name".into());
     }
@@ -342,7 +376,9 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     if !matches!(loader, "vanilla" | "fabric" | "quilt" | "forge" | "neoforge") {
         return Err("unsupported loader".into());
     }
-    if loader_version.is_some_and(|value| value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)) {
+    if loader_version.is_some_and(|value| {
+        value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+    }) {
         return Err("loader_version must be 1-128 non-control characters".into());
     }
 
@@ -370,8 +406,10 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         Err(error) => return Err(format!("could not inspect target instance path: {error}")),
     }
 
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?.as_nanos();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
     let staging = instances.join(format!(".create-{}-{nonce}", std::process::id()));
     fs::create_dir(&staging).map_err(|error| format!("could not stage new instance: {error}"))?;
     let metadata = json!({
@@ -390,7 +428,10 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     });
     let result = (|| -> Result<(), String> {
         let path = staging.join("instance.json");
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
             .map_err(|error| format!("could not create instance metadata: {error}"))?;
         serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
@@ -578,7 +619,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.instances.create" => match create_instance(&root, &request.params) {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError {
-                    code: if message.contains("already exists") { "already_exists" } else { "invalid_argument" }.into(),
+                    code: if message.contains("already exists") {
+                        "already_exists"
+                    } else {
+                        "invalid_argument"
+                    }
+                    .into(),
                     message,
                 }),
             },
