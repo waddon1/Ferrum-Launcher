@@ -100,7 +100,9 @@ Capabilities should be narrow and declared, for example:
 - Launch a game process.
 
 The host should request consent when a module needs a capability that has not already
-been granted. A module is native executable code, so the permission model is a host
+been granted.
+
+The modular-architecture branch runs its cross-platform checks automatically after each push while this implementation is being validated. A module is native executable code, so the permission model is a host
 policy and transparency boundary, not a perfect operating-system sandbox. Strong
 isolation would require platform-specific sandboxing and is a separate design task.
 
