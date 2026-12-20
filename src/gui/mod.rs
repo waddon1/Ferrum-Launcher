@@ -261,7 +261,6 @@ impl App {
             packwiz_studio: PackwizStudioState::default(),
         };
         app.refresh();
-        app.load_featured(false);
         app.check_updates(); // look for modpack updates on every start
         app.check_launcher_update(); // notify when a launcher update is available
         app
