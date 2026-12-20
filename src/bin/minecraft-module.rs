@@ -149,8 +149,8 @@ fn valid_instance_name(name: &str) -> bool {
 
 fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
     if !valid_instance_name(name)
-        || name.contains([':', '<', '>', '"', '|', '?', '*'])
-        || name.ends_with(['.', ' '])
+        || name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || name.ends_with('.') || name.ends_with(' ')
     {
         return Err("invalid instance identifier".into());
     }
