@@ -88,6 +88,7 @@ pub enum UiNode {
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Status { id: String, key: String },
+    AvatarPreview { id: String, key: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +170,10 @@ fn validate_ui_nodes(
                 (id, None)
             }
             UiNode::Group { id, children, .. } => (id, Some(children.as_slice())),
+            UiNode::AvatarPreview { id, key } => {
+                if key.trim().is_empty() || key.len() > 120 { return Err("invalid avatar preview data key"); }
+                (id, None)
+            }
             UiNode::Status { id, key } => {
                 if key.trim().is_empty() || key.len() > 120 { return Err("invalid UI status key"); }
                 (id, None)
