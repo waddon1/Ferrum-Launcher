@@ -15,6 +15,8 @@ fn manifest()->ModuleManifest{
  let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();rt.block_on(async{
  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();let root=std::env::temp_dir().join(format!("ferrum-mc-module-{}-{n}",std::process::id()));let dir=root.join("instances/Survival");fs::create_dir_all(&dir).unwrap();
  fs::write(dir.join("instance.json"),serde_json::json!({"name":"Survival","pack_name":"Vanilla Plus","pack_version":"2.4","mc_version":"1.21.4","loader":"fabric","loader_version":"0.16.9","version_id":"fabric-loader"}).to_string()).unwrap();
+ let malformed=root.join("instances/Broken");fs::create_dir_all(&malformed).unwrap();fs::write(malformed.join("instance.json"),b"{not json").unwrap();
+ let oversized=root.join("instances/Oversized");fs::create_dir_all(&oversized).unwrap();fs::write(oversized.join("instance.json"),vec![b' ';1024*1024+1]).unwrap();
  let manifest=manifest();let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{module_id:"io.github.waddon1.minecraft".into(),version:"0.1.0".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess]}]};
  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
  let d=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();let ResponseOutcome::Success(d)=d else{panic!("describe failed")};assert_eq!(d["id"],"io.github.waddon1.minecraft");
