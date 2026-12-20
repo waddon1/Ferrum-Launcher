@@ -145,6 +145,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn refuses_module_version_symlink() {
+        use std::os::unix::fs::symlink;
+        let temp = TestDirectory::new();
+        let outside = temp.0.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let module_dir = temp.0.join("modules/io.github.example.game");
+        fs::create_dir_all(&module_dir).unwrap();
+        symlink(&outside, module_dir.join("1.0.0")).unwrap();
+        assert!(remove_module_version(&temp.0, "io.github.example.game", "1.0.0").is_err());
+        assert!(outside.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn refuses_module_directory_symlink() {
         use std::os::unix::fs::symlink;
         let temp = TestDirectory::new();
