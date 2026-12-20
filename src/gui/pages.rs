@@ -521,8 +521,6 @@ impl App {
     }
 
     pub(super) fn account_tab(&mut self, ui: &mut egui::Ui) {
-        let acct = self.account.clone();
-        let dev = self.device.clone();
         page_header(
             ui,
             "Account & Settings",
@@ -532,62 +530,6 @@ impl App {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
  gutter(ui);
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section_title(ui, "Microsoft account");
-                match &acct {
-                    Some(a) => {
-                        ui.horizontal(|ui| {
-                            chip(ui, "Signed in", accent());
-                            ui.label(RichText::new(&a.username).strong());
-                        });
-                    }
-                    None => {
-                        ui.horizontal(|ui| {
-                            chip(ui, "Not signed in", WARN);
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.busy, primary("Sign in with Microsoft")).clicked() {
-                        self.start_login();
-                    }
-                    if acct.is_some() && ui.button("Sign out").clicked() {
-                        let _ = auth::logout();
-                        self.account = None;
-                        self.status = "Signed out.".into();
-                    }
-                });
-                if let Some((uri, code)) = dev {
-                    egui::Frame::NONE
-                        .fill(BG)
-                        .corner_radius(10)
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.label(dim(&format!("Open {uri} and enter this code:")));
-                            ui.label(
-                                RichText::new(&code)
-                                    .monospace()
-                                    .size(30.0)
-                                    .strong()
-                                    .color(accent()),
-                            );
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button("Open sign-in page").clicked() {
-                                    open_url(&uri);
-                                }
-                                if ui.button("Copy link").clicked() {
-                                    ui.ctx().copy_text(uri.clone());
-                                }
-                                if ui.button("Copy code").clicked() {
-                                    ui.ctx().copy_text(code.clone());
-                                }
-                            });
-                        });
-                }
-            });
-            ui.add_space(8.0);
-
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Launcher updates");
