@@ -66,6 +66,7 @@ pub enum Event {
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
     ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
+    MinecraftStudioUi(Result<crate::module_system::protocol::UiContribution, String>),
     ModuleReleasePreview(Result<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest), String>),
 }
 

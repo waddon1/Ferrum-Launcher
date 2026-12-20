@@ -829,6 +829,22 @@ impl App {
         });
     }
 
+    pub(super) fn load_minecraft_studio_ui(&mut self) {
+        if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() {
+            return;
+        }
+        self.minecraft_studio_ui_loading = true;
+        self.minecraft_studio_ui_error = None;
+        let handle = self.handle.clone();
+        let root = crate::util::root();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::minecraft_client::describe_studio_ui(&root))
+                .map_err(|error| format!("{error:#}"))
+                .and_then(|value| value.ok_or_else(|| "Minecraft module is not installed or its required permission has not been approved.".to_owned()));
+            events::emit(Event::MinecraftStudioUi(result));
+        });
+    }
+
     pub(super) fn refresh_module_inventory(&mut self) {
         match crate::module_system::manager::installed_modules(&crate::util::root()) {
             Ok(report) => {
@@ -1221,6 +1237,7 @@ impl App {
         }
         if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {
             self.tab = Tab::Studio;
+            self.load_minecraft_studio_ui();
         }
         if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
             self.tab = Tab::Account;
@@ -1291,6 +1308,32 @@ impl App {
 
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
+        if self.minecraft_studio_ui.is_none() && !self.minecraft_studio_ui_loading && self.minecraft_studio_ui_error.is_none() {
+            self.load_minecraft_studio_ui();
+        }
+        if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() || self.minecraft_studio_ui_error.is_some() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Minecraft module interface");
+                    if self.minecraft_studio_ui_loading { ui.spinner(); }
+                    if ui.small_button("Reload").clicked() {
+                        self.minecraft_studio_ui = None;
+                        self.minecraft_studio_ui_error = None;
+                        self.load_minecraft_studio_ui();
+                    }
+                });
+                if let Some(error) = &self.minecraft_studio_ui_error {
+                    ui.label(egui::RichText::new(error).color(egui::Color32::LIGHT_RED));
+                } else if let Some(contribution) = &self.minecraft_studio_ui {
+                    let statuses = std::collections::HashMap::new();
+                    let _selected_actions = super::module_ui::render(ui, contribution, &statuses);
+                    ui.weak("Module screens are rendered by Ferrum Core. Project actions and live data bindings are the next integration step.");
+                } else {
+                    ui.label("Loading screens from the installed Minecraft module…");
+                }
+            });
+            ui.add_space(10.0);
+        }
         page_header(ui, "Modpack Studio", "Build, manage and export your Packwiz modpack projects", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;

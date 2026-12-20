@@ -111,6 +111,9 @@ pub struct App {
     module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
     module_preview_loading: bool,
     module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
+    minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
+    minecraft_studio_ui_loading: bool,
+    minecraft_studio_ui_error: Option<String>,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -277,6 +280,9 @@ impl App {
             module_preview: None,
             module_preview_loading: false,
             module_permission_selection: HashSet::new(),
+            minecraft_studio_ui: None,
+            minecraft_studio_ui_loading: false,
+            minecraft_studio_ui_error: None,
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -620,6 +626,24 @@ impl App {
                         Err(error) => {
                             self.module_status = format!("Release preview failed: {error}");
                             self.push_log(format!("Module release preview error: {error}"));
+                        }
+                    }
+                }
+                Event::MinecraftStudioUi(result) => {
+                    self.minecraft_studio_ui_loading = false;
+                    match result {
+                        Ok(contribution) => {
+                            if let Err(error) = contribution.validate(crate::module_system::minecraft_client::MINECRAFT_MODULE_ID) {
+                                self.minecraft_studio_ui_error = Some(format!("Module UI rejected: {error}"));
+                                self.minecraft_studio_ui = None;
+                            } else {
+                                self.minecraft_studio_ui_error = None;
+                                self.minecraft_studio_ui = Some(contribution);
+                            }
+                        }
+                        Err(error) => {
+                            self.minecraft_studio_ui_error = Some(error);
+                            self.minecraft_studio_ui = None;
                         }
                     }
                 }
