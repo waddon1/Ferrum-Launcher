@@ -7,7 +7,8 @@ use crate::module_system::{
     host::ModuleProcess,
     manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     minecraft::{
-        CreateInstanceRequest, CreateInstanceResponse, GetInstanceSettingsRequest,\n        InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
+        CreateInstanceRequest, CreateInstanceResponse, GetInstanceSettingsRequest,
+        InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
     },
