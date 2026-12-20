@@ -161,7 +161,7 @@ pub async fn duplicate_instance(
         data_root,
         method::DUPLICATE_INSTANCE,
         serde_json::to_value(request)?,
-        ModulePermission::WriteModuleData,
+        &[ModulePermission::WriteModuleData],
     )
     .await
 }
@@ -203,7 +203,7 @@ pub async fn get_instance_settings(
         data_root,
         method::GET_INSTANCE_SETTINGS,
         serde_json::to_value(request)?,
-        ModulePermission::ReadModuleData,
+        &[ModulePermission::ReadModuleData],
     )
     .await
 }
