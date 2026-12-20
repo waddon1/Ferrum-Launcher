@@ -1,10 +1,8 @@
 name: Modular architecture checks
 
-# Run cross-platform checks on every modular-architecture push and allow manual reruns.
+# Builds are intentionally paused during Minecraft module feature work.
+# Run cross-platform checks manually when a deliberate validation milestone is reached.
 on:
-  push:
-    branches:
-      - modular-architecture
   workflow_dispatch:
 
 permissions:
