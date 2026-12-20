@@ -848,14 +848,101 @@ impl App {
         }
     }
 
+    pub(super) fn refresh_module_catalogue(&mut self) {
+        if self.module_catalogue_loading {
+            return;
+        }
+        self.module_catalogue_loading = true;
+        self.module_status = "Loading the official module catalogue…".into();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::catalogue::fetch_official_catalogue())
+                .map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleCatalogue(result));
+        });
+    }
+
     pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Modules", "Manage independently installed game modules", |ui| {
-            if ui.button("Refresh").clicked() {
+        let mut refresh_catalogue = false;
+        page_header(ui, "Modules", "Discover and manage independently installed game modules", |ui| {
+            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
+                refresh_catalogue = true;
+            }
+            if ui.button("Refresh installed").clicked() {
                 self.refresh_module_inventory();
             }
         });
+        if refresh_catalogue {
+            self.refresh_module_catalogue();
+        }
         ui.label(dim("Modules extend Ferrum with support for individual games. The host remains usable without any modules installed."));
         ui.add_space(10.0);
+
+        if self.module_catalogue_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Fetching the official catalogue…");
+            });
+        }
+        if let Some(catalogue) = self.module_catalogue.as_ref() {
+            let catalogue_name = catalogue.name.clone();
+            let catalogue_description = catalogue.description.clone();
+            let modules: Vec<_> = catalogue.modules.iter().map(|module| {
+                let versions: Vec<String> = catalogue.available_versions(&module.id)
+                    .map(|version| version.version.clone()).collect();
+                (module.id.clone(), module.name.clone(), module.description.clone(),
+                 module.homepage.clone(), module.source.clone(), versions)
+            }).collect();
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(catalogue_name).strong());
+                if !catalogue_description.is_empty() {
+                    ui.label(dim(&catalogue_description));
+                }
+            });
+            for (id, name, description, homepage, source, versions) in modules {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(name).size(17.0).strong());
+                    ui.label(dim(&id));
+                    ui.label(&description);
+                    if versions.is_empty() {
+                        ui.label(dim("No currently available versions."));
+                    } else {
+                        ui.label(RichText::new("Available versions").strong());
+                        ui.horizontal_wrapped(|ui| {
+                            for version in &versions {
+                                chip(ui, version, accent());
+                            }
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(url) = homepage.as_deref()
+                            && ui.link("Homepage").clicked()
+                        {
+                            open_url(url);
+                        }
+                        if let Some(url) = source.as_deref()
+                            && ui.link("Source").clicked()
+                        {
+                            open_url(url);
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+        } else if !self.module_catalogue_loading {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label("The module catalogue has not been loaded.");
+                if ui.button("Load official catalogue").clicked() {
+                    refresh_catalogue = true;
+                }
+            });
+        }
+        if refresh_catalogue && !self.module_catalogue_loading {
+            self.refresh_module_catalogue();
+        }
 
         if !self.module_status.is_empty() {
             ui.label(&self.module_status);
@@ -1001,6 +1088,9 @@ impl App {
             self.tab = Tab::Modules;
             if self.module_report.is_none() {
                 self.refresh_module_inventory();
+            }
+            if self.module_catalogue.is_none() && !self.module_catalogue_loading {
+                self.refresh_module_catalogue();
             }
         }
 
