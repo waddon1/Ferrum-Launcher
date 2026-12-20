@@ -552,7 +552,7 @@ mod tests {
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
-        assert_eq!(store.missing_permissions(&manifest("1.0.0")).unwrap().len(), 2);
+        assert_eq!(store.missing_permissions(&manifest("1.0.0")).unwrap().len(), 6);
     }
 
     #[test]
@@ -563,9 +563,14 @@ mod tests {
         store.grant_permissions(&first, &[ModulePermission::ReadGameDirectory], &temp.0).unwrap();
 
         let reloaded = PermissionStore::load(&temp.0).unwrap();
-        assert_eq!(reloaded.missing_permissions(&first).unwrap(),
-            vec![ModulePermission::WriteGameDirectory]);
-        assert_eq!(reloaded.missing_permissions(&manifest("1.1.0")).unwrap().len(), 2);
+        assert_eq!(reloaded.missing_permissions(&first).unwrap(), vec![
+            ModulePermission::WriteGameDirectory,
+            ModulePermission::ReadModuleData,
+            ModulePermission::WriteModuleData,
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ]);
+        assert_eq!(reloaded.missing_permissions(&manifest("1.1.0")).unwrap().len(), 6);
     }
 
     #[test]
@@ -579,11 +584,16 @@ mod tests {
         ], &temp.0).unwrap();
         store.set_permissions(&item, &[ModulePermission::ReadGameDirectory], &temp.0).unwrap();
         let loaded = PermissionStore::load(&temp.0).unwrap();
-        assert_eq!(loaded.missing_permissions(&item).unwrap(),
-            vec![ModulePermission::WriteGameDirectory]);
+        assert_eq!(loaded.missing_permissions(&item).unwrap(), vec![
+            ModulePermission::WriteGameDirectory,
+            ModulePermission::ReadModuleData,
+            ModulePermission::WriteModuleData,
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ]);
         loaded.clone().set_permissions(&item, &[], &temp.0).unwrap();
         let cleared = PermissionStore::load(&temp.0).unwrap();
-        assert_eq!(cleared.missing_permissions(&item).unwrap().len(), 2);
+        assert_eq!(cleared.missing_permissions(&item).unwrap().len(), 6);
     }
 
     #[test]
@@ -605,8 +615,8 @@ mod tests {
         }
         store.revoke_module_version("io.github.example.minecraft", "1.0.0", &temp.0).unwrap();
         let loaded = PermissionStore::load(&temp.0).unwrap();
-        assert_eq!(loaded.missing_permissions(&manifest("1.0.0")).unwrap().len(), 2);
-        assert_eq!(loaded.missing_permissions(&manifest("2.0.0")).unwrap().len(), 1);
+        assert_eq!(loaded.missing_permissions(&manifest("1.0.0")).unwrap().len(), 6);
+        assert_eq!(loaded.missing_permissions(&manifest("2.0.0")).unwrap().len(), 5);
     }
 
     #[test]
