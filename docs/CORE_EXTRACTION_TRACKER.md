@@ -238,3 +238,5 @@ target package, with Core communicating only through the generic module contract
 - Added the preview and cape controls to the Minecraft Account & Skins screen, registered RPC permissions/capabilities, and bumped the Minecraft module package/manifest to 0.1.5.
 - This is an initial player renderer: outer skin layers (hat/jacket/sleeves/trousers), walking animation, camera controls and detailed preview polish remain future work. Cape rendering is a flat cape plane behind the model.
 - Not compiled or runtime-tested. The Minecraft Services cape endpoints and live profile payload shape still require verification with an account that owns a cape.
+
+- Preview geometry and skin-atlas UV coordinates are supplied by the Minecraft module; Core's avatar-preview renderer consumes generic textured box parts and does not define Minecraft model UVs or limb dimensions itself.
