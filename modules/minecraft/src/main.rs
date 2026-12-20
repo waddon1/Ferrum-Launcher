@@ -1154,7 +1154,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
         let outcome = match request.method.as_str() {
             
-            "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },\n            "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },\n            "minecraft.instances.settings.get" => {
+            "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },
+            "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },
+            "minecraft.instances.settings.get" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(name) => match get_instance_settings(&root, name) {
                         Ok(result) => Outcome::Success(result),
