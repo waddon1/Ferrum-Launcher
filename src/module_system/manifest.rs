@@ -108,7 +108,7 @@ fn valid_module_id(id: &str) -> bool {
         && parts.iter().all(|part| {
             !part.is_empty()
                 && part.as_bytes()[0].is_ascii_lowercase()
-                && part.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+                && part.as_bytes().last().is_some_and(|b| b.is_ascii_alphanumeric())
                 && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
 }
@@ -120,7 +120,7 @@ fn valid_version(version: &str) -> bool {
 fn safe_relative_entrypoint(entrypoint: &str) -> bool {
     !entrypoint.trim().is_empty()
         && !entrypoint.starts_with('/')
-        && !entrypoint.contains(['\\\\', ':', '\\0'])
+        && !entrypoint.chars().any(|c| matches!(c, '\\\\' | ':' | '\\0'))
         && entrypoint.split('/').all(|component| {
             !component.is_empty() && component != "." && component != ".."
         })
