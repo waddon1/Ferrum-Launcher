@@ -1025,6 +1025,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.modrinth.apply_update".into(),
                 "minecraft.studio.modrinth.set_pin".into(),
                 "minecraft.studio.modrinth.add".into(),
+                "minecraft.studio.curseforge.search".into(),
+                "minecraft.studio.curseforge.versions".into(),
+                "minecraft.studio.curseforge.add".into(),
             ],
         },
     )?;
@@ -1235,6 +1238,52 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path and pinned are required".into() }),
                 }
             },
+            "minecraft.studio.curseforge.search" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let query = request.params.get("query").and_then(Value::as_str);
+                let key = request.params.get("api_key").and_then(Value::as_str);
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match (path, query, key) {
+                    (Some(path), Some(query), Some(key)) => match runtime.block_on(packwiz::search_curseforge_mods(Path::new(path), query, limit, key)) {
+                        Ok(projects) => Outcome::Success(json!({"projects":projects.into_iter().map(|p|json!({
+                            "project_id":p.id,"name":p.name,"summary":p.summary,"downloads":p.downloads,
+                            "logo_url":p.logo.and_then(|logo|logo.url)
+                        })).collect::<Vec<_>>()})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, query and host-supplied api_key are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.versions" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let key = request.params.get("api_key").and_then(Value::as_str);
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match (path, project_id, key) {
+                    (Some(path), Some(project_id), Some(key)) => match runtime.block_on(packwiz::list_curseforge_versions(Path::new(path), project_id, limit, key)) {
+                        Ok(versions) => Outcome::Success(json!({"versions":versions.into_iter().map(|v|json!({
+                            "file_id":v.id,"display_name":v.display_name.unwrap_or_else(||v.file_name.clone()),
+                            "file_name":v.file_name,"release_type":v.release_type,"date_published":v.date_published
+                        })).collect::<Vec<_>>()})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_versions_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id and host-supplied api_key are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.add" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let file_id = request.params.get("file_id").and_then(Value::as_u64);
+                let key = request.params.get("api_key").and_then(Value::as_str);
+                match (path, project_id, file_id, key) {
+                    (Some(path), Some(project_id), Some(file_id), Some(key)) =>
+                        match runtime.block_on(packwiz::add_curseforge_file(Path::new(path), project_id, file_id, key)) {
+                            Ok(message) => Outcome::Success(json!({"message":message,"project_id":project_id,"file_id":file_id})),
+                            Err(error) => Outcome::Error(ProtocolError { code:"curseforge_add_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and host-supplied api_key are required".into() }),
+                }
+            },
             "minecraft.studio.modrinth.add" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
@@ -1417,7 +1466,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.modrinth.check_updates",
                     "minecraft.studio.modrinth.apply_update",
                     "minecraft.studio.modrinth.set_pin",
-                    "minecraft.studio.modrinth.add"]
+                    "minecraft.studio.modrinth.add",
+                    "minecraft.studio.curseforge.search",
+                    "minecraft.studio.curseforge.versions",
+                    "minecraft.studio.curseforge.add"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
