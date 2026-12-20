@@ -11,6 +11,89 @@ use tokio::{fs, process::Command};
 
 
 
+
+fn validate_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 128
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        || id == "." || id == ".."
+    {
+        return Err("loader returned an unsafe version ID".into());
+    }
+    Ok(())
+}
+
+fn safe_relative(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    if value.is_empty() || value.contains('\\\\') || value.contains(':')
+        || path.components().any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err("loader metadata contains an unsafe relative path".into());
+    }
+    Ok(path.to_path_buf())
+}
+
+fn maven_path(coordinate: &str) -> Result<String, String> {
+    let parts: Vec<&str> = coordinate.split(':').collect();
+    if !(3..=4).contains(&parts.len()) || parts.iter().any(|part| part.is_empty()) {
+        return Err(format!("invalid Maven coordinate: {coordinate}"));
+    }
+    let (group, artifact, version) = (parts[0], parts[1], parts[2]);
+    let classifier = parts.get(3).map(|value| format!("-{value}")).unwrap_or_default();
+    if !group.split('.').chain([artifact, version]).all(|part| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    }) {
+        return Err(format!("unsafe Maven coordinate: {coordinate}"));
+    }
+    Ok(format!("{}/{}/{}/{artifact}-{version}{classifier}.jar",
+        group.replace('.', "/"), artifact, version))
+}
+
+async fn download_libraries(
+    client: &reqwest::Client,
+    jobs: Vec<(String, PathBuf, Option<String>)>,
+) -> Result<(), String> {
+    for (url, path, expected_sha1) in jobs {
+        if !url.starts_with("https://") {
+            return Err("loader library URLs must use HTTPS".into());
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
+        }
+        let response = client.get(&url).send().await
+            .map_err(|e| format!("loader library download failed: {e}"))?
+            .error_for_status().map_err(|e| format!("loader library request failed: {e}"))?;
+        let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+        if bytes.len() > 512 * 1024 * 1024 {
+            return Err(format!("loader library exceeds 512 MiB: {}", path.display()));
+        }
+        if let Some(expected) = expected_sha1 {
+            let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+            if !actual.eq_ignore_ascii_case(&expected) {
+                return Err(format!("loader library SHA-1 verification failed: {}", path.display()));
+            }
+        }
+        fs::write(&path, &bytes).await.map_err(|e| format!("could not save loader library: {e}"))?;
+    }
+    Ok(())
+}
+
+async fn version_ids(directory: &Path) -> Result<HashSet<String>, String> {
+    let mut ids = HashSet::new();
+    let mut entries = match fs::read_dir(directory).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ids),
+        Err(error) => return Err(format!("could not read loader versions directory: {error}")),
+    };
+    while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
+        if entry.file_type().await.map_err(|e| e.to_string())?.is_dir() {
+            if let Some(id) = entry.file_name().to_str() {
+                ids.insert(id.to_owned());
+            }
+        }
+    }
+    Ok(ids)
+}
+
 /// Port of the original launcher's compatible loader-version discovery.
 pub async fn available_versions(loader: &str, minecraft_version: &str) -> Result<Vec<String>, String> {
     if minecraft_version.is_empty() || minecraft_version.len() > 32
@@ -258,7 +341,7 @@ async fn resolve_managed_java(runtime_root: &Path, feature: u32) -> Result<PathB
     if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
         return Err("Java runtime archive is empty or exceeds 512 MiB".into());
     }
-    let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+    let digest = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
     if !digest.eq_ignore_ascii_case(&package.checksum) {
         return Err("Java runtime SHA-256 verification failed".into());
     }
