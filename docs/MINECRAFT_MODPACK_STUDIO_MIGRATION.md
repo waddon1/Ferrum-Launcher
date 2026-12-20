@@ -118,12 +118,16 @@ and Murmur2. Metadata edits preserve the existing index. Modrinth addition now
 accepts an optional exact version ID and validates that version against the selected
 project, Minecraft version and loader; when omitted, the module chooses the latest
 compatible release. The UI for browsing versions, pinning mods, reviewing update proposals and approving
-individual changes is not yet wired. Update checks are read-only; applying one proposal requires both network
+individual changes is not yet wired. CurseForge calls use the host's stored API key; the
+key is passed transiently to the module only after the module receives the explicit
+`UseStoredCredentials` permission. The initial CurseForge add operation installs the
+selected compatible file as a Packwiz metafile; required dependency resolution and
+CurseForge update review are still outstanding. Update checks are read-only; applying one proposal requires both network
 and write permission and revalidates the selected project, version, loader and metafile
 before replacing only that metafile. Pinned Modrinth mods are excluded from update discovery;
 pin state lives in `.ferrum/` and is deliberately excluded from the Packwiz index.
 
 The Studio UI has not been migrated; the legacy UI remains available until feature
-parity is reached. CurseForge update discovery/review, icon resolution, export,
+parity is reached. CurseForge dependency resolution and update discovery/review, icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
