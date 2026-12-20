@@ -3,8 +3,9 @@
 #[path = "../src/module_system/permissions.rs"] mod permissions_impl;
 #[path = "../src/module_system/minecraft.rs"] mod minecraft_impl;
 #[path = "../src/module_system/host.rs"] mod host_impl;
+#[path = "../src/module_system/registry.rs"] mod registry_impl;
 #[path = "../src/module_system/minecraft_client.rs"] mod minecraft_client_impl;
-mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::minecraft_client_impl as minecraft_client; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
+mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::minecraft_client_impl as minecraft_client; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; pub(crate) use crate::registry_impl as registry; }
 use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},minecraft::ListInstancesResponse,protocol::{ProtocolRange,ResponseOutcome}};
 use serde_json::Value;
 use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
