@@ -196,6 +196,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_versions_that_are_not_safe_path_components() {
+        let mut manifest = fixture();
+        for invalid in ["../outside", "folder/name", r"C:\\outside", ".", "..", ""] {
+            manifest.version = invalid.into();
+            assert!(manifest.validate().is_err(), "accepted unsafe version: {invalid}");
+        }
+        manifest.version = "1.2.3+build_4".into();
+        assert!(manifest.validate().is_ok());
+    }
+
+    #[test]
     fn rejects_missing_permission_reason() {
         let mut manifest = fixture();
         manifest.permissions[0].reason.clear();
