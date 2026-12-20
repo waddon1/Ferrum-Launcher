@@ -21,6 +21,7 @@ use crate::module_system::{
         StudioCurseForgeAddRequest, StudioCurseForgeAddResponse,
         StudioCurseForgeCheckUpdatesRequest, StudioCurseForgeCheckUpdatesResponse,
         StudioCurseForgeApplyUpdateRequest, StudioCurseForgeApplyUpdateResponse,
+        StudioCurseForgeSetPinRequest, StudioCurseForgeSetPinResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -339,6 +340,19 @@ pub async fn apply_studio_curseforge_update(
         method::STUDIO_CURSEFORGE_APPLY_UPDATE,
         curseforge_request_with_host_key(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
+}
+
+/// Pin or unpin a CurseForge-managed mod without network access.
+pub async fn set_studio_curseforge_pin(
+    data_root: &Path,
+    request: StudioCurseForgeSetPinRequest,
+) -> Result<Option<StudioCurseForgeSetPinResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_SET_PIN,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
     ).await
 }
 
