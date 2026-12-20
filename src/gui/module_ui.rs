@@ -315,7 +315,7 @@ fn add_box(
             let pos=egui::pos2(screen_center.x+rx*scale*perspective,screen_center.y-y*scale*perspective);
             let uv_rect=uvs[uv_order[face]];
             let uv=match corner {
-                0=>uv_rect.left_top(),1=>uv_rect.right_top(),2=>uv_rect.right_bottom(),_=>uv_rect.left_bottom()
+                0=>uv_rect.left_bottom(),1=>uv_rect.right_bottom(),2=>uv_rect.right_top(),_=>uv_rect.left_top()
             };
             projected[corner]=(pos,uv);
         }
