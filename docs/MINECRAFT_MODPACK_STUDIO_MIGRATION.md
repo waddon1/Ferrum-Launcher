@@ -50,7 +50,8 @@ The current implementation lives in:
 - Add `minecraft.studio.project.open`, `create`, `validate` and `refresh`
   RPCs with explicit read/write permissions.
 - Move the pure Packwiz project model and local filesystem operations into the
-  module, retaining compatibility with current `pack.toml` and `index.toml`.
+  module, retaining compatibility with current `pack.toml` and `index.toml`,
+  including SHA-256, SHA-512, SHA-1, MD5 and Murmur2 hash formats.
 - Add host adapters and tests for malformed projects, unsupported formats,
   unsafe paths and hash mismatches.
 
@@ -90,12 +91,12 @@ The current implementation lives in:
 ## Feature parity checklist
 
 - [x] Create and open Packwiz projects (initial module RPCs)
-- [x] Validate Packwiz metadata and SHA-256 index hashes
+- [x] Validate Packwiz metadata and supported Packwiz index/file hashes (SHA-256, SHA-512, SHA-1, MD5 and Murmur2)
 - [x] Refresh Packwiz project/index (initial SHA-256 implementation)
 - [ ] Edit project name, author, description, Minecraft version and loader
 - [ ] Search and add Modrinth projects
 - [ ] Search and add CurseForge projects
-- [x] Local Packwiz index inventory (initial file/hash/alias/size listing; source metadata is still pending)
+- [x] Local Packwiz index inventory, including file/hash/alias/size/existence and Modrinth/CurseForge/direct-URL source metadata from `.pw.toml` metafiles
 - [ ] Full mod inventory metadata and source identification
 - [ ] Pin mods and choose versions
 - [ ] Check updates for all mods
