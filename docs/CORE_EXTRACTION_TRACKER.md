@@ -13,9 +13,11 @@ game-specific dependencies remain compiled into Ferrum Core.
 - **Future game modules**: independent packages and processes; no dependency on
   Minecraft module internals.
 
-The existing `src/bin/minecraft-module.rs` is the starting executable for the
-Minecraft module, not proof that the extraction is complete. The current Cargo
-package still builds the legacy launcher and its game-specific modules together.
+The Minecraft executable is now a separate Cargo package under
+`modules/minecraft/`. Its executable, Packwiz engine used by that executable,
+and Modrinth `.mrpack` validation source are owned by that package. This is only
+the first package boundary: the legacy launcher still compiles its own Minecraft
+services, GUI, event types, settings and a separate Packwiz implementation.
 
 ## Source ownership inventory
 
@@ -37,7 +39,7 @@ package still builds the legacy launcher and its game-specific modules together.
 | `src/module_system/host.rs`, `permissions.rs` | Core | Keep generic process and permission enforcement; remove game-specific RPC method knowledge. |
 | `src/module_system/minecraft.rs` | Minecraft module / shared API | Move Minecraft DTOs and method identifiers out of Core. Publish only a versioned module-owned contract. |
 | `src/module_system/minecraft_client.rs` | Minecraft module integration boundary | Replace the hard-coded first-party adapter with generic module discovery and module-owned UI/RPC contributions. |
-| `src/module_system/packwiz.rs` | Minecraft module | Move the Packwiz implementation and its tests with the Minecraft module. |
+| `modules/minecraft/src/packwiz.rs` | Minecraft module | Owns the Packwiz implementation used by the standalone module executable. The legacy GUI still uses the separate `src/packwiz.rs` engine; port remaining features and remove that copy after UI cutover. |
 | `src/gui/module_ui.rs` | Core | Retain the generic, declarative UI renderer; it must not import game DTOs. |
 | `src/gui/pages.rs`, `windows.rs`, `mod.rs` | Split | Keep the host shell and module manager; move every game screen, game state and game-specific event handler into the module. |
 | `src/main.rs`, `src/bin/*` | Split | Make the Core binary game-neutral; move Minecraft CLI commands into the Minecraft module executable. |
@@ -87,8 +89,10 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [ ] Add module-scoped navigation and screen state outside the module-management workspace.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
-   - Introduce a workspace/package for the Minecraft module with its own dependency
-     graph, executable, tests and assets.
+   - [x] Create `modules/minecraft/Cargo.toml` as an independently buildable package with its own dependency graph and executable.
+   - [x] Move the module executable, its Packwiz engine and its .mrpack validator into the module package; remove the old feature-gated Core binary and duplicate module-side source files.
+   - [x] Update the manual module publishing workflow and architecture checks to build/test the standalone package.
+   - [ ] Run the updated manual architecture checks and module package build; this extraction has not yet been compiled or tested in CI.
    - Keep the existing data root and file formats readable; do not relocate or
      delete user data during extraction.
 3. **Move domain services**
@@ -127,6 +131,14 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 - Permission tests now use a neutral example module and method namespace rather
   than Minecraft-specific method names.
 
+## Current extraction status (2026-12-20)
+
+The standalone package extraction is committed on `modular-architecture` in
+`c94898977708cf27d4a46eb21756c377cd537e0b8c80f005dbd23f2aa148d9f1`, with its
+publishing/check workflow updates in
+`b6a68d90ba9a398520c17e807a372690da17b0beaa47fee37e7131edc0fd2540`.
+No CI build has yet verified these changes. Automatic builds remain paused.
+
 ## Current blocking violations
 
 The following are confirmed in the current source and must be treated as unfinished:
@@ -144,9 +156,14 @@ The following are confirmed in the current source and must be treated as unfinis
   are still in Core and remain extraction blockers. Existing manifests without
   `rpc_permissions` fail closed for every operation except `module.describe`, so
   module packages must publish the new declarations before relying on RPC.
-- `src/module_system/packwiz.rs` keeps the Packwiz engine in Core.
-- The module executable exists, but it is not yet the sole owner of the Minecraft
-  application experience.
+- `src/packwiz.rs` still contains the legacy Packwiz implementation used by the
+  in-process Modpack Studio. The module now owns a separate Packwiz engine, but
+  feature parity and GUI cutover are still required before deleting the Core copy.
+- `src/module_system/minecraft.rs` and `minecraft_client.rs` remain game-specific
+  host-side contracts/adapters in Core.
+- The module executable is now a separate Cargo package, but it is not yet the sole
+  owner of the Minecraft application experience. The Core GUI, CLI, events and
+  settings still contain the legacy implementation.
 
 Do not mark a row complete because an RPC wrapper or a second UI panel exists.
 Completion requires the implementation and its domain state to be owned by the
