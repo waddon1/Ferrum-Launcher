@@ -69,7 +69,7 @@ pub fn status() -> Result<Value, String> {
 }
 
 pub async fn begin_login() -> Result<Value, String> {
-    let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.3").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.4").build().map_err(|e| e.to_string())?;
     let response = client.post(DEVICE_URL).form(&[("client_id", CLIENT_ID), ("scope", SCOPE)]).send().await
         .map_err(|e| format!("could not start Microsoft sign-in: {e}"))?.error_for_status()
         .map_err(|e| format!("Microsoft rejected sign-in: {e}"))?;
@@ -80,7 +80,7 @@ pub async fn begin_login() -> Result<Value, String> {
 }
 
 async fn xbox_to_minecraft(access: &str) -> Result<(String, String), String> {
-    let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.3").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.4").build().map_err(|e| e.to_string())?;
     let xbl = client.post("https://user.auth.xboxlive.com/user/authenticate")
         .header("x-xbl-contract-version","1")
         .json(&json!({"Properties":{"AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":format!("d={access}")},"RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT"}))
@@ -135,7 +135,7 @@ pub async fn complete_login() -> Result<Value,String> {
     let deadline=state["expires_at"].as_u64().ok_or("pending sign-in has no expiry")?;
     if now()>deadline { let _=fs::remove_file(pending_path()); return Err("Microsoft sign-in code expired. Start sign-in again.".into()); }
     let interval=state["interval"].as_u64().unwrap_or(5).max(5);
-    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.3").build().map_err(|e|e.to_string())?;
+    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.4").build().map_err(|e|e.to_string())?;
     let response=client.post(TOKEN_URL).form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device.as_str())]).send().await
         .map_err(|e|format!("Microsoft token request failed: {e}"))?;
     let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response: {e}"))?;
@@ -165,7 +165,7 @@ pub async fn session_token() -> Result<String,String> {
     let account=status()?;
     if account["signed_in"]!=true { return Err("Sign in with Microsoft before using Minecraft Services.".into()); }
     let refresh=credential()?.get_password().map_err(|e|format!("Microsoft refresh token is unavailable in the operating-system credential store: {e}"))?;
-    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.3").build().map_err(|e|e.to_string())?;
+    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.4").build().map_err(|e|e.to_string())?;
     let response=client.post(TOKEN_URL).form(&[("grant_type","refresh_token"),("client_id",CLIENT_ID),("refresh_token",refresh.as_str()),("scope",SCOPE)]).send().await
         .map_err(|e|format!("Microsoft session refresh failed: {e}"))?;
     let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft refresh response: {e}"))?;
