@@ -317,6 +317,86 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     Ok(json!({ "old_name": old_name, "new_name": new_name }))
 }
 
+fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
+    let name = params.get("name").and_then(Value::as_str)
+        .ok_or_else(|| "name must be a string".to_owned())?;
+    let minecraft_version = params.get("minecraft_version").and_then(Value::as_str)
+        .ok_or_else(|| "minecraft_version must be a string".to_owned())?;
+    let version_id = params.get("version_id").and_then(Value::as_str)
+        .ok_or_else(|| "version_id must be a string".to_owned())?;
+    let loader = params.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+    let loader_version = params.get("loader_version").and_then(Value::as_str);
+    if !valid_instance_name(name)
+        || name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || name.ends_with('.') || name.ends_with(' ')
+        || matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+    {
+        return Err("invalid instance name".into());
+    }
+    for (field, value) in [("minecraft_version", minecraft_version), ("version_id", version_id)] {
+        if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
+            return Err(format!("{field} must be 1-128 non-control characters"));
+        }
+    }
+    if !matches!(loader, "vanilla" | "fabric" | "quilt" | "forge" | "neoforge") {
+        return Err("unsupported loader".into());
+    }
+    if loader_version.is_some_and(|value| value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)) {
+        return Err("loader_version must be 1-128 non-control characters".into());
+    }
+
+    let instances = root.join("instances");
+    match fs::create_dir(&instances) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(format!("could not create instances directory: {error}")),
+    }
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let target = instances.join(name);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("an instance with the requested name already exists".into());
+    }
+
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let staging = instances.join(format!(".create-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging).map_err(|error| format!("could not stage new instance: {error}"))?;
+    let metadata = json!({
+        "name": name,
+        "pack_name": "",
+        "pack_version": "",
+        "mc_version": minecraft_version,
+        "loader": loader,
+        "loader_version": loader_version,
+        "version_id": version_id,
+        "project": null,
+        "source_version": null,
+        "icon_url": null,
+        "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
+        "pack_files": []
+    });
+    let result = (|| -> Result<(), String> {
+        let path = staging.join("instance.json");
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
+            .map_err(|error| format!("could not create instance metadata: {error}"))?;
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        fs::rename(&staging, &target)
+            .map_err(|error| format!("could not publish new instance: {error}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    result?;
+    Ok(json!({ "instance": metadata }))
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -471,6 +551,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
+                "minecraft.instances.create".into(),
+                "minecraft.instances.create".into(),
             ],
         },
     )?;
@@ -485,6 +567,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "minecraft.instances.create" => match create_instance(&root, &request.params) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: if message.contains("already exists") { "already_exists" } else { "invalid_argument" }.into(),
+                    message,
+                }),
+            },
             "minecraft.instances.rename" => {
                 let old_name = request.params.get("instance_id").and_then(Value::as_str);
                 let new_name = request.params.get("new_name").and_then(Value::as_str);
