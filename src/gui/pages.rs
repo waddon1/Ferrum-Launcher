@@ -1419,15 +1419,16 @@ impl App {
                 let query = if studio.source == "Modrinth" { studio.query.trim().to_owned() } else { studio.curseforge_query.trim().to_owned() };
                 let source = studio.source.clone();
                 let event_source = source.clone();
+                let search_path = project_path.clone();
                 std::thread::spawn(move || {
                     let result = handle.block_on(async move {
                         if source == "Modrinth" {
                             crate::module_system::minecraft_client::search_studio_modrinth(&root,
-                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path, query, limit: 30 })
+                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path: search_path.clone(), query: query.clone(), limit: 30 })
                                 .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or network/read permissions are not approved"))
                         } else {
                             crate::module_system::minecraft_client::search_studio_curseforge(&root,
-                                crate::module_system::minecraft::StudioCurseForgeSearchRequest { project_path, query, limit: 30, api_key: String::new() })
+                                crate::module_system::minecraft::StudioCurseForgeSearchRequest { project_path: search_path, query, limit: 30, api_key: String::new() })
                                 .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or CurseForge credential/network permissions are not approved"))
                         }
                     }).map_err(|error| format!("{error:#}"));
@@ -1455,9 +1456,10 @@ impl App {
                     studio.module_loading_versions = true;
                     let handle = self.handle.clone();
                     let root = crate::util::root();
+                    let versions_path = project_path.clone();
                     std::thread::spawn(move || {
                         let result = handle.block_on(crate::module_system::minecraft_client::list_studio_modrinth_versions(&root,
-                            crate::module_system::minecraft::StudioModrinthVersionsRequest { project_path, project_id, limit: 50 }))
+                            crate::module_system::minecraft::StudioModrinthVersionsRequest { project_path: versions_path, project_id, limit: 50 }))
                             .map_err(|error| format!("{error:#}"))
                             .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or version lookup was not approved".to_owned()));
                         events::emit(Event::MinecraftStudioModrinthVersions(result));
@@ -1475,9 +1477,10 @@ impl App {
                         studio.module_adding = true;
                         let handle = self.handle.clone();
                         let root = crate::util::root();
+                        let add_path = project_path.clone();
                         std::thread::spawn(move || {
                             let result = handle.block_on(crate::module_system::minecraft_client::add_studio_modrinth(&root,
-                                crate::module_system::minecraft::StudioModrinthAddRequest { project_path, project_id, version_id: Some(version_id) }))
+                                crate::module_system::minecraft::StudioModrinthAddRequest { project_path: add_path, project_id, version_id: Some(version_id) }))
                                 .map_err(|error| format!("{error:#}"))
                                 .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or write/network permissions are not approved".to_owned()));
                             events::emit(Event::MinecraftStudioModAdded(result));
@@ -1504,9 +1507,10 @@ impl App {
                     studio.module_loading_versions = true;
                     let handle = self.handle.clone();
                     let root = crate::util::root();
+                    let versions_path = project_path.clone();
                     std::thread::spawn(move || {
                         let result = handle.block_on(crate::module_system::minecraft_client::list_studio_curseforge_versions(&root,
-                            crate::module_system::minecraft::StudioCurseForgeVersionsRequest { project_path, project_id, limit: 50, api_key: String::new() }))
+                            crate::module_system::minecraft::StudioCurseForgeVersionsRequest { project_path: versions_path, project_id, limit: 50, api_key: String::new() }))
                             .map_err(|error| format!("{error:#}"))
                             .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/version permissions are not approved".to_owned()));
                         events::emit(Event::MinecraftStudioCurseForgeVersions(result));
@@ -1524,9 +1528,10 @@ impl App {
                         studio.module_adding = true;
                         let handle = self.handle.clone();
                         let root = crate::util::root();
+                        let add_path = project_path.clone();
                         std::thread::spawn(move || {
                             let result = handle.block_on(crate::module_system::minecraft_client::add_studio_curseforge(&root,
-                                crate::module_system::minecraft::StudioCurseForgeAddRequest { project_path, project_id, file_id, api_key: String::new() }))
+                                crate::module_system::minecraft::StudioCurseForgeAddRequest { project_path: add_path, project_id, file_id, api_key: String::new() }))
                                 .map_err(|error| format!("{error:#}"))
                                 .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));
                             events::emit(Event::MinecraftStudioModAdded(result));
