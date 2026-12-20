@@ -246,7 +246,8 @@ mod tests {
             }],
             entrypoint: "bin/minecraft-module".into(),
             permissions: Vec::new(),
-            game_ids: vec!["minecraft".into()],
+            game_ids: vec!["example-game".into()],
+            rpc_permissions: Vec::new(),
         }
     }
 
