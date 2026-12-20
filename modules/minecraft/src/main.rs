@@ -1173,6 +1173,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             ]
                         },
                         {
+                            "id": "settings",
+                            "title": "Minecraft Settings",
+                            "nodes": [
+                                { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
+                                { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
+                                { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
+                                { "type": "action", "id": "curseforge-save-key", "label": "Save API key securely", "action": { "method": "minecraft.settings.curseforge.save", "params": { "api_key": { "$input": "curseforge-api-key" } } } },
+                                { "type": "action", "id": "curseforge-remove-key", "label": "Remove saved API key", "action": { "method": "minecraft.settings.curseforge.remove", "params": {} } },
+                                { "type": "status", "id": "curseforge-save-result", "key": "curseforge-save-key" },
+                                { "type": "status", "id": "curseforge-remove-result", "key": "curseforge-remove-key" },
+                                { "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
+                            ]
+                        },
+                        {
                             "id": "instances",
                             "title": "Instances",
                             "nodes": [
@@ -1649,6 +1663,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
                 }
+            },
+            "minecraft.settings.curseforge.save" => match request.params.get("api_key").and_then(Value::as_str) {
+                Some(key) => match auth::set_curseforge_api_key(key) {
+                    Ok(result) => Outcome::Success(result),
+                    Err(message) => Outcome::Error(ProtocolError { code: "credential_error".into(), message }),
+                },
+                None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "api_key must be a string".into() }),
+            },
+            "minecraft.settings.curseforge.remove" => match auth::delete_curseforge_api_key() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "credential_error".into(), message }),
             },
             "minecraft.account.status" => match auth::status() {
                 Ok(result) => Outcome::Success(result),
