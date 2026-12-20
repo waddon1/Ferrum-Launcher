@@ -468,6 +468,96 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
 }
 
 
+const MAX_DUPLICATE_ENTRIES: usize = 50_000;
+const MAX_DUPLICATE_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+
+fn copy_instance_tree(source: &Path, destination: &Path, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    fs::create_dir(destination).map_err(|e| format!("could not create staged directory: {e}"))?;
+    for entry in fs::read_dir(source).map_err(|e| format!("could not read source instance: {e}"))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        *entries = entries.saturating_add(1);
+        if *entries > MAX_DUPLICATE_ENTRIES { return Err("instance contains too many filesystem entries to duplicate".into()); }
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        let info = fs::symlink_metadata(&from).map_err(|e| e.to_string())?;
+        if info.file_type().is_symlink() { return Err("instance contains a symbolic link; refusing to duplicate it".into()); }
+        if info.is_dir() {
+            copy_instance_tree(&from, &to, entries, bytes)?;
+        } else if info.is_file() {
+            *bytes = bytes.saturating_add(info.len());
+            if *bytes > MAX_DUPLICATE_BYTES { return Err("instance exceeds the 50 GiB duplication limit".into()); }
+            fs::copy(&from, &to).map_err(|e| format!("could not copy instance file: {e}"))?;
+        } else { return Err("instance contains an unsupported filesystem entry".into()); }
+    }
+    Ok(())
+}
+
+fn duplicate_instance(root: &Path, source_name: &str, new_name: &str) -> Result<Value, String> {
+    let valid_portable = |name: &str| {
+        valid_instance_name(name)
+            && !name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+            && !name.ends_with('.') && !name.ends_with(' ')
+            && !matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" |
+                "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" |
+                "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+    };
+    if !valid_portable(source_name) || !valid_portable(new_name) || source_name == new_name {
+        return Err("invalid source or destination instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_info = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect instances directory: {e}") })?;
+    if root_info.file_type().is_symlink() || !root_info.is_dir() { return Err("instances path must be a real directory".into()); }
+    let source = instances.join(source_name);
+    let source_info = fs::symlink_metadata(&source).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect source instance: {e}") })?;
+    if source_info.file_type().is_symlink() || !source_info.is_dir() { return Err("source instance must be a real directory".into()); }
+    let target = instances.join(new_name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not inspect destination: {e}")),
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if metadata_info.file_type().is_symlink() || !metadata_info.is_file() || metadata_info.len() > MAX_INSTANCE_METADATA {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let metadata_bytes = fs::read(&metadata_path).map_err(|e| e.to_string())?;
+    let mut metadata: Value = serde_json::from_slice(&metadata_bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(source_name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    metadata.as_object_mut().ok_or("instance metadata must be a JSON object")?
+        .insert("name".into(), Value::String(new_name.into()));
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let staging = instances.join(format!(".duplicate-{}-{nonce}", std::process::id()));
+    let result = (|| -> Result<(), String> {
+        let mut entries = 0usize;
+        let mut bytes = 0u64;
+        copy_instance_tree(&source, &staging, &mut entries, &mut bytes)?;
+        let staged_metadata = staging.join("instance.json");
+        let mut file = fs::OpenOptions::new().write(true).truncate(true).open(&staged_metadata)
+            .map_err(|e| format!("could not update duplicated metadata: {e}"))?;
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => return Err("an instance with the requested name already exists".into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("could not inspect destination: {e}")),
+        }
+        fs::rename(&staging, &target).map_err(|e| format!("could not publish duplicated instance: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&staging); }
+    result?;
+    Ok(json!({ "source_instance_id": source_name, "instance_id": new_name }))
+}
+
 fn read_instance_metadata(root: &Path, name: &str) -> Result<(PathBuf, Value), String> {
     if !valid_instance_name(name) { return Err("invalid instance identifier".into()); }
     let instances = root.join("instances");
@@ -713,6 +803,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.create".into(),
                 "minecraft.instances.settings.get".into(),
                 "minecraft.instances.settings.update".into(),
+                "minecraft.instances.duplicate".into(),
             ],
         },
     )?;
@@ -752,6 +843,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            },
+            "minecraft.instances.duplicate" => {
+                let source = request.params.get("instance_id").and_then(Value::as_str);
+                let destination = request.params.get("new_name").and_then(Value::as_str);
+                match (source, destination) {
+                    (Some(source), Some(destination)) => match duplicate_instance(&root, source, destination) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" }
+                                else if message.contains("already exists") { "already_exists" }
+                                else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
                 }
             },
             "minecraft.instances.create" => match create_instance(&root, &request.params) {
