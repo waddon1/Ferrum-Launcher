@@ -65,7 +65,11 @@ pub fn status() -> Result<Value, String> {
     if !account_path().is_file() { return Ok(json!({"signed_in":false})); }
     let bytes = fs::read(account_path()).map_err(|e| format!("could not read account profile: {e}"))?;
     let account: Account = serde_json::from_slice(&bytes).map_err(|e| format!("account profile is invalid: {e}"))?;
-    Ok(json!({"signed_in":true,"username":account.username,"uuid":account.uuid}))
+    match credential()?.get_password() {
+        Ok(_) => Ok(json!({"signed_in":true,"username":account.username,"uuid":account.uuid})),
+        Err(keyring::Error::NoEntry) => Ok(json!({"signed_in":false,"message":"Microsoft refresh token is missing; sign in again."})),
+        Err(error) => Err(format!("could not check Microsoft credentials in the operating-system credential store: {error}")),
+    }
 }
 
 pub async fn begin_login() -> Result<Value, String> {
