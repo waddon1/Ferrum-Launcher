@@ -485,6 +485,23 @@ mod tests {
     }
 
     #[test]
+    fn studio_modrinth_pin_contract_round_trips() {
+        assert_eq!(method::STUDIO_MODRINTH_SET_PIN, "minecraft.studio.modrinth.set_pin");
+        let request = StudioModrinthSetPinRequest {
+            project_path: "/packs/example".into(),
+            metafile_path: "mods/example.pw.toml".into(),
+            pinned: true,
+        };
+        assert_eq!(serde_json::from_str::<StudioModrinthSetPinRequest>(&serde_json::to_string(&request).unwrap()).unwrap(), request);
+        let response = StudioModrinthSetPinResponse {
+            metafile_path: request.metafile_path.clone(),
+            pinned: true,
+            message: "Pinned".into(),
+        };
+        assert_eq!(serde_json::from_str::<StudioModrinthSetPinResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+    }
+
+    #[test]
     fn studio_modrinth_update_review_contract_round_trips() {
         assert_eq!(method::STUDIO_MODRINTH_CHECK_UPDATES, "minecraft.studio.modrinth.check_updates");
         assert_eq!(method::STUDIO_MODRINTH_APPLY_UPDATE, "minecraft.studio.modrinth.apply_update");
