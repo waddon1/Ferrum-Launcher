@@ -1005,13 +1005,15 @@ impl App {
             let minimum_core = manifest.core_compatibility.minimum_version.clone();
             let maximum_core = manifest.core_compatibility.maximum_version.clone();
             let entrypoint = manifest.entrypoint.clone();
-            let permissions: Vec<_> = manifest.permissions.iter().map(|permission| {
-                (format!("{:?}", permission.permission), permission.reason.clone())
+            let permissions: Vec<_> = manifest.permissions.iter().map(|declaration| {
+                (declaration.permission, declaration.reason.clone())
             }).collect();
             let has_signature = release.asset_for(
                 crate::module_system::release::current_platform().0,
                 crate::module_system::release::current_platform().1
             ).and_then(|asset| asset.signature_url.as_ref()).is_some();
+            let mut save_permission_choices = false;
+            let mut dismiss_preview = false;
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(format!("Release review: {module_name} {release_version}")).strong());
@@ -1023,21 +1025,65 @@ impl App {
                     maximum_core.as_deref().unwrap_or("no upper limit")));
                 ui.label(format!("Entrypoint: {entrypoint}"));
                 ui.label(if has_signature {
-                    "Package signature URL is supplied; signature verification is not implemented."
+                    "A signature URL is supplied, but signature verification is not implemented."
                 } else {
-                    "No package signature is supplied. SHA-256 only verifies package integrity, not publisher identity."
+                    "No package signature is supplied. SHA-256 verifies integrity, not publisher identity."
                 });
                 ui.separator();
-                ui.label(RichText::new("Requested permissions").strong());
+                ui.label(RichText::new("Permission approvals").strong());
                 if permissions.is_empty() {
-                    ui.label("No permissions declared.");
+                    ui.label("This release declares no permissions.");
                 } else {
+                    ui.label(dim("Select only the access this module needs. Unchecked permissions will not be approved."));
                     for (permission, reason) in &permissions {
-                        ui.label(format!("{permission}: {reason}"));
+                        let label = match permission {
+                            crate::module_system::manifest::ModulePermission::ReadGameDirectory => "Read game directory",
+                            crate::module_system::manifest::ModulePermission::WriteGameDirectory => "Write game directory",
+                            crate::module_system::manifest::ModulePermission::ReadModuleData => "Read module data",
+                            crate::module_system::manifest::ModulePermission::WriteModuleData => "Write module data",
+                            crate::module_system::manifest::ModulePermission::NetworkAccess => "Network access",
+                            crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game process",
+                        };
+                        let mut selected = self.module_permission_selection.contains(permission);
+                        if ui.checkbox(&mut selected, label).changed() {
+                            if selected {
+                                self.module_permission_selection.insert(*permission);
+                            } else {
+                                self.module_permission_selection.remove(permission);
+                            }
+                        }
+                        ui.label(dim(reason));
                     }
                 }
-                ui.label(dim("These are declarations only. No permissions have been granted, no module has been launched, and no files have been installed."));
+                ui.horizontal(|ui| {
+                    if ui.button("Save permission choices").clicked() {
+                        save_permission_choices = true;
+                    }
+                    if ui.button("Dismiss review").clicked() {
+                        dismiss_preview = true;
+                    }
+                });
+                ui.label(dim("Saving records consent for this exact module version only. It does not install files, verify the publisher signature, or launch the module."));
             });
+            if save_permission_choices {
+                let selected: Vec<_> = self.module_permission_selection.iter().copied().collect();
+                match crate::module_system::permissions::PermissionStore::load(&crate::util::root())
+                    .and_then(|mut store| store.set_permissions(manifest, &selected, &crate::util::root()))
+                {
+                    Ok(()) => self.module_status = format!(
+                        "Saved {} permission approval(s) for {module_id} {release_version}. No files were installed.",
+                        selected.len()
+                    ),
+                    Err(error) => {
+                        self.module_status = format!("Could not save permission choices: {error:#}");
+                        self.push_log(format!("Module permission approval error: {error:#}"));
+                    }
+                }
+            }
+            if dismiss_preview {
+                self.module_preview = None;
+                self.module_permission_selection.clear();
+            }
         }
         if !self.module_status.is_empty() {
             ui.label(&self.module_status);
