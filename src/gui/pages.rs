@@ -1363,6 +1363,74 @@ impl App {
                             ui.label(path);
                         }
                     });
+                    egui::CollapsingHeader::new("Create a new Packwiz project")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Destination");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.directory);
+                                if ui.button("Choose…").clicked() {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .set_title("Choose project folder")
+                                        .pick_folder()
+                                    {
+                                        self.packwiz_studio.directory = path.display().to_string();
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Project name");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.name);
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Minecraft");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.minecraft);
+                                ui.label("Loader");
+                                egui::ComboBox::from_id_salt("module-studio-loader")
+                                    .selected_text(&self.packwiz_studio.loader)
+                                    .show_ui(ui, |ui| {
+                                        for loader in ["fabric", "quilt", "forge", "neoforge"] {
+                                            ui.selectable_value(&mut self.packwiz_studio.loader, loader.to_owned(), loader);
+                                        }
+                                    });
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Loader version");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.loader_version);
+                                ui.label("Author");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.author);
+                            });
+                            if ui.add_enabled(!self.minecraft_studio_project_loading && !self.packwiz_studio.name.trim().is_empty(), egui::Button::new("Create project through Minecraft module")).clicked() {
+                                let path_text = self.packwiz_studio.directory.clone();
+                                let request = crate::module_system::minecraft::CreateStudioProjectRequest {
+                                    project_path: path_text.clone(),
+                                    name: self.packwiz_studio.name.trim().to_owned(),
+                                    minecraft_version: self.packwiz_studio.minecraft.trim().to_owned(),
+                                    loader: Some(self.packwiz_studio.loader.clone()),
+                                    loader_version: if self.packwiz_studio.loader_version.trim().is_empty() { None } else { Some(self.packwiz_studio.loader_version.trim().to_owned()) },
+                                    author: if self.packwiz_studio.author.trim().is_empty() { None } else { Some(self.packwiz_studio.author.trim().to_owned()) },
+                                };
+                                self.minecraft_studio_project_path = Some(path_text.clone());
+                                self.minecraft_studio_project = None;
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let opened = crate::module_system::minecraft_client::create_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(
+                                            &root,
+                                            crate::module_system::minecraft::StudioProjectPathRequest { project_path: path_text },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        });
                     if let Some((project, validation)) = &self.minecraft_studio_project {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             ui.heading(&project.name);
