@@ -1807,7 +1807,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.curseforge.check_updates",
                     "minecraft.studio.curseforge.apply_update",
                     "minecraft.studio.curseforge.set_pin",
-                    "minecraft.studio.direct_url.apply_update"
+                    "minecraft.studio.direct_url.apply_update",
                     "minecraft.account.status",
                     "minecraft.account.begin_login",
                     "minecraft.account.complete_login",
