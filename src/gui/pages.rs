@@ -1431,14 +1431,6 @@ impl App {
                     let file = project_id.unwrap_or_default();
                     studio.updates.retain(|update| update.file != file);
                 }
-                12 => {
-                    self.busy = true;
-                    self.handle.spawn(async move {
-                        let result = crate::packwiz::update_unpinned_mods(&dir).await
-                            .map_err(|e| format!("{e:#}"));
-                        events::emit(Event::PackwizDone(result));
-                    });
-                }
                 13 | 14 => {
                     let payload = project_id.unwrap_or_default();
                     let (file, page) = if action == 13 {
