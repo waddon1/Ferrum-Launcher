@@ -972,6 +972,19 @@ version = "V1a2B3c4"
     }
 
     #[test]
+    fn curseforge_loader_mapping_and_credential_validation_are_strict() {
+        assert_eq!(curseforge_loader_type("forge").unwrap(), 1);
+        assert_eq!(curseforge_loader_type("fabric").unwrap(), 4);
+        assert_eq!(curseforge_loader_type("quilt").unwrap(), 5);
+        assert_eq!(curseforge_loader_type("neoforge").unwrap(), 6);
+        assert!(curseforge_loader_type("vanilla").is_err());
+        assert!(validate_curseforge_key("valid-api-key").is_ok());
+        assert!(validate_curseforge_key("").is_err());
+        assert!(validate_curseforge_key("bad\nkey").is_err());
+        assert!(validate_curseforge_key(&"x".repeat(513)).is_err());
+    }
+
+    #[test]
     fn modrinth_update_patch_preserves_custom_metadata_and_changes_only_selected_version() {
         let original = r#"
 name = "Example Mod"
