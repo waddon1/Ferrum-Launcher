@@ -201,7 +201,7 @@ where
     if line.last() == Some(&b'\n') {
         line.pop();
     }
-    if line.last() == Some(&b'\\r') {
+    if line.last() == Some(&b'\r') {
         line.pop();
     }
     serde_json::from_slice(&line).context("module sent invalid JSON")
