@@ -75,7 +75,10 @@ impl ModuleManifest {
     /// Validate structural and path-safety rules before a package is installed or launched.
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != 1 {
-            return Err(format!("unsupported module manifest schema {}", self.schema_version));
+            return Err(format!(
+                "unsupported module manifest schema {}",
+                self.schema_version
+            ));
         }
         if !valid_module_id(&self.id) {
             return Err("module id must be a lowercase reverse-domain identifier".into());
@@ -84,7 +87,11 @@ impl ModuleManifest {
             return Err("module name and version must be non-empty".into());
         }
         if !valid_version(&self.core_compatibility.minimum_version)
-            || self.core_compatibility.maximum_version.as_deref().is_some_and(|v| !valid_version(v))
+            || self
+                .core_compatibility
+                .maximum_version
+                .as_deref()
+                .is_some_and(|v| !valid_version(v))
         {
             return Err("core compatibility versions must be non-empty version strings".into());
         }
@@ -108,8 +115,13 @@ fn valid_module_id(id: &str) -> bool {
         && parts.iter().all(|part| {
             !part.is_empty()
                 && part.as_bytes()[0].is_ascii_lowercase()
-                && part.as_bytes().last().is_some_and(|b| b.is_ascii_alphanumeric())
-                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && part
+                    .as_bytes()
+                    .last()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
 }
 
@@ -121,9 +133,9 @@ fn safe_relative_entrypoint(entrypoint: &str) -> bool {
     !entrypoint.trim().is_empty()
         && !entrypoint.starts_with('/')
         && !entrypoint.chars().any(|c| matches!(c, '\\' | ':' | '\0'))
-        && entrypoint.split('/').all(|component| {
-            !component.is_empty() && component != "." && component != ".."
-        })
+        && entrypoint
+            .split('/')
+            .all(|component| !component.is_empty() && component != "." && component != "..")
 }
 
 #[cfg(test)]
@@ -137,12 +149,19 @@ mod tests {
             name: "Minecraft".into(),
             version: "0.1.0".into(),
             description: "Example module".into(),
-            protocol: ProtocolRange { major: 1, min_minor: 0, max_minor: 0 },
+            protocol: ProtocolRange {
+                major: 1,
+                min_minor: 0,
+                max_minor: 0,
+            },
             core_compatibility: CoreCompatibility {
                 minimum_version: "1.0.0".into(),
                 maximum_version: None,
             },
-            targets: vec![PlatformTarget { os: OperatingSystem::Linux, architecture: Architecture::X86_64 }],
+            targets: vec![PlatformTarget {
+                os: OperatingSystem::Linux,
+                architecture: Architecture::X86_64,
+            }],
             entrypoint: "bin/minecraft-module".into(),
             permissions: vec![PermissionGrant {
                 permission: ModulePermission::ReadGameDirectory,
