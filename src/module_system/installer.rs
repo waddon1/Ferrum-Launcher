@@ -191,7 +191,7 @@ fn extract_zip(bytes: &[u8], root: &Path) -> Result<()> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let raw_name = entry.name().context("reading ZIP entry name")?.to_owned();
-        if entry.is_dir() && matches!(raw_name.as_str(), "." | "./") {
+        if entry.is_dir() && (raw_name == "." || raw_name == "./") {
             continue;
         }
         let relative = safe_archive_path(&raw_name)?;
