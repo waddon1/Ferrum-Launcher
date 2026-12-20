@@ -35,6 +35,9 @@ pub mod method {
     pub const STUDIO_MODRINTH_APPLY_UPDATE: &str = "minecraft.studio.modrinth.apply_update";
     pub const STUDIO_MODRINTH_SET_PIN: &str = "minecraft.studio.modrinth.set_pin";
     pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
+    pub const STUDIO_CURSEFORGE_SEARCH: &str = "minecraft.studio.curseforge.search";
+    pub const STUDIO_CURSEFORGE_VERSIONS: &str = "minecraft.studio.curseforge.versions";
+    pub const STUDIO_CURSEFORGE_ADD: &str = "minecraft.studio.curseforge.add";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
