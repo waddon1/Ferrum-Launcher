@@ -1,10 +1,14 @@
+#[path = "../src/module_system/protocol.rs"]
+mod protocol_impl;
+#[path = "../src/module_system/manifest.rs"]
+mod manifest_impl;
+#[path = "../src/module_system/host.rs"]
+mod host_impl;
+
 mod module_system {
-    #[path = "../../src/module_system/protocol.rs"]
-    pub(crate) mod protocol;
-    #[path = "../../src/module_system/manifest.rs"]
-    pub(crate) mod manifest;
-    #[path = "../../src/module_system/host.rs"]
-    pub(crate) mod host;
+    pub(crate) use crate::host_impl as host;
+    pub(crate) use crate::manifest_impl as manifest;
+    pub(crate) use crate::protocol_impl as protocol;
 }
 
 use module_system::host::ModuleProcess;
