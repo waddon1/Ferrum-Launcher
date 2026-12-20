@@ -38,6 +38,8 @@ pub mod method {
     pub const STUDIO_CURSEFORGE_SEARCH: &str = "minecraft.studio.curseforge.search";
     pub const STUDIO_CURSEFORGE_VERSIONS: &str = "minecraft.studio.curseforge.versions";
     pub const STUDIO_CURSEFORGE_ADD: &str = "minecraft.studio.curseforge.add";
+    pub const STUDIO_CURSEFORGE_CHECK_UPDATES: &str = "minecraft.studio.curseforge.check_updates";
+    pub const STUDIO_CURSEFORGE_APPLY_UPDATE: &str = "minecraft.studio.curseforge.apply_update";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -270,6 +272,44 @@ pub struct StudioCurseForgeAddResponse {
     pub file_id: u64,
 }
 
+/// Check CurseForge-managed Packwiz metafiles for newer compatible files.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeCheckUpdatesRequest {
+    pub project_path: String,
+    pub api_key: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeUpdateProposal {
+    pub metafile_path: String,
+    pub project_id: u64,
+    pub project_name: String,
+    pub current_file_id: u64,
+    pub current_file_name: String,
+    pub available_file_id: u64,
+    pub available_display_name: String,
+    pub available_file_name: String,
+    pub release_type: u32,
+    pub date_published: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeCheckUpdatesResponse {
+    pub updates: Vec<StudioCurseForgeUpdateProposal>,
+}
+/// Apply one explicitly approved CurseForge file update.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeApplyUpdateRequest {
+    pub project_path: String,
+    pub metafile_path: String,
+    pub project_id: u64,
+    pub file_id: u64,
+    pub api_key: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeApplyUpdateResponse {
+    pub message: String,
+    pub previous_file_id: u64,
+    pub updated_file_id: u64,
+}
 /// Preview available Modrinth updates without changing project files.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModrinthCheckUpdatesRequest {
