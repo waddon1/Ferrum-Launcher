@@ -130,26 +130,30 @@ fn brief(v:&Value)->String {
 
 pub async fn complete_login() -> Result<Value,String> {
     let bytes=fs::read(pending_path()).map_err(|_|"No pending Microsoft sign-in. Start sign-in first.".to_owned())?;
-    let state:Value=serde_json::from_slice(&bytes).map_err(|e|format!("pending sign-in data is invalid: {e}"))?;
-    let device=state["device_code"].as_str().ok_or("pending sign-in has no device code")?;
+    let mut state:Value=serde_json::from_slice(&bytes).map_err(|e|format!("pending sign-in data is invalid: {e}"))?;
+    let device=state["device_code"].as_str().ok_or("pending sign-in has no device code")?.to_owned();
     let deadline=state["expires_at"].as_u64().ok_or("pending sign-in has no expiry")?;
-    let mut interval=state["interval"].as_u64().unwrap_or(5).max(5);
+    if now()>deadline { let _=fs::remove_file(pending_path()); return Err("Microsoft sign-in code expired. Start sign-in again.".into()); }
+    let interval=state["interval"].as_u64().unwrap_or(5).max(5);
     let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.3").build().map_err(|e|e.to_string())?;
-    let tokens=loop {
-        if now()>deadline { let _=fs::remove_file(pending_path()); return Err("Microsoft sign-in code expired. Start sign-in again.".into()); }
-        tokio::time::sleep(Duration::from_secs(interval)).await;
-        let response=client.post(TOKEN_URL).form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device)]).send().await
-            .map_err(|e|format!("Microsoft token request failed: {e}"))?;
-        let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response: {e}"))?;
-        match body.error.as_deref() {
-            None=>break body,
-            Some("authorization_pending")=>continue,
-            Some("slow_down")=>{interval+=5;continue;},
-            Some(error)=>return Err(format!("Microsoft sign-in failed ({error}): {}",body.error_description.unwrap_or_default())),
+    let response=client.post(TOKEN_URL).form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device.as_str())]).send().await
+        .map_err(|e|format!("Microsoft token request failed: {e}"))?;
+    let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response: {e}"))?;
+    match body.error.as_deref() {
+        Some("authorization_pending") => return Ok(json!({"pending":true,"message":"Waiting for Microsoft sign-in approval. Complete the browser step, then check again."})),
+        Some("slow_down") => {
+            state["interval"]=json!(interval+5);
+            save_private(&pending_path(),&serde_json::to_vec(&state).map_err(|e|e.to_string())?)?;
+            return Ok(json!({"pending":true,"message":"Microsoft requested slower polling. Try again in a few seconds."}));
         }
-    };
-    let access=tokens.access_token.ok_or("Microsoft did not return an access token")?;
-    let refresh=tokens.refresh_token.ok_or("Microsoft did not return a refresh token")?;
+        Some(error) => {
+            if error=="expired_token" { let _=fs::remove_file(pending_path()); }
+            return Err(format!("Microsoft sign-in failed ({error}): {}",body.error_description.unwrap_or_default()));
+        }
+        None => {}
+    }
+    let access=body.access_token.ok_or("Microsoft did not return an access token")?;
+    let refresh=body.refresh_token.ok_or("Microsoft did not return a refresh token")?;
     let (mc_token,username)=xbox_to_minecraft(&access).await?;
     credential()?.set_password(&refresh).map_err(|e|format!("could not save Microsoft refresh token to the operating-system credential store: {e}"))?;
     let _=fs::remove_file(pending_path());
