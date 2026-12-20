@@ -1,18 +1,15 @@
-#[path = "../src/module_system/protocol.rs"]
-mod protocol;
-#[path = "../src/module_system/manifest.rs"]
-mod manifest;
-#[path = "../src/module_system/host.rs"]
-mod host;
-
 mod module_system {
-    pub use crate::manifest;
-    pub use crate::protocol;
+    #[path = "../src/module_system/protocol.rs"]
+    pub(crate) mod protocol;
+    #[path = "../src/module_system/manifest.rs"]
+    pub(crate) mod manifest;
+    #[path = "../src/module_system/host.rs"]
+    pub(crate) mod host;
 }
 
-use host::ModuleProcess;
-use manifest::{Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget};
-use protocol::{ProtocolRange, ResponseOutcome};
+use module_system::host::ModuleProcess;
+use module_system::manifest::{Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget};
+use module_system::protocol::{ProtocolRange, ResponseOutcome};
 use serde_json::Value;
 use std::path::Path;
 
