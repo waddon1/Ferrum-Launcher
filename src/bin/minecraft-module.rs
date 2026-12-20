@@ -740,8 +740,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
                 }
-            }
-"minecraft.instances.create" => match create_instance(&root, &request.params) {
+            },
+            "minecraft.instances.create" => match create_instance(&root, &request.params) {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError {
                     code: if message.contains("already exists") {
@@ -806,7 +806,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.instances.list",
                     "minecraft.instances.remove",
                     "minecraft.instances.rename",
-                    "minecraft.instances.create"
+                    "minecraft.instances.create",
+                    "minecraft.instances.settings.get",
+                    "minecraft.instances.settings.update"
                 ]
             })),
             "minecraft.instances.list"
