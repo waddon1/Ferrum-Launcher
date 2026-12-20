@@ -2,8 +2,8 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.4",
-  "description": "First-party Minecraft module for Ferrum Launcher. Supports vanilla and modded instance installation, loader discovery, Modrinth modpack imports, Microsoft account sign-in, Minecraft profile and skin management.",
+  "version": "0.1.5",
+  "description": "First-party Minecraft module for Ferrum Launcher. Includes instance and modpack management, Microsoft account authentication, skin and cape management, and player preview.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
@@ -307,6 +307,30 @@
     },
     {
       "method": "minecraft.skin.reset",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.skin.set_cape",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.skin.remove_cape",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.skin.preview_assets",
       "permissions": [
         "network_access",
         "use_stored_credentials",
