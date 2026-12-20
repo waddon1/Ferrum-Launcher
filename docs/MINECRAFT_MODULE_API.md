@@ -136,3 +136,30 @@ The first real module now implements permission-gated instance listing, creation
 The first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
 not a justification to remove or rewrite legacy functionality.
+
+
+## Modrinth .mrpack support (in progress)
+
+The first implementation step is a standalone validator in
+`src/module_system/mrpack.rs`. It inspects ZIP archives and validates the
+`modrinth.index.json` manifest before any installer is allowed to act on it.
+
+Current validation covers:
+
+- Modrinth format version 1 and the Minecraft game identifier.
+- Required pack identity and Minecraft dependency metadata.
+- A single declared loader (Fabric, Quilt, Forge or NeoForge); no loader means
+  Vanilla.
+- Unique, relative file paths with traversal, drive-prefix and control-character
+  rejection.
+- HTTPS-only download URLs and SHA-1 or SHA-512 hash shape.
+- Duplicate ZIP paths, symbolic links, entry-count, manifest-size and expanded-size
+  limits.
+- Inventory of files in the `overrides/` tree.
+
+This is inspection and validation only. It does not yet download distributable
+files, verify downloaded hashes, extract overrides, create a launchable Minecraft
+instance, or expose an RPC/UI action. Those steps must be implemented before
+claiming .mrpack import support. Export will be a separate operation that emits a
+spec-compliant manifest and packages eligible overrides; it must not be confused
+with a full-instance backup.
