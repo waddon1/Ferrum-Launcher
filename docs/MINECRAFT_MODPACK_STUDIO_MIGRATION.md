@@ -93,13 +93,13 @@ The current implementation lives in:
 - [x] Create and open Packwiz projects (initial module RPCs)
 - [x] Validate Packwiz metadata and supported Packwiz index/file hashes (SHA-256, SHA-512, SHA-1, MD5 and Murmur2)
 - [x] Refresh Packwiz project/index (preserves configured index and per-file hash formats)
-- [ ] Edit project name, author, description, Minecraft version and loader
-- [ ] Search and add Modrinth projects
+- [x] Edit project name, author, description, Minecraft version and loader through the module RPC
+- [x] Search and add Modrinth projects, including required dependencies
 - [ ] Search and add CurseForge projects
 - [x] Local Packwiz index inventory, including file/hash/alias/size/existence and Modrinth/CurseForge/direct-URL source metadata from `.pw.toml` metafiles
 - [x] Initial Modrinth/CurseForge/direct-URL source identification from Packwiz metafiles
 - [ ] Full mod metadata, icon resolution and richer per-mod details
-- [ ] Pin mods and choose versions
+- [ ] Pin mods and choose versions (the add RPC accepts an exact selected Modrinth version; version browsing/UI remains outstanding)
 - [ ] Check updates for all mods
 - [ ] Review and accept/cancel updates per mod
 - [ ] Packwiz sync and export
@@ -109,10 +109,15 @@ The current implementation lives in:
 
 ## Current status
 
-The Minecraft module now owns initial Packwiz project operations (open, create,
-validate and refresh) plus local index inventory. The Core-side typed adapters,
-capability declarations and permission mappings are in place. The implementation
-currently supports SHA-256 Packwiz indexes only. The Studio UI has not yet been
-migrated; the legacy UI remains available until module feature parity is reached.
-Mod search/addition, metadata editing, icon resolution, update review, exports
-and UI cutover remain outstanding. Builds and tests remain paused as requested.
+The Minecraft module owns Packwiz project open/create/validate/refresh, metadata editing,
+local mod inventory, Modrinth search and Modrinth addition with required dependency
+resolution. Packwiz index and file validation support SHA-256, SHA-512, SHA-1, MD5
+and Murmur2. Metadata edits preserve the existing index. Modrinth addition now
+accepts an optional exact version ID and validates that version against the selected
+project, Minecraft version and loader; when omitted, the module chooses the latest
+compatible release. The UI for browsing versions and choosing one is not yet wired.
+
+The Studio UI has not been migrated; the legacy UI remains available until feature
+parity is reached. CurseForge, update discovery/review, icon resolution, export,
+backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
+manual workflow dispatch remains available for deliberate validation checkpoints.
