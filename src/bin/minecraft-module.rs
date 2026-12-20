@@ -216,10 +216,13 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     }
     let source = instances.join(old_name);
     let target = instances.join(new_name);
-    let source_metadata = fs::symlink_metadata(&source)
-        .map_err(|error| if error.kind() == io::ErrorKind::NotFound {
+    let source_metadata = fs::symlink_metadata(&source).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
             "instance does not exist".to_owned()
-        } else { format!("could not inspect instance directory: {error}") })?;
+        } else {
+            format!("could not inspect instance directory: {error}")
+        }
+    })?;
     if source_metadata.file_type().is_symlink() || !source_metadata.is_dir() {
         return Err("instance path must be a real directory".into());
     }
@@ -229,28 +232,35 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     let metadata_path = source.join("instance.json");
     let metadata_info = fs::symlink_metadata(&metadata_path)
         .map_err(|error| format!("could not inspect instance metadata: {error}"))?;
-    if metadata_info.file_type().is_symlink() || !metadata_info.is_file()
+    if metadata_info.file_type().is_symlink()
+        || !metadata_info.is_file()
         || metadata_info.len() > MAX_INSTANCE_METADATA
     {
         return Err("instance metadata is not a safe regular file".into());
     }
     let bytes = fs::read(&metadata_path)
         .map_err(|error| format!("could not read instance metadata: {error}"))?;
-    let mut metadata: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "instance metadata is invalid".to_owned())?;
+    let mut metadata: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
     if metadata.get("name").and_then(Value::as_str) != Some(old_name) {
         return Err("instance metadata name does not match its directory".into());
     }
-    let object = metadata.as_object_mut()
+    let object = metadata
+        .as_object_mut()
         .ok_or_else(|| "instance metadata must be a JSON object".to_owned())?;
     object.insert("name".into(), Value::String(new_name.into()));
 
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?.as_nanos();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
     let suffix = format!("{}.{}", std::process::id(), nonce);
     let temporary = source.join(format!(".instance.json.rename-{suffix}.tmp"));
     let backup = source.join(format!(".instance.json.rename-{suffix}.bak"));
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
         .map_err(|error| format!("could not stage updated metadata: {error}"))?;
     let staged = (|| -> Result<(), String> {
         serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
@@ -449,13 +459,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let old_name = request.params.get("instance_id").and_then(Value::as_str);
                 let new_name = request.params.get("new_name").and_then(Value::as_str);
                 match (old_name, new_name) {
-                    (Some(old_name), Some(new_name)) => match rename_instance(&root, old_name, new_name) {
-                        Ok(result) => Outcome::Success(result),
-                        Err(message) => Outcome::Error(ProtocolError {
-                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
-                            message,
-                        }),
-                    },
+                    (Some(old_name), Some(new_name)) => {
+                        match rename_instance(&root, old_name, new_name) {
+                            Ok(result) => Outcome::Success(result),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: if message == "instance does not exist" {
+                                    "not_found"
+                                } else {
+                                    "invalid_argument"
+                                }
+                                .into(),
+                                message,
+                            }),
+                        }
+                    }
                     _ => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "instance_id and new_name must be strings".into(),
