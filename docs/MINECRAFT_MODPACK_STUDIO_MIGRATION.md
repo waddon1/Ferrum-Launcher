@@ -108,7 +108,8 @@ The current implementation lives in:
 - [x] Persistent CurseForge per-mod pins; pinned mods are excluded from update discovery
 - [x] Allow explicit replacement URLs for direct Packwiz URL sources, preserving custom metadata and removing stale hashes
 - [ ] Automatic version discovery for direct sources where a provider exposes a trustworthy version API
-- [ ] Packwiz sync and export
+- [x] Export a self-contained Packwiz project ZIP containing pack.toml, index.toml and all indexed files
+- [ ] Packwiz sync
 - [ ] CurseForge export
 - [ ] Modrinth `.mrpack` export
 - [ ] Preserve project backups/recovery behavior
@@ -139,6 +140,8 @@ explicit replacement URL selected by the user; the operation checks that the ori
 URL has not changed, requires HTTPS, removes the old checksum rather than reusing a
 stale value, preserves unrelated metafile fields, and validates the refreshed Packwiz
 index. Plain URLs still have no automatic version discovery. The legacy UI remains available until
-feature parity is reached. Automatic direct-source version discovery, CurseForge icon resolution, export,
-backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
+feature parity is reached. Automatic direct-source version discovery, CurseForge export, Modrinth `.mrpack` export,
+backup/recovery and module-owned UI remain outstanding. The first self-contained Packwiz
+project ZIP export is implemented in the standalone module; its RPC and UI integration
+are the next export wiring steps. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.

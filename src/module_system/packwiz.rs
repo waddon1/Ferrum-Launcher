@@ -1319,6 +1319,48 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str, requested_versi
     Ok(format!("Added {} Modrinth mod(s), including required dependencies, for Minecraft {} / {}.",pending.len(),pack.versions.minecraft,loader))
 }
 
+
+/// Export a self-contained Packwiz project archive. Ferrum's private state is
+/// excluded because it is not part of the Packwiz index.
+pub fn export_packwiz_archive(root: &Path, destination: &Path) -> Result<(PathBuf, usize)> {
+    let destination = if destination.is_absolute() { destination.to_path_buf() } else { std::env::current_dir()?.join(destination) };
+    let canonical_root = root.canonicalize().context("resolving Packwiz project root")?;
+    if destination.starts_with(&canonical_root) { bail!("export destination must be outside the Packwiz project folder"); }
+    refresh(root)?;
+    let pack = open(root)?;
+    let idx = index(root, &pack)?;
+    if idx.files.len() > 50_000 { bail!("Packwiz project has too many files to export"); }
+    if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent)?; }
+    let temp = destination.with_extension(format!("{}.{}.{}.tmp",
+        destination.extension().and_then(|v| v.to_str()).unwrap_or("zip"),
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+    let result = (|| -> Result<()> {
+        let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        let mut archive = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for name in std::iter::once("pack.toml".to_string()).chain(std::iter::once(pack.index.file.clone())).chain(idx.files.iter().map(|entry| entry.file.clone())) {
+            let source = if name == "pack.toml" { root.join("pack.toml") } else { join(root, &name)? };
+            let metadata = std::fs::symlink_metadata(&source)?;
+            if metadata.file_type().is_symlink() || !metadata.is_file() { bail!("refusing to export unsafe Packwiz entry '{}'", name); }
+            if name.starts_with('/') || name.contains('\\') || name.split('/').any(|part| part == ".." || part.is_empty()) { bail!("unsafe Packwiz archive path '{}'", name); }
+            archive.start_file(&name, options)?;
+            use std::io::Write;
+            archive.write_all(&read(&source, 2 * 1024 * 1024 * 1024)?)?;
+        }
+        archive.finish()?;
+        Ok(())
+    })();
+    if let Err(error) = result { let _ = std::fs::remove_file(&temp); return Err(error); }
+    if destination.exists() {
+        let metadata = std::fs::symlink_metadata(&destination)?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() { let _ = std::fs::remove_file(&temp); bail!("export destination must be a regular file"); }
+        std::fs::remove_file(&destination)?;
+    }
+    std::fs::rename(&temp, &destination).context("publishing Packwiz archive")?;
+    Ok((destination, idx.files.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1569,6 +1611,28 @@ version = "NewVersion2"
         assert_eq!(hash("sha512",b"abc").unwrap(),"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
         assert!(hash("murmur2",b"abc").unwrap().parse::<u32>().is_ok());
         assert!(hash("unknown",b"abc").is_err());
+    }
+
+    #[test]
+    fn packwiz_archive_export_contains_metadata_and_indexed_files() {
+        let root = temp_project("archive-export");
+        create(&root, "Archive Pack", "1.21.4", None, None).unwrap();
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::write(root.join("config/example.txt"), "config-data").unwrap();
+        let destination = root.with_extension("packwiz.zip");
+        let (path, count) = export_packwiz_archive(&root, &destination).unwrap();
+        assert_eq!(path, destination);
+        assert_eq!(count, 1);
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&destination).unwrap()).unwrap();
+        assert!(archive.by_name("pack.toml").is_ok());
+        assert!(archive.by_name("index.toml").is_ok());
+        let mut file = archive.by_name("config/example.txt").unwrap();
+        let mut contents = String::new();
+        use std::io::Read;
+        file.read_to_string(&mut contents).unwrap();
+        assert_eq!(contents, "config-data");
+        std::fs::remove_file(destination).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
