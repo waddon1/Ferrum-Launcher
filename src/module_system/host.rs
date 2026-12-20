@@ -19,7 +19,8 @@ use tokio::{
 };
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+// Module actions can legitimately download a complete game installation.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// A running module process with a negotiated protocol connection.
 pub struct ModuleProcess {
