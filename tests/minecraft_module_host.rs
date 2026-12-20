@@ -1,7 +1,8 @@
 #[path = "../src/module_system/protocol.rs"] mod protocol_impl;
 #[path = "../src/module_system/manifest.rs"] mod manifest_impl;
+#[path = "../src/module_system/permissions.rs"] mod permissions_impl;
 #[path = "../src/module_system/host.rs"] mod host_impl;
-mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::protocol_impl as protocol; }
+mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
 use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},protocol::{ProtocolRange,ResponseOutcome}};
 use serde_json::Value;
 use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
