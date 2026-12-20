@@ -284,6 +284,25 @@ fn minecraft_module_exports_and_imports_safe_instance_archives() {
    serde_json::json!({"archive_path":archive.to_string_lossy(),"new_name":"ArchiveRestored"})).await.unwrap();
   let ResponseOutcome::Error(error)=collision else{panic!("import collision was accepted")};
   assert_eq!(error.code,"already_exists");
+  let malicious=root.join("malicious.tar.gz");
+  let file=fs::File::create(&malicious).unwrap();
+  let encoder=flate2::write::GzEncoder::new(file,flate2::Compression::default());
+  let mut archive=tar::Builder::new(encoder);
+  let payload=b"outside";
+  let mut header=tar::Header::new_gnu();
+  header.set_size(payload.len() as u64);
+  header.set_mode(0o600);
+  header.set_cksum();
+  archive.append_data(&mut header,"../escape.txt",&payload[..]).unwrap();
+  archive.finish().unwrap();
+  let encoder=archive.into_inner().unwrap();
+  encoder.finish().unwrap();
+  let traversal=module.request_authorized(&manifest,&permissions,"minecraft.instances.import",
+   serde_json::json!({"archive_path":malicious.to_string_lossy(),"new_name":"UnsafeImport"})).await.unwrap();
+  let ResponseOutcome::Error(error)=traversal else{panic!("archive traversal path was accepted")};
+  assert_eq!(error.code,"invalid_argument");
+  assert!(!root.join("escape.txt").exists());
+  assert!(!root.join("instances/UnsafeImport").exists());
   module.terminate().await.unwrap();
   fs::remove_dir_all(root).unwrap();
  });
