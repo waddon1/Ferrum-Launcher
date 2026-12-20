@@ -185,7 +185,7 @@ pub fn inspect_bytes(bytes: &[u8]) -> Result<MrpackSummary, String> {
         .map_err(|_| "mrpack manifest is invalid JSON or has an unsupported structure".to_owned())?;
     validate_manifest(&manifest)?;
 
-    let (loader, loader_version) = loader(&manifest.dependencies)?;
+    let (loader, loader_version) = loader_info(&manifest.dependencies)?;
     Ok(MrpackSummary {
         name: manifest.name,
         version_id: manifest.version_id,
@@ -236,7 +236,7 @@ fn validate_manifest(manifest: &MrpackManifest) -> Result<(), String> {
     Ok(())
 }
 
-fn loader(dependencies: &MrpackDependencies) -> Result<(String, Option<String>), String> {
+pub fn loader_info(dependencies: &MrpackDependencies) -> Result<(String, Option<String>), String> {
     let candidates = [
         ("fabric", dependencies.fabric_loader.as_deref()),
         ("quilt", dependencies.quilt_loader.as_deref()),
