@@ -1157,7 +1157,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } },
                                     { "type": "text", "id": "cape-instructions", "text": "Available capes are listed in your profile. Copy a cape ID below to equip it, or remove the active cape." },
                                     { "type": "action", "id": "cape-profile", "label": "Refresh profile and cape list", "action": { "method": "minecraft.skin.profile", "params": {} } },
-                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "alias", "secondary_fields": ["id", "state"] },
+                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "id", "secondary_fields": ["alias", "state"] },
                                     { "type": "text_input", "id": "cape-id", "label": "Cape ID", "placeholder": "Paste an ID from the cape list" },
                                     { "type": "action", "id": "cape-equip", "label": "Equip selected cape", "action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$input": "cape-id" } } } },
                                     { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
@@ -1807,7 +1807,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.curseforge.check_updates",
                     "minecraft.studio.curseforge.apply_update",
                     "minecraft.studio.curseforge.set_pin",
-                    "minecraft.studio.direct_url.apply_update"]
+                    "minecraft.studio.direct_url.apply_update"
+                    "minecraft.account.status",
+                    "minecraft.account.begin_login",
+                    "minecraft.account.complete_login",
+                    "minecraft.account.logout",
+                    "minecraft.skin.profile",
+                    "minecraft.skin.upload",
+                    "minecraft.skin.reset",
+                    "minecraft.skin.set_cape",
+                    "minecraft.skin.remove_cape",
+                    "minecraft.skin.preview_assets",
+                    "minecraft.loaders.available_versions",]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
