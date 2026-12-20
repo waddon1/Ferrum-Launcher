@@ -85,6 +85,13 @@ struct ModrinthPin {
 }
 fn modrinth_pin_path(root: &Path) -> PathBuf { root.join(".ferrum").join("modrinth-pins.json") }
 fn load_modrinth_pins(root: &Path) -> Result<ModrinthPinStore> {
+    let directory = root.join(".ferrum");
+    match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => bail!("Ferrum project metadata directory must be a real directory"),
+        Ok(_) => {},
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ModrinthPinStore { schema_version: 1, pins: Vec::new() }),
+        Err(error) => return Err(error.into()),
+    }
     let path = modrinth_pin_path(root);
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
