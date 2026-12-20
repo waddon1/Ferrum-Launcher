@@ -3,11 +3,7 @@ name = "ferrum-launcher"
 version = "1.0.17"
 edition = "2024"
 rust-version = "1.100"
-description = "Ferrum Launcher — a cross-platform Minecraft launcher and mod manager"
-
-[features]
-default = []
-minecraft-module = []
+description = "Ferrum Launcher — a modular, game-neutral launcher and module host"
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
@@ -49,7 +45,3 @@ lto = false
 codegen-units = 16
 strip = true
 
-[[bin]]
-name = "ferrum-minecraft-module"
-path = "src/bin/minecraft-module.rs"
-required-features = ["minecraft-module"]

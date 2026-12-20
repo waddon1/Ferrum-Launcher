@@ -8,9 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-#[path = "../module_system/mrpack.rs"]
 mod mrpack;
-#[path = "../module_system/packwiz.rs"]
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
