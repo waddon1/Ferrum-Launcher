@@ -13,6 +13,8 @@ path = "src/main.rs"
 anyhow = "1"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "windows-native", "crypto-rust"] }
 md-5 = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2"] }
 serde = { version = "1", features = ["derive"] }
