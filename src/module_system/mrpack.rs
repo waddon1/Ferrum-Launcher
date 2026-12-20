@@ -111,7 +111,7 @@ pub fn inspect_bytes(bytes: &[u8]) -> Result<MrpackSummary, String> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)
             .map_err(|_| "mrpack contains an unreadable ZIP entry".to_owned())?;
-        let name = entry.name().to_owned();
+        let name = entry.name_raw().to_owned();
         if !names.insert(name.clone()) {
             return Err("mrpack contains duplicate archive paths".into());
         }
