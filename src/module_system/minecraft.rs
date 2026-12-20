@@ -20,6 +20,8 @@ pub mod method {
     pub const GET_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.get";
     pub const UPDATE_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.update";
     pub const DUPLICATE_INSTANCE: &str = "minecraft.instances.duplicate";
+    pub const EXPORT_INSTANCE: &str = "minecraft.instances.export";
+    pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -123,6 +125,32 @@ pub struct CreateInstanceRequest {
 pub struct DuplicateInstanceRequest {
     pub instance_id: String,
     pub new_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ExportInstanceRequest {
+    pub instance_id: String,
+    pub archive_path: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ExportInstanceResponse {
+    pub instance_id: String,
+    pub archive_path: String,
+    pub archive_bytes: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ImportInstanceRequest {
+    pub archive_path: String,
+    pub new_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ImportInstanceResponse {
+    pub instance_id: String,
+    pub archive_path: String,
+    pub uncompressed_bytes: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
