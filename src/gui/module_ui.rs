@@ -201,7 +201,7 @@ fn render_avatar_preview(
     let mut faces = Vec::new();
     if let Some(parts)=data.get("parts").and_then(serde_json::Value::as_array) {
         for part in parts {
-            let Some(center)=read_vec3(part.get("center")) else { continue; };
+            let Some(model_center)=read_vec3(part.get("center")) else { continue; };
             let Some(size)=read_vec3(part.get("size")) else { continue; };
             let Some(uv_values)=part.get("uvs").and_then(serde_json::Value::as_array) else { continue; };
             if uv_values.len()!=6 { continue; }
@@ -215,7 +215,7 @@ fn render_avatar_preview(
                 if coords.len()!=4 {valid=false;break;}
                 uvs[index]=egui::Rect::from_min_max(egui::pos2(coords[0],coords[1]),egui::pos2(coords[2],coords[3]));
             }
-            if valid { add_box(&mut faces,center,size,&uvs,angle,center,4.2); }
+            if valid { add_box(&mut faces,model_center,size,&uvs,angle,center,4.2); }
         }
     }
     faces.sort_by(|a,b| a.0.total_cmp(&b.0));
