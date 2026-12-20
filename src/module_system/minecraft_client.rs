@@ -12,6 +12,7 @@ use crate::module_system::{
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
         StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
         StudioModrinthSearchRequest, StudioModrinthSearchResponse, StudioModrinthAddRequest, StudioModrinthAddResponse,
+        StudioModrinthVersionsRequest, StudioModrinthVersionsResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -192,6 +193,20 @@ pub async fn search_studio_modrinth(
     request_module(
         data_root,
         method::STUDIO_MODRINTH_SEARCH,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// List compatible Modrinth versions for a project in the selected Studio project.
+pub async fn list_studio_modrinth_versions(
+    data_root: &Path,
+    request: StudioModrinthVersionsRequest,
+) -> Result<Option<StudioModrinthVersionsResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_VERSIONS,
         serde_json::to_value(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
     )
