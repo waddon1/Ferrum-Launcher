@@ -485,11 +485,11 @@ mod tests {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
         let mut store=PermissionStore::load(&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_err());
+        assert!(store.authorize_method(&item,"example.studio.curseforge.set_pin").is_err());
         store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_err());
+        assert!(store.authorize_method(&item,"example.studio.curseforge.set_pin").is_err());
         store.grant_permissions(&item,&[ModulePermission::WriteModuleData],&temp.0).unwrap();
-        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_ok());
+        assert!(store.authorize_method(&item,"example.studio.curseforge.set_pin").is_ok());
     }
 
     #[test]
