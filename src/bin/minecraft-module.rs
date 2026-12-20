@@ -1003,6 +1003,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             protocol: PROTOCOL,
             capabilities: vec![
                 "module.describe".into(),
+                "module.ui.describe".into(),
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
@@ -1076,7 +1077,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             },
 
-            "minecraft.studio.ui.describe" => {
+            "module.ui.describe" | "minecraft.studio.ui.describe" => {
                 Outcome::Success(json!({
                     "schema_version": 1,
                     "module_id": ID,

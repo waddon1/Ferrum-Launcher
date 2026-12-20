@@ -79,8 +79,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Add a validated, module-keyed UI contribution registry that supports multiple modules, module-scoped screen IDs, safe refresh and isolated removal.
    - [x] Add persistent host-owned module activation state; unrecorded modules default to enabled for upgrade compatibility.
    - [x] Enforce activation state at the generic RPC client boundary and expose enable/disable controls in the Modules screen.
-   - [x] Add a game-neutral UI discovery service that skips disabled modules, validates contributions and reports per-module failures.
-   - [ ] Connect the discovery registry to generic host navigation and remove the Minecraft-specific UI loading path.
+   - [x] Add a game-neutral UI discovery service that skips disabled modules, validates contributions and reports per-module failures. Duplicate-version counts are derived from the initial inventory scan.
+   - [ ] Connect the discovery registry to generic host navigation and remove the Minecraft-specific UI loading path. The Minecraft executable now exposes its declarative contribution through the standard `module.ui.describe` method; the old method remains as a compatibility alias.
    - [ ] Complete version-aware activation when multiple versions are installed.
    - [ ] Wire generic contribution discovery, navigation and screen state into the host GUI without Minecraft-specific loading or state.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
@@ -120,7 +120,7 @@ implemented. Do not advertise portable export as a usable UI feature yet.
   `rpc_permissions`, mapping its own method identifiers to generic host permission
   categories. Core validates method syntax, duplicate entries, duplicate grants,
   and that every operation permission is also declared for the module.
-- `module.describe` remains the sole built-in permission-free operation. Unknown
+- `module.describe` and `module.ui.describe` are built-in permission-free operations. Unknown
   methods and methods absent from the manifest are denied by default.
 - Permission tests now use a neutral example module and method namespace rather
   than Minecraft-specific method names.

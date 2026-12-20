@@ -9,7 +9,6 @@ use crate::module_system::{
     manifest::{Architecture, ModuleManifest, OperatingSystem},
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
-    protocol::UiContribution,
 };
 use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
@@ -205,6 +204,12 @@ pub async fn discover_ui_contributions(
     for issue in discovery.issues {
         report.issues.push(format!("{}: {}", issue.path.display(), issue.message));
     }
+    // Count versions from the original scan. Re-scanning the module directory
+    // once per module both wastes I/O and can observe inconsistent inventories.
+    let mut version_counts = std::collections::HashMap::<String, usize>::new();
+    for module in &discovery.modules {
+        *version_counts.entry(module.manifest.id.clone()).or_default() += 1;
+    }
     for module in discovery.modules {
         let id = module.manifest.id.clone();
         if !lifecycle.is_enabled(&id)? {
@@ -212,9 +217,7 @@ pub async fn discover_ui_contributions(
             continue;
         }
         // Multiple installed versions must not be selected implicitly.
-        let matches = discover_installed_modules(data_root)?.modules.into_iter()
-            .filter(|candidate| candidate.manifest.id == id)
-            .count();
+        let matches = version_counts.get(&id).copied().unwrap_or_default();
         if matches != 1 {
             report.issues.push(format!(
                 "{id}: {matches} installed versions; choose one version before loading its UI"
