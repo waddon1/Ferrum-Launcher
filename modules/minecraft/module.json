@@ -344,6 +344,20 @@
         "network_access",
         "use_stored_credentials"
       ]
+    },
+    {
+      "method": "minecraft.settings.curseforge.save",
+      "permissions": [
+        "write_module_data",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.settings.curseforge.remove",
+      "permissions": [
+        "write_module_data",
+        "use_stored_credentials"
+      ]
     }
   ]
 }
