@@ -21,12 +21,12 @@ pub async fn upload(path:&str,slim:bool)->Result<Value,String> {
     if image.width()!=64||image.height()!=64{return Err("Minecraft skins must measure exactly 64 × 64 pixels.".into());}
     let boundary="----FerrumMinecraftSkinUpload";
     let mut body=Vec::with_capacity(bytes.len()+256);
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{}\r\n",if slim{"SLIM"}else{"CLASSIC"}).as_bytes());
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{}\r\n",if slim{"slim"}else{"classic"}).as_bytes());
     body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes());
     body.extend_from_slice(&bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
-        .put("https://api.minecraftservices.com/minecraft/profile/skins").bearer_auth(token)
+        .post("https://api.minecraftservices.com/minecraft/profile/skins").bearer_auth(token)
         .header("Content-Type",format!("multipart/form-data; boundary={boundary}")).body(body).send().await
         .map_err(|e|format!("Skin upload request failed: {e}"))?;
     let status=response.status();let detail=response.text().await.unwrap_or_default();
@@ -68,14 +68,24 @@ pub async fn remove_cape()->Result<Value,String> {
     Ok(json!({"removed":true}))
 }
 
+
+fn secure_texture_url(raw:&str)->Result<String,String> {
+    let mut url=reqwest::Url::parse(raw).map_err(|_|"Minecraft returned an invalid texture URL".to_owned())?;
+    if url.host_str()!=Some("textures.minecraft.net") {
+        return Err("Minecraft returned a texture URL outside textures.minecraft.net".into());
+    }
+    url.set_scheme("https").map_err(|_|"Could not secure the Minecraft texture URL".to_owned())?;
+    Ok(url.to_string())
+}
+
 pub async fn preview_assets()->Result<Value,String> {
     use base64::{engine::general_purpose::STANDARD,Engine as _};
     let profile=profile().await?;
     let skin=profile["skins"].as_array().and_then(|items|items.iter().find(|item|item["state"]=="ACTIVE"))
         .ok_or("No active skin was returned by Minecraft Services")?;
-    let skin_url=skin["url"].as_str().ok_or("Active skin has no texture URL")?;
+    let skin_url=secure_texture_url(skin["url"].as_str().ok_or("Active skin has no texture URL")?)?;
     let client=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?;
-    let skin_response=client.get(skin_url).send().await.map_err(|e|format!("Could not download skin texture: {e}"))?
+    let skin_response=client.get(&skin_url).send().await.map_err(|e|format!("Could not download skin texture: {e}"))?
         .error_for_status().map_err(|e|format!("Skin texture download failed: {e}"))?;
     let skin_bytes=skin_response.bytes().await.map_err(|e|format!("Could not read skin texture: {e}"))?;
     if skin_bytes.len()>1024*1024{return Err("Skin texture exceeded the preview size limit.".into());}
@@ -83,8 +93,9 @@ pub async fn preview_assets()->Result<Value,String> {
     if decoded.width()!=64||decoded.height()!=64{return Err("Minecraft returned a skin texture with unexpected dimensions.".into());}
     let cape=profile["capes"].as_array().and_then(|items|items.iter().find(|item|item["state"]=="ACTIVE"));
     let cape_texture=if let Some(cape)=cape {
-        if let Some(url)=cape["url"].as_str() {
-            let response=client.get(url).send().await.map_err(|e|format!("Could not download cape texture: {e}"))?
+        if let Some(raw_url)=cape["url"].as_str() {
+            let url=secure_texture_url(raw_url)?;
+            let response=client.get(&url).send().await.map_err(|e|format!("Could not download cape texture: {e}"))?
                 .error_for_status().map_err(|e|format!("Cape texture download failed: {e}"))?;
             let bytes=response.bytes().await.map_err(|e|format!("Could not read cape texture: {e}"))?;
             if bytes.len()>1024*1024{return Err("Cape texture exceeded the preview size limit.".into());}
