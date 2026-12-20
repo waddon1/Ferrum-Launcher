@@ -473,6 +473,25 @@ pub async fn update_instance_settings(
     .await
 }
 
+/// Read the Minecraft module's user-wide launch preferences.
+pub async fn get_preferences(data_root: &Path) -> Result<Option<super::minecraft::MinecraftPreferences>> {
+    request_module(data_root, method::GET_PREFERENCES, serde_json::json!({}), &[ModulePermission::ReadModuleData]).await
+}
+
+/// Save user-wide launch preferences through the Minecraft module.
+pub async fn update_preferences(
+    data_root: &Path,
+    preferences: &super::minecraft::MinecraftPreferences,
+) -> Result<Option<super::minecraft::MinecraftPreferences>> {
+    let params = serde_json::json!({
+        "memory_gb": preferences.memory_gb.to_string(),
+        "offline": preferences.offline.to_string(),
+        "offline_name": preferences.offline_name,
+        "sandbox": preferences.sandbox.to_string(),
+    });
+    request_module(data_root, method::UPDATE_PREFERENCES, params, &[ModulePermission::WriteModuleData]).await
+}
+
 /// Obtain a one-use launch token from the Minecraft module's own Microsoft account store.
 pub async fn launch_session(data_root: &Path) -> Result<Option<Value>> {
     request_module(
