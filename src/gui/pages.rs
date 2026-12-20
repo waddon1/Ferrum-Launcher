@@ -1346,6 +1346,7 @@ impl App {
                 let root = crate::util::root();
                 let query = if studio.source == "Modrinth" { studio.query.trim().to_owned() } else { studio.curseforge_query.trim().to_owned() };
                 let source = studio.source.clone();
+                let event_source = source.clone();
                 std::thread::spawn(move || {
                     let result = handle.block_on(async move {
                         if source == "Modrinth" {
@@ -1358,7 +1359,7 @@ impl App {
                                 .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or CurseForge credential/network permissions are not approved"))
                         }
                     }).map_err(|error| format!("{error:#}"));
-                    if source == "Modrinth" { events::emit(Event::MinecraftStudioModrinthSearch(result)); }
+                    if event_source == "Modrinth" { events::emit(Event::MinecraftStudioModrinthSearch(result)); }
                     else { events::emit(Event::MinecraftStudioCurseForgeSearch(result)); }
                 });
             }
