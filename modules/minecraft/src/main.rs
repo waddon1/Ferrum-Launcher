@@ -1041,6 +1041,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.account.complete_login".into(),
                 "minecraft.account.logout".into(),
                 "minecraft.skin.profile".into(),
+                "minecraft.skin.library.list".into(),
+                "minecraft.skin.library.import_url".into(),
+                "minecraft.skin.library.import_username".into(),
+                "minecraft.skin.library.upload".into(),
                 "minecraft.skin.upload".into(),
                 "minecraft.skin.reset".into(),
                 "minecraft.skin.preview_assets".into(),
@@ -1153,6 +1157,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
                                 { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
                                     { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                    { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
+                                    { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
+                                    { "type": "action", "id": "skin-library-import-url", "label": "Import skin from URL", "action": { "method": "minecraft.skin.library.import_url", "params": { "url": { "$input": "skin-library-url" }, "name": { "$input": "skin-library-url-name" } } } },
+                                    { "type": "text_input", "id": "skin-library-username", "label": "Minecraft username", "placeholder": "Player name" },
+                                    { "type": "action", "id": "skin-library-import-username", "label": "Import skin by username", "action": { "method": "minecraft.skin.library.import_username", "params": { "username": { "$input": "skin-library-username" } } } },
+                                    { "type": "action", "id": "skin-library-list", "label": "Refresh local skin library", "action": { "method": "minecraft.skin.library.list", "params": {} } },
+                                    { "type": "data_list", "id": "skin-library-items", "key": "skin-library-list", "collection": "skins", "primary_field": "name", "secondary_fields": ["path"] },
+                                    { "type": "status", "id": "skin-library-url-result", "key": "skin-library-import-url" },
+                                    { "type": "status", "id": "skin-library-username-result", "key": "skin-library-import-username" },
                                     { "type": "text_input", "id": "skin-file-path", "label": "PNG skin file path", "placeholder": "/path/to/skin.png" },
                                     { "type": "select", "id": "skin-model", "label": "Player model", "options": ["CLASSIC", "SLIM"], "default": "CLASSIC" },
                                     { "type": "action", "id": "skin-upload", "label": "Upload skin", "action": { "method": "minecraft.skin.upload", "params": { "path": { "$input": "skin-file-path" }, "model": { "$input": "skin-model" } } } },
@@ -1695,6 +1708,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.account.logout" => match auth::logout() {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
+            },
+            "minecraft.skin.library.list" => match skin::list_library() {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+            },
+            "minecraft.skin.library.import_url" => {
+                let url=request.params.get("url").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                match (url,name) {
+                    (Some(url),Some(name)) => match runtime.block_on(skin::import_url(url,name)) {
+                        Ok(result)=>Outcome::Success(result),
+                        Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+                    },
+                    _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"url and name are required".into()}),
+                }
+            },
+            "minecraft.skin.library.import_username" => match request.params.get("username").and_then(Value::as_str) {
+                Some(username)=>match runtime.block_on(skin::import_username(username)) {
+                    Ok(result)=>Outcome::Success(result),
+                    Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+                },
+                None=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"username is required".into()}),
             },
             "minecraft.skin.profile" => match runtime.block_on(skin::profile()) {
                 Ok(result) => Outcome::Success(result),
