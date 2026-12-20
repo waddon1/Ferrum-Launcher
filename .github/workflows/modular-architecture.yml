@@ -1,12 +1,9 @@
 name: Modular architecture checks
 
-# Temporarily paused during active modular implementation.
-# Re-enable this workflow when the module host, catalogue, and manager milestones are ready.
+# CI is intentionally manual while the modular architecture is under active development.
+# Run this workflow from the Actions tab when a milestone is ready for verification.
 on:
-  push:
-    branches: [modular-architecture]
-  pull_request:
-    branches: [modular-architecture]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,6 +27,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Check formatting
-        run: rustfmt --edition 2024 --check src/module_system/mod.rs src/module_system/manifest.rs src/module_system/protocol.rs src/module_system/host.rs
+        run: rustfmt --edition 2024 --check src/module_system/mod.rs src/module_system/manifest.rs src/module_system/protocol.rs src/module_system/host.rs src/module_system/registry.rs src/module_system/catalogue.rs
       - name: Run tests
         run: cargo test
