@@ -88,29 +88,9 @@ async fn request_module<T: DeserializeOwned>(
         return Ok(None);
     }
 
-    let args = vec![
-        "--data-root".to_owned(),
-        data_root.to_string_lossy().into_owned(),
-    ];
-    let mut process = ModuleProcess::start(
-        &module.executable,
-        &args,
-        &module.manifest,
-        env!("CARGO_PKG_VERSION"),
-    )
-    .await?;
-    let result = process
-        .request_authorized_typed::<T>(
-            &module.manifest,
-            &permissions,
-            method_name,
-            params,
-        )
-        .await;
-    let termination = process.terminate().await;
-    let response = result?;
-    termination.context("Minecraft module did not terminate cleanly")?;
-    Ok(Some(response))
+    super::module_client::request::<T>(data_root, MINECRAFT_MODULE_ID, method_name, params)
+        .await
+        .map(Some)
 }
 
 /// Read instance summaries through the module after explicit read approval.
