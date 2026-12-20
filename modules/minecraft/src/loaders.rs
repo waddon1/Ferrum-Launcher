@@ -9,6 +9,56 @@ use std::{
 };
 use tokio::{fs, process::Command};
 
+
+
+/// Port of the original launcher's compatible loader-version discovery.
+pub async fn available_versions(loader: &str, minecraft_version: &str) -> Result<Vec<String>, String> {
+    if minecraft_version.is_empty() || minecraft_version.len() > 32
+        || !minecraft_version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return Err("invalid Minecraft version".into());
+    }
+    let (url, prefix, json_api) = match loader {
+        "fabric" => (format!("https://meta.fabricmc.net/v2/versions/loader/{minecraft_version}"), String::new(), true),
+        "quilt" => (format!("https://meta.quiltmc.org/v3/versions/loader/{minecraft_version}"), String::new(), true),
+        "forge" => ("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml".to_owned(), format!("{minecraft_version}-"), false),
+        "neoforge" if minecraft_version == "1.20.1" =>
+            ("https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml".to_owned(), format!("{minecraft_version}-"), false),
+        "neoforge" => {
+            let parts: Vec<&str> = minecraft_version.split('.').collect();
+            if parts.len() < 3 || parts[0] != "1" {
+                return Err(format!("unsupported Minecraft version format for NeoForge: {minecraft_version}"));
+            }
+            let prefix = format!("{}.{}.", parts[1], parts[2]);
+            ("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml".to_owned(), prefix, false)
+        }
+        "vanilla" => return Ok(Vec::new()),
+        other => return Err(format!("unsupported loader: {other}")),
+    };
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.2").build()
+        .map_err(|e| format!("could not create loader metadata client: {e}"))?;
+    let response = client.get(&url).send().await
+        .map_err(|e| format!("could not retrieve {loader} versions: {e}"))?
+        .error_for_status().map_err(|e| format!("{loader} version lookup failed: {e}"))?;
+    let mut versions: Vec<String> = if json_api {
+        let value: Value = response.json().await.map_err(|e| format!("invalid {loader} version metadata: {e}"))?;
+        value.as_array().into_iter().flatten()
+            .filter_map(|entry| entry.get("loader")?.get("version")?.as_str().map(str::to_owned))
+            .collect()
+    } else {
+        let xml = response.text().await.map_err(|e| format!("could not read {loader} Maven metadata: {e}"))?;
+        xml.split("<version>").skip(1)
+            .filter_map(|part| part.split("</version>").next())
+            .filter_map(|version| version.strip_prefix(&prefix).map(str::to_owned))
+            .filter(|version| !version.is_empty() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+            .collect()
+    };
+    let mut seen = HashSet::new();
+    versions.retain(|version| !version.is_empty() && seen.insert(version.clone()));
+    if !json_api { versions.reverse(); }
+    Ok(versions)
+}
+
 pub async fn install_loader(
     game_dir: &Path,
     loader: &str,
