@@ -1236,57 +1236,24 @@ impl App {
             self.tab = Tab::Account;
         }
 
-        // Push the account box to the bottom of the sidebar.
-        ui.add_space((ui.available_height() - 76.0).max(8.0));
-        {
-            let (line1, line2, color) = if self.settings.offline {
-                (
-                    "Offline mode".to_string(),
-                    self.settings.offline_name.clone(),
-                    WARN,
-                )
-            } else if let Some(a) = &self.account {
-                ("Signed in".to_string(), a.username.clone(), accent())
-            } else {
-                (
-                    "Not signed in".to_string(),
-                    "Click to sign in".to_string(),
-                    DIM,
-                )
-            };
-            let skin_url = if !self.settings.offline {
-                self.account
-                    .as_ref()
-                    .map(|a| format!("https://mc-heads.net/avatar/{}/64", a.uuid))
-            } else {
-                None
-            };
-            let resp = egui::Frame::NONE
-                .fill(CARD)
-                .corner_radius(10)
-                .inner_margin(Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        if let Some(url) = skin_url.as_deref() {
-                            self.icons.show(ui, Some(url), &line2, 36.0);
-                        }
-                        ui.vertical(|ui| {
-                            ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(line1).size(12.0).color(color));
-                            // Keep long usernames on one line; the full name remains
-                            // available on the Account page.
-                            ui.add(egui::Label::new(RichText::new(line2).strong()).truncate());
-                        });
-                    });
-                })
-                .response
-                .interact(egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if resp.clicked() {
-                self.tab = Tab::Account;
-            }
+        // Keep a compact launcher-settings shortcut at the bottom of the sidebar.
+        ui.add_space((ui.available_height() - 58.0).max(8.0));
+        let resp = egui::Frame::NONE
+            .fill(CARD)
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Ferrum Launcher").size(12.0).color(DIM));
+                    ui.label(RichText::new("General settings").strong());
+                });
+            })
+            .response
+            .interact(egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() {
+            self.tab = Tab::Account;
         }
     }
 
