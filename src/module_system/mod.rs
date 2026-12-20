@@ -3,6 +3,7 @@
 pub mod catalogue;
 pub mod host;
 pub mod installer;
+pub mod lifecycle;
 pub mod manifest;
 pub mod manager;
 pub mod minecraft;

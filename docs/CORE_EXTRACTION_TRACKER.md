@@ -77,6 +77,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 - [ ] Remove game-specific DTO imports and the Minecraft-specific client adapter from Core; the existing Minecraft adapter now delegates process/RPC transport to the generic client but remains a domain-specific wrapper.
    - [x] Define the initial generic declarative UI action dispatch path; Core validates the contribution, accepts only an action declared by that contribution, and dispatches it through manifest-enforced permissions.
    - [x] Add a validated, module-keyed UI contribution registry that supports multiple modules, module-scoped screen IDs, safe refresh and isolated removal.
+   - [x] Add persistent host-owned module activation state; unrecorded modules default to enabled for upgrade compatibility.
+   - [ ] Enforce activation state in module discovery, UI navigation, RPC dispatch and the module manager.
    - [ ] Wire generic contribution discovery, navigation and screen state into the host GUI without Minecraft-specific loading or state.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
@@ -104,6 +106,10 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - Two unrelated modules can coexist without cross-module state or dependencies.
    - Linux OpenGL, Linux Vulkan, Windows, upgrade, rollback and existing-data
      compatibility tests pass before release-branch integration.
+
+## Module lifecycle groundwork
+
+`src/module_system/lifecycle.rs` persists enabled/disabled overrides in `module-state.json` under the data root. Disabling a module does not delete its package or module-owned data. Missing entries default to enabled for compatibility with existing installations. State is validated and written through a temporary file. This is the persistence layer only; the GUI, discovery and RPC paths must still enforce enabled state before lifecycle management is complete.
 
 ## Completed generic-host groundwork
 
