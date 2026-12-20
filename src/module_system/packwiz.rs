@@ -55,7 +55,8 @@ pub fn validate(root:&Path)->Result<usize>{
 pub fn create(root:&Path,name:&str,mc:&str,loader:Option<(&str,&str)>,author:Option<&str>)->Result<()>{
  if !root.is_absolute()||name.trim().is_empty()||mc.trim().is_empty(){bail!("absolute project path, name and Minecraft version are required")}
  if root.join("pack.toml").exists()||root.join("index.toml").exists(){bail!("directory already contains Packwiz metadata")}
- std::fs::create_dir_all(root)?;
+ if let Ok(meta)=std::fs::symlink_metadata(root){if meta.file_type().is_symlink()||!meta.is_dir(){bail!("project path must be a real directory")}}
+ std::fs::create_dir_all(root)?;root_ok(root)?;
  let mut v=Versions{minecraft:mc.trim().into(),fabric:None,quilt:None,forge:None,neoforge:None,liteloader:None};
  if let Some((kind,ver))=loader{if ver.trim().is_empty(){bail!("loader version is required")}match kind{"fabric"=>v.fabric=Some(ver.into()),"quilt"=>v.quilt=Some(ver.into()),"forge"=>v.forge=Some(ver.into()),"neoforge"=>v.neoforge=Some(ver.into()),_=>bail!("unsupported loader")}}
  let i=Index{hash_format:"sha256".into(),files:vec![]};let it=toml::to_string_pretty(&i)?;
@@ -70,4 +71,39 @@ pub fn refresh(root:&Path)->Result<usize>{
  for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(&read(&join(root,&f.file)?,2*1024*1024*1024)?);}
  files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:"sha256".into(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(it.as_bytes());let pt=toml::to_string_pretty(&p)?;
  std::fs::write(root.join("index.toml.tmp"),it)?;std::fs::write(root.join("pack.toml.tmp"),pt)?;std::fs::rename(root.join("index.toml.tmp"),root.join("index.toml"))?;std::fs::rename(root.join("pack.toml.tmp"),root.join("pack.toml"))?;Ok(i.files.len())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn temp_project(label:&str)->PathBuf {
+        let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("ferrum-packwiz-{label}-{}-{nonce}",std::process::id()))
+    }
+    #[test]
+    fn create_open_refresh_validate_round_trip() {
+        let root=temp_project("roundtrip");
+        create(&root,"Example Pack","1.21.4",Some(("fabric","0.16.9")),Some("Ferrum")).unwrap();
+        let pack=open(&root).unwrap();
+        assert_eq!(pack.name,"Example Pack");
+        assert_eq!(pack.versions.fabric.as_deref(),Some("0.16.9"));
+        std::fs::write(root.join("config.txt"),"hello").unwrap();
+        assert_eq!(refresh(&root).unwrap(),1);
+        assert_eq!(validate(&root).unwrap(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn refuses_symlink_project_root() {
+        let root=temp_project("symlink-target");
+        let link=temp_project("symlink");
+        std::fs::create_dir_all(&root).unwrap();
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(&root,&link).unwrap();
+            assert!(open(&link).is_err());
+            assert!(create(&link,"Nope","1.21.4",None,None).is_err());
+            std::fs::remove_file(&link).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
