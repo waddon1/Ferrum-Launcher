@@ -90,6 +90,7 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Add module-scoped navigation and screen selection state outside the module-management workspace.
    - [ ] Replace the current declarative placeholder screens with complete module-owned workflows; Minecraft now declares Featured, Instances and Modpack Studio navigation entries, but these are not yet full replacements for the legacy pages.
    - [x] Connect the Minecraft Instances screen's refresh action to `minecraft.instances.list` and render the returned instance names, game versions and loaders in module-owned screen status state. The host now preserves action identity and results for generic module UI actions.
+   - [x] Make action-result routing game-neutral: the generic renderer returns the selected UI element ID with its RPC action, and Core stores the response under that ID for the module's contributed status node. Removed the Minecraft-specific `minecraft.instances.list` response parser from Core.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
    - [x] Create `modules/minecraft/Cargo.toml` as an independently buildable package with its own dependency graph and executable.
