@@ -17,7 +17,21 @@ use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
 fn manifest()->ModuleManifest{
  #[cfg(target_os="windows")]let os=OperatingSystem::Windows;#[cfg(not(target_os="windows"))]let os=OperatingSystem::Linux;
  #[cfg(target_arch="aarch64")]let architecture=Architecture::Aarch64;#[cfg(not(target_arch="aarch64"))]let architecture=Architecture::X86_64;
- ModuleManifest{schema_version:1,id:"io.github.waddon1.minecraft".into(),name:"Ferrum Minecraft".into(),version:"0.1.0".into(),description:"First-party Minecraft module".into(),protocol:ProtocolRange{major:1,min_minor:0,max_minor:0},core_compatibility:CoreCompatibility{minimum_version:"1.0.0".into(),maximum_version:None},targets:vec![PlatformTarget{os,architecture}],entrypoint:if cfg!(windows){"ferrum-minecraft-module.exe"}else{"ferrum-minecraft-module"}.into(),permissions:vec![PermissionGrant{permission:ModulePermission::ReadModuleData,reason:"Read instance metadata".into()},PermissionGrant{permission:ModulePermission::LaunchGameProcess,reason:"Launch Minecraft".into()},PermissionGrant{permission:ModulePermission::WriteModuleData,reason:"Remove an instance after explicit confirmation".into()}],game_ids:vec!["minecraft".into()],rpc_permissions:vec![]}
+ ModuleManifest{schema_version:1,id:"io.github.waddon1.minecraft".into(),name:"Ferrum Minecraft".into(),version:"0.1.0".into(),description:"First-party Minecraft module".into(),protocol:ProtocolRange{major:1,min_minor:0,max_minor:0},core_compatibility:CoreCompatibility{minimum_version:"1.0.0".into(),maximum_version:None},targets:vec![PlatformTarget{os,architecture}],entrypoint:if cfg!(windows){"ferrum-minecraft-module.exe"}else{"ferrum-minecraft-module"}.into(),permissions:vec![PermissionGrant{permission:ModulePermission::ReadModuleData,reason:"Read instance metadata".into()},PermissionGrant{permission:ModulePermission::LaunchGameProcess,reason:"Launch Minecraft".into()},PermissionGrant{permission:ModulePermission::WriteModuleData,reason:"Remove an instance after explicit confirmation".into()}],game_ids:vec!["minecraft".into()],rpc_permissions:vec![
+ RpcPermissionGrant{method:"minecraft.instances.list".into(),permissions:vec![ModulePermission::ReadModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.remove".into(),permissions:vec![ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.rename".into(),permissions:vec![ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.create".into(),permissions:vec![ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.settings.get".into(),permissions:vec![ModulePermission::ReadModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.settings.update".into(),permissions:vec![ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.duplicate".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.export".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.instances.import".into(),permissions:vec![ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.studio.project.create".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.studio.project.refresh".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.studio.project.update_metadata".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]},
+ RpcPermissionGrant{method:"minecraft.studio.direct_url.apply_update".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData]}
+]}
 }
 #[test]fn host_lists_existing_instance_metadata_through_first_party_module(){
  let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();rt.block_on(async{
