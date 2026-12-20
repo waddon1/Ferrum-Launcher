@@ -212,3 +212,11 @@ pub fn delete_curseforge_api_key() -> Result<Value, String> {
         Err(e) => Err(format!("could not remove CurseForge API key: {e}")),
     }
 }
+
+/// Return a short-lived Minecraft launch session without exposing the refresh token to the host.
+pub async fn launch_session() -> Result<Value, String> {
+    let token = session_token().await?;
+    let account = status()?;
+    if account["signed_in"] != true { return Err("Sign in with Microsoft in Minecraft Settings before launching.".into()); }
+    Ok(json!({"access_token":token,"username":account["username"],"uuid":account["uuid"]}))
+}
