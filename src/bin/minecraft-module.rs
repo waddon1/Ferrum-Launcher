@@ -997,6 +997,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.refresh".into(),
                 "minecraft.studio.mods.list".into(),
                 "minecraft.studio.modrinth.search".into(),
+                "minecraft.studio.modrinth.add".into(),
             ],
         },
     )?;
@@ -1106,6 +1107,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => Outcome::Success(json!({"valid":false,"indexed_file_count":0,"message":format!("{error:#}")})),
                     },
                     None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.add" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                match (path, project_id) {
+                    (Some(path), Some(project_id)) => match runtime.block_on(packwiz::add_modrinth_project(Path::new(path), project_id)) {
+                        Ok(message) => Outcome::Success(json!({"message":message})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_install_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and project_id are required".into() }),
                 }
             },
             "minecraft.studio.modrinth.search" => {
@@ -1269,7 +1281,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.project.validate",
                     "minecraft.studio.project.refresh",
                     "minecraft.studio.mods.list",
-                    "minecraft.studio.modrinth.search"]
+                    "minecraft.studio.modrinth.search",
+                    "minecraft.studio.modrinth.add"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
