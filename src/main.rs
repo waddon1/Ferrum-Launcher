@@ -13,7 +13,7 @@ mod modrinth;
 mod mods;
 mod packwiz;
 mod mojang;
-mod module_system;
+pub mod module_system;
 mod sandbox;
 mod secrets;
 mod skin;
