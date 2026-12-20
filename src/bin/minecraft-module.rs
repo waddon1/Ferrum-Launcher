@@ -1023,6 +1023,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.modrinth.versions".into(),
                 "minecraft.studio.modrinth.check_updates".into(),
                 "minecraft.studio.modrinth.apply_update".into(),
+                "minecraft.studio.modrinth.set_pin".into(),
                 "minecraft.studio.modrinth.add".into(),
             ],
         },
@@ -1218,6 +1219,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id and version_id are required".into() }),
                 }
             },
+            "minecraft.studio.modrinth.set_pin" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let pinned = request.params.get("pinned").and_then(Value::as_bool);
+                match (path, metafile, pinned) {
+                    (Some(path), Some(metafile), Some(pinned)) => match packwiz::set_modrinth_pin(Path::new(path), metafile, pinned) {
+                        Ok(()) => Outcome::Success(json!({
+                            "metafile_path": metafile,
+                            "pinned": pinned,
+                            "message": if pinned { "Mod pinned; automatic update discovery will skip it." } else { "Mod unpinned; it will be included in update discovery." }
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_pin_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path and pinned are required".into() }),
+                }
+            },
             "minecraft.studio.modrinth.add" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
@@ -1399,6 +1416,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.modrinth.versions",
                     "minecraft.studio.modrinth.check_updates",
                     "minecraft.studio.modrinth.apply_update",
+                    "minecraft.studio.modrinth.set_pin",
                     "minecraft.studio.modrinth.add"]
             })),
             "minecraft.instances.list"
