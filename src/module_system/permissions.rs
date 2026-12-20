@@ -339,6 +339,24 @@ mod tests {
     }
 
     #[test]
+    fn set_permissions_replaces_and_can_clear_approvals() {
+        let temp = TestDirectory::new();
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        let item = manifest("1.0.0");
+        store.set_permissions(&item, &[
+            ModulePermission::ReadGameDirectory,
+            ModulePermission::WriteGameDirectory,
+        ], &temp.0).unwrap();
+        store.set_permissions(&item, &[ModulePermission::ReadGameDirectory], &temp.0).unwrap();
+        let loaded = PermissionStore::load(&temp.0).unwrap();
+        assert_eq!(loaded.missing_permissions(&item).unwrap(),
+            vec![ModulePermission::WriteGameDirectory]);
+        loaded.clone().set_permissions(&item, &[], &temp.0).unwrap();
+        let cleared = PermissionStore::load(&temp.0).unwrap();
+        assert_eq!(cleared.missing_permissions(&item).unwrap().len(), 2);
+    }
+
+    #[test]
     fn refuses_to_grant_undeclared_permissions() {
         let temp = TestDirectory::new();
         let mut store = PermissionStore::load(&temp.0).unwrap();
