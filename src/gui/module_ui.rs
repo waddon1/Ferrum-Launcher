@@ -198,8 +198,38 @@ fn render_avatar_preview(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
     let center = egui::pos2(rect.center().x, rect.center().y + 4.0);
-    let model = data.get("skin_model").and_then(egui::Value::as_str).unwrap_or("CLASSIC");
+    let model = data.get("skin_model").and_then(serde_json::Value::as_str).unwrap_or("CLASSIC");
     let slim = model.eq_ignore_ascii_case("SLIM");
+    if let Some(cape_encoded) = data.get("cape_png_base64").and_then(serde_json::Value::as_str) {
+        if let Ok(cape_bytes) = base64::engine::general_purpose::STANDARD.decode(cape_encoded) {
+            if let Ok(cape_image) = image::load_from_memory(&cape_bytes) {
+                let rgba = cape_image.to_rgba8();
+                let [width,height] = [rgba.width() as usize, rgba.height() as usize];
+                let cape_texture = ui.ctx().load_texture(
+                    format!("minecraft-cape-{module_id}-{element_id}"),
+                    egui::ColorImage::from_rgba_unmultiplied([width,height],rgba.as_raw()),
+                    egui::TextureOptions::NEAREST,
+                );
+                let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
+                let half_width=5.0;
+                let top=10.0;
+                let bottom=-14.0;
+                let points=[[-half_width,top,-3.0],[half_width,top,-3.0],[half_width,bottom,-3.0],[-half_width,bottom,-3.0]];
+                let mut vertices=Vec::new();
+                for (index,[x,y,z]) in points.into_iter().enumerate() {
+                    let rx=x*angle.cos()+z*angle.sin();
+                    let rz=-x*angle.sin()+z*angle.cos();
+                    let perspective=150.0/(150.0-rz);
+                    let pos=egui::pos2(center.x+rx*3.0*perspective,center.y-y*3.0*perspective);
+                    let uv=match index {0=>egui::pos2(0.0,0.0),1=>egui::pos2(1.0,0.0),2=>egui::pos2(1.0,1.0),_=>egui::pos2(0.0,1.0)};
+                    vertices.push(egui::epaint::Vertex{pos,uv,color:egui::Color32::WHITE});
+                }
+                cape_mesh.vertices.extend(vertices);
+                cape_mesh.indices.extend_from_slice(&[0,1,2,0,2,3]);
+                painter.add(egui::Shape::mesh(cape_mesh));
+            }
+        }
+    }
     let mut faces = Vec::new();
     let head = [uv(8,8,16,16), uv(24,8,32,16), uv(0,8,8,16), uv(16,8,24,16), uv(8,0,16,8), uv(16,0,24,8)];
     let torso = [uv(20,20,28,32), uv(32,20,40,32), uv(16,20,20,32), uv(28,20,32,32), uv(20,16,28,20), uv(28,16,36,20)];
