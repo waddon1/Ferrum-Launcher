@@ -135,7 +135,7 @@ async fn install_java_loader(
     }
     let after = version_ids(&versions_dir).await?;
     if let Some(id) = after.difference(&before).find(|id| id.contains(loader_version)) {
-        return Ok(id.clone());
+        return Ok((*id).clone());
     }
     after.into_iter()
         .find(|id| id.contains(loader_version) && id.to_lowercase().contains(loader))
