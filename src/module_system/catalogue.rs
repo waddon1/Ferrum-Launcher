@@ -115,7 +115,11 @@ impl RepositoryCatalogue {
 
 /// Fetch the official catalogue while it is hosted on the temporary Git branch.
 pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
-    fetch_catalogue(OFFICIAL_CATALOGUE_URL).await
+    let catalogue = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
+    if catalogue.repository_id != "io.github.waddon1.ferrum-modules" {
+        bail!("official module catalogue returned an unexpected repository identity");
+    }
+    Ok(catalogue)
 }
 
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
