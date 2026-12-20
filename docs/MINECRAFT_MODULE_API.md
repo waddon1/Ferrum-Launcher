@@ -40,7 +40,6 @@ changes require a protocol major-version change and compatibility review.
 | `minecraft.instances.create` | Create a new instance metadata scaffold | Write module data |
 | `minecraft.instances.settings.get` | Read persistent launch settings for one instance | Read module data |
 | `minecraft.instances.settings.update` | Update persistent launch settings for one instance | Write module data |
-
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -103,10 +102,11 @@ platform target, loads exact-version permission approvals, starts the module thr
 `ModuleProcess`, dispatches through the permission-enforcing typed RPC method, and
 terminates the process after the response.
 
-Listing returns no module result when the module is absent or `ReadModuleData` has
-not been approved. Creation, renaming, removal, and settings updates return no module result when the
-module is absent or `WriteModuleData` has not been approved. Settings reads require `ReadModuleData`. Callers can then retain their legacy paths
-without silently granting permission. Invalid installed metadata, unsupported
+Listing and settings reads return no module result when the module is absent or
+`ReadModuleData` has not been approved. Creation, renaming, removal, and settings
+updates return no module result when the module is absent or `WriteModuleData` has
+not been approved. Callers can retain their legacy paths without silently granting
+permission. Invalid installed metadata, unsupported
 platforms, permission-store errors, and process failures are surfaced as errors.
 
 This adapter is not yet wired into the Library UI. The UI continues to use the
@@ -122,8 +122,8 @@ end-to-end regression coverage are ready.
 4. Add permission-gated host adapters for instance creation, renaming, removal and launch settings. (Implemented.)
 5. Implement safe instance archive import/export and duplication.
 6. Implement real Minecraft/version/loader installation, Java/runtime handling and launch execution.
-6. Move modpack, Packwiz, authentication, launch and mod-management services.
-7. Move Minecraft UI pages after service parity is demonstrated.
+7. Move modpack, Packwiz, authentication, launch and mod-management services.
+8. Move Minecraft UI pages after service parity is demonstrated.
 
 The first real module now implements permission-gated instance listing, creation, renaming, removal and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
 
