@@ -34,7 +34,7 @@ jobs:
         run: cargo test --locked
 
       - name: Test Minecraft module
-        run: cargo test --manifest-path modules/minecraft/Cargo.toml
+        run: cargo test --manifest-path modules/minecraft/Cargo.toml --target-dir target
 
       - name: Build Ferrum Launcher
         env:
@@ -42,7 +42,7 @@ jobs:
         run: cargo build --locked --release --bin ferrum-launcher
 
       - name: Build Minecraft module
-        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --target-dir target --bin ferrum-minecraft-module
 
       - name: Prepare AppDir and bundle runtime libraries
         env:
