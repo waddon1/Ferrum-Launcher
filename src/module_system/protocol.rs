@@ -28,8 +28,7 @@ pub struct ProtocolRange {
 
 impl ProtocolRange {
     pub fn supports(self, version: ProtocolVersion) -> bool {
-        self.major == version.major
-            && (self.min_minor..=self.max_minor).contains(&version.minor)
+        self.major == version.major && (self.min_minor..=self.max_minor).contains(&version.minor)
     }
 
     pub fn validate(self) -> Result<(), &'static str> {
@@ -98,7 +97,11 @@ mod tests {
 
     #[test]
     fn negotiates_compatible_minor_version() {
-        let range = ProtocolRange { major: 1, min_minor: 0, max_minor: 2 };
+        let range = ProtocolRange {
+            major: 1,
+            min_minor: 0,
+            max_minor: 2,
+        };
         assert!(range.supports(ProtocolVersion { major: 1, minor: 0 }));
         assert!(range.supports(ProtocolVersion { major: 1, minor: 2 }));
         assert!(!range.supports(ProtocolVersion { major: 1, minor: 3 }));
@@ -107,7 +110,11 @@ mod tests {
 
     #[test]
     fn rejects_invalid_protocol_ranges() {
-        let range = ProtocolRange { major: 1, min_minor: 3, max_minor: 2 };
+        let range = ProtocolRange {
+            major: 1,
+            min_minor: 3,
+            max_minor: 2,
+        };
         assert!(range.validate().is_err());
     }
 
