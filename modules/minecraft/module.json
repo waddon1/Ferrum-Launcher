@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "First-party Minecraft module for Ferrum Launcher. Supports vanilla Minecraft installation, Modrinth .mrpack import with Fabric, Quilt, Forge and NeoForge loader setup, and module-owned instance management; launching is in development.",
   "protocol": {
     "major": 1,
