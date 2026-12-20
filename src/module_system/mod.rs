@@ -7,6 +7,7 @@ pub mod manifest;
 pub mod manager;
 pub mod minecraft;
 pub mod minecraft_client;
+pub mod mrpack;
 pub mod protocol;
 pub mod permissions;
 pub mod release;
