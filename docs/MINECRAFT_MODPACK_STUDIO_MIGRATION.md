@@ -99,7 +99,7 @@ The current implementation lives in:
 - [x] Local Packwiz index inventory, including file/hash/alias/size/existence and Modrinth/CurseForge/direct-URL source metadata from `.pw.toml` metafiles
 - [x] Initial Modrinth/CurseForge/direct-URL source identification from Packwiz metafiles
 - [ ] Full mod metadata, icon resolution and richer per-mod details
-- [ ] Pin mods and choose versions (the add RPC accepts an exact selected Modrinth version; version browsing/UI remains outstanding)
+- [ ] Pin mods and choose versions (compatible Modrinth version listing and exact-version add RPC are implemented; UI selection and persisted pin management remain outstanding)
 - [ ] Check updates for all mods
 - [ ] Review and accept/cancel updates per mod
 - [ ] Packwiz sync and export
