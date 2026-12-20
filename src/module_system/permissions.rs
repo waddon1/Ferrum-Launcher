@@ -520,6 +520,24 @@ mod tests {
     }
 
     #[test]
+    fn curseforge_pin_management_requires_read_and_write_but_not_network_or_credentials() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        item.permissions.push(PermissionGrant {
+            permission: ModulePermission::ReadModuleData, reason: "Read mod metadata".into(),
+        });
+        item.permissions.push(PermissionGrant {
+            permission: ModulePermission::WriteModuleData, reason: "Save pin preferences".into(),
+        });
+        let mut store=PermissionStore::load(&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_err());
+        store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_err());
+        store.grant_permissions(&item,&[ModulePermission::WriteModuleData],&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_ok());
+    }
+
+    #[test]
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
