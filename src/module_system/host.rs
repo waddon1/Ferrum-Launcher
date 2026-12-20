@@ -2,6 +2,7 @@
 
 use crate::module_system::{
     manifest::ModuleManifest,
+    permissions::PermissionStore,
     protocol::{
         HOST_PROTOCOL, InitializeRequest, InitializeResponse, ProtocolVersion, Request, Response,
         ResponseOutcome,
@@ -109,7 +110,20 @@ impl ModuleProcess {
     }
 
     /// Send one request and wait for its matching response.
-    pub async fn request(&mut self, method: &str, params: Value) -> Result<ResponseOutcome> {
+    /// Dispatch an RPC operation only when the exact module version has all
+    /// permissions required by the host's operation policy.
+    pub async fn request_authorized(
+        &mut self,
+        manifest: &ModuleManifest,
+        permissions: &PermissionStore,
+        method: &str,
+        params: Value,
+    ) -> Result<ResponseOutcome> {
+        permissions.authorize_method(manifest, method)?;
+        self.request_unchecked(method, params).await
+    }
+
+    async fn request_unchecked(&mut self, method: &str, params: Value) -> Result<ResponseOutcome> {
         if method.trim().is_empty() {
             bail!("module method must not be empty");
         }
