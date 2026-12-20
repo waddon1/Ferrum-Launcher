@@ -26,6 +26,7 @@ pub mod method {
     pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
     pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
     pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
+    pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -150,6 +151,21 @@ pub struct ImportInstanceRequest {
     pub new_name: String,
 }
 
+/// Request the local Packwiz mod inventory.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModsListRequest {
+    pub project_path: String,
+}
+/// One local file tracked by a Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModEntry {
+    pub file: String,
+    pub hash: String,
+    pub metafile: bool,
+    pub alias: Option<String>,
+    pub bytes: u64,
+    pub exists: bool,
+}
 /// Result of opening a Packwiz project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioProjectOpenResponse {
