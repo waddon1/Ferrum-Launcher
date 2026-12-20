@@ -188,6 +188,10 @@ pub struct StudioModEntry {
 pub struct StudioModrinthAddRequest {
     pub project_path: String,
     pub project_id: String,
+    /// Optional exact Modrinth version selected by the user. When absent, the module selects
+    /// the latest compatible release; when present, compatibility is validated before writing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModrinthAddResponse {
