@@ -1343,6 +1343,7 @@ impl App {
                                 let root = crate::util::root();
                                 std::thread::spawn(move || {
                                     let result = handle.block_on(async move {
+                                        let request_path = path_text.clone();
                                         let request = crate::module_system::minecraft::StudioProjectPathRequest {
                                             project_path: path_text,
                                         };
@@ -1352,7 +1353,12 @@ impl App {
                                         let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request)
                                             .await?
                                             .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
-                                        Ok::<_, anyhow::Error>((opened, validation))
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: request_path },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
                                     }).map_err(|error| format!("{error:#}"));
                                     events::emit(Event::MinecraftStudioProject(result));
                                 });
@@ -1420,18 +1426,24 @@ impl App {
                                         let opened = crate::module_system::minecraft_client::create_studio_project(&root, request)
                                             .await?
                                             .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                        let request_path = path_text.clone();
                                         let validation = crate::module_system::minecraft_client::validate_studio_project(
                                             &root,
                                             crate::module_system::minecraft::StudioProjectPathRequest { project_path: path_text },
                                         ).await?
                                             .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
-                                        Ok::<_, anyhow::Error>((opened, validation))
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: request_path },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
                                     }).map_err(|error| format!("{error:#}"));
                                     events::emit(Event::MinecraftStudioProject(result));
                                 });
                             }
                         });
-                    if let Some((project, validation)) = &self.minecraft_studio_project {
+                    if let Some((project, validation, inventory)) = &self.minecraft_studio_project {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             ui.heading(&project.name);
                             ui.label(format!("Minecraft {}", project.minecraft_version));
@@ -1441,6 +1453,16 @@ impl App {
                             if let Some(message) = &validation.message {
                                 ui.label(message);
                             }
+                            ui.separator();
+                            ui.strong(format!("Tracked files ({})", inventory.mods.len()));
+                            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                                for item in &inventory.mods {
+                                    ui.horizontal(|ui| {
+                                        ui.label(&item.file);
+                                        ui.weak(format!("{} · {} bytes", if item.exists { &item.source } else { "Missing" }, item.bytes));
+                                    });
+                                }
+                            });
                         });
                     }
                 } else {
