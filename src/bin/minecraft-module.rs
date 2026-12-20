@@ -852,9 +852,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     (Some(source), Some(destination)) => match duplicate_instance(&root, source, destination) {
                         Ok(result) => Outcome::Success(result),
                         Err(message) => Outcome::Error(ProtocolError {
-                            code: if message == "instance does not exist" { "not_found" }
+                            code: (if message == "instance does not exist" { "not_found" }
                                 else if message.contains("already exists") { "already_exists" }
-                                else { "invalid_argument" }.into(),
+                                else { "invalid_argument" }).into(),
                             message,
                         }),
                     },
