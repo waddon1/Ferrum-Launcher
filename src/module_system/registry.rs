@@ -289,7 +289,17 @@ mod tests {
         let temp = TestDirectory::new();
         let mut manifest = fixture();
         manifest.id = "io.github.example.other".into();
-        install(&temp.0, &manifest);
+        let version_dir = temp
+            .0
+            .join("modules/io.github.example.minecraft")
+            .join(&manifest.version);
+        fs::create_dir_all(version_dir.join("bin")).unwrap();
+        fs::write(version_dir.join("bin/minecraft-module"), b"test executable").unwrap();
+        fs::write(
+            version_dir.join("module.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
 
         let report = discover_installed_modules(&temp.0).unwrap();
         assert!(report.modules.is_empty());
