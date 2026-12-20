@@ -1,7 +1,7 @@
 //! Verified, staged installation of independently packaged modules.
 
 use crate::module_system::{
-    manifest::{Architecture, ModuleManifest, OperatingSystem},
+    manifest::ModuleManifest,
     release::{ArchiveFormat, ModuleRelease, current_platform},
 };
 use anyhow::{Context, Result, bail};
@@ -54,14 +54,32 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
     let modules_root = data_root.join("modules");
     fs::create_dir_all(&modules_root)
         .with_context(|| format!("creating module directory {}", modules_root.display()))?;
-    let module_root = modules_root.join(&manifest.id);
-    fs::create_dir_all(&module_root)?;
-    let destination = module_root.join(&manifest.version);
+    let root_metadata = fs::symlink_metadata(&modules_root)?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        bail!("module installation root must be a real directory, not a symbolic link");
+    }
+    let canonical_modules_root = modules_root.canonicalize()?;
+    let module_root = canonical_modules_root.join(&manifest.id);
+    match fs::symlink_metadata(&module_root) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            bail!("module ID path exists but is not a regular directory");
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&module_root)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let canonical_module_root = module_root.canonicalize()?;
+    if canonical_module_root.parent() != Some(canonical_modules_root.as_path()) {
+        bail!("module ID directory resolves outside the module installation root");
+    }
+    let destination = canonical_module_root.join(&manifest.version);
     if destination.exists() {
         bail!("module version {} {} is already installed", manifest.id, manifest.version);
     }
 
-    let staging = module_root.join(format!(
+    let staging = canonical_module_root.join(format!(
         ".staging-{}-{}",
         std::process::id(),
         STAGING_ID.fetch_add(1, Ordering::Relaxed)
