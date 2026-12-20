@@ -330,7 +330,10 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         .get("version_id")
         .and_then(Value::as_str)
         .ok_or_else(|| "version_id must be a string".to_owned())?;
-    let loader = params.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+    let loader = params
+        .get("loader")
+        .and_then(Value::as_str)
+        .unwrap_or("vanilla");
     let loader_version = params.get("loader_version").and_then(Value::as_str);
     if !valid_instance_name(name)
         || name
