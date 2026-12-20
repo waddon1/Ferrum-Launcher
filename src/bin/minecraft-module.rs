@@ -1032,6 +1032,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.curseforge.apply_update".into(),
                 "minecraft.studio.curseforge.set_pin".into(),
                 "minecraft.studio.direct_url.apply_update".into(),
+                "minecraft.studio.export.packwiz_archive".into(),
             ],
         },
     )?;
@@ -1286,6 +1287,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             Err(error) => Outcome::Error(ProtocolError { code:"curseforge_add_failed".into(),message:format!("{error:#}") }),
                         },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and host-supplied api_key are required".into() }),
+                }
+            },
+            "minecraft.studio.export.packwiz_archive" => {
+                let project = request.params.get("project_path").and_then(Value::as_str);
+                let destination = request.params.get("destination_path").and_then(Value::as_str);
+                match (project, destination) {
+                    (Some(project), Some(destination)) => match packwiz::export_packwiz_archive(Path::new(project), Path::new(destination)) {
+                        Ok((path, count)) => Outcome::Success(json!({
+                            "destination_path": path.to_string_lossy(),
+                            "exported_file_count": count,
+                            "message": format!("Exported Packwiz project archive with {count} indexed files.")
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"packwiz_export_failed".into(), message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path and destination_path are required".into() }),
                 }
             },
             "minecraft.studio.direct_url.apply_update" => {

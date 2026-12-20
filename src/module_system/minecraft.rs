@@ -24,6 +24,7 @@ pub mod method {
     pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";
     pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
     pub const STUDIO_PROJECT_OPEN: &str = "minecraft.studio.project.open";
+    pub const STUDIO_EXPORT_PACKWIZ_ARCHIVE: &str = "minecraft.studio.export.packwiz_archive";
     pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
     pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
     pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
@@ -54,6 +55,12 @@ pub struct ModuleDescription {
     pub game_ids: Vec<String>,
     pub capabilities: Vec<String>,
 }
+
+/// Export a Packwiz project as a self-contained ZIP archive to a user-selected path.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioExportPackwizArchiveRequest { pub project_path: String, pub destination_path: String }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioExportPackwizArchiveResponse { pub destination_path: String, pub exported_file_count: usize, pub message: String }
 
 /// Game-neutral summary of a Minecraft instance. Paths and credentials are excluded.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

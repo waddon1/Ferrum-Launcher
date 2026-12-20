@@ -23,6 +23,7 @@ use crate::module_system::{
         StudioCurseForgeApplyUpdateRequest, StudioCurseForgeApplyUpdateResponse,
         StudioCurseForgeSetPinRequest, StudioCurseForgeSetPinResponse,
         StudioDirectUrlApplyUpdateRequest, StudioDirectUrlApplyUpdateResponse,
+        StudioExportPackwizArchiveRequest, StudioExportPackwizArchiveResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -372,6 +373,12 @@ pub async fn apply_studio_direct_url_update(
         serde_json::to_value(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
     ).await
+}
+
+/// Export a Packwiz Studio project to a user-selected ZIP destination.
+pub async fn export_studio_packwiz_archive(data_root: &Path, request: StudioExportPackwizArchiveRequest) -> Result<Option<StudioExportPackwizArchiveResponse>> {
+    request_module(data_root, method::STUDIO_EXPORT_PACKWIZ_ARCHIVE, serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData]).await
 }
 
 /// Inspect a user-selected Modrinth .mrpack archive before installation.
