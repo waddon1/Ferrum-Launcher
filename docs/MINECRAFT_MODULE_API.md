@@ -41,6 +41,8 @@ changes require a protocol major-version change and compatibility review.
 | `minecraft.instances.settings.get` | Read persistent launch settings for one instance | Read module data |
 | `minecraft.instances.settings.update` | Update persistent launch settings for one instance | Write module data |
 | `minecraft.instances.duplicate` | Copy a complete instance tree under a new name | Write module data |
+| `minecraft.instances.export` | Write a selected instance to a tar.gz archive | Read and write module data |
+| `minecraft.instances.import` | Import a tar.gz archive as a new instance | Read and write module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -76,6 +78,8 @@ Initial parameter DTOs:
 - `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.
 - `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
 - `minecraft.instances.duplicate`: `{ "instance_id": string, "new_name": string }`. The module copies the full instance tree into a staging directory, rejects symbolic links and special files, caps copies at 50,000 entries and 50 GiB, changes only the copied metadata name, and atomically publishes without overwriting an existing instance.
+- `minecraft.instances.export`: `{ "instance_id": string, "archive_path": absolute_path }`. Writes a gzip-compressed tar archive. The module verifies instance metadata, rejects symlinks and special files, limits the source to 50,000 entries and 50 GiB, and refuses to overwrite an existing archive.
+- `minecraft.instances.import`: `{ "archive_path": absolute_path, "new_name": string }`. Imports a gzip-compressed tar archive into a staging directory. Absolute paths, parent traversal, duplicate paths, links, special files and oversized archives are rejected. Expanded content is limited to 50,000 entries and 50 GiB. The imported metadata name is replaced with the requested instance name before atomic publication.
 - `minecraft.instances.settings.get`: `{ "instance_id": string }`. Returns `{ "instance_id": string, "settings": { "java_path": string, "memory_mb": number | null, "min_memory_mb": number | null, "jvm_args": string, "game_args": string } }`.
 - `minecraft.instances.settings.update`: `{ "instance_id": string, "settings": { "java_path": string, "memory_mb": number | null, "min_memory_mb": number | null, "jvm_args": string, "game_args": string } }`. The module validates bounds and lengths, preserves unrelated instance metadata, and stages the metadata replacement before publishing it. Memory values are limited to 256–131072 MiB and minimum heap cannot exceed maximum heap.
 
@@ -121,13 +125,13 @@ end-to-end regression coverage are ready.
 2. Implement a headless fixture that answers `module.describe` and instance-list
    requests through the real process host.
 3. Move read-only instance listing behind the contract.
-4. Add permission-gated host adapters for instance creation, renaming, removal, duplication and launch settings. (Implemented.)
+4. Add permission-gated host adapters for instance creation, renaming, removal, duplication, archive import/export and launch settings. (Implemented.)
 5. Implement safe instance archive import/export and duplication.
 6. Implement real Minecraft/version/loader installation, Java/runtime handling and launch execution.
 7. Move modpack, Packwiz, authentication, launch and mod-management services.
 8. Move Minecraft UI pages after service parity is demonstrated.
 
-The first real module now implements permission-gated instance listing, creation, renaming, removal, duplication and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
+The first real module now implements permission-gated instance listing, creation, renaming, removal, duplication, archive import/export and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
 
 The first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
