@@ -160,3 +160,25 @@ permission decisions and enforcement, global settings, secure secret-storage
 primitives, shared download/cache primitives, logging and diagnostics. Minecraft
 owns Minecraft account flows, Minecraft data formats, loaders, Java selection,
 modpack and Packwiz semantics, mods, skins, game launch and Minecraft-specific UI.
+
+## Current implementation status (2026-12-20)
+
+The first-party module executable and Core adapter currently support instance discovery,
+metadata-scaffold creation, renaming, and removal. Core routes these operations through
+the typed, permission-enforcing module host. Read operations require explicit
+`ReadModuleData` approval; mutations require explicit `WriteModuleData` approval
+for the exact module version. Integration coverage exercises the real module process
+and the Core adapters.
+
+Instance creation is not yet a full installation: it does not download Minecraft,
+install a loader, provision Java, or produce a launchable instance. The Library UI
+still uses the legacy implementation; this is intentional until service parity,
+data compatibility, and end-to-end tests are complete.
+
+Next extraction work should preserve the complete legacy instance metadata and
+settings format while adding configuration, safe archive import/export, and backup
+operations. After lifecycle parity, migrate version metadata, vanilla/loader
+installation, Java/runtime handling, and launch execution. Modrinth, Packwiz/Modpack
+Studio, Microsoft authentication, mod management, and Minecraft UI migration remain
+outstanding. Automatic branch CI is temporarily disabled; the workflow remains
+available for deliberate manual validation milestones.
