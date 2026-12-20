@@ -106,7 +106,8 @@ The current implementation lives in:
 - [x] Apply or reject Modrinth updates independently through explicit per-mod RPCs
 - [x] CurseForge update discovery and explicit per-mod update application
 - [x] Persistent CurseForge per-mod pins; pinned mods are excluded from update discovery
-- [ ] Extend update discovery and per-mod approval to direct Packwiz URL sources
+- [x] Allow explicit replacement URLs for direct Packwiz URL sources, preserving custom metadata and removing stale hashes
+- [ ] Automatic version discovery for direct sources where a provider exposes a trustworthy version API
 - [ ] Packwiz sync and export
 - [ ] CurseForge export
 - [ ] Modrinth `.mrpack` export
@@ -132,7 +133,11 @@ write approvals, and revalidates the selected file's project and compatibility.
 Modrinth and CurseForge pin stores live under `.ferrum/` outside the Packwiz index.
 
 The Studio UI for browsing versions, managing pins, reviewing update proposals and
-approving individual changes is not yet wired. The legacy UI remains available until
-feature parity is reached. Direct-source update discovery, CurseForge icon resolution, export,
+approving individual changes is not yet wired. Direct URL sources now support an
+explicit replacement URL selected by the user; the operation checks that the original
+URL has not changed, requires HTTPS, removes the old checksum rather than reusing a
+stale value, preserves unrelated metafile fields, and validates the refreshed Packwiz
+index. Plain URLs still have no automatic version discovery. The legacy UI remains available until
+feature parity is reached. Automatic direct-source version discovery, CurseForge icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
