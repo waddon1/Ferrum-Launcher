@@ -83,10 +83,12 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Enforce activation state at the generic RPC client boundary and expose enable/disable controls in the Modules screen.
    - [x] Add a game-neutral UI discovery service that skips disabled modules, validates contributions and reports per-module failures. Duplicate-version counts are derived from the initial inventory scan.
    - [x] Connect generic discovery to the host GUI: enabled module contributions are loaded asynchronously, validated, displayed in the Modules workspace and their actions dispatched through the permission-checked generic client. The Minecraft executable exposes `module.ui.describe`; the former Minecraft-specific method remains a compatibility alias.
-   - [ ] Promote contributed screens from the Modules workspace into dedicated module-scoped host navigation and remove the Minecraft-specific UI loading path.
+   - [x] Promote contributed screens into dedicated module-scoped host navigation; the generic active-module workspace renders one selected contributed screen at a time.
+   - [ ] Remove the remaining Minecraft-specific Studio UI loading path after its project workspace is fully migrated.
    - [ ] Complete version-aware activation when multiple versions are installed.
    - [x] Wire generic contribution discovery and action dispatch into the host GUI without relying on Minecraft-specific loading for the Modules workspace.
-   - [ ] Add module-scoped navigation and screen state outside the module-management workspace.
+   - [x] Add module-scoped navigation and screen selection state outside the module-management workspace.
+   - [ ] Replace the current declarative placeholder screens with complete module-owned workflows; Minecraft now declares Featured, Instances and Modpack Studio navigation entries, but these are not yet full replacements for the legacy pages.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
    - [x] Create `modules/minecraft/Cargo.toml` as an independently buildable package with its own dependency graph and executable.
