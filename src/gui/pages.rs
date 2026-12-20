@@ -965,6 +965,9 @@ impl App {
             if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
                 refresh_catalogue = true;
             }
+            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for module updates")).clicked() {
+                refresh_catalogue = true;
+            }
             if ui.button("Refresh installed").clicked() {
                 self.refresh_module_inventory();
             }
@@ -1234,6 +1237,12 @@ impl App {
             }
         };
         let modules: Vec<_> = report.modules.iter().map(|module| {
+            let update = self.module_catalogue.as_ref().and_then(|catalogue| {
+                catalogue.available_versions(&module.manifest.id)
+                    .filter(|candidate| module_version_is_newer(&candidate.version, &module.manifest.version))
+                    .max_by(|a, b| compare_module_versions(&a.version, &b.version))
+                    .map(|candidate| (candidate.version.clone(), candidate.release_metadata.clone()))
+            });
             (
                 module.manifest.id.clone(),
                 module.manifest.name.clone(),
@@ -1243,12 +1252,14 @@ impl App {
                 module.manifest.permissions.iter().map(|permission| {
                     format!("{:?}: {}", permission.permission, permission.reason)
                 }).collect::<Vec<_>>(),
+                update,
             )
         }).collect();
         let mut activation_change: Option<(String, bool)> = None;
+        let mut update_request: Option<(String, String, String)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             gutter(ui);
-            for (id, name, version, description, mut enabled, permissions) in modules {
+            for (id, name, version, description, mut enabled, permissions, update) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -1260,6 +1271,14 @@ impl App {
                     ui.label(dim(&id));
                     if !description.is_empty() {
                         ui.label(&description);
+                    }
+                    if let Some((available_version, metadata_url)) = update.as_ref() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(format!("Update available: {available_version}")).color(accent()).strong());
+                            if ui.button("Review update").clicked() {
+                                update_request = Some((id.clone(), available_version.clone(), metadata_url.clone()));
+                            }
+                        });
                     }
                     if ui.checkbox(&mut enabled, "Module enabled").changed() {
                         activation_change = Some((id.clone(), enabled));
@@ -1295,6 +1314,9 @@ impl App {
                 }
             }
         });
+        if let Some((module_id, version, metadata_url)) = update_request {
+            self.preview_module_release(module_id, version, metadata_url);
+        }
         if let Some((module_id, enabled)) = activation_change {
             match crate::module_system::manager::set_module_enabled(&lifecycle_root, &module_id, enabled) {
                 Ok(()) => self.module_status = format!(
@@ -2523,4 +2545,28 @@ impl App {
         }
     }
 
+}
+
+
+/// Compare dotted module versions numerically, ignoring prerelease/build suffixes.
+fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    let parts = |value: &str| -> Vec<u64> {
+        value.split(['-', '+']).next().unwrap_or(value)
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let a = parts(left);
+    let b = parts(right);
+    for index in 0..a.len().max(b.len()) {
+        match a.get(index).copied().unwrap_or(0).cmp(&b.get(index).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+fn module_version_is_newer(candidate: &str, installed: &str) -> bool {
+    compare_module_versions(candidate, installed) == std::cmp::Ordering::Greater
 }
