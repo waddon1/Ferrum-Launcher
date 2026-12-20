@@ -8,7 +8,9 @@
 mod secrets { pub(crate) use crate::secrets_impl::get_curseforge_api_key; }
 #[path = "../src/module_system/minecraft_client.rs"] mod minecraft_client_impl;
 #[path = "../src/module_system/module_client.rs"] mod module_client_impl;
-mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::minecraft_client_impl as minecraft_client; pub(crate) use crate::module_client_impl as module_client; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; pub(crate) use crate::registry_impl as registry; }
+#[path = "../src/module_system/lifecycle.rs"] mod lifecycle_impl;
+#[path = "../src/module_system/ui_registry.rs"] mod ui_registry_impl;
+mod module_system { pub(crate) use crate::lifecycle_impl as lifecycle; pub(crate) use crate::ui_registry_impl as ui_registry; pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::minecraft_client_impl as minecraft_client; pub(crate) use crate::module_client_impl as module_client; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; pub(crate) use crate::registry_impl as registry; }
 use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},minecraft::ListInstancesResponse,protocol::{ProtocolRange,ResponseOutcome}};
 use serde_json::Value;
 use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
