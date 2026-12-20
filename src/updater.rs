@@ -79,7 +79,7 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
         bail!("launcher self-updates are managed by Flatpak");
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let release: GithubRelease = client.get(RELEASE_API).send().await?
         .error_for_status()?.json().await.context("Invalid GitHub release response")?;
@@ -107,7 +107,7 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
 
 pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
     let client = reqwest::Client::builder()
-        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let checksum_text = client.get(&info.checksum_url).send().await?
         .error_for_status()?.text().await?;
