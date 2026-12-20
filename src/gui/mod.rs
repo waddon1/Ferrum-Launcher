@@ -37,6 +37,7 @@ enum Tab {
     Browse,
     Studio,
     Account,
+    Modules,
 }
 
 pub struct App {
@@ -101,6 +102,9 @@ pub struct App {
     create_instance_choices_mc: String,
     create_instance_choices_loader: String,
     packwiz_studio: PackwizStudioState,
+    module_report: Option<crate::module_system::registry::DiscoveryReport>,
+    module_remove_confirm: Option<(String, String)>,
+    module_status: String,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -259,6 +263,9 @@ impl App {
             create_instance_choices_mc: String::new(),
             create_instance_choices_loader: String::new(),
             packwiz_studio: PackwizStudioState::default(),
+            module_report: None,
+            module_remove_confirm: None,
+            module_status: String::new(),
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -1168,6 +1175,7 @@ impl eframe::App for App {
                 Tab::Browse => self.browse_tab(ui),
                 Tab::Account => self.account_tab(ui),
                 Tab::Studio => self.packwiz_tab(ui),
+                Tab::Modules => self.modules_tab(ui),
             });
 
         self.edit_window(ctx);
