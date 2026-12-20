@@ -333,7 +333,9 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     let loader = params.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
     let loader_version = params.get("loader_version").and_then(Value::as_str);
     if !valid_instance_name(name)
-        || name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || name
+            .chars()
+            .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
         || name.ends_with('.')
         || name.ends_with(' ')
         || matches!(
@@ -368,12 +370,18 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     {
         return Err("invalid instance name".into());
     }
-    for (field, value) in [("minecraft_version", minecraft_version), ("version_id", version_id)] {
+    for (field, value) in [
+        ("minecraft_version", minecraft_version),
+        ("version_id", version_id),
+    ] {
         if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
             return Err(format!("{field} must be 1-128 non-control characters"));
         }
     }
-    if !matches!(loader, "vanilla" | "fabric" | "quilt" | "forge" | "neoforge") {
+    if !matches!(
+        loader,
+        "vanilla" | "fabric" | "quilt" | "forge" | "neoforge"
+    ) {
         return Err("unsupported loader".into());
     }
     if loader_version.is_some_and(|value| {
