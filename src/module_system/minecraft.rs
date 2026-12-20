@@ -432,6 +432,29 @@ mod tests {
     }
 
     #[test]
+    fn studio_modrinth_versions_contract_round_trips() {
+        assert_eq!(method::STUDIO_MODRINTH_VERSIONS, "minecraft.studio.modrinth.versions");
+        let request = StudioModrinthVersionsRequest {
+            project_path: "/packs/example".into(),
+            project_id: "A1b2C3d4".into(),
+            limit: 10,
+        };
+        let encoded = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<StudioModrinthVersionsRequest>(&encoded).unwrap(), request);
+        let response = StudioModrinthVersionsResponse {
+            versions: vec![StudioModrinthVersion {
+                id: "V1a2B3c4".into(),
+                version_number: "1.2.0".into(),
+                version_type: "release".into(),
+                game_versions: vec!["1.21.4".into()],
+                loaders: vec!["fabric".into()],
+                date_published: Some("2026-12-20T00:00:00Z".into()),
+            }],
+        };
+        assert_eq!(serde_json::from_str::<StudioModrinthVersionsResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+    }
+
+    #[test]
     fn studio_modrinth_add_supports_optional_pinned_version_and_legacy_requests() {
         let legacy = serde_json::json!({
             "project_path": "/packs/example",
