@@ -1094,7 +1094,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "nodes": [
                                 { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
-                                { "type": "status", "id": "instances-status", "key": "instances_status" }
+                                { "type": "status", "id": "instances-status", "key": "refresh-instances" }
                             ]
                         },
                         {
