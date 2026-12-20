@@ -3,10 +3,12 @@
 ## Status
 
 This is the active implementation plan for the `modular-architecture` development
-branch. The game-neutral manifest, protocol types, and first process-host prototype
-are now present. Catalogue installation, lifecycle management, and the Minecraft
-extraction remain future milestones. The Linux, Linux-Vulkan, and Windows release
-branches remain unchanged.
+branch. The game-neutral manifest, protocol types, process-host prototype, module
+catalogue browser, and version-scoped permission review are present. The first
+Minecraft-specific RPC contract is now defined and covered by serialization tests.
+A headless executable fixture, host-side permission enforcement, signed publisher
+verification, and actual Minecraft service extraction remain future milestones.
+The Linux, Linux-Vulkan, and Windows release branches remain unchanged.
 
 ## Goals
 
@@ -210,15 +212,14 @@ new Ferrum-named directories while retaining compatibility and explicit migratio
 
 ### Recommended extraction order
 
-1. Introduce a workspace/library boundary for protocol and manifest types without
-   moving existing game logic.
-2. Add a headless module-host prototype and fixture executable, with protocol tests.
-3. Add module discovery and an empty module catalogue view to the host.
-4. Split global preferences from Minecraft defaults with backwards-compatible
-   deserialization.
-5. Move Minecraft services behind the module boundary in small, independently
-   testable steps; preserve existing GUI behaviour during the transition.
-6. Extract the Minecraft GUI pages only after the module service API is stable.
+1. Keep the protocol and manifest layer game-neutral.
+2. Finalize the Minecraft RPC contract and validate it with a headless fixture.
+3. Enforce module permissions at the host dispatch boundary.
+4. Move read-only Minecraft services behind the contract, beginning with instance
+   listing, and provide a legacy adapter for the existing GUI/CLI.
+5. Move mutating workflows only after cancellation, permission enforcement, and
+   data-compatibility tests exist.
+6. Extract Minecraft GUI pages only after service parity is demonstrated.
 
 This order avoids making a large GUI rewrite and keeps the current application
 usable while the architecture changes.
@@ -231,16 +232,12 @@ identity, version, description, and declared permissions, and reports installati
 that failed discovery. A user can request removal of one exact installed version;
 the page requires an explicit confirmation and leaves other versions untouched.
 
-This is an installed-module management view only. It does not yet browse the remote
-catalogue, install packages from the UI, launch modules, or persist user-approved
-permission grants. Manifest permission declarations are displayed as declarations,
-not treated as grants. The core now has a separate permission store at
-`module-permissions.json` beneath the existing data root. Approvals are keyed by
-both module ID and exact version; a new version therefore starts with no approvals.
-The API reports missing approvals, accepts only permissions declared in that
-version's manifest, and can revoke one version's approvals. Missing or invalid
-stores fail closed. The consent UI and module host are not yet wired to this store,
-so it does not currently authorize or launch modules.
+The Modules page browses the remote catalogue, reviews release metadata, and records
+user-selected permissions for an exact module ID and version. Previously approved
+permissions are preselected; unchecking and saving revokes those approvals. Missing
+or invalid permission stores fail closed. Release review explicitly warns that
+publisher signatures are not yet verified. Package installation and module launch
+remain disabled, and saved consent is not yet enforced by a host dispatch layer.
 
 ### Catalogue browser
 
@@ -250,3 +247,19 @@ versions, and optional homepage/source links. The catalogue is currently empty;
 this is intentional until the first real module package and release metadata are
 ready. The UI does not fabricate sample modules or imply that installation is
 available yet.
+
+
+## Minecraft RPC contract milestone
+
+The first application-level API is defined in `docs/MINECRAFT_MODULE_API.md` and
+implemented as transport DTOs and stable method identifiers in
+`src/module_system/minecraft.rs`. It covers module description, instance listing,
+modpack search/install, update checks, instance update/launch/removal, and account
+status. The DTOs deliberately omit absolute paths and credential material. Unit
+tests cover stable method names and representative JSON round trips. This is a
+contract only: the existing Minecraft services still run inside the legacy launcher,
+and no RPC operation has been migrated yet.
+
+The cross-platform workflow now includes the Minecraft contract file in its
+formatting check. The latest completed Ubuntu test job passed; the corresponding
+Windows test job was still running at the time of this documentation update.
