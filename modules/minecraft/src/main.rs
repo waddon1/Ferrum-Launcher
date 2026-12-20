@@ -1,4 +1,4 @@
-//! First-party Minecraft module: read-only discovery of existing Ferrum instances.
+//! First-party Minecraft module: instance management and vanilla game installation.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
