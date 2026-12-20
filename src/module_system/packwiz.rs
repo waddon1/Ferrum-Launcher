@@ -147,6 +147,29 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn inventory_extracts_modrinth_and_curseforge_metafile_metadata() {
+        let root=temp_project("source-inventory");
+        create(&root,"Source Inventory","1.21.4",Some(("fabric","0.16.9")),None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/modrinth.pw.toml"),
+            "name = \"Example Modrinth Mod\"\nfilename = \"example.jar\"\n[download]\nurl = \"https://cdn.modrinth.com/example.jar\"\n[update.modrinth]\nmod-id = \"project123\"\nversion = \"version456\"\n").unwrap();
+        std::fs::write(root.join("mods/curseforge.pw.toml"),
+            "name = \"Example CurseForge Mod\"\nfilename = \"cf.jar\"\n[update.curseforge]\nproject-id = 1234\nfile-id = 5678\n").unwrap();
+        refresh(&root).unwrap();
+        let mods=list_mods(&root).unwrap();
+        let mr=mods.iter().find(|m|m.file.ends_with("modrinth.pw.toml")).unwrap();
+        assert_eq!(mr.source,"Modrinth");
+        assert_eq!(mr.project_id.as_deref(),Some("project123"));
+        assert_eq!(mr.version_id.as_deref(),Some("version456"));
+        assert_eq!(mr.download_url.as_deref(),Some("https://cdn.modrinth.com/example.jar"));
+        let cf=mods.iter().find(|m|m.file.ends_with("curseforge.pw.toml")).unwrap();
+        assert_eq!(cf.source,"CurseForge");
+        assert_eq!(cf.project_id.as_deref(),Some("1234"));
+        assert_eq!(cf.version_id.as_deref(),Some("5678"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn refuses_symlink_project_root() {
         let root=temp_project("symlink-target");
         let link=temp_project("symlink");
