@@ -1115,7 +1115,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
                                     { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
                                 ] },
-                                { "type": "status", "id": "instances-status", "key": "refresh-instances" },
+                                { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
                                 { "type": "status", "id": "instance-create-status", "key": "create-instance" },
                                 { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
                                 { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
