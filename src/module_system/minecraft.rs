@@ -27,6 +27,7 @@ pub mod method {
     pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
     pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
     pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
+    pub const STUDIO_PROJECT_UPDATE_METADATA: &str = "minecraft.studio.project.update_metadata";
     pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
     pub const STUDIO_MODRINTH_SEARCH: &str = "minecraft.studio.modrinth.search";
     pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
@@ -249,6 +250,19 @@ pub struct CreateStudioProjectRequest {
     pub author: Option<String>,
 }
 
+/// Complete editable metadata for a Packwiz Studio project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct UpdateStudioProjectMetadataRequest {
+    pub project_path: String,
+    pub name: String,
+    pub minecraft_version: String,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub version: Option<String>,
+}
+
 /// Stable, UI-neutral summary of a Packwiz project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioProjectSummary {
@@ -393,6 +407,7 @@ mod tests {
     #[test]
     fn studio_modrinth_search_contract_round_trips() {
         assert_eq!(method::STUDIO_MODRINTH_SEARCH, "minecraft.studio.modrinth.search");
+        assert_eq!(method::STUDIO_PROJECT_UPDATE_METADATA, "minecraft.studio.project.update_metadata");
         let request = StudioModrinthSearchRequest {
             project_path: "/packs/example".into(),
             query: "sodium".into(),
