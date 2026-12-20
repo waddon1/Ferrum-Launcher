@@ -34,7 +34,7 @@ changes require a protocol major-version change and compatibility review.
 | Method | Purpose | Permission boundary |
 | --- | --- | --- |
 | `module.describe` | Return module identity, supported game IDs and capabilities | None |
-| `minecraft.instances.list` | List safe instance summaries | Read module data |
+| `minecraft.instances.list` | List safe instance summaries | Read module data |\n| `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -67,7 +67,7 @@ Initial parameter DTOs:
   "username"?: string, "memory_mb"?: number, "java_path"?: string,
   "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
   mutate persistent instance settings.
-- `minecraft.instances.remove`: `{ "instance_id": string }`.
+- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.
 
 List operations return an `instances` array of summaries containing IDs, names,
 Minecraft version, loader and optional loader/pack versions. They must not return
