@@ -36,7 +36,8 @@ changes require a protocol major-version change and compatibility review.
 | `module.describe` | Return module identity, supported game IDs and capabilities | None |
 | `minecraft.instances.list` | List safe instance summaries | Read module data |
 | `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
-| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |\n| `minecraft.instances.create` | Create a new instance metadata scaffold | Write module data |
+| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |
+| `minecraft.instances.create` | Create a new instance metadata scaffold | Write module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -68,7 +69,7 @@ Initial parameter DTOs:
   "username"?: string, "memory_mb"?: number, "java_path"?: string,
   "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
   mutate persistent instance settings.
-- `minecraft.instances.create`: `{ "name": string, "minecraft_version": string, "version_id": string, "loader": "vanilla" | "fabric" | "quilt" | "forge" | "neoforge", "loader_version"?: string }`. The module validates portable names, version fields and supported loader IDs, stages a complete legacy-compatible `instance.json`, and atomically publishes the new instance directory without overwriting an existing instance.\n- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.\n- `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
+- `minecraft.instances.create`: `{ "name": string, "minecraft_version": string, "version_id": string, "loader": "vanilla" | "fabric" | "quilt" | "forge" | "neoforge", "loader_version"?: string }`. The module validates portable names, version fields and supported loader IDs, stages a complete legacy-compatible `instance.json`, closes staged file handles, and atomically publishes the new instance directory without overwriting an existing instance. Its success response is `{ "instance": { "name": string, "minecraft_version": string, "version_id": string, "loader": string, "loader_version"?: string } }`. This is a metadata scaffold only; it is not yet a launchable installation.\n- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.\n- `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
 
 List operations return an `instances` array of summaries containing IDs, names,
 Minecraft version, loader and optional loader/pack versions. They must not return
@@ -89,18 +90,17 @@ and must not present a long-running operation as cancellable when it is not.
 
 ## Host-side Minecraft client
 
-`src/module_system/minecraft_client.rs` provides the first host adapter for the
-instance-list operation. It discovers the installed first-party module,
-checks its declared platform target, loads version-scoped permission approvals,
-and starts the module through `ModuleProcess`. The request is sent through the
-permission-enforcing typed RPC method and the process is terminated after the
-response.
+`src/module_system/minecraft_client.rs` provides host adapters for instance listing
+and creation. Each discovers the installed first-party module, checks its declared
+platform target, loads exact-version permission approvals, starts the module through
+`ModuleProcess`, dispatches through the permission-enforcing typed RPC method, and
+terminates the process after the response.
 
-The adapter returns no module result when the module is not installed or when
-`ReadModuleData` has not been explicitly approved. The caller can then retain the
-legacy instance-list path without silently granting permission. Invalid installed
-module metadata, unsupported platforms, permission-store errors, and module process
-failures are surfaced as errors rather than being mistaken for an absent module.
+Listing returns no module result when the module is absent or `ReadModuleData` has
+not been approved. Creation returns no module result when the module is absent or
+`WriteModuleData` has not been approved. Callers can then retain their legacy paths
+without silently granting permission. Invalid installed metadata, unsupported
+platforms, permission-store errors, and process failures are surfaced as errors.
 
 This adapter is not yet wired into the Library UI. The UI continues to use the
 legacy `Instance::list` path until the module package, consent experience, and
@@ -111,13 +111,14 @@ end-to-end regression coverage are ready.
 1. Add and test the contract DTOs without changing existing application behaviour.
 2. Implement a headless fixture that answers `module.describe` and instance-list
    requests through the real process host.
-3. Move one read-only service (instance listing) behind the contract.
-4. Add a legacy adapter so the existing GUI/CLI can consume that service without
-   changing user-visible behaviour.
-5. Move mutating operations only after permission enforcement, cancellation,
-   and data-compatibility tests exist.
-6. Move Minecraft UI pages after service parity is demonstrated.
+3. Move read-only instance listing behind the contract.
+4. Add permission-gated host adapters for instance creation, renaming and removal.
+5. Implement real Minecraft/version/loader installation and instance configuration.
+6. Move modpack, Packwiz, authentication, launch and mod-management services.
+7. Move Minecraft UI pages after service parity is demonstrated.
 
-The first real module now implements permission-gated instance listing, creation, renaming and removal. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.\n\nThe first real module must preserve the existing data root, instance layout,
+The first real module now implements permission-gated instance listing, creation, renaming and removal. The Core-side list and create adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
+
+The first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
 not a justification to remove or rewrite legacy functionality.
