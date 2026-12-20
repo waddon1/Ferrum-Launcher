@@ -160,6 +160,50 @@ impl PermissionStore {
         self.save(data_root)
     }
 
+    /// Check that an RPC operation is covered by explicit consent for this
+    /// exact module version. Unknown operations fail closed.
+    pub fn authorize_method(&self, manifest: &ModuleManifest, method: &str) -> Result<()> {
+        manifest.validate().map_err(anyhow::Error::msg)?;
+        let required: &[ModulePermission] = match method {
+            "module.describe" | "minecraft.accounts.status" => &[],
+            "minecraft.instances.list" => &[ModulePermission::ReadModuleData],
+            "minecraft.modpacks.search" => &[ModulePermission::NetworkAccess],
+            "minecraft.modpacks.install" => &[
+                ModulePermission::NetworkAccess,
+                ModulePermission::WriteModuleData,
+            ],
+            "minecraft.instances.check_updates" => &[
+                ModulePermission::NetworkAccess,
+                ModulePermission::ReadModuleData,
+            ],
+            "minecraft.instances.update" => &[
+                ModulePermission::NetworkAccess,
+                ModulePermission::ReadModuleData,
+                ModulePermission::WriteModuleData,
+            ],
+            "minecraft.instances.launch" => &[
+                ModulePermission::ReadModuleData,
+                ModulePermission::LaunchGameProcess,
+            ],
+            "minecraft.instances.remove" => &[ModulePermission::WriteModuleData],
+            _ => bail!("module operation is not registered with the host"),
+        };
+
+        let declared: BTreeSet<_> = manifest.permissions.iter()
+            .map(|declaration| declaration.permission).collect();
+        let approved = self.approved_set(&manifest.id, &manifest.version);
+        for permission in required {
+            if !declared.contains(permission) {
+                bail!("module manifest does not declare the permission required for '{method}'");
+            }
+            if !approved.contains(permission) {
+                bail!("permission '{permission:?}' has not been approved for module '{}' version '{}'",
+                    manifest.id, manifest.version);
+            }
+        }
+        Ok(())
+    }
+
     fn approved_set(&self, module_id: &str, version: &str) -> BTreeSet<ModulePermission> {
         self.grants.iter()
             .find(|grant| grant.module_id == module_id && grant.version == version)
