@@ -138,6 +138,17 @@ pub struct CreateInstanceResponse {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RenameInstanceResponse {
+    pub old_name: String,
+    pub new_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RemoveInstanceResponse {
+    pub removed: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AccountStatus {
     pub signed_in: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
