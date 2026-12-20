@@ -374,6 +374,7 @@ mod tests {
                 RpcPermissionGrant { method: "example.studio.curseforge.add".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
                 RpcPermissionGrant { method: "example.studio.curseforge.check_updates".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
                 RpcPermissionGrant { method: "example.studio.curseforge.apply_update".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials] },
+                RpcPermissionGrant { method: "example.studio.curseforge.set_pin".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData] },
                 RpcPermissionGrant { method: "example.studio.direct_url.apply_update".into(), permissions: vec![ModulePermission::ReadModuleData, ModulePermission::WriteModuleData] }
             ],
         }
