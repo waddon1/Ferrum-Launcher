@@ -120,6 +120,26 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
 
   let duplicate=module_system::minecraft_client::create_instance(&root,request).await;
   assert!(duplicate.is_err(),"duplicate instance names must be rejected by the module");
+
+  let renamed=module_system::minecraft_client::rename_instance(
+   &root,
+   minecraft_impl::RenameInstanceRequest {
+    instance_id:"CreatedByCore".into(),
+    new_name:"RenamedByCore".into(),
+   },
+  ).await.unwrap().unwrap();
+  assert_eq!(renamed.old_name,"CreatedByCore");
+  assert_eq!(renamed.new_name,"RenamedByCore");
+  assert!(root.join("instances/RenamedByCore/instance.json").is_file());
+
+  let removed=module_system::minecraft_client::remove_instance(
+   &root,
+   minecraft_impl::InstanceIdRequest {
+    instance_id:"RenamedByCore".into(),
+   },
+  ).await.unwrap().unwrap();
+  assert_eq!(removed.removed,"RenamedByCore");
+  assert!(!root.join("instances/RenamedByCore").exists());
   fs::remove_dir_all(root).unwrap();
  });
 }
