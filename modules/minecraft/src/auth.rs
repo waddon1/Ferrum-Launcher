@@ -10,6 +10,7 @@ const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0
 const SCOPE: &str = "XboxLive.signin offline_access";
 const SERVICE: &str = "io.github.waddon1.ferrum.minecraft";
 const REFRESH_TOKEN_KEY: &str = "microsoft-refresh-token";
+const CURSEFORGE_KEY: &str = "curseforge-api-key";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -188,4 +189,26 @@ pub fn logout()->Result<Value,String> {
     match fs::remove_file(account_path()) { Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.to_string()) }
     let _=fs::remove_file(pending_path());
     Ok(json!({"signed_out":true}))
+}
+
+/// Store the CurseForge API key in the operating-system credential manager.
+pub fn set_curseforge_api_key(value: &str) -> Result<Value, String> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 4096 { return Err("Enter a valid CurseForge API key.".into()); }
+    Entry::new(SERVICE, CURSEFORGE_KEY).map_err(|e| format!("could not open operating-system credential store: {e}"))?
+        .set_password(value).map_err(|e| format!("could not save CurseForge API key securely: {e}"))?;
+    Ok(json!({"saved":true,"message":"CurseForge API key saved securely by the Minecraft module."}))
+}
+
+pub fn curseforge_api_key() -> Result<String, String> {
+    Entry::new(SERVICE, CURSEFORGE_KEY).map_err(|e| format!("could not open operating-system credential store: {e}"))?
+        .get_password().map_err(|e| format!("CurseForge API key is not configured in Minecraft Settings: {e}"))
+}
+
+pub fn delete_curseforge_api_key() -> Result<Value, String> {
+    let entry = Entry::new(SERVICE, CURSEFORGE_KEY).map_err(|e| format!("could not open operating-system credential store: {e}"))?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(json!({"removed":true})),
+        Err(e) => Err(format!("could not remove CurseForge API key: {e}")),
+    }
 }
