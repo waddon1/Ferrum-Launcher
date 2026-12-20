@@ -994,6 +994,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.create".into(),
                 "minecraft.studio.project.validate".into(),
                 "minecraft.studio.project.refresh".into(),
+                "minecraft.studio.mods.list".into(),
             ],
         },
     )?;
@@ -1101,6 +1102,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Some(path) => match packwiz::validate(Path::new(path)) {
                         Ok(count) => Outcome::Success(json!({"valid":true,"indexed_file_count":count,"message":null})),
                         Err(error) => Outcome::Success(json!({"valid":false,"indexed_file_count":0,"message":format!("{error:#}")})),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.mods.list" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::list_mods(Path::new(path)) {
+                        Ok(entries) => Outcome::Success(json!({"mods":entries})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"studio_inventory_failed".into(),message:format!("{error:#}") }),
                     },
                     None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
                 }
