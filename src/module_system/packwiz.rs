@@ -387,14 +387,14 @@ fn modrinth_metafile(root: &Path, project: &ModrinthProject, version: &ModrinthV
 
 /// Add one Modrinth project and its required project/version dependencies to a Packwiz project.
 /// All API responses and target paths are validated before any new metafile is written.
-pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<String> {
+pub async fn add_modrinth_project(root: &Path, project_id: &str, requested_version_id: Option<&str>) -> Result<String> {
     let project_id=project_id.trim();
     if !modrinth_id(project_id) { bail!("invalid Modrinth project ID"); }
     let pack=open(root)?;
     let loader=selected_loader(&pack).context("select a mod loader before adding mods")?.to_string();
     let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(30))
         .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)").build()?;
-    let mut queue=std::collections::VecDeque::from([(project_id.to_string(),None::<String>)]);
+    let mut queue=std::collections::VecDeque::from([(project_id.to_string(),requested_version_id.map(str::to_string))]);
     let mut visited=std::collections::HashSet::new();
     let mut pending:Vec<(PathBuf,String)>=Vec::new();
     while let Some((id,pinned_version))=queue.pop_front() {
@@ -418,7 +418,7 @@ pub async fn add_modrinth_project(root: &Path, project_id: &str) -> Result<Strin
             versions.iter().find(|v|v.version_type=="release").or(versions.first())
                 .cloned().context("no compatible Modrinth version was found")?
         };
-        if version.project_id.as_deref().is_some_and(|v|v!=id)
+        if version.project_id.as_deref()!=Some(id.as_str())
             || !version.game_versions.iter().any(|v|v==&pack.versions.minecraft)
             || !version.loaders.iter().any(|v|v==&loader) {
             bail!("Modrinth version {} is incompatible with Minecraft {} / {}",version.id,pack.versions.minecraft,loader);
