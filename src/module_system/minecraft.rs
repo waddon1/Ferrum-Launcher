@@ -1,0 +1,161 @@
+//! Stable, game-specific RPC contract exposed by the first-party Minecraft module.
+//!
+//! These DTOs deliberately contain no Ferrum GUI, event-bus, or internal Rust domain
+//! types. They are serialized over the versioned JSON-lines module protocol.
+
+use serde::{Deserialize, Serialize};
+
+/// Module RPC method identifiers. Names are stable protocol surface, not Rust symbols.
+pub mod method {
+    pub const DESCRIBE: &str = "module.describe";
+    pub const LIST_INSTANCES: &str = "minecraft.instances.list";
+    pub const SEARCH_MODPACKS: &str = "minecraft.modpacks.search";
+    pub const INSTALL_MODPACK: &str = "minecraft.modpacks.install";
+    pub const CHECK_UPDATES: &str = "minecraft.instances.check_updates";
+    pub const UPDATE_INSTANCE: &str = "minecraft.instances.update";
+    pub const LAUNCH_INSTANCE: &str = "minecraft.instances.launch";
+    pub const REMOVE_INSTANCE: &str = "minecraft.instances.remove";
+    pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
+}
+
+/// Public description returned by `module.describe`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ModuleDescription {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub game_ids: Vec<String>,
+    pub capabilities: Vec<String>,
+}
+
+/// Game-neutral summary of a Minecraft instance. Paths and credentials are excluded.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InstanceSummary {
+    pub id: String,
+    pub name: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_version: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ListInstancesResponse {
+    pub instances: Vec<InstanceSummary>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SearchModpacksRequest {
+    pub query: String,
+    /// Host-enforced upper bound should be 100.
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ModpackSearchResult {
+    pub source: String,
+    pub id: String,
+    pub slug: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub downloads: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InstallModpackRequest {
+    pub source: String,
+    pub pack_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct LaunchInstanceRequest {
+    pub instance_id: String,
+    #[serde(default)]
+    pub offline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_path: Option<String>,
+    #[serde(default)]
+    pub sandbox: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InstanceIdRequest {
+    pub instance_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AccountStatus {
+    pub signed_in: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn method_names_are_namespaced_and_stable() {
+        assert_eq!(method::DESCRIBE, "module.describe");
+        assert_eq!(method::LIST_INSTANCES, "minecraft.instances.list");
+        assert_eq!(method::LAUNCH_INSTANCE, "minecraft.instances.launch");
+    }
+
+    #[test]
+    fn instance_summary_round_trips_without_private_paths() {
+        let summary = InstanceSummary {
+            id: "survival".into(),
+            name: "Survival".into(),
+            minecraft_version: "1.21.4".into(),
+            loader: "fabric".into(),
+            loader_version: Some("0.16.9".into()),
+            pack_name: None,
+            pack_version: None,
+        };
+        let encoded = serde_json::to_string(&summary).unwrap();
+        assert!(!encoded.contains("path"));
+        assert_eq!(serde_json::from_str::<InstanceSummary>(&encoded).unwrap(), summary);
+    }
+
+    #[test]
+    fn launch_request_omits_unspecified_overrides() {
+        let request = LaunchInstanceRequest {
+            instance_id: "survival".into(),
+            offline: true,
+            username: None,
+            memory_mb: None,
+            java_path: None,
+            sandbox: false,
+        };
+        let encoded = serde_json::to_string(&request).unwrap();
+        assert!(!encoded.contains("username"));
+        assert!(!encoded.contains("java_path"));
+        assert_eq!(serde_json::from_str::<LaunchInstanceRequest>(&encoded).unwrap(), request);
+    }
+
+    #[test]
+    fn install_request_preserves_explicit_version_and_name() {
+        let request = InstallModpackRequest {
+            source: "modrinth".into(),
+            pack_id: "example-pack".into(),
+            version_id: Some("version-123".into()),
+            instance_name: Some("My Pack".into()),
+        };
+        let value = serde_json::to_value(&request).unwrap();
+        assert_eq!(value["version_id"], "version-123");
+        assert_eq!(value["instance_name"], "My Pack");
+    }
+}
