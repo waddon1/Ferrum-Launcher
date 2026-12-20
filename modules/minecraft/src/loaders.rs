@@ -167,7 +167,8 @@ async fn version_ids(path: &Path) -> Result<HashSet<String>, String> {
     while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
         let ty = entry.file_type().await.map_err(|e| e.to_string())?;
         if ty.is_dir() {
-            if let Some(name) = entry.file_name().to_str() { ids.insert(name.to_owned()); }
+            let file_name = entry.file_name();
+            if let Some(name) = file_name.to_str() { ids.insert(name.to_owned()); }
         }
     }
     Ok(ids)
