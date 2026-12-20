@@ -3,7 +3,7 @@
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
   "version": "0.1.0",
-  "description": "First-party Minecraft module for Ferrum Launcher. Supports vanilla Minecraft instance installation and module-owned instance management; additional loaders and launch support are in development.",
+  "description": "First-party Minecraft module for Ferrum Launcher. Supports vanilla Minecraft instance installation, Modrinth .mrpack import for vanilla packs, and module-owned instance management; mod-loader installation and launch support are in development.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
