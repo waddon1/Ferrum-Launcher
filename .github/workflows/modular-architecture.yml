@@ -1,13 +1,8 @@
 name: Modular architecture checks
 
-# Validate the modular development branch automatically.
+# Automatic builds are paused while the Minecraft module is under active development.
+# Run manually when a validation checkpoint is ready.
 on:
-  push:
-    branches:
-      - modular-architecture
-  pull_request:
-    branches:
-      - modular-architecture
   workflow_dispatch:
 
 permissions:
