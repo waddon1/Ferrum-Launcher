@@ -124,6 +124,7 @@ fn save_modrinth_pins(root: &Path, store: &ModrinthPinStore) -> Result<()> {
     let path = modrinth_pin_path(root);
     let temp = directory.join("modrinth-pins.json.tmp");
     let contents = serde_json::to_vec_pretty(store)?;
+    if contents.len() > 1024 * 1024 { bail!("Modrinth pin store exceeds the 1 MiB size limit"); }
     {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)
