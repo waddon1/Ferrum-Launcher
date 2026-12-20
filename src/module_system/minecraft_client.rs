@@ -265,12 +265,12 @@ pub async fn set_studio_modrinth_pin(
 }
 
 fn curseforge_request_with_host_key<T: serde::Serialize>(request: T) -> Result<serde_json::Value> {
-    let key = if let Some(value) = std::env::var("WADDON1_CURSEFORGE_API_KEY")
+    let key = (if let Some(value) = std::env::var("WADDON1_CURSEFORGE_API_KEY")
         .ok().filter(|value| !value.trim().is_empty()) {
         Some(value)
     } else {
         crate::secrets::get_curseforge_api_key()?
-    }.context("save a CurseForge API key in Account & Settings or set WADDON1_CURSEFORGE_API_KEY before using CurseForge")?;
+    }).context("save a CurseForge API key in Account & Settings or set WADDON1_CURSEFORGE_API_KEY before using CurseForge")?;
     let mut value = serde_json::to_value(request)?;
     let object = value.as_object_mut().context("CurseForge request must serialize as an object")?;
     object.insert("api_key".into(), serde_json::Value::String(key));
