@@ -16,19 +16,24 @@ pub fn render(
     status_values: &HashMap<String, String>,
 ) -> Vec<(String, UiAction)> {
     let mut selected = Vec::new();
+    let mut inputs = HashMap::new();
     for screen in &contribution.screens {
         ui.heading(&screen.title);
         ui.add_space(6.0);
-        render_nodes(ui, &screen.nodes, status_values, &mut selected);
+        render_nodes(ui, &screen.nodes, status_values, &mut inputs, &mut selected);
         ui.add_space(16.0);
     }
-    selected
+    selected.into_iter().map(|(id, mut action)| {
+        replace_input_tokens(&mut action.params, &inputs);
+        (id, action)
+    }).collect()
 }
 
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
     status_values: &HashMap<String, String>,
+    inputs: &mut HashMap<String, String>,
     selected: &mut Vec<(String, UiAction)>,
 ) {
     for node in nodes {
@@ -41,13 +46,23 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
+            UiNode::TextInput { id, label, placeholder } => {
+                let state_id = egui::Id::new(("module-ui-input", id));
+                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.add(egui::TextEdit::singleline(&mut value).hint_text(placeholder.as_deref().unwrap_or("")));
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
+            }
             UiNode::Group { label, children, .. } => {
                 ui.group(|ui| {
                     if let Some(label) = label {
                         ui.strong(label);
                         ui.add_space(4.0);
                     }
-                    render_nodes(ui, children, status_values, selected);
+                    render_nodes(ui, children, status_values, inputs, selected);
                 });
             }
             UiNode::Status { key, .. } => {
@@ -64,10 +79,36 @@ fn render_nodes(
     }
 }
 
+
+fn replace_input_tokens(value: &mut serde_json::Value, inputs: &HashMap<String, String>) {
+    match value {
+        serde_json::Value::Object(object) if object.len() == 1 && object.contains_key("$input") => {
+            if let Some(key) = object.get("$input").and_then(serde_json::Value::as_str) {
+                *value = serde_json::Value::String(inputs.get(key).cloned().unwrap_or_default());
+            }
+        }
+        serde_json::Value::Object(object) => {
+            for child in object.values_mut() { replace_input_tokens(child, inputs); }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items { replace_input_tokens(child, inputs); }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::module_system::protocol::{UiScreen};
+
+    #[test]
+    fn input_tokens_are_replaced_recursively() {
+        let mut value = serde_json::json!({"name":{"$input":"new-name"},"nested":[{"$input":"loader"}]});
+        let inputs = HashMap::from([("new-name".to_string(), "My Instance".to_string()), ("loader".to_string(), "fabric".to_string())]);
+        replace_input_tokens(&mut value, &inputs);
+        assert_eq!(value, serde_json::json!({"name":"My Instance","nested":["fabric"]}));
+    }
 
     #[test]
     fn renderer_returns_actions_without_executing_them() {
