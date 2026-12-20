@@ -205,11 +205,22 @@ fn render_avatar_preview(
             if let Ok(cape_image) = image::load_from_memory(&cape_bytes) {
                 let rgba = cape_image.to_rgba8();
                 let [width,height] = [rgba.width() as usize, rgba.height() as usize];
-                let cape_texture = ui.ctx().load_texture(
-                    format!("minecraft-cape-{module_id}-{element_id}"),
-                    egui::ColorImage::from_rgba_unmultiplied([width,height],rgba.as_raw()),
-                    egui::TextureOptions::NEAREST,
-                );
+                let mut cape_hasher=std::collections::hash_map::DefaultHasher::new();
+                cape_encoded.hash(&mut cape_hasher);
+                let cape_fingerprint=cape_hasher.finish();
+                let cape_id=egui::Id::new(("module-avatar-cape-texture",module_id,element_id));
+                let cape_texture=ui.ctx().data(|data|data.get_temp::<(u64,egui::TextureHandle)>(cape_id))
+                    .filter(|(saved,_)|*saved==cape_fingerprint)
+                    .map(|(_,texture)|texture)
+                    .unwrap_or_else(|| {
+                        let texture=ui.ctx().load_texture(
+                            format!("minecraft-cape-{module_id}-{element_id}"),
+                            egui::ColorImage::from_rgba_unmultiplied([width,height],rgba.as_raw()),
+                            egui::TextureOptions::NEAREST,
+                        );
+                        ui.ctx().data_mut(|data|data.insert_temp(cape_id,(cape_fingerprint,texture.clone())));
+                        texture
+                    });
                 let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
                 let half_width=5.0;
                 let top=10.0;
@@ -255,7 +266,7 @@ fn render_avatar_preview(
         mesh.indices.extend_from_slice(&[base,base+1,base+2,base,base+2,base+3]);
     }
     painter.add(egui::Shape::mesh(mesh));
-    if let Some(username) = data.get("username").and_then(egui::Value::as_str) {
+    if let Some(username) = data.get("username").and_then(serde_json::Value::as_str) {
         painter.text(egui::pos2(rect.center().x, rect.bottom()-8.0), egui::Align2::CENTER_BOTTOM, username, egui::FontId::proportional(12.0), ui.visuals().text_color());
     }
 }
