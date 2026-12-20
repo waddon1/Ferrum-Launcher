@@ -60,8 +60,6 @@ pub enum Event {
         loader: String,
         error: Option<String>,
     },
-    /// Owned official capes returned by the authenticated Minecraft profile.
-    CapeList(Result<Vec<crate::skin::Cape>, String>),
     GameExited(Result<(), String>),
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
