@@ -110,6 +110,7 @@ pub struct App {
     module_catalogue_loading: bool,
     module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
     module_preview_loading: bool,
+    module_install_loading: bool,
     module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
     minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
     minecraft_studio_ui_loading: bool,
@@ -282,6 +283,7 @@ impl App {
             module_catalogue_loading: false,
             module_preview: None,
             module_preview_loading: false,
+            module_install_loading: false,
             module_permission_selection: HashSet::new(),
             minecraft_studio_ui: None,
             minecraft_studio_ui_loading: false,
@@ -727,6 +729,21 @@ impl App {
                         Err(error) => {
                             self.minecraft_studio_ui_error = Some(error);
                             self.minecraft_studio_ui = None;
+                        }
+                    }
+                }
+                Event::ModuleInstalled(result) => {
+                    self.module_install_loading = false;
+                    match result {
+                        Ok(path) => {
+                            self.module_status = format!("Installed module package at {path}.");
+                            self.module_preview = None;
+                            self.module_permission_selection.clear();
+                            self.refresh_module_inventory();
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Module installation failed: {error}");
+                            self.push_log(format!("Module installation error: {error}"));
                         }
                     }
                 }

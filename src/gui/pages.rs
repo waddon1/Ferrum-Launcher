@@ -912,6 +912,34 @@ impl App {
         });
     }
 
+    pub(super) fn install_module_release(
+        &mut self,
+        release: crate::module_system::release::ModuleRelease,
+        manifest: crate::module_system::manifest::ModuleManifest,
+        selected: Vec<crate::module_system::manifest::ModulePermission>,
+    ) {
+        if self.module_install_loading {
+            return;
+        }
+        let root = crate::util::root();
+        if let Err(error) = crate::module_system::permissions::PermissionStore::load(&root)
+            .and_then(|mut store| store.set_permissions(&manifest, &selected, &root))
+        {
+            self.module_status = format!("Could not save permission approvals: {error:#}");
+            self.push_log(format!("Module permission approval error: {error:#}"));
+            return;
+        }
+        self.module_install_loading = true;
+        self.module_status = format!("Downloading and verifying {} {}…", release.module_id, release.version);
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::installer::install_module(&release, &root))
+                .map(|path| path.display().to_string())
+                .map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleInstalled(result));
+        });
+    }
+
     pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
         let mut refresh_catalogue = false;
         page_header(ui, "Modules", "Discover and manage independently installed game modules", |ui| {
@@ -1013,6 +1041,11 @@ impl App {
                 ui.label("Validating release metadata and manifest…");
             });
         }
+        let mut install_request: Option<(
+            crate::module_system::release::ModuleRelease,
+            crate::module_system::manifest::ModuleManifest,
+            Vec<crate::module_system::manifest::ModulePermission>,
+        )> = None;
         if let Some((release, manifest)) = self.module_preview.as_ref() {
             let release_version = release.version.clone();
             let module_name = manifest.name.clone();
@@ -1029,6 +1062,7 @@ impl App {
                 crate::module_system::release::current_platform().1
             ).and_then(|asset| asset.signature_url.as_ref()).is_some();
             let mut save_permission_choices = false;
+            let mut install_release = false;
             let mut dismiss_preview = false;
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -1076,12 +1110,22 @@ impl App {
                     if ui.button("Save permission choices").clicked() {
                         save_permission_choices = true;
                     }
+                    if ui.add_enabled(!self.module_install_loading, egui::Button::new("Approve selected permissions and install")).clicked() {
+                        install_release = true;
+                    }
                     if ui.button("Dismiss review").clicked() {
                         dismiss_preview = true;
                     }
                 });
-                ui.label(dim("Saving records consent for this exact module version only. It does not install files, verify the publisher signature, or launch the module."));
+                ui.label(dim("Installation verifies the package SHA-256 and packaged manifest before publishing files. Publisher signature verification is not implemented; review the publisher and source before installing."));
             });
+            if install_release {
+                install_request = Some((
+                    release.clone(),
+                    manifest.clone(),
+                    self.module_permission_selection.iter().copied().collect(),
+                ));
+            }
             if save_permission_choices {
                 let selected: Vec<_> = self.module_permission_selection.iter().copied().collect();
                 match crate::module_system::permissions::PermissionStore::load(&crate::util::root())
@@ -1101,6 +1145,15 @@ impl App {
                 self.module_preview = None;
                 self.module_permission_selection.clear();
             }
+        }
+        if let Some((release, manifest, selected)) = install_request {
+            self.install_module_release(release, manifest, selected);
+        }
+        if self.module_install_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Installing module package…");
+            });
         }
         if !self.module_status.is_empty() {
             ui.label(&self.module_status);
@@ -1146,7 +1199,7 @@ impl App {
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new("No modules installed").strong());
-                ui.label(dim("Browse the catalogue above to see published game modules. Installation is not enabled yet."));
+                ui.label(dim("Browse the official catalogue above, review a release and install a module. Ferrum Core also works with no modules installed."));
             });
         }
 
