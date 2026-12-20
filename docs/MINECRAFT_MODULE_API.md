@@ -102,7 +102,7 @@ and must not present a long-running operation as cancellable when it is not.
 
 ## Host-side Minecraft client
 
-`src/module_system/minecraft_client.rs` provides host adapters for instance listing,
+`src/module_system/minecraft_client.rs` provides host adapters for Modrinth archive inspection, instance listing,
 creation, renaming, removal, and launch settings. Each discovers the installed first-party module, checks its declared
 platform target, loads exact-version permission approvals, starts the module through
 `ModuleProcess`, dispatches through the permission-enforcing typed RPC method, and
@@ -131,7 +131,7 @@ end-to-end regression coverage are ready.
 7. Move modpack, Packwiz, authentication, launch and mod-management services.
 8. Move Minecraft UI pages after service parity is demonstrated.
 
-The first real module now implements permission-gated instance listing, creation, renaming, removal, duplication, archive import/export and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
+The first real module now implements permission-gated Modrinth archive inspection, instance listing, creation, renaming, removal, duplication, archive import/export and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
 
 The first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
