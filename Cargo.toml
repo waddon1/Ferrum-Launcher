@@ -5,7 +5,11 @@ edition = "2024"
 rust-version = "1.100"
 description = "Ferrum Launcher — a cross-platform Minecraft launcher and mod manager"
 
-[features]\ndefault = []\nmodule-fixture = []\n\n[dependencies]
+[features]
+default = []
+module-fixture = []
+
+[dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
 anyhow = "1"
 base64 = "0.23.1"
@@ -47,4 +51,5 @@ strip = true
 
 [[bin]]
 name = "ferrum-minecraft-module-fixture"
-path = "src/bin/minecraft-module-fixture.rs"\nrequired-features = ["module-fixture"]
+path = "src/bin/minecraft-module-fixture.rs"
+required-features = ["module-fixture"]
