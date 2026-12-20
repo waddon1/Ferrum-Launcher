@@ -92,7 +92,7 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
 
 fn safe_relative(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
-    if path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_))) {
+    if path.as_os_str().is_empty() || value.contains('\\') || value.contains(':') || path.components().any(|part| !matches!(part, Component::Normal(_))) {
         return Err("download metadata contains an unsafe relative path".into());
     }
     Ok(path.to_path_buf())
@@ -128,6 +128,9 @@ async fn download_many(client: reqwest::Client, jobs: Vec<(String, PathBuf, Opti
 }
 
 async fn download_verified(client: &reqwest::Client, url: &str, path: &Path, expected_sha1: Option<&str>) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Minecraft download metadata must use HTTPS URLs".into());
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).await.map_err(|e| format!("could not create download directory: {e}"))?;
     }
