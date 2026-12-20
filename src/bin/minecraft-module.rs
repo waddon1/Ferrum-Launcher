@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     io::{self, BufRead, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 const ID: &str = "io.github.waddon1.minecraft";
@@ -468,6 +468,179 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
 }
 
 
+
+const MAX_ARCHIVE_ENTRIES: usize = 50_000;
+const MAX_ARCHIVE_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_COMPRESSED_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+
+fn validate_archive_instance(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if !valid_instance_name(name) || name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
+        return Err("invalid instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_info = fs::symlink_metadata(&instances).map_err(|e| format!("could not inspect instances directory: {e}"))?;
+    if root_info.file_type().is_symlink() || !root_info.is_dir() {
+        return Err("instances path must be a real directory".into());
+    }
+    let source = instances.join(name);
+    let info = fs::symlink_metadata(&source).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect instance: {e}") })?;
+    if info.file_type().is_symlink() || !info.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if metadata_info.file_type().is_symlink() || !metadata_info.is_file() || metadata_info.len() > MAX_INSTANCE_METADATA {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let metadata: Value = serde_json::from_slice(&fs::read(&metadata_path).map_err(|e| e.to_string())?)
+        .map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    Ok(source)
+}
+
+fn ensure_archive_tree_safe(path: &Path, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    for item in fs::read_dir(path).map_err(|e| e.to_string())? {
+        let item = item.map_err(|e| e.to_string())?;
+        *entries = entries.saturating_add(1);
+        if *entries > MAX_ARCHIVE_ENTRIES { return Err("instance contains too many entries to archive".into()); }
+        let child = item.path();
+        let info = fs::symlink_metadata(&child).map_err(|e| e.to_string())?;
+        if info.file_type().is_symlink() { return Err("instance contains a symbolic link; refusing to archive it".into()); }
+        if info.is_dir() {
+            ensure_archive_tree_safe(&child, entries, bytes)?;
+        } else if info.is_file() {
+            *bytes = bytes.saturating_add(info.len());
+            if *bytes > MAX_ARCHIVE_BYTES { return Err("instance exceeds the 50 GiB archive limit".into()); }
+        } else { return Err("instance contains an unsupported filesystem entry".into()); }
+    }
+    Ok(())
+}
+
+fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result<Value, String> {
+    let source = validate_archive_instance(root, instance_id)?;
+    let destination = PathBuf::from(archive_path);
+    if !destination.is_absolute() || destination == source || destination.starts_with(&source) {
+        return Err("archive destination must be an absolute path outside the instance".into());
+    }
+    let mut entries = 0usize;
+    let mut bytes = 0u64;
+    ensure_archive_tree_safe(&source, &mut entries, &mut bytes)?;
+    let file = fs::OpenOptions::new().write(true).create_new(true).open(&destination)
+        .map_err(|e| format!("could not create archive destination: {e}"))?;
+    let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut archive = tar::Builder::new(encoder);
+    let result = archive.append_dir_all(".", &source)
+        .map_err(|e| format!("could not write instance archive: {e}"))
+        .and_then(|_| archive.finish().map_err(|e| format!("could not finish instance archive: {e}")));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&destination);
+        return Err(error);
+    }
+    let encoder = archive.into_inner().map_err(|e| format!("could not finalize compressed archive: {e}"))?;
+    let output = encoder.finish().map_err(|e| format!("could not finish compressed archive: {e}"))?;
+    let size = output.metadata().map_err(|e| e.to_string())?.len();
+    if size > MAX_ARCHIVE_COMPRESSED_BYTES {
+        let _ = fs::remove_file(&destination);
+        return Err("compressed archive exceeds the 50 GiB limit".into());
+    }
+    Ok(json!({"instance_id":instance_id,"archive_path":destination.to_string_lossy(),"archive_bytes":size}))
+}
+
+fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Value, String> {
+    if !valid_instance_name(new_name)
+        || new_name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || new_name.ends_with('.') || new_name.ends_with(' ')
+    {
+        return Err("invalid destination instance identifier".into());
+    }
+    let archive_path = PathBuf::from(archive_path);
+    if !archive_path.is_absolute() { return Err("archive source must be an absolute path".into()); }
+    let archive_info = fs::symlink_metadata(&archive_path).map_err(|e| format!("could not inspect archive: {e}"))?;
+    if archive_info.file_type().is_symlink() || !archive_info.is_file() || archive_info.len() > MAX_ARCHIVE_COMPRESSED_BYTES {
+        return Err("archive source must be a regular file no larger than 50 GiB".into());
+    }
+    let instances = root.join("instances");
+    fs::create_dir_all(&instances).map_err(|e| format!("could not create instances directory: {e}"))?;
+    let instances_info = fs::symlink_metadata(&instances).map_err(|e| e.to_string())?;
+    if instances_info.file_type().is_symlink() || !instances_info.is_dir() { return Err("instances path must be a real directory".into()); }
+    let target = instances.join(new_name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not inspect destination: {e}")),
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let staging = instances.join(format!(".import-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging).map_err(|e| format!("could not create import staging directory: {e}"))?;
+    let result = (|| -> Result<u64, String> {
+        let file = fs::File::open(&archive_path).map_err(|e| format!("could not open archive: {e}"))?;
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let items = archive.entries().map_err(|e| format!("invalid tar.gz archive: {e}"))?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut count = 0usize;
+        let mut total = 0u64;
+        for item in items {
+            let mut entry = item.map_err(|e| format!("invalid archive entry: {e}"))?;
+            count += 1;
+            if count > MAX_ARCHIVE_ENTRIES { return Err("archive contains too many entries".into()); }
+            let entry_type = entry.header().entry_type();
+            if !entry_type.is_file() && !entry_type.is_dir() { return Err("archive contains a link or unsupported filesystem entry".into()); }
+            let raw_path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?.into_owned();
+            let mut clean = PathBuf::new();
+            for component in raw_path.components() {
+                match component {
+                    Component::CurDir => {}
+                    Component::Normal(part) => clean.push(part),
+                    _ => return Err("archive contains an unsafe path".into()),
+                }
+            }
+            if clean.as_os_str().is_empty() { continue; }
+            if !seen.insert(clean.clone()) { return Err("archive contains duplicate paths".into()); }
+            if entry_type.is_file() {
+                total = total.saturating_add(entry.size());
+                if total > MAX_ARCHIVE_BYTES { return Err("archive expands beyond the 50 GiB limit".into()); }
+            }
+            let output = staging.join(&clean);
+            if !output.starts_with(&staging) { return Err("archive path escapes the staging directory".into()); }
+            if let Some(parent) = output.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            if entry_type.is_dir() {
+                fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+            } else {
+                if output.exists() { return Err("archive contains conflicting paths".into()); }
+                entry.unpack(&output).map_err(|e| format!("could not extract archive entry: {e}"))?;
+            }
+        }
+        let metadata_path = staging.join("instance.json");
+        let info = fs::symlink_metadata(&metadata_path).map_err(|_| "archive does not contain instance.json".to_owned())?;
+        if info.file_type().is_symlink() || !info.is_file() || info.len() > MAX_INSTANCE_METADATA {
+            return Err("archive instance metadata is not a safe regular file".into());
+        }
+        let mut metadata: Value = serde_json::from_slice(&fs::read(&metadata_path).map_err(|e| e.to_string())?)
+            .map_err(|_| "archive instance metadata is invalid".to_owned())?;
+        if metadata.as_object().is_none() { return Err("archive instance metadata must be a JSON object".into()); }
+        metadata.as_object_mut().unwrap().insert("name".into(), Value::String(new_name.into()));
+        let mut output = fs::OpenOptions::new().write(true).truncate(true).open(&metadata_path).map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(&mut output, &metadata).map_err(|e| e.to_string())?;
+        output.sync_all().map_err(|e| e.to_string())?;
+        drop(output);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => return Err("an instance with the requested name already exists".into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("could not inspect destination: {e}")),
+        }
+        fs::rename(&staging, &target).map_err(|e| format!("could not publish imported instance: {e}"))?;
+        Ok(total)
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&staging); }
+    let total = result?;
+    Ok(json!({"instance_id":new_name,"archive_path":archive_path.to_string_lossy(),"uncompressed_bytes":total}))
+}
+
 const MAX_DUPLICATE_ENTRIES: usize = 50_000;
 const MAX_DUPLICATE_BYTES: u64 = 50 * 1024 * 1024 * 1024;
 
@@ -804,6 +977,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.settings.get".into(),
                 "minecraft.instances.settings.update".into(),
                 "minecraft.instances.duplicate".into(),
+                "minecraft.instances.export".into(),
+                "minecraft.instances.import".into(),
             ],
         },
     )?;
@@ -843,6 +1018,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            },
+            "minecraft.instances.export" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                match (id, path) {
+                    (Some(id), Some(path)) => match export_instance(&root, id, path) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and archive_path must be strings".into() }),
+                }
+            },
+            "minecraft.instances.import" => {
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                let name = request.params.get("new_name").and_then(Value::as_str);
+                match (path, name) {
+                    (Some(path), Some(name)) => match import_instance(&root, path, name) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message.contains("already exists") { "already_exists" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "archive_path and new_name must be strings".into() }),
                 }
             },
             "minecraft.instances.duplicate" => {
