@@ -525,6 +525,33 @@ fn ensure_archive_tree_safe(path: &Path, entries: &mut usize, bytes: &mut u64) -
     Ok(())
 }
 
+fn append_archive_tree<W: Write>(
+    archive: &mut tar::Builder<W>,
+    source: &Path,
+    current: &Path,
+) -> Result<(), String> {
+    for item in fs::read_dir(current).map_err(|error| error.to_string())? {
+        let item = item.map_err(|error| error.to_string())?;
+        let path = item.path();
+        let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() {
+            return Err("instance contains a symbolic link; refusing to archive it".into());
+        }
+        let relative = path.strip_prefix(source).map_err(|_| "instance archive path escaped its root".to_owned())?;
+        if relative.as_os_str().is_empty() || relative.components().any(|component| !matches!(component, Component::Normal(_))) {
+            return Err("instance contains an unsafe archive path".into());
+        }
+        if metadata.is_dir() {
+            archive.append_dir(relative, &path).map_err(|error| format!("could not add archive directory: {error}"))?;
+            append_archive_tree(archive, source, &path)?;
+        } else if metadata.is_file() {
+            archive.append_path_with_name(&path, relative).map_err(|error| format!("could not add archive file: {error}"))?;
+        } else {
+            return Err("instance contains an unsupported filesystem entry".into());
+        }
+    }
+    Ok(())
+}
 fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result<Value, String> {
     let source = validate_archive_instance(root, instance_id)?;
     let destination = PathBuf::from(archive_path);
@@ -538,8 +565,7 @@ fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result
         .map_err(|e| format!("could not create archive destination: {e}"))?;
     let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
     let mut archive = tar::Builder::new(encoder);
-    let result = archive.append_dir_all("", &source)
-        .map_err(|e| format!("could not write instance archive: {e}"))
+    let result = append_archive_tree(&mut archive, &source, &source)
         .and_then(|_| archive.finish().map_err(|e| format!("could not finish instance archive: {e}")));
     if let Err(error) = result {
         let _ = fs::remove_file(&destination);
