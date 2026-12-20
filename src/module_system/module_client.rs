@@ -9,6 +9,7 @@ use crate::module_system::{
     manifest::{Architecture, ModuleManifest, OperatingSystem},
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
+    protocol::UiContribution,
 };
 use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
@@ -178,4 +179,55 @@ mod ui_action_tests {
             params: serde_json::json!({"scope":"one"}),
         }));
     }
+}
+
+
+/// Result of refreshing the generic module UI registry. Invalid or unavailable
+/// modules are reported individually so one module cannot hide other screens.
+#[derive(Clone, Debug, Default)]
+pub struct UiDiscoveryReport {
+    pub registered: usize,
+    pub disabled: usize,
+    pub issues: Vec<String>,
+}
+
+/// Query each enabled installed module for its declarative UI contribution.
+/// The host owns rendering; module-provided actions remain permission checked.
+pub async fn discover_ui_contributions(
+    data_root: &Path,
+) -> Result<(crate::module_system::ui_registry::UiContributionRegistry, UiDiscoveryReport)> {
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing UI discovery")?;
+    let discovery = discover_installed_modules(data_root)?;
+    let mut registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+    let mut report = UiDiscoveryReport::default();
+
+    for issue in discovery.issues {
+        report.issues.push(format!("{}: {}", issue.path.display(), issue.message));
+    }
+    for module in discovery.modules {
+        let id = module.manifest.id.clone();
+        if !lifecycle.is_enabled(&id)? {
+            report.disabled += 1;
+            continue;
+        }
+        // Multiple installed versions must not be selected implicitly.
+        let matches = discover_installed_modules(data_root)?.modules.into_iter()
+            .filter(|candidate| candidate.manifest.id == id)
+            .count();
+        if matches != 1 {
+            report.issues.push(format!(
+                "{id}: {matches} installed versions; choose one version before loading its UI"
+            ));
+            continue;
+        }
+        match request::<UiContribution>(data_root, &id, "module.ui.describe", Value::Null).await {
+            Ok(contribution) => match registry.register(contribution) {
+                Ok(()) => report.registered += 1,
+                Err(error) => report.issues.push(format!("{id}: invalid UI contribution: {error}")),
+            },
+            Err(error) => report.issues.push(format!("{id}: UI unavailable: {error:#}")),
+        }
+    }
+    Ok((registry, report))
 }

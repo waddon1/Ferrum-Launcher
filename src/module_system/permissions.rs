@@ -364,6 +364,14 @@ mod tests {
     }
 
     #[test]
+    fn standard_module_ui_description_is_permission_free() {
+        let item = manifest("1.0.0");
+        let store = PermissionStore::load(&std::env::temp_dir()).unwrap();
+        assert!(store.authorize_method(&item, "module.describe").is_ok());
+        assert!(store.authorize_method(&item, "module.ui.describe").is_ok());
+    }
+
+    #[test]
     fn rpc_authorization_requires_declared_and_version_scoped_approval() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");

@@ -79,7 +79,9 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Add a validated, module-keyed UI contribution registry that supports multiple modules, module-scoped screen IDs, safe refresh and isolated removal.
    - [x] Add persistent host-owned module activation state; unrecorded modules default to enabled for upgrade compatibility.
    - [x] Enforce activation state at the generic RPC client boundary and expose enable/disable controls in the Modules screen.
-   - [ ] Filter disabled modules from generic UI discovery/navigation and complete version-aware activation when multiple versions are installed.
+   - [x] Add a game-neutral UI discovery service that skips disabled modules, validates contributions and reports per-module failures.
+   - [ ] Connect the discovery registry to generic host navigation and remove the Minecraft-specific UI loading path.
+   - [ ] Complete version-aware activation when multiple versions are installed.
    - [ ] Wire generic contribution discovery, navigation and screen state into the host GUI without Minecraft-specific loading or state.
    - [x] Wire release review and explicit permission consent to the staged installer; verify archive SHA-256 and packaged manifest before atomic publication. Publisher signature verification remains outstanding.
 2. **Separate build/package boundary**
