@@ -128,9 +128,33 @@ pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
         std::process::id(),
         if cfg!(target_os = "windows") { ".exe" } else { ".AppImage" }
     ));
-    std::fs::write(&staged, &bytes).context("Could not save the downloaded update")?;
+    prepare_staged_update(&bytes, &staged)?;
     launch_replacer(&staged, &target)?;
     Ok(format!("Update {} verified. Restarting launcher...", info.version))
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_staged_update(bytes: &[u8], staged: &Path) -> Result<()> {
+    std::fs::write(staged, bytes).context("Could not save the downloaded AppImage update")
+}
+
+#[cfg(target_os = "windows")]
+fn prepare_staged_update(bytes: &[u8], staged: &Path) -> Result<()> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .context("Could not open the Windows update archive")?;
+    let mut executable = archive.by_name("ferrum-launcher.exe")
+        .context("Windows update archive does not contain ferrum-launcher.exe")?;
+    if executable.size() > 512 * 1024 * 1024 {
+        bail!("Windows launcher update exceeds the 512 MiB size limit");
+    }
+    let mut output = Vec::with_capacity(executable.size() as usize);
+    executable.read_to_end(&mut output)
+        .context("Could not extract the Windows launcher update")?;
+    if output.is_empty() {
+        bail!("Windows launcher update executable is empty");
+    }
+    std::fs::write(staged, output).context("Could not save the extracted launcher update")
 }
 
 fn update_target() -> Result<PathBuf> {
