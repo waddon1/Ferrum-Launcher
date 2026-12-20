@@ -346,11 +346,10 @@ pub async fn check_modrinth_updates(root: &Path) -> Result<Vec<ModrinthUpdatePro
         .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
         .build()?;
     let entries = list_mods(root)?;
-    let mut checked = std::collections::HashSet::new();
     let mut proposals = Vec::new();
     for entry in entries.into_iter().filter(|entry| entry.source == "Modrinth" && entry.metafile && entry.exists) {
         let (Some(project_id), Some(current_version_id)) = (entry.project_id, entry.version_id) else { continue; };
-        if !modrinth_id(&project_id) || !modrinth_id(&current_version_id) || !checked.insert(project_id.clone()) {
+        if !modrinth_id(&project_id) || !modrinth_id(&current_version_id) {
             continue;
         }
         let project: ModrinthProject = modrinth_json(&client, &format!("https://api.modrinth.com/v2/project/{project_id}"))
