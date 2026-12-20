@@ -233,8 +233,7 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
-                let (mut writer, reader) =
-                    tokio::io::duplex(MAX_PROTOCOL_LINE_BYTES + 16);
+                let (mut writer, reader) = tokio::io::duplex(MAX_PROTOCOL_LINE_BYTES + 16);
                 let payload = vec![b'a'; MAX_PROTOCOL_LINE_BYTES + 1];
                 writer.write_all(&payload).await.unwrap();
                 let mut reader = BufReader::new(reader);
