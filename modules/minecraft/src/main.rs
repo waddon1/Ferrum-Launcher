@@ -9,6 +9,7 @@ use std::{
 };
 
 mod installer;
+mod loaders;
 mod mrpack;
 mod packwiz;
 
