@@ -85,10 +85,10 @@ The current implementation lives in:
 
 ## Feature parity checklist
 
-- [ ] Create and open Packwiz projects
+- [x] Create and open Packwiz projects (initial module RPCs)
+- [x] Validate Packwiz metadata and SHA-256 index hashes
+- [x] Refresh Packwiz project/index (initial SHA-256 implementation)
 - [ ] Edit project name, author, description, Minecraft version and loader
-- [ ] Validate Packwiz metadata and index hashes
-- [ ] Refresh Packwiz project/index
 - [ ] Search and add Modrinth projects
 - [ ] Search and add CurseForge projects
 - [ ] Local mod inventory and metadata
@@ -102,6 +102,9 @@ The current implementation lives in:
 
 ## Current status
 
-Planning and source inventory only. No Studio functionality has been moved into
-the Minecraft module yet. The legacy implementation remains authoritative until
-each phase is migrated and verified.
+Initial project operations are now implemented in the standalone Minecraft module:
+open, create, validate and refresh. The module currently supports SHA-256 Packwiz
+indexes only. The Core-side typed adapters and permission mappings are in place.
+The existing Studio UI and legacy Packwiz engine remain authoritative; mod search,
+editing, update review, exports and UI cutover are still outstanding. Builds and
+tests have deliberately not been run while the user-requested build pause remains.
