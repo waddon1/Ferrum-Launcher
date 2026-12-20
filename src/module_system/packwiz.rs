@@ -121,6 +121,51 @@ pub fn create(root:&Path,name:&str,mc:&str,loader:Option<(&str,&str)>,author:Opt
  replace_file(&root.join("pack.toml.tmp"),&root.join("pack.toml"))?;
  Ok(())
 }
+/// Edit the Packwiz pack metadata without touching the index or mod files.
+pub fn update_metadata(
+ root:&Path,name:&str,minecraft_version:&str,loader:Option<(&str,&str)>,
+ author:Option<&str>,description:Option<&str>,version:Option<&str>
+)->Result<()> {
+ root_ok(root)?;
+ let mut pack=open(root)?;
+ let clean=|value:Option<&str>,label:&str,max:usize|->Result<Option<String>> {
+  match value.map(str::trim).filter(|v|!v.is_empty()) {
+   Some(value) if value.len()<=max && !value.chars().any(char::is_control)=>Ok(Some(value.to_owned())),
+   Some(_)=>bail!("{label} is invalid or too long"),
+   None=>Ok(None),
+  }
+ };
+ let name=name.trim();let minecraft_version=minecraft_version.trim();
+ if name.is_empty()||name.len()>128||name.chars().any(char::is_control){bail!("project name is invalid")}
+ if minecraft_version.is_empty()||minecraft_version.len()>64||minecraft_version.chars().any(char::is_control){bail!("Minecraft version is invalid")}
+ let mut versions=Versions{minecraft:minecraft_version.into(),fabric:None,quilt:None,forge:None,neoforge:None,liteloader:None};
+ if let Some((kind,loader_version))=loader {
+  let loader_version=loader_version.trim();
+  if loader_version.is_empty()||loader_version.len()>64||loader_version.chars().any(char::is_control){bail!("loader version is invalid")}
+  match kind {
+   "fabric"=>versions.fabric=Some(loader_version.into()),
+   "quilt"=>versions.quilt=Some(loader_version.into()),
+   "forge"=>versions.forge=Some(loader_version.into()),
+   "neoforge"=>versions.neoforge=Some(loader_version.into()),
+   _=>bail!("unsupported mod loader"),
+  }
+ }
+ pack.name=name.into();
+ pack.versions=versions;
+ pack.author=clean(author,"author",128)?;
+ pack.description=clean(description,"description",4096)?;
+ pack.version=clean(version,"pack version",64)?;
+ let serialized=toml::to_string_pretty(&pack)?;
+ let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+ let staged=format!("pack.toml.edit-{}-{nonce}.tmp",std::process::id());
+ write_staged(root,&staged,&serialized)?;
+ if let Err(error)=replace_file(&root.join(staged),&root.join("pack.toml")) {
+  let _=std::fs::remove_file(root.join(staged));
+  return Err(error);
+ }
+ Ok(())
+}
+
 pub fn refresh(root:&Path)->Result<usize>{
  let mut p=open(root)?;let old=index(root,&p).ok();let mut files=Vec::new();
  fn walk(root:&Path,dir:&Path,out:&mut Vec<IndexEntry>)->Result<()>{for e in std::fs::read_dir(dir)?{let e=e?;let path=e.path();let t=e.file_type()?;if t.is_symlink(){bail!("Packwiz project contains a symbolic link")}if t.is_dir(){if matches!(e.file_name().to_str(),Some(".git"|"target"|".github")){continue}walk(root,&path,out)?}else if t.is_file(){let rel=path.strip_prefix(root)?.components().map(|c|c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");if !matches!(rel.as_str(),"pack.toml"|"index.toml"|".packwizignore")&&!rel.ends_with(".part"){out.push(IndexEntry{file:rel,hash:String::new(),metafile:None,preserve:None,alias:None,hash_format:None});if out.len()>50_000{bail!("too many project files")}}}}Ok(())}
@@ -482,6 +527,25 @@ mod tests {
         assert_eq!(validate(&root).unwrap(),1);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn metadata_edit_preserves_index_and_updates_pack_configuration() {
+        let root=temp_project("metadata-edit");
+        create(&root,"Before","1.21.4",Some(("fabric","0.16.9")),Some("Old Author")).unwrap();
+        let before=std::fs::read(root.join("index.toml")).unwrap();
+        update_metadata(&root,"After","1.21.5",Some(("neoforge","21.5.1")),Some("New Author"),Some("A test pack"),Some("2.0.0")).unwrap();
+        let pack=open(&root).unwrap();
+        assert_eq!(pack.name,"After");
+        assert_eq!(pack.versions.minecraft,"1.21.5");
+        assert_eq!(pack.versions.fabric,None);
+        assert_eq!(pack.versions.neoforge.as_deref(),Some("21.5.1"));
+        assert_eq!(pack.author.as_deref(),Some("New Author"));
+        assert_eq!(pack.description.as_deref(),Some("A test pack"));
+        assert_eq!(pack.version.as_deref(),Some("2.0.0"));
+        assert_eq!(std::fs::read(root.join("index.toml")).unwrap(),before);
+        assert!(update_metadata(&root,"Invalid","1.21.5",Some(("unknown","1")),None,None,None).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn refresh_uses_the_existing_index_hash_format_for_new_files() {
         let root=temp_project("sha1-index");
