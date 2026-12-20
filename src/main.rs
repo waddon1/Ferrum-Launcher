@@ -17,7 +17,6 @@ mod mojang;
 pub mod module_system;
 mod sandbox;
 mod secrets;
-mod skin;
 mod settings;
 mod storage;
 mod util;
