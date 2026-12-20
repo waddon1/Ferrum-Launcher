@@ -1152,7 +1152,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.instances.rename",
                     "minecraft.instances.create",
                     "minecraft.instances.settings.get",
-                    "minecraft.instances.settings.update"
+                    "minecraft.instances.settings.update",
+                    "minecraft.modpacks.inspect"
                 ]
             })),
             "minecraft.instances.list"
