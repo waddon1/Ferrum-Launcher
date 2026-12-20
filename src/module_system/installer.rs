@@ -34,7 +34,10 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
     let archive = crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES)
         .await
         .with_context(|| format!("downloading module package for {}", release.module_id))?;
-    let digest = format!("{:x}", Sha256::digest(&archive));
+    let digest = Sha256::digest(&archive)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     if !digest.eq_ignore_ascii_case(&asset.sha256) {
         bail!("SHA-256 verification failed for module package");
     }
@@ -187,7 +190,7 @@ fn extract_zip(bytes: &[u8], root: &Path) -> Result<()> {
     let mut remaining = MAX_EXTRACTED_BYTES;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let raw_name = entry.name().to_owned();
+        let raw_name = entry.name().context("reading ZIP entry name")?.to_owned();
         if entry.is_dir() && matches!(raw_name.as_str(), "." | "./") {
             continue;
         }
