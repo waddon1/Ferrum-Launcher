@@ -195,7 +195,6 @@ pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Resul
         ("quilt", pack.versions.quilt.as_deref()),
         ("forge", pack.versions.forge.as_deref()),
         ("neoforge", pack.versions.neoforge.as_deref()),
-        ("liteloader", pack.versions.liteloader.as_deref()),
     ].into_iter().find_map(|(name, version)| version.map(|_| name))
         .context("select a mod loader in this Packwiz project before searching")?;
     let query = query.trim();
@@ -286,7 +285,6 @@ fn selected_loader(pack: &Pack) -> Option<&str> {
     else if pack.versions.fabric.is_some() { Some("fabric") }
     else if pack.versions.neoforge.is_some() { Some("neoforge") }
     else if pack.versions.forge.is_some() { Some("forge") }
-    else if pack.versions.liteloader.is_some() { Some("liteloader") }
     else { None }
 }
 fn modrinth_project_exists(root: &Path, project_id: &str) -> Result<bool> {
