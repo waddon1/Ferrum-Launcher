@@ -1948,38 +1948,7 @@ impl App {
                             }
                         });
                         ui.separator();
-                        ui.label(RichText::new("CurseForge API credentials").strong());
-                        ui.label(dim("Stored in your operating system's secure credential store, not in the project or launcher settings."));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add(egui::TextEdit::singleline(&mut studio.curseforge_api_key_input)
-                                .password(true)
-                                .hint_text("Paste CurseForge API key")
-                                .desired_width(320.0));
-                            if ui.add_enabled(!studio.curseforge_api_key_input.trim().is_empty(), primary("Save securely")).clicked() {
-                                match crate::secrets::set_curseforge_api_key(&studio.curseforge_api_key_input) {
-                                    Ok(()) => {
-                                        studio.curseforge_api_key_input.clear();
-                                        studio.curseforge_key_configured = true;
-                                        studio.message = Some((true, "CurseForge API key saved to the secure credential store.".into()));
-                                    }
-                                    Err(error) => studio.message = Some((false, format!("Could not save API key: {error:#}"))),
-                                }
-                            }
-                            if studio.curseforge_key_configured && ui.button("Remove saved key").clicked() {
-                                match crate::secrets::delete_curseforge_api_key() {
-                                    Ok(()) => {
-                                        studio.curseforge_key_configured = false;
-                                        studio.message = Some((true, "Saved CurseForge API key removed.".into()));
-                                    }
-                                    Err(error) => studio.message = Some((false, format!("Could not remove API key: {error:#}"))),
-                                }
-                            }
-                        });
-                        ui.label(dim(if studio.curseforge_key_configured {
-                            "A saved key is available. WADDON1_CURSEFORGE_API_KEY, if set, takes priority."
-                        } else {
-                            "No saved key detected. You can also provide WADDON1_CURSEFORGE_API_KEY in the launcher's environment."
-                        }));
+                        ui.label(dim("CurseForge credentials are configured in Minecraft → Minecraft Settings. This project workspace no longer stores or edits API keys."));
                     }
                 });
                 if studio.source == "Modrinth" {
