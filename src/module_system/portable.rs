@@ -208,7 +208,8 @@ mod tests {
     #[test]
     fn rejects_duplicate_archive_paths() {
         let mut bundle = module_bundle();
-        bundle.modules[0].payloads.push(bundle.modules[0].payloads[0].clone());
+        let duplicate = bundle.modules[0].payloads[0].clone();
+        bundle.modules[0].payloads.push(duplicate);
         assert!(bundle.validate().is_err());
     }
 
