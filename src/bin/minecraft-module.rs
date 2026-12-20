@@ -1021,6 +1021,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.mods.list".into(),
                 "minecraft.studio.modrinth.search".into(),
                 "minecraft.studio.modrinth.versions".into(),
+                "minecraft.studio.modrinth.check_updates".into(),
+                "minecraft.studio.modrinth.apply_update".into(),
                 "minecraft.studio.modrinth.add".into(),
             ],
         },
@@ -1187,6 +1189,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => Outcome::Error(ProtocolError { code:"modrinth_versions_failed".into(),message:format!("{error:#}") }),
                     },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and project_id are required".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.check_updates" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match runtime.block_on(packwiz::check_modrinth_updates(Path::new(path))) {
+                        Ok(updates) => Outcome::Success(json!({"updates":updates})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_update_check_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
+                match (path, metafile, project_id, version_id) {
+                    (Some(path), Some(metafile), Some(project_id), Some(version_id)) =>
+                        match runtime.block_on(packwiz::apply_modrinth_update(Path::new(path), metafile, project_id, version_id)) {
+                            Ok((previous, updated)) => Outcome::Success(json!({
+                                "message": format!("Updated {metafile} from {previous} to {updated}."),
+                                "previous_version_id": previous,
+                                "updated_version_id": updated
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"modrinth_update_apply_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id and version_id are required".into() }),
                 }
             },
             "minecraft.studio.modrinth.add" => {
@@ -1368,6 +1397,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.mods.list",
                     "minecraft.studio.modrinth.search",
                     "minecraft.studio.modrinth.versions",
+                    "minecraft.studio.modrinth.check_updates",
+                    "minecraft.studio.modrinth.apply_update",
                     "minecraft.studio.modrinth.add"]
             })),
             "minecraft.instances.list"
