@@ -1,9 +1,10 @@
 #[path = "../src/module_system/protocol.rs"] mod protocol_impl;
 #[path = "../src/module_system/manifest.rs"] mod manifest_impl;
 #[path = "../src/module_system/permissions.rs"] mod permissions_impl;
+#[path = "../src/module_system/minecraft.rs"] mod minecraft_impl;
 #[path = "../src/module_system/host.rs"] mod host_impl;
-mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
-use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},protocol::{ProtocolRange,ResponseOutcome}};
+mod module_system { pub(crate) use crate::host_impl as host; pub(crate) use crate::manifest_impl as manifest; pub(crate) use crate::minecraft_impl as minecraft; pub(crate) use crate::permissions_impl as permissions; pub(crate) use crate::protocol_impl as protocol; }
+use module_system::{host::ModuleProcess,manifest::{Architecture,CoreCompatibility,ModuleManifest,ModulePermission,OperatingSystem,PermissionGrant,PlatformTarget},permissions::{ModuleVersionGrant,PermissionStore},minecraft::ListInstancesResponse,protocol::{ProtocolRange,ResponseOutcome}};
 use serde_json::Value;
 use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
 fn manifest()->ModuleManifest{
@@ -20,6 +21,6 @@ fn manifest()->ModuleManifest{
  let manifest=manifest();let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{module_id:"io.github.waddon1.minecraft".into(),version:"0.1.0".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess]}]};
  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
  let d=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();let ResponseOutcome::Success(d)=d else{panic!("describe failed")};assert_eq!(d["id"],"io.github.waddon1.minecraft");
- let v=module.request_authorized(&manifest,&permissions,"minecraft.instances.list",serde_json::json!({})).await.unwrap();let ResponseOutcome::Success(v)=v else{panic!("listing failed")};assert_eq!(v["instances"].as_array().unwrap().len(),1);assert_eq!(v["instances"][0]["id"],"Survival");assert_eq!(v["instances"][0]["minecraft_version"],"1.21.4");assert_eq!(v["instances"][0]["version_id"],"fabric-loader");assert_eq!(v["instances"][0]["loader"],"fabric");assert_eq!(v["instances"][0]["pack_name"],"Vanilla Plus");assert_eq!(v["instances"][0]["project"],"vanilla-plus");assert_eq!(v["instances"][0]["source_version"],"v2.4.0");
+ let v:ListInstancesResponse=module.request_authorized_typed(&manifest,&permissions,"minecraft.instances.list",serde_json::json!({})).await.unwrap();assert_eq!(v.instances.len(),1);assert_eq!(v.instances[0].id,"Survival");assert_eq!(v.instances[0].minecraft_version,"1.21.4");assert_eq!(v.instances[0].version_id,"fabric-loader");assert_eq!(v.instances[0].loader,"fabric");assert_eq!(v.instances[0].pack_name.as_deref(),Some("Vanilla Plus"));assert_eq!(v.instances[0].project.as_deref(),Some("vanilla-plus"));assert_eq!(v.instances[0].source_version.as_deref(),Some("v2.4.0"));
  let bad=module.request_authorized(&manifest,&permissions,"minecraft.instances.launch",serde_json::json!({})).await.unwrap();let ResponseOutcome::Error(e)=bad else{panic!("unsupported method succeeded")};assert_eq!(e.code,"unsupported_method");module.terminate().await.unwrap();fs::remove_dir_all(root).unwrap();
  });}
