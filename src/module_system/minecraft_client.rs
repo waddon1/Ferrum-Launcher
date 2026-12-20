@@ -8,7 +8,8 @@ use crate::module_system::{
     manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     minecraft::{
         CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,
-        DuplicateInstanceResponse, GetInstanceSettingsRequest,
+        DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
+        ImportInstanceRequest, ImportInstanceResponse, GetInstanceSettingsRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -27,7 +28,7 @@ async fn request_module<T: DeserializeOwned>(
     data_root: &Path,
     method_name: &str,
     params: Value,
-    required_permission: ModulePermission,
+    required_permissions: &[ModulePermission],
 ) -> Result<Option<T>> {
     let report = discover_installed_modules(data_root)?;
     let installed: Vec<&InstalledModule> = report
@@ -57,9 +58,7 @@ async fn request_module<T: DeserializeOwned>(
 
     let module = installed[0];
     ensure_supported_platform(&module.manifest)?;
-    if !module.manifest.permissions.iter().any(|declaration| {
-        declaration.permission == required_permission
-    }) {
+    if required_permissions.iter().any(|permission| !module.manifest.permissions.iter().any(|declaration| declaration.permission == *permission)) {
         bail!(
             "Minecraft module does not declare the permission required for {method_name}"
         );
@@ -69,7 +68,7 @@ async fn request_module<T: DeserializeOwned>(
         .context("cannot load module permission approvals; refusing module access")?;
     if permissions
         .missing_permissions(&module.manifest)?
-        .contains(&required_permission)
+        .iter().any(|permission| required_permissions.contains(permission))
     {
         return Ok(None);
     }
@@ -105,7 +104,7 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
         data_root,
         method::LIST_INSTANCES,
         serde_json::json!({}),
-        ModulePermission::ReadModuleData,
+        &[ModulePermission::ReadModuleData],
     )
     .await
 }
@@ -122,9 +121,35 @@ pub async fn create_instance(
         data_root,
         method::CREATE_INSTANCE,
         serde_json::to_value(request)?,
-        ModulePermission::WriteModuleData,
+        &[ModulePermission::WriteModuleData],
     )
     .await
+}
+
+/// Export an instance to a user-selected tar.gz archive.
+pub async fn export_instance(
+    data_root: &Path,
+    request: ExportInstanceRequest,
+) -> Result<Option<ExportInstanceResponse>> {
+    request_module(
+        data_root,
+        method::EXPORT_INSTANCE,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
+
+/// Import a tar.gz archive as a new instance after explicit read/write approval.
+pub async fn import_instance(
+    data_root: &Path,
+    request: ImportInstanceRequest,
+) -> Result<Option<ImportInstanceResponse>> {
+    request_module(
+        data_root,
+        method::IMPORT_INSTANCE,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
 }
 
 /// Duplicate a complete instance tree through the module after explicit write approval.
