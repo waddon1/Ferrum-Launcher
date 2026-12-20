@@ -90,7 +90,7 @@ impl RepositoryCatalogue {
             }
             let mut versions = HashSet::new();
             for version in &module.versions {
-                if version.version.trim().is_empty() || version.version.len() > 64 {
+                if !valid_version(&version.version) {
                     bail!("module '{}' has an invalid version", module.id);
                 }
                 if !versions.insert(&version.version) {
@@ -128,6 +128,16 @@ pub async fn fetch_catalogue(url: &str) -> Result<RepositoryCatalogue> {
     let bytes = crate::util::get_bytes_capped(url, MAX_CATALOGUE_BYTES).await
         .with_context(|| format!("failed to download module catalogue from {url}"))?;
     RepositoryCatalogue::parse(&bytes)
+}
+
+fn valid_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 64
+        && version.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_')
+        })
+        && version != "."
+        && version != ".."
 }
 
 fn valid_reverse_domain_id(value: &str) -> bool {
