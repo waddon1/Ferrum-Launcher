@@ -6,6 +6,9 @@ use std::collections::HashSet;
 
 const MAX_CATALOGUE_BYTES: usize = 4 * 1024 * 1024;
 
+/// Official catalogue hosted temporarily on the Ferrum-Launcher repository branch.
+pub const OFFICIAL_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/module-repository/repository.json";
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RepositoryCatalogue {
@@ -108,6 +111,11 @@ impl RepositoryCatalogue {
             .flat_map(|module| module.versions.iter())
             .filter(|version| !version.yanked)
     }
+}
+
+/// Fetch the official catalogue while it is hosted on the temporary Git branch.
+pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
+    fetch_catalogue(OFFICIAL_CATALOGUE_URL).await
 }
 
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
