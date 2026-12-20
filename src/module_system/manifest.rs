@@ -2,7 +2,6 @@
 
 use crate::module_system::protocol::ProtocolRange;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,11 +118,11 @@ fn valid_version(version: &str) -> bool {
 }
 
 fn safe_relative_entrypoint(entrypoint: &str) -> bool {
-    let path = Path::new(entrypoint);
     !entrypoint.trim().is_empty()
-        && !path.is_absolute()
-        && path.components().all(|component| {
-            matches!(component, std::path::Component::Normal(_))
+        && !entrypoint.starts_with('/')
+        && !entrypoint.contains(['\\\\', ':', '\\0'])
+        && entrypoint.split('/').all(|component| {
+            !component.is_empty() && component != "." && component != ".."
         })
 }
 
@@ -164,6 +163,10 @@ mod tests {
         manifest.entrypoint = "../outside".into();
         assert!(manifest.validate().is_err());
         manifest.entrypoint = "/absolute/path".into();
+        assert!(manifest.validate().is_err());
+        manifest.entrypoint = r"bin\\..\\outside.exe".into();
+        assert!(manifest.validate().is_err());
+        manifest.entrypoint = r"C:\\outside.exe".into();
         assert!(manifest.validate().is_err());
     }
 
