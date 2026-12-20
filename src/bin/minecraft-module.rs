@@ -10,6 +10,8 @@ use std::{
 
 #[path = "../module_system/mrpack.rs"]
 mod mrpack;
+#[path = "../module_system/packwiz.rs"]
+mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = "0.1.0";
@@ -1027,6 +1029,69 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            },
+
+            "minecraft.studio.project.open" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::open(Path::new(path)) {
+                        Ok(pack) => {
+                            let (loader, loader_version) = [
+                                ("fabric", pack.versions.fabric),
+                                ("quilt", pack.versions.quilt),
+                                ("forge", pack.versions.forge),
+                                ("neoforge", pack.versions.neoforge),
+                                ("liteloader", pack.versions.liteloader),
+                            ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
+                            let count = packwiz::validate(Path::new(path)).unwrap_or(0);
+                            Outcome::Success(json!({
+                                "name": pack.name, "pack_format": pack.pack_format,
+                                "minecraft_version": pack.versions.minecraft,
+                                "loader": if loader.is_empty() { None } else { Some(loader) },
+                                "loader_version": if loader_version.is_empty() { None } else { Some(loader_version) },
+                                "author": pack.author, "description": pack.description,
+                                "version": pack.version, "mod_count": count
+                            }))
+                        },
+                        Err(error) => Outcome::Error(ProtocolError { code: "invalid_project".into(), message: format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.project.create" => {
+                let path=request.params.get("project_path").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                let mc=request.params.get("minecraft_version").and_then(Value::as_str);
+                let loader=request.params.get("loader").and_then(Value::as_str);
+                let loader_version=request.params.get("loader_version").and_then(Value::as_str);
+                let author=request.params.get("author").and_then(Value::as_str);
+                match (path,name,mc) {
+                    (Some(path),Some(name),Some(mc)) => match packwiz::create(Path::new(path),name,mc,loader.zip(loader_version),author) {
+                        Ok(()) => match packwiz::open(Path::new(path)) {
+                            Ok(pack) => Outcome::Success(json!({"name":pack.name,"pack_format":pack.pack_format,"minecraft_version":pack.versions.minecraft,"author":pack.author,"mod_count":0})),
+                            Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
+                        },
+                        Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into() }),
+                }
+            },
+            "minecraft.studio.project.validate" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::validate(Path::new(path)) {
+                        Ok(count) => Outcome::Success(json!({"valid":true,"indexed_file_count":count,"message":null})),
+                        Err(error) => Outcome::Success(json!({"valid":false,"indexed_file_count":0,"message":format!("{error:#}")})),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.project.refresh" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::refresh(Path::new(path)) {
+                        Ok(count) => Outcome::Success(json!({"updated_file_count":count,"message":"Packwiz index refreshed"})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"project_refresh_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
                 }
             },
             "minecraft.modpacks.inspect" => {
