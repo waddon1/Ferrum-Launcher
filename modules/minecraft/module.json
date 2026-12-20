@@ -336,6 +336,14 @@
         "use_stored_credentials",
         "read_module_data"
       ]
+    },
+    {
+      "method": "minecraft.account.launch_session",
+      "permissions": [
+        "read_module_data",
+        "network_access",
+        "use_stored_credentials"
+      ]
     }
   ]
 }
