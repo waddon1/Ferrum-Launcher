@@ -121,6 +121,7 @@ impl PermissionStore {
         self.grants.retain(|grant|
             grant.module_id != module_id || grant.version != version
         );
+        self.schema_version = 1;
         self.save(data_root)
     }
 
