@@ -156,6 +156,10 @@ pub struct ImportInstanceRequest {
 pub struct StudioModsListRequest {
     pub project_path: String,
 }
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModsListResponse {
+    pub mods: Vec<StudioModEntry>,
+}
 /// One local file tracked by a Packwiz project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModEntry {
