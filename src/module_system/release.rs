@@ -179,6 +179,14 @@ mod tests {
     }
 
     #[test]
+    fn rejects_versions_that_could_escape_install_directory() {
+        for version in ["../outside", "folder/name", r"C:\\outside", ".", ".."] {
+            let invalid = VALID.replace(r#""version": "0.1.0""#, &format!(r#""version": "{version}""#));
+            assert!(ModuleRelease::parse(invalid.as_bytes()).is_err(), "accepted {version}");
+        }
+    }
+
+    #[test]
     fn rejects_http_urls() {
         assert!(ModuleRelease::parse(VALID.replace("https://", "http://").as_bytes()).is_err());
     }
