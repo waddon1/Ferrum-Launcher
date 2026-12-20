@@ -378,6 +378,29 @@ mod tests {
     }
 
     #[test]
+    fn studio_modrinth_search_contract_round_trips() {
+        assert_eq!(method::STUDIO_MODRINTH_SEARCH, "minecraft.studio.modrinth.search");
+        let request = StudioModrinthSearchRequest {
+            project_path: "/packs/example".into(),
+            query: "sodium".into(),
+            limit: 25,
+        };
+        let encoded = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<StudioModrinthSearchRequest>(&encoded).unwrap(), request);
+        let response = StudioModrinthSearchResponse {
+            results: vec![StudioModrinthSearchResult {
+                project_id: "A1b2C3d4".into(),
+                slug: "sodium".into(),
+                title: "Sodium".into(),
+                description: "Rendering optimisation mod".into(),
+                downloads: 100,
+                icon_url: None,
+            }],
+        };
+        assert_eq!(serde_json::from_str::<StudioModrinthSearchResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+    }
+
+    #[test]
     fn instance_summary_round_trips_without_private_paths() {
         let summary = InstanceSummary {
             id: "survival".into(),
