@@ -31,6 +31,8 @@ pub enum Event {
     PackwizProgress(String),
     PackwizDone(Result<String, String>),
     PackwizInventory(Vec<crate::packwiz::StudioMod>),
+    PackwizUpdates { updates: Vec<crate::packwiz::StudioModUpdate>, errors: Vec<String> },
+    PackwizModUpdate { file: String, result: Result<String, String> },
     PackwizVersions { file: String, page: usize, versions: Vec<crate::packwiz::StudioModVersion>, has_more: bool, error: Option<String> },
     PackwizLoaderVersions { mc: String, loader: String, versions: Vec<String>, error: Option<String> },
     ContentHits(Vec<crate::modrinth::ContentHit>),
