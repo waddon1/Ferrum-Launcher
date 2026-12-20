@@ -4,7 +4,6 @@
 //! the required permission has not been approved. No operation grants authority.
 
 use crate::module_system::{
-    host::ModuleProcess,
     manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     minecraft::{
         CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,

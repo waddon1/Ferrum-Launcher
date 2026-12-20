@@ -54,8 +54,8 @@ pub async fn request_value(
     request(data_root, module_id, method, params).await
 }
 
-pub fn find_installed_module<'a>(
-    data_root: &'a Path,
+pub fn find_installed_module(
+    data_root: &Path,
     module_id: &str,
 ) -> Result<InstalledModule> {
     if module_id.trim().is_empty() {

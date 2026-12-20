@@ -73,7 +73,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 1. **Generic host boundary**
    - [x] Replace Core's hard-coded Minecraft RPC permission allowlist with opaque
      method identifiers and per-method permission declarations in each module manifest.
-   - [ ] Remove game-specific DTO imports and the Minecraft-specific client adapter from Core.
+   - [x] Add a game-neutral installed-module client that discovers a module by stable ID and dispatches opaque RPC through manifest-enforced permission checks.
+- [ ] Remove game-specific DTO imports and the Minecraft-specific client adapter from Core; the existing Minecraft adapter now delegates process/RPC transport to the generic client but remains a domain-specific wrapper.
    - Define generic module navigation, screen state, action dispatch and typed
      host-mediated capabilities.
    - Core must render a module contribution without knowing its game identifier.
