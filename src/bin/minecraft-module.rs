@@ -456,7 +456,15 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         let _ = fs::remove_dir_all(&staging);
     }
     result?;
-    Ok(json!({ "instance": metadata }))
+    Ok(json!({
+        "instance": {
+            "name": name,
+            "minecraft_version": minecraft_version,
+            "version_id": version_id,
+            "loader": loader,
+            "loader_version": loader_version
+        }
+    }))
 }
 
 fn list_instances(root: &Path) -> Result<Value, String> {
