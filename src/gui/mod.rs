@@ -1386,7 +1386,12 @@ impl eframe::App for App {
                 Tab::Browse => self.browse_tab(ui),
                 Tab::Account => self.account_tab(ui),
                 Tab::Studio => self.packwiz_tab(ui),
-                Tab::Modules => self.modules_tab(ui),
+                Tab::Modules => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("modules-page-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.modules_tab(ui));
+                },
             });
 
         self.edit_window(ctx);
