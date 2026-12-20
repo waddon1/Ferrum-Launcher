@@ -91,10 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             module_id: initialize.module_id,
             module_version: initialize.module_version,
             protocol,
-            capabilities: vec![
-                "minecraft.instances.list".into(),
-                "module.describe".into(),
-            ],
+            capabilities: vec!["minecraft.instances.list".into(), "module.describe".into()],
         },
     )?;
 
