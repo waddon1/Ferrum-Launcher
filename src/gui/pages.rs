@@ -862,6 +862,9 @@ impl App {
                 self.module_status = format!("Could not scan installed modules: {error:#}");
             }
         }
+        self.module_ui_report = None;
+        self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+        self.refresh_module_ui();
     }
 
     /// Refresh all enabled modules' declarative UI through the generic host
