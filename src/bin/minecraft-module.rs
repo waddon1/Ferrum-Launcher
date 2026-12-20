@@ -107,9 +107,7 @@ fn default_root() -> Result<PathBuf, String> {
         let base = env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
-            .or_else(|| {
-                env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
             .unwrap_or_else(|| PathBuf::from("."));
         let current = base.join("waddon1-launcher");
         let legacy = base.join("rustlaunch");
@@ -136,7 +134,9 @@ fn valid_instance_name(name: &str) -> bool {
         && name == name.trim_end_matches(['.', ' '])
         && name != "."
         && name != ".."
-        && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
 fn list_instances(root: &Path) -> Result<Value, String> {
