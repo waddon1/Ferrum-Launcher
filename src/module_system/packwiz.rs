@@ -674,6 +674,42 @@ mod tests {
         std::env::temp_dir().join(format!("ferrum-packwiz-{label}-{}-{nonce}",std::process::id()))
     }
     #[test]
+    fn modrinth_update_patch_preserves_custom_metadata_and_changes_only_selected_version() {
+        let original = r#"
+name = "Example Mod"
+filename = "example-old.jar"
+side = "both"
+[download]
+url = "https://cdn.modrinth.com/old.jar"
+hash-format = "sha1"
+hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+[update.modrinth]
+mod-id = "A1b2C3d4"
+version = "OldVersion1"
+[custom]
+keep = "user value"
+"#;
+        let replacement = r#"
+name = "Example Mod"
+filename = "example-new.jar"
+side = "both"
+[download]
+url = "https://cdn.modrinth.com/new.jar"
+hash-format = "sha512"
+hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+[update.modrinth]
+mod-id = "A1b2C3d4"
+version = "NewVersion2"
+"#;
+        let (updated, rendered) = update_modrinth_metafile(original, replacement, "A1b2C3d4", "NewVersion2").unwrap();
+        assert_eq!(updated["update"]["modrinth"]["version"].as_str(), Some("NewVersion2"));
+        assert_eq!(updated["custom"]["keep"].as_str(), Some("user value"));
+        assert_eq!(updated["filename"].as_str(), Some("example-new.jar"));
+        assert!(rendered.contains("user value"));
+        assert!(update_modrinth_metafile(original, replacement, "Different1", "NewVersion2").is_err());
+    }
+
+    #[test]
     fn modrinth_ids_and_download_metadata_are_validated() {
         assert!(modrinth_id("A1b2C3d4"));
         assert!(!modrinth_id("../evil"));
