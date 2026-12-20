@@ -24,6 +24,10 @@ changes require a protocol major-version change and compatibility review.
 - The module owns Minecraft-specific validation and workflows.
 - The module must not silently perform a privileged operation merely because it was
   requested. The host must enforce the corresponding permission before dispatch.
+- The only public host dispatch path is `ModuleProcess::request_authorized`. It binds
+  the supplied manifest to the running module ID/version, validates the permission
+  store, rejects unknown methods, verifies the method's required permissions are
+  declared, and requires explicit approval for that exact module version.
 
 ## Initial RPC surface
 
@@ -39,9 +43,11 @@ changes require a protocol major-version change and compatibility review.
 | `minecraft.instances.remove` | Remove one selected instance | Write module data |
 | `minecraft.accounts.status` | Return signed-in status and non-secret account name | None |
 
-Permission labels are coarse declarations at this stage. Before activation, Core must
-map these operations to concrete, canonical data roots and enforce consent. A
-permission declaration is not an operating-system sandbox.
+Permission labels are coarse declarations at this stage. The host now enforces
+method-to-permission mappings and exact-version consent before RPC dispatch. Before
+any mutating operation is enabled, Core must additionally map permissions to
+canonical data roots and constrain module filesystem/process access. This dispatch
+check is not an operating-system sandbox.
 
 ## Request and response shapes
 
