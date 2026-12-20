@@ -263,13 +263,12 @@ pub async fn set_studio_modrinth_pin(
     .await
 }
 
-fn curseforge_request_with_host_key<T: serde::Serialize>(mut request: T) -> Result<serde_json::Value> {
+fn curseforge_request_with_host_key<T: serde::Serialize>(request: T) -> Result<serde_json::Value> {
     let key = crate::secrets::get_curseforge_api_key()?
         .context("save a CurseForge API key in Account & Settings before using CurseForge")?;
-    let mut value = serde_json::to_value(&request)?;
+    let mut value = serde_json::to_value(request)?;
     let object = value.as_object_mut().context("CurseForge request must serialize as an object")?;
     object.insert("api_key".into(), serde_json::Value::String(key));
-    let _ = &mut request;
     Ok(value)
 }
 
