@@ -1,5 +1,7 @@
 name: Modular architecture checks
 
+# Temporarily paused during active modular implementation.
+# Re-enable this workflow when the module host, catalogue, and manager milestones are ready.
 on:
   push:
     branches: [modular-architecture]
