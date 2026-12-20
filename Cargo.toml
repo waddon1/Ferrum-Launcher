@@ -44,3 +44,7 @@ wgpu = { version = "30.0.2", default-features = false, features = ["vulkan"] }
 lto = false
 codegen-units = 16
 strip = true
+
+[[bin]]
+name = "ferrum-minecraft-module-fixture"
+path = "src/bin/minecraft-module-fixture.rs"
