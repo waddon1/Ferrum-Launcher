@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "id": "io.github.waddon1.minecraft",
+  "name": "Minecraft",
+  "version": "0.1.0",
+  "description": "Experimental first-party Minecraft module for Ferrum Launcher. Development build; functionality is incomplete.",
+  "protocol": {
+    "major": 1,
+    "min_minor": 0,
+    "max_minor": 0
+  },
+  "core_compatibility": {
+    "minimum_version": "1.0.17"
+  },
+  "targets": [
+    {
+      "os": "linux",
+      "architecture": "x86_64"
+    }
+  ],
+  "entrypoint": "bin/ferrum-minecraft-module",
+  "permissions": [
+    {
+      "permission": "read_module_data",
+      "reason": "Read Minecraft instance metadata and modpack project files."
+    },
+    {
+      "permission": "write_module_data",
+      "reason": "Create, edit, import, export and remove Minecraft instance and project data."
+    },
+    {
+      "permission": "network_access",
+      "reason": "Contact Minecraft, Modrinth and CurseForge services for metadata and mod downloads."
+    },
+    {
+      "permission": "use_stored_credentials",
+      "reason": "Use the launcher's explicitly approved stored CurseForge credentials for CurseForge requests."
+    }
+  ],
+  "game_ids": [
+    "minecraft"
+  ],
+  "rpc_permissions": [
+    {
+      "method": "module.ui.describe",
+      "permissions": []
+    },
+    {
+      "method": "minecraft.instances.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.settings.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.mods.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.modpacks.inspect",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.create",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.duplicate",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.remove",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.rename",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.settings.update",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.export",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.import",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.open",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.create",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.refresh",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.validate",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.update_metadata",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.export.packwiz_archive",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.search",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.versions",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.add",
+      "permissions": [
+        "network_access",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.check_updates",
+      "permissions": [
+        "network_access",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.apply_update",
+      "permissions": [
+        "network_access",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.modrinth.set_pin",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.search",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.versions",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.add",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.check_updates",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.apply_update",
+      "permissions": [
+        "network_access",
+        "use_stored_credentials",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.curseforge.set_pin",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.direct_url.apply_update",
+      "permissions": [
+        "network_access",
+        "write_module_data"
+      ]
+    }
+  ]
+}
