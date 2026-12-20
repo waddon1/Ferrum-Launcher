@@ -78,10 +78,14 @@ The current implementation lives in:
 
 ### Phase 5 — UI cutover
 
-- Rebuild the Studio screen as module-owned UI contributions or a Core-rendered
-  view model; do not move egui widgets into the module protocol.
-- Keep the current Studio available until the module reaches feature parity.
-- Only then remove the legacy Core implementation.
+- Modpack Studio is a first-party feature of the Minecraft module, not a generic
+  Ferrum Core feature. The module owns its project model, workflows, commands,
+  validation, mod search, update review and export behavior.
+- Move the Studio screen to a module-owned UI contribution/extension. Ferrum Core
+  may provide the generic window, navigation and rendering host, but it must not
+  retain Minecraft-specific Studio business logic or project operations.
+- Keep the current Studio available until the module-owned implementation reaches
+  feature parity. Only then remove the legacy Core Studio implementation.
 
 ## Feature parity checklist
 
