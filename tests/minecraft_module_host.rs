@@ -310,3 +310,43 @@ fn minecraft_module_exports_and_imports_safe_instance_archives() {
   fs::remove_dir_all(root).unwrap();
  });
 }
+
+#[test]
+fn host_updates_packwiz_project_metadata_through_authorized_module_rpc() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-studio-metadata-{}-{n}",std::process::id()));
+  fs::create_dir_all(&root).unwrap();
+  let project=root.join("StudioProject");
+  let manifest=manifest();
+  let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
+  }]};
+  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+  let created=module.request_authorized(&manifest,&permissions,"minecraft.studio.project.create",serde_json::json!({
+   "project_path":project.to_string_lossy(),"name":"Before","minecraft_version":"1.21.4",
+   "loader":"fabric","loader_version":"0.16.9","author":"Old Author"
+  })).await.unwrap();
+  assert!(matches!(created,ResponseOutcome::Success(_)),"project creation failed: {created:?}");
+  let index_before=fs::read(project.join("index.toml")).unwrap();
+  let updated=module.request_authorized(&manifest,&permissions,"minecraft.studio.project.update_metadata",serde_json::json!({
+   "project_path":project.to_string_lossy(),"name":"After","minecraft_version":"1.21.5",
+   "loader":"neoforge","loader_version":"21.5.1","author":"New Author",
+   "description":"A test pack","version":"2.0.0"
+  })).await.unwrap();
+  let ResponseOutcome::Success(updated)=updated else { panic!("metadata update failed: {updated:?}") };
+  assert_eq!(updated["name"],"After");
+  assert_eq!(updated["minecraft_version"],"1.21.5");
+  assert_eq!(updated["loader"],"neoforge");
+  assert_eq!(updated["loader_version"],"21.5.1");
+  assert_eq!(updated["author"],"New Author");
+  assert_eq!(updated["description"],"A test pack");
+  assert_eq!(updated["version"],"2.0.0");
+  assert_eq!(fs::read(project.join("index.toml")).unwrap(),index_before);
+  module.terminate().await.unwrap();
+  fs::remove_dir_all(root).unwrap();
+ });
+}
