@@ -972,6 +972,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let stdout = io::stdout();
     let mut output = stdout.lock();
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     write_line(
         &mut output,
         &InitializeResponse {
@@ -995,6 +996,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.validate".into(),
                 "minecraft.studio.project.refresh".into(),
                 "minecraft.studio.mods.list".into(),
+                "minecraft.studio.modrinth.search".into(),
             ],
         },
     )?;
@@ -1102,6 +1104,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Some(path) => match packwiz::validate(Path::new(path)) {
                         Ok(count) => Outcome::Success(json!({"valid":true,"indexed_file_count":count,"message":null})),
                         Err(error) => Outcome::Success(json!({"valid":false,"indexed_file_count":0,"message":format!("{error:#}")})),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.search" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match path {
+                    Some(path) => match runtime.block_on(packwiz::search_modrinth_mods(Path::new(path), query, limit)) {
+                        Ok(results) => Outcome::Success(json!({"results":results})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_search_failed".into(),message:format!("{error:#}") }),
                     },
                     None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
                 }
@@ -1253,7 +1267,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.project.open",
                     "minecraft.studio.project.create",
                     "minecraft.studio.project.validate",
-                    "minecraft.studio.project.refresh"]
+                    "minecraft.studio.project.refresh",
+                    "minecraft.studio.mods.list",
+                    "minecraft.studio.modrinth.search"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
