@@ -400,8 +400,9 @@ impl App {
                     let count = updates.len();
                     self.packwiz_studio.updates = updates;
                     self.packwiz_studio.update_errors = errors;
-                    self.packwiz_studio.message = Some((true, format!(
-                        "Update check complete: {count} update(s) available. Review each mod before applying."
+                    let failed = self.packwiz_studio.update_errors.len();
+                    self.packwiz_studio.message = Some((failed == 0, format!(
+                        "Update check complete: {count} update(s) available; {failed} check(s) failed. Review each mod before applying."
                     )));
                 }
                 Event::PackwizModUpdate { file, result } => {
