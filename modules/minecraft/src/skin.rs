@@ -99,6 +99,8 @@ pub async fn preview_assets()->Result<Value,String> {
                 .error_for_status().map_err(|e|format!("Cape texture download failed: {e}"))?;
             let bytes=response.bytes().await.map_err(|e|format!("Could not read cape texture: {e}"))?;
             if bytes.len()>1024*1024{return Err("Cape texture exceeded the preview size limit.".into());}
+            let cape_image=image::load_from_memory(&bytes).map_err(|e|format!("Minecraft returned an invalid cape texture: {e}"))?;
+            if cape_image.width()>128||cape_image.height()>128||cape_image.width()<32||cape_image.height()<16{return Err("Minecraft returned a cape texture with unexpected dimensions.".into());}
             Some(STANDARD.encode(bytes))
         } else { None }
     } else { None };
