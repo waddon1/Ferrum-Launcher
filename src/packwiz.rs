@@ -617,7 +617,7 @@ fn cf_api_key_for_runtime() -> Result<String> {
         return Ok(value);
     }
     crate::secrets::get_curseforge_api_key()?
-        .context("CurseForge search requires an API key. Add one in Modpack Studio, or set WADDON1_CURSEFORGE_API_KEY in the launcher's environment.")
+        .context("CurseForge search requires an API key. Add one in Account & Settings, or set WADDON1_CURSEFORGE_API_KEY in the launcher's environment.")
 }
 
 /// Search CurseForge and add the newest compatible release as a standard Packwiz metafile.
