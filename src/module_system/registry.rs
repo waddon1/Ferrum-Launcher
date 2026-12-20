@@ -47,9 +47,12 @@ pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
     if !modules_root.exists() {
         return Ok(DiscoveryReport::default());
     }
-    let canonical_modules_root = modules_root
-        .canonicalize()
-        .with_context(|| format!("failed to resolve module directory {}", modules_root.display()))?;
+    let canonical_modules_root = modules_root.canonicalize().with_context(|| {
+        format!(
+            "failed to resolve module directory {}",
+            modules_root.display()
+        )
+    })?;
 
     let mut report = DiscoveryReport::default();
     let mut module_dirs = sorted_directories(&canonical_modules_root)?;
@@ -57,7 +60,10 @@ pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
         let module_id = match module_dir.file_name().and_then(|name| name.to_str()) {
             Some(id) => id.to_owned(),
             None => {
-                report.issues.push(issue(&module_dir, "module directory name is not valid UTF-8"));
+                report.issues.push(issue(
+                    &module_dir,
+                    "module directory name is not valid UTF-8",
+                ));
                 continue;
             }
         };
@@ -65,7 +71,10 @@ pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
         let mut version_dirs = match sorted_directories(&module_dir) {
             Ok(dirs) => dirs,
             Err(error) => {
-                report.issues.push(issue(&module_dir, &format!("cannot scan versions: {error:#}")));
+                report.issues.push(issue(
+                    &module_dir,
+                    &format!("cannot scan versions: {error:#}"),
+                ));
                 continue;
             }
         };
@@ -73,13 +82,17 @@ pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
         for version_dir in version_dirs.drain(..) {
             match load_installed_version(&canonical_modules_root, &module_id, &version_dir) {
                 Ok(module) => report.modules.push(module),
-                Err(error) => report.issues.push(issue(&version_dir, &format!("{error:#}"))),
+                Err(error) => report
+                    .issues
+                    .push(issue(&version_dir, &format!("{error:#}"))),
             }
         }
     }
 
     report.modules.sort_by(|a, b| {
-        a.manifest.id.cmp(&b.manifest.id)
+        a.manifest
+            .id
+            .cmp(&b.manifest.id)
             .then_with(|| a.manifest.version.cmp(&b.manifest.version))
     });
     report.issues.sort_by(|a, b| a.path.cmp(&b.path));
@@ -88,7 +101,9 @@ pub fn discover_installed_modules(data_root: &Path) -> Result<DiscoveryReport> {
 
 fn sorted_directories(parent: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs = Vec::new();
-    for entry in fs::read_dir(parent).with_context(|| format!("failed to read {}", parent.display()))? {
+    for entry in
+        fs::read_dir(parent).with_context(|| format!("failed to read {}", parent.display()))?
+    {
         let entry = entry?;
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
@@ -104,7 +119,8 @@ fn load_installed_version(
     expected_id: &str,
     version_dir: &Path,
 ) -> Result<InstalledModule> {
-    let install_dir = version_dir.canonicalize()
+    let install_dir = version_dir
+        .canonicalize()
         .with_context(|| format!("cannot resolve install directory {}", version_dir.display()))?;
     if !install_dir.starts_with(modules_root) {
         bail!("module version directory resolves outside the modules directory");
@@ -118,15 +134,27 @@ fn load_installed_version(
     manifest.validate().map_err(anyhow::Error::msg)?;
 
     if manifest.id != expected_id {
-        bail!("manifest id '{}' does not match its installation directory '{}'", manifest.id, expected_id);
+        bail!(
+            "manifest id '{}' does not match its installation directory '{}'",
+            manifest.id,
+            expected_id
+        );
     }
-    let directory_version = version_dir.file_name().and_then(|name| name.to_str())
+    let directory_version = version_dir
+        .file_name()
+        .and_then(|name| name.to_str())
         .context("version directory name is not valid UTF-8")?;
     if manifest.version != directory_version {
-        bail!("manifest version '{}' does not match its installation directory '{}'", manifest.version, directory_version);
+        bail!(
+            "manifest version '{}' does not match its installation directory '{}'",
+            manifest.version,
+            directory_version
+        );
     }
 
-    let executable = install_dir.join(&manifest.entrypoint).canonicalize()
+    let executable = install_dir
+        .join(&manifest.entrypoint)
+        .canonicalize()
         .with_context(|| format!("module entrypoint '{}' does not exist", manifest.entrypoint))?;
     if !executable.starts_with(&install_dir) {
         bail!("module entrypoint resolves outside its installation directory");
@@ -135,11 +163,18 @@ fn load_installed_version(
         bail!("module entrypoint is not a regular file");
     }
 
-    Ok(InstalledModule { manifest, install_dir, executable })
+    Ok(InstalledModule {
+        manifest,
+        install_dir,
+        executable,
+    })
 }
 
 fn issue(path: &Path, message: &str) -> DiscoveryIssue {
-    DiscoveryIssue { path: path.to_path_buf(), message: message.to_owned() }
+    DiscoveryIssue {
+        path: path.to_path_buf(),
+        message: message.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -155,8 +190,14 @@ mod tests {
 
     impl TestDirectory {
         fn new() -> Self {
-            let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let path = std::env::temp_dir().join(format!("ferrum-module-registry-{}-{nonce}", std::process::id()));
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "ferrum-module-registry-{}-{nonce}",
+                std::process::id()
+            ));
             fs::create_dir_all(&path).unwrap();
             Self(path)
         }
@@ -175,7 +216,11 @@ mod tests {
             name: "Minecraft".into(),
             version: "0.1.0".into(),
             description: "Test module".into(),
-            protocol: ProtocolRange { major: 1, min_minor: 0, max_minor: 0 },
+            protocol: ProtocolRange {
+                major: 1,
+                min_minor: 0,
+                max_minor: 0,
+            },
             core_compatibility: CoreCompatibility {
                 minimum_version: "1.0.0".into(),
                 maximum_version: None,
@@ -191,10 +236,17 @@ mod tests {
     }
 
     fn install(root: &Path, manifest: &ModuleManifest) {
-        let version_dir = root.join("modules").join(&manifest.id).join(&manifest.version);
+        let version_dir = root
+            .join("modules")
+            .join(&manifest.id)
+            .join(&manifest.version);
         fs::create_dir_all(version_dir.join("bin")).unwrap();
         fs::write(version_dir.join("bin/minecraft-module"), b"test executable").unwrap();
-        fs::write(version_dir.join("module.json"), serde_json::to_vec(manifest).unwrap()).unwrap();
+        fs::write(
+            version_dir.join("module.json"),
+            serde_json::to_vec(manifest).unwrap(),
+        )
+        .unwrap();
     }
 
     #[test]
