@@ -150,6 +150,20 @@ pub struct ImportInstanceRequest {
     pub new_name: String,
 }
 
+/// Result of opening a Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioProjectOpenResponse {
+    pub name: String,
+    pub pack_format: String,
+    pub minecraft_version: String,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub version: Option<String>,
+    pub mod_count: usize,
+}
+
 /// User-selected Packwiz project directory. The host must authorize this path.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioProjectPathRequest {
