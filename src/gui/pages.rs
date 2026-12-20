@@ -1388,6 +1388,7 @@ impl App {
                 16 => {
                     self.busy = true;
                     studio.update_checking = true;
+                    studio.updates.clear();
                     studio.update_errors.clear();
                     studio.message = Some((true, "Checking supported mod sources for updates...".into()));
                     self.handle.spawn(async move {
