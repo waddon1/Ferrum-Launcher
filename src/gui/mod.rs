@@ -996,7 +996,10 @@ impl App {
         let legacy = crate::module_system::minecraft::MinecraftPreferences {
             memory_gb: self.settings.memory_gb.clamp(1, 32),
             offline: self.settings.offline,
-            offline_name: self.settings.offline_name.trim().to_string(),
+            offline_name: {
+                let name = self.settings.offline_name.trim();
+                if !name.is_empty() && name.len() <= 16 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { name.to_string() } else { "Player".into() }
+            },
             sandbox: self.settings.sandbox,
             migration_complete: true,
         };
@@ -1010,7 +1013,7 @@ impl App {
                     Some(mut current) if !current.migration_complete => {
                         current.memory_gb = legacy.memory_gb;
                         current.offline = legacy.offline;
-                        current.offline_name = if legacy.offline_name.is_empty() { "Player".into() } else { legacy.offline_name.clone() };
+                        current.offline_name = legacy.offline_name.clone();
                         current.sandbox = legacy.sandbox;
                         match crate::module_system::minecraft_client::update_preferences(&root, &current).await? {
                             Some(saved) => saved,
