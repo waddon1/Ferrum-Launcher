@@ -152,3 +152,65 @@ Do not merge this branch into `Linux`, `Linux-Vulkan`, or `Windows` until:
 - The module install/update/rollback lifecycle is tested with a local fixture.
 
 Platform-specific graphics dependencies and lockfiles must remain branch-specific.
+
+
+## Initial repository assessment
+
+The current default-branch code is a single Cargo binary rather than a workspace.
+The GUI, CLI, services, and Minecraft domain types are compiled into one executable.
+This means the migration should introduce boundaries before physically moving large
+parts of the code.
+
+### Current boundary observations
+
+- `src/main.rs` declares nearly all application modules and owns a Minecraft-specific
+  CLI. The command model and help text will need to become host/module aware over time.
+- `src/gui/mod.rs` owns the full `eframe` application shell, but its `App` state and
+  tab navigation are strongly Minecraft-specific. Avoid trying to extract the entire
+  GUI in one step.
+- `src/events.rs` is a global event bus whose event enum contains Minecraft types
+  such as Modrinth hits, Packwiz updates, Minecraft capes, and instance choices.
+  A future host protocol must not reuse this enum as its public module API.
+- `src/util.rs` combines reusable HTTP/download helpers with application data paths
+  and download-control state. These are candidates for separation into core services,
+  after their current callers and data behaviour are covered by tests.
+- `src/settings.rs` currently mixes global UI preferences with Minecraft launch
+  defaults. These settings should be split into host preferences and module-owned
+  settings without silently changing existing JSON compatibility.
+- `src/instance.rs`, `src/auth.rs`, `src/java.rs`, `src/launch.rs`,
+  `src/loaders.rs`, `src/mojang.rs`, `src/modrinth.rs`, `src/mods.rs`,
+  `src/packwiz.rs`, `src/skin.rs`, and Minecraft-specific backup/sandbox code
+  form the likely Minecraft module domain. Their dependencies need to be untangled
+  before moving them.
+- `src/storage.rs` is a small reusable filesystem-copy abstraction and is a likely
+  core utility, subject to tests on both operating systems.
+- `src/updater.rs` updates the launcher executable and therefore belongs to the
+  host/core, not a game module.
+
+### Existing data compatibility
+
+The current data root is selected by `WADDON1_LAUNCHER_DIR` (or the older
+`RUSTLAUNCH_DIR` override). On Linux it defaults to
+`$XDG_DATA_HOME/waddon1-launcher` (or `~/.local/share/waddon1-launcher`), with
+legacy migration from `rustlaunch`. On Windows it currently defaults to
+`%LOCALAPPDATA%/Waddon1Launcher`.
+
+This layout is already used for settings, account credentials metadata, shared
+Minecraft libraries/assets/versions, runtimes, and instances. Do not rename or move
+these paths during the first modularisation milestone. A future migration can add
+new Ferrum-named directories while retaining compatibility and explicit migration.
+
+### Recommended extraction order
+
+1. Introduce a workspace/library boundary for protocol and manifest types without
+   moving existing game logic.
+2. Add a headless module-host prototype and fixture executable, with protocol tests.
+3. Add module discovery and an empty module catalogue view to the host.
+4. Split global preferences from Minecraft defaults with backwards-compatible
+   deserialization.
+5. Move Minecraft services behind the module boundary in small, independently
+   testable steps; preserve existing GUI behaviour during the transition.
+6. Extract the Minecraft GUI pages only after the module service API is stable.
+
+This order avoids making a large GUI rewrite and keeps the current application
+usable while the architecture changes.
