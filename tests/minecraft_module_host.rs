@@ -143,6 +143,20 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
    minecraft_impl::GetInstanceSettingsRequest { instance_id:"CreatedByCore".into() },
   ).await.unwrap().unwrap();
   assert_eq!(reread.settings.jvm_args,"-XX:+UseG1GC");
+  let invalid_settings=module_system::minecraft_client::update_instance_settings(
+   &root,
+   minecraft_impl::UpdateInstanceSettingsRequest {
+    instance_id:"CreatedByCore".into(),
+    settings:minecraft_impl::InstanceLaunchSettings {
+     java_path:String::new(),
+     memory_mb:Some(1024),
+     min_memory_mb:Some(2048),
+     jvm_args:String::new(),
+     game_args:String::new(),
+    },
+   },
+  ).await;
+  assert!(invalid_settings.is_err(),"minimum heap must not exceed maximum heap");
 
   let duplicate=module_system::minecraft_client::create_instance(&root,request).await;
   assert!(duplicate.is_err(),"duplicate instance names must be rejected by the module");
