@@ -209,6 +209,64 @@ pub struct StudioModrinthVersionsResponse {
     pub versions: Vec<StudioModrinthVersion>,
 }
 
+/// Search CurseForge Minecraft mods using the host's stored API credential.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeSearchRequest {
+    pub project_path: String,
+    pub query: String,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+    /// Transient credential supplied by the host; never persisted by the module.
+    pub api_key: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeProject {
+    pub project_id: u64,
+    pub name: String,
+    pub summary: String,
+    pub downloads: u64,
+    pub logo_url: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeSearchResponse {
+    pub projects: Vec<StudioCurseForgeProject>,
+}
+/// List Minecraft/loader-compatible CurseForge files for a selected project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeVersionsRequest {
+    pub project_path: String,
+    pub project_id: u64,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+    pub api_key: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeVersion {
+    pub file_id: u64,
+    pub display_name: String,
+    pub file_name: String,
+    pub release_type: u32,
+    pub date_published: Option<String>,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeVersionsResponse {
+    pub versions: Vec<StudioCurseForgeVersion>,
+}
+/// Add a specific CurseForge project/file selection to a Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeAddRequest {
+    pub project_path: String,
+    pub project_id: u64,
+    pub file_id: u64,
+    pub api_key: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioCurseForgeAddResponse {
+    pub message: String,
+    pub project_id: u64,
+    pub file_id: u64,
+}
+
 /// Preview available Modrinth updates without changing project files.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModrinthCheckUpdatesRequest {
