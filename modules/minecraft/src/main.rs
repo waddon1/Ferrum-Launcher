@@ -1480,7 +1480,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let key = auth::curseforge_api_key().ok();
                 match (path, project_id, file_id, key) {
                     (Some(path), Some(project_id), Some(file_id), Some(key)) =>
-                        match runtime.block_on(packwiz::add_curseforge_file(Path::new(path), project_id, file_id, key)) {
+                        match runtime.block_on(packwiz::add_curseforge_file(Path::new(path), project_id, file_id, &key)) {
                             Ok(message) => Outcome::Success(json!({"message":message,"project_id":project_id,"file_id":file_id})),
                             Err(error) => Outcome::Error(ProtocolError { code:"curseforge_add_failed".into(),message:format!("{error:#}") }),
                         },
