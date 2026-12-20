@@ -882,7 +882,7 @@ impl App {
                 }
                 let bytes = crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024).await?;
                 let manifest: crate::module_system::manifest::ModuleManifest =
-                    serde_json::from_slice(&bytes).context("module manifest is invalid JSON")?;
+                    serde_json::from_slice(&bytes).map_err(|error| anyhow::anyhow!("module manifest is invalid JSON: {error}"))?;
                 manifest.validate().map_err(anyhow::Error::msg)?;
                 if manifest.id != release.module_id || manifest.version != release.version {
                     anyhow::bail!("release metadata and manifest identity/version do not match");
