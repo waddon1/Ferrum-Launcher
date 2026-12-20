@@ -169,6 +169,11 @@ pub struct StudioModEntry {
     pub alias: Option<String>,
     pub bytes: u64,
     pub exists: bool,
+    pub source: String,
+    pub detail: String,
+    pub project_id: Option<String>,
+    pub version_id: Option<String>,
+    pub download_url: Option<String>,
 }
 /// Result of opening a Packwiz project.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
