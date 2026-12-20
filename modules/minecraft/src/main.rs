@@ -1430,9 +1430,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.studio.curseforge.search" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let query = request.params.get("query").and_then(Value::as_str);
-                let key = request.params.get("api_key").and_then(Value::as_str);
+                let key = auth::curseforge_api_key().ok();
                 let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
-                match (path, query, key) {
+                match (path, query, key.as_deref()) {
                     (Some(path), Some(query), Some(key)) => match runtime.block_on(packwiz::search_curseforge_mods(Path::new(path), query, limit, key)) {
                         Ok(projects) => Outcome::Success(json!({"projects":projects.into_iter().map(|p|json!({
                             "project_id":p.id,"name":p.name,"summary":p.summary,"downloads":p.downloads,
@@ -1440,15 +1440,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         })).collect::<Vec<_>>()})),
                         Err(error) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(),message:format!("{error:#}") }),
                     },
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, query and host-supplied api_key are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, query and saved CurseForge API key configured in Minecraft Settings are required".into() }),
                 }
             },
             "minecraft.studio.curseforge.versions" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_u64);
-                let key = request.params.get("api_key").and_then(Value::as_str);
+                let key = auth::curseforge_api_key().ok();
                 let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
-                match (path, project_id, key) {
+                match (path, project_id, key.as_deref()) {
                     (Some(path), Some(project_id), Some(key)) => match runtime.block_on(packwiz::list_curseforge_versions(Path::new(path), project_id, limit, key)) {
                         Ok(versions) => Outcome::Success(json!({"versions":versions.into_iter().map(|v|json!({
                             "file_id":v.id,"display_name":v.display_name.unwrap_or_else(||v.file_name.clone()),
@@ -1456,21 +1456,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         })).collect::<Vec<_>>()})),
                         Err(error) => Outcome::Error(ProtocolError { code:"curseforge_versions_failed".into(),message:format!("{error:#}") }),
                     },
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id and host-supplied api_key are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
                 }
             },
             "minecraft.studio.curseforge.add" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_u64);
                 let file_id = request.params.get("file_id").and_then(Value::as_u64);
-                let key = request.params.get("api_key").and_then(Value::as_str);
+                let key = auth::curseforge_api_key().ok();
                 match (path, project_id, file_id, key) {
                     (Some(path), Some(project_id), Some(file_id), Some(key)) =>
                         match runtime.block_on(packwiz::add_curseforge_file(Path::new(path), project_id, file_id, key)) {
                             Ok(message) => Outcome::Success(json!({"message":message,"project_id":project_id,"file_id":file_id})),
                             Err(error) => Outcome::Error(ProtocolError { code:"curseforge_add_failed".into(),message:format!("{error:#}") }),
                         },
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and host-supplied api_key are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
                 }
             },
             "minecraft.studio.export.packwiz_archive" => {
@@ -1524,13 +1524,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "minecraft.studio.curseforge.check_updates" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
-                let key = request.params.get("api_key").and_then(Value::as_str);
-                match (path, key) {
+                let key = auth::curseforge_api_key().ok();
+                match (path, key.as_deref()) {
                     (Some(path), Some(key)) => match runtime.block_on(packwiz::check_curseforge_updates(Path::new(path), key)) {
                         Ok(updates) => Outcome::Success(json!({"updates":updates})),
                         Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_check_failed".into(),message:format!("{error:#}") }),
                     },
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and host-supplied api_key are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and saved CurseForge API key configured in Minecraft Settings are required".into() }),
                 }
             },
             "minecraft.studio.curseforge.apply_update" => {
@@ -1538,8 +1538,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let metafile = request.params.get("metafile_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_u64);
                 let file_id = request.params.get("file_id").and_then(Value::as_u64);
-                let key = request.params.get("api_key").and_then(Value::as_str);
-                match (path, metafile, project_id, file_id, key) {
+                let key = auth::curseforge_api_key().ok();
+                match (path, metafile, project_id, file_id, key.as_deref()) {
                     (Some(path), Some(metafile), Some(project_id), Some(file_id), Some(key)) =>
                         match runtime.block_on(packwiz::apply_curseforge_update(Path::new(path), metafile, project_id, file_id, key)) {
                             Ok(previous) => Outcome::Success(json!({
@@ -1549,7 +1549,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             })),
                             Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_apply_failed".into(),message:format!("{error:#}") }),
                         },
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id, file_id and host-supplied api_key are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id, file_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
                 }
             },
             "minecraft.studio.modrinth.add" => {
