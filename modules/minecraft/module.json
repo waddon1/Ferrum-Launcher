@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "First-party Minecraft module for Ferrum Launcher. Includes instance and modpack management, Microsoft account authentication, skin and cape management, and player preview.",
   "protocol": {
     "major": 1,
@@ -377,6 +377,18 @@
       "permissions": [
         "write_module_data",
         "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.settings.preferences.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.settings.preferences.update",
+      "permissions": [
+        "write_module_data"
       ]
     }
   ]
