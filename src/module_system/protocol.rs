@@ -85,6 +85,7 @@ pub enum UiNode {
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String> },
+    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Status { id: String, key: String },
 }
@@ -156,6 +157,14 @@ fn validate_ui_nodes(
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
                     || default.as_ref().is_some_and(|value| !options.contains(value)) {
                     return Err("invalid select control");
+                }
+                (id, None)
+            }
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields } => {
+                if key.trim().is_empty() || key.len() > 120 || !valid_ui_id(collection)
+                    || !valid_ui_id(primary_field) || secondary_fields.len() > 12
+                    || secondary_fields.iter().any(|field| !valid_ui_id(field)) {
+                    return Err("invalid data list control");
                 }
                 (id, None)
             }
