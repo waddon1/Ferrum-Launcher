@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::{Cursor, Read, Write},
     path::{Component, Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -95,14 +95,22 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
         bail!("packaged module.json does not match the separately published manifest");
     }
 
+    let canonical_staging = staging.canonicalize()?;
     let executable = match staging.join(&manifest.entrypoint).canonicalize() {
-        Ok(path) if path.starts_with(&staging.canonicalize()?) && path.is_file() => path,
+        Ok(path) if path.starts_with(&canonical_staging) && path.is_file() => path,
         _ => {
             let _ = fs::remove_dir_all(&staging);
             bail!("module entrypoint is missing or resolves outside the package");
         }
     };
-    let _ = executable;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::metadata(&executable)?.permissions().mode() & 0o111 == 0 {
+            let _ = fs::remove_dir_all(&staging);
+            bail!("module entrypoint is not marked executable in the package");
+        }
+    }
 
     if let Err(error) = fs::rename(&staging, &destination) {
         let _ = fs::remove_dir_all(&staging);
@@ -167,8 +175,11 @@ fn extract_zip(bytes: &[u8], root: &Path) -> Result<()> {
             fs::create_dir_all(dir)?;
             continue;
         }
-        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
-            bail!("module ZIP contains a symbolic link");
+        if entry.unix_mode().is_some_and(|mode| {
+            let kind = mode & 0o170000;
+            kind != 0 && kind != 0o100000 && kind != 0o040000
+        }) {
+            bail!("module ZIP contains a symbolic link or special filesystem entry");
         }
         let expected = entry.size();
         if expected > remaining {
@@ -231,7 +242,7 @@ fn extract_tar_gz(bytes: &[u8], root: &Path) -> Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(Some(mode)) = entry.header().mode().map(|mode| Some(mode)) {
+            if let Ok(mode) = entry.header().mode() {
                 fs::set_permissions(&destination, fs::Permissions::from_mode(mode & 0o777))?;
             }
         }
