@@ -127,7 +127,10 @@ mod tests {
         };
         let encoded = serde_json::to_string(&summary).unwrap();
         assert!(!encoded.contains("path"));
-        assert_eq!(serde_json::from_str::<InstanceSummary>(&encoded).unwrap(), summary);
+        assert_eq!(
+            serde_json::from_str::<InstanceSummary>(&encoded).unwrap(),
+            summary
+        );
     }
 
     #[test]
@@ -143,7 +146,10 @@ mod tests {
         let encoded = serde_json::to_string(&request).unwrap();
         assert!(!encoded.contains("username"));
         assert!(!encoded.contains("java_path"));
-        assert_eq!(serde_json::from_str::<LaunchInstanceRequest>(&encoded).unwrap(), request);
+        assert_eq!(
+            serde_json::from_str::<LaunchInstanceRequest>(&encoded).unwrap(),
+            request
+        );
     }
 
     #[test]
