@@ -521,6 +521,24 @@ mod tests {
     }
 
     #[test]
+    fn direct_url_update_requires_read_and_write_approval_without_network_or_credentials() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        item.permissions.push(PermissionGrant {
+            permission: ModulePermission::ReadModuleData, reason: "Review Packwiz metafiles".into(),
+        });
+        item.permissions.push(PermissionGrant {
+            permission: ModulePermission::WriteModuleData, reason: "Apply selected URL replacement".into(),
+        });
+        let mut store=PermissionStore::load(&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_err());
+        store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_err());
+        store.grant_permissions(&item,&[ModulePermission::WriteModuleData],&temp.0).unwrap();
+        assert!(store.authorize_method(&item,"minecraft.studio.direct_url.apply_update").is_ok());
+    }
+
+    #[test]
     fn curseforge_pin_management_requires_read_and_write_but_not_network_or_credentials() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
