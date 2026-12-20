@@ -19,6 +19,8 @@ use crate::module_system::{
         StudioCurseForgeSearchRequest, StudioCurseForgeSearchResponse,
         StudioCurseForgeVersionsRequest, StudioCurseForgeVersionsResponse,
         StudioCurseForgeAddRequest, StudioCurseForgeAddResponse,
+        StudioCurseForgeCheckUpdatesRequest, StudioCurseForgeCheckUpdatesResponse,
+        StudioCurseForgeApplyUpdateRequest, StudioCurseForgeApplyUpdateResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -308,6 +310,34 @@ pub async fn add_studio_curseforge_file(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_ADD,
+        curseforge_request_with_host_key(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
+}
+
+/// Discover available CurseForge updates without modifying the project.
+pub async fn check_studio_curseforge_updates(
+    data_root: &Path,
+    mut request: StudioCurseForgeCheckUpdatesRequest,
+) -> Result<Option<StudioCurseForgeCheckUpdatesResponse>> {
+    request.api_key.clear();
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_CHECK_UPDATES,
+        curseforge_request_with_host_key(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
+}
+
+/// Apply one explicitly selected CurseForge update.
+pub async fn apply_studio_curseforge_update(
+    data_root: &Path,
+    mut request: StudioCurseForgeApplyUpdateRequest,
+) -> Result<Option<StudioCurseForgeApplyUpdateResponse>> {
+    request.api_key.clear();
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_APPLY_UPDATE,
         curseforge_request_with_host_key(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
     ).await
