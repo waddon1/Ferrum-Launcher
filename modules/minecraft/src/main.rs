@@ -1081,6 +1081,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "module_id": ID,
                     "screens": [
                         {
+                            "id": "featured",
+                            "title": "Featured",
+                            "nodes": [
+                                { "type": "text", "id": "featured-intro", "text": "Minecraft content discovery belongs to this module. Featured modpacks and curated releases will be presented here." },
+                                { "type": "status", "id": "featured-status", "key": "featured_status" }
+                            ]
+                        },
+                        {
+                            "id": "instances",
+                            "title": "Instances",
+                            "nodes": [
+                                { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
+                                { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
+                                { "type": "status", "id": "instances-status", "key": "instances_status" }
+                            ]
+                        },
+                        {
+                            "id": "modpack-studio",
+                            "title": "Modpack Studio",
+                            "nodes": [
+                                { "type": "text", "id": "studio-intro", "text": "Create and manage Packwiz modpacks, browse mods, review updates and export modpack archives." },
+                                { "type": "status", "id": "studio-status", "key": "studio_status" }
+                            ]
+                        },
+                        {
                             "id": "studio-workspace",
                             "title": "Project workspace",
                             "nodes": [
