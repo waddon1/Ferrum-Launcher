@@ -591,6 +591,92 @@ fn add_curseforge_file_recursive<'a>(
 }
 
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurseForgePinStore {
+    schema_version: u32,
+    #[serde(default)]
+    pins: Vec<CurseForgePin>,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurseForgePin {
+    metafile_path: String,
+    project_id: u64,
+    file_id: u64,
+}
+fn curseforge_pin_path(root: &Path) -> PathBuf { root.join(".ferrum").join("curseforge-pins.json") }
+fn load_curseforge_pins(root: &Path) -> Result<CurseForgePinStore> {
+    let directory=root.join(".ferrum");
+    match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => bail!("Ferrum project metadata directory must be a real directory"),
+        Ok(_) => {},
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound => return Ok(CurseForgePinStore{schema_version:1,pins:Vec::new()}),
+        Err(error) => return Err(error.into()),
+    }
+    let path=curseforge_pin_path(root);
+    let metadata=match std::fs::symlink_metadata(&path) {
+        Ok(metadata)=>metadata,
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound => return Ok(CurseForgePinStore{schema_version:1,pins:Vec::new()}),
+        Err(error)=>return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len()>1024*1024 {
+        bail!("CurseForge pin store must be a regular file no larger than 1 MiB");
+    }
+    let store:CurseForgePinStore=serde_json::from_slice(&std::fs::read(path)?)?;
+    if store.schema_version!=1 {bail!("unsupported CurseForge pin store schema");}
+    let mut seen=std::collections::HashSet::new();
+    for pin in &store.pins {
+        if !pin.metafile_path.starts_with("mods/") || !pin.metafile_path.ends_with(".pw.toml")
+            || pin.project_id==0 || pin.file_id==0 || !seen.insert(pin.metafile_path.clone()) {
+            bail!("invalid or duplicate entry in CurseForge pin store");
+        }
+    }
+    Ok(store)
+}
+fn save_curseforge_pins(root: &Path, store: &CurseForgePinStore) -> Result<()> {
+    let directory=root.join(".ferrum");
+    match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => bail!("Ferrum project metadata directory must be a real directory"),
+        Ok(_) => {},
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound => std::fs::create_dir(&directory)?,
+        Err(error)=>return Err(error.into()),
+    }
+    let contents=serde_json::to_vec_pretty(store)?;
+    if contents.len()>1024*1024 {bail!("CurseForge pin store exceeds the 1 MiB size limit");}
+    let path=curseforge_pin_path(root);
+    let temp=directory.join("curseforge-pins.json.tmp");
+    {
+        use std::io::Write;
+        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        if let Err(error)=file.write_all(&contents).and_then(|_|file.sync_all()) {
+            let _=std::fs::remove_file(&temp);return Err(error.into());
+        }
+    }
+    if let Err(error)=replace_file(&temp,&path) {let _=std::fs::remove_file(&temp);return Err(error);}
+    Ok(())
+}
+/// Persist an explicit pin for a CurseForge-managed metafile without changing Packwiz files.
+pub fn set_curseforge_pin(root: &Path, metafile_path: &str, pinned: bool) -> Result<()> {
+    if !metafile_path.starts_with("mods/") || !metafile_path.ends_with(".pw.toml") {
+        bail!("pin target must be a Packwiz metafile under mods/");
+    }
+    let entry=list_mods(root)?.into_iter().find(|entry|entry.file==metafile_path && entry.metafile && entry.exists)
+        .context("CurseForge pin target is not an existing indexed metafile")?;
+    if entry.source!="CurseForge" {bail!("only CurseForge-managed metafiles can be pinned");}
+    let project_id=entry.project_id.context("CurseForge metafile has no project ID")?.parse::<u64>()
+        .context("CurseForge metafile has an invalid project ID")?;
+    let file_id=entry.version_id.context("CurseForge metafile has no file ID")?.parse::<u64>()
+        .context("CurseForge metafile has an invalid file ID")?;
+    if project_id==0 || file_id==0 {bail!("CurseForge metafile contains invalid IDs");}
+    let mut store=load_curseforge_pins(root)?;
+    store.schema_version=1;
+    store.pins.retain(|pin|pin.metafile_path!=metafile_path);
+    if pinned {store.pins.push(CurseForgePin{metafile_path:metafile_path.to_string(),project_id,file_id});}
+    store.pins.sort_by(|a,b|a.metafile_path.cmp(&b.metafile_path));
+    save_curseforge_pins(root,&store)
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CurseForgeUpdateProposal {
     pub metafile_path: String,
@@ -610,9 +696,11 @@ pub async fn check_curseforge_updates(root: &Path, api_key: &str) -> Result<Vec<
     validate_curseforge_key(api_key)?;
     let client = curseforge_client()?;
     let entries = list_mods(root)?;
+    let pins = load_curseforge_pins(root)?;
     let mut proposals = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for entry in entries.into_iter().filter(|entry| entry.source == "CurseForge" && entry.metafile && entry.exists) {
+        if pins.pins.iter().any(|pin|pin.metafile_path==entry.file) {continue;}
         let (Some(project_text), Some(file_text)) = (entry.project_id, entry.version_id) else { continue; };
         let (Ok(project_id), Ok(current_file_id)) = (project_text.parse::<u64>(), file_text.parse::<u64>()) else { continue; };
         if project_id == 0 || current_file_id == 0 || !seen.insert((entry.file.clone(), project_id)) { continue; }
