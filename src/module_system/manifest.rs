@@ -1,0 +1,193 @@
+//! On-disk metadata describing an independently installed Ferrum module.
+
+use crate::module_system::protocol::ProtocolRange;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleManifest {
+    pub schema_version: u32,
+    /// Stable reverse-domain identifier, e.g. `io.github.example.minecraft`.
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: String,
+    pub protocol: ProtocolRange,
+    pub core_compatibility: CoreCompatibility,
+    pub targets: Vec<PlatformTarget>,
+    /// Relative path to the module executable within the installed package.
+    pub entrypoint: String,
+    #[serde(default)]
+    pub permissions: Vec<PermissionGrant>,
+    #[serde(default)]
+    pub game_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoreCompatibility {
+    pub minimum_version: String,
+    #[serde(default)]
+    pub maximum_version: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformTarget {
+    pub os: OperatingSystem,
+    pub architecture: Architecture,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatingSystem {
+    Linux,
+    Windows,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Architecture {
+    X86_64,
+    Aarch64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionGrant {
+    pub permission: ModulePermission,
+    pub reason: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModulePermission {
+    ReadGameDirectory,
+    WriteGameDirectory,
+    ReadModuleData,
+    WriteModuleData,
+    NetworkAccess,
+    LaunchGameProcess,
+}
+
+impl ModuleManifest {
+    /// Validate structural and path-safety rules before a package is installed or launched.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema_version != 1 {
+            return Err(format!("unsupported module manifest schema {}", self.schema_version));
+        }
+        if !valid_module_id(&self.id) {
+            return Err("module id must be a lowercase reverse-domain identifier".into());
+        }
+        if self.name.trim().is_empty() || !valid_version(&self.version) {
+            return Err("module name and version must be non-empty".into());
+        }
+        if !valid_version(&self.core_compatibility.minimum_version)
+            || self.core_compatibility.maximum_version.as_deref().is_some_and(|v| !valid_version(v))
+        {
+            return Err("core compatibility versions must be non-empty version strings".into());
+        }
+        self.protocol.validate().map_err(str::to_string)?;
+        if self.targets.is_empty() {
+            return Err("module must declare at least one supported platform target".into());
+        }
+        if !safe_relative_entrypoint(&self.entrypoint) {
+            return Err("module entrypoint must be a safe relative path inside the package".into());
+        }
+        if self.permissions.iter().any(|p| p.reason.trim().is_empty()) {
+            return Err("every declared permission must include a reason".into());
+        }
+        Ok(())
+    }
+}
+
+fn valid_module_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('.').collect();
+    parts.len() >= 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.as_bytes()[0].is_ascii_lowercase()
+                && part.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+fn valid_version(version: &str) -> bool {
+    !version.trim().is_empty() && version.len() <= 64 && !version.chars().any(char::is_whitespace)
+}
+
+fn safe_relative_entrypoint(entrypoint: &str) -> bool {
+    let path = Path::new(entrypoint);
+    !entrypoint.trim().is_empty()
+        && !path.is_absolute()
+        && path.components().all(|component| {
+            matches!(component, std::path::Component::Normal(_))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> ModuleManifest {
+        ModuleManifest {
+            schema_version: 1,
+            id: "io.github.example.minecraft".into(),
+            name: "Minecraft".into(),
+            version: "0.1.0".into(),
+            description: "Example module".into(),
+            protocol: ProtocolRange { major: 1, min_minor: 0, max_minor: 0 },
+            core_compatibility: CoreCompatibility {
+                minimum_version: "1.0.0".into(),
+                maximum_version: None,
+            },
+            targets: vec![PlatformTarget { os: OperatingSystem::Linux, architecture: Architecture::X86_64 }],
+            entrypoint: "bin/minecraft-module".into(),
+            permissions: vec![PermissionGrant {
+                permission: ModulePermission::ReadGameDirectory,
+                reason: "Detect the selected game installation".into(),
+            }],
+            game_ids: vec!["minecraft".into()],
+        }
+    }
+
+    #[test]
+    fn validates_manifest_fixture() {
+        assert!(fixture().validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_traversal_entrypoints() {
+        let mut manifest = fixture();
+        manifest.entrypoint = "../outside".into();
+        assert!(manifest.validate().is_err());
+        manifest.entrypoint = "/absolute/path".into();
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_missing_permission_reason() {
+        let mut manifest = fixture();
+        manifest.permissions[0].reason.clear();
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_module_ids() {
+        let mut manifest = fixture();
+        manifest.id = "Minecraft".into();
+        assert!(manifest.validate().is_err());
+        manifest.id = "io..minecraft".into();
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn manifest_round_trips_as_json() {
+        let manifest = fixture();
+        let json = serde_json::to_string(&manifest).unwrap();
+        let decoded: ModuleManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, manifest);
+    }
+}
