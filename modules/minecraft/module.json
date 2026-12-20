@@ -240,6 +240,10 @@
         "network_access",
         "write_module_data"
       ]
+    },
+    {
+      "method": "minecraft.studio.ui.describe",
+      "permissions": []
     }
   ]
 }
