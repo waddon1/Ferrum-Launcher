@@ -14,7 +14,7 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.0";
+const VERSION: &str = "0.1.1";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
@@ -1102,7 +1102,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Instances",
                             "nodes": [
                                 { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
-                                { "type": "group", "id": "create-instance-group", "label": "Create instance metadata", "children": [
+                                { "type": "group", "id": "create-instance-group", "label": "Install vanilla instance", "children": [
                                     { "type": "text", "id": "create-instance-note", "text": "Downloads a vanilla Minecraft installation. Modpack imports install the loader declared by the .mrpack." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
