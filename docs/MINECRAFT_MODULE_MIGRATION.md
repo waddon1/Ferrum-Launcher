@@ -51,10 +51,12 @@ dependencies, and regression tests.
   internal GUI, event-bus, or credential types. The initial contract is documented in
   `MINECRAFT_MODULE_API.md` and implemented in `src/module_system/minecraft.rs`.
 - Add a headless Minecraft module fixture that can be started by the existing host.
-- Add contract tests for handshake, unsupported protocol versions, process exit,
-  malformed messages, request timeouts, and cancellation. Existing DTO serialization
-  tests are the first contract tests; the process fixture and host integration tests
-  are still outstanding.
+  The fixture currently implements module description and an empty, read-only instance
+  list; it does not access real Minecraft data or perform mutations.
+- Exercise the fixture through the real process host. The integration test now checks
+  handshake identity, module description, instance-list response, unsupported-method
+  errors, and clean termination. Additional negative tests for malformed fixture
+  output, process exit, timeout, and cancellation remain outstanding.
 - Define the module-owned data directory while retaining access to existing
   Minecraft data through explicit compatibility paths.
 
