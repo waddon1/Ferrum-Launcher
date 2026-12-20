@@ -46,14 +46,17 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
         for library in libraries {
             if !library_allowed(library) { continue; }
             if let Some(artifact) = library.get("downloads").and_then(|v| v.get("artifact")) {
-                let Some(relative) = artifact.get("path").and_then(Value::as_str) else { continue; };
-                let relative_path = safe_relative(relative)?;
-                let Some(url) = artifact.get("url").and_then(Value::as_str) else { continue; };
-                let sha = artifact.get("sha1").and_then(Value::as_str).map(str::to_owned);
-                library_jobs.push((url.to_owned(), libraries_dir.join(relative_path), sha));
+                if let (Some(relative), Some(url)) = (
+                    artifact.get("path").and_then(Value::as_str),
+                    artifact.get("url").and_then(Value::as_str),
+                ) {
+                    let relative_path = safe_relative(relative)?;
+                    let sha = artifact.get("sha1").and_then(Value::as_str).map(str::to_owned);
+                    library_jobs.push((url.to_owned(), libraries_dir.join(relative_path), sha));
+                }
             }
             let os_name = if cfg!(target_os = "windows") { "windows" } else if cfg!(target_os = "macos") { "osx" } else { "linux" };
-            let arch_bits = if cfg!(target_arch = "x86_64") { "64" } else { "32" };
+            let arch_bits = if cfg!(target_pointer_width = "64") { "64" } else { "32" };
             if let Some(native_key) = library.get("natives").and_then(|v| v.get(os_name)).and_then(Value::as_str) {
                 let classifier_key = native_key.replace("${arch}", arch_bits);
                 if let Some(classifier) = library.get("downloads").and_then(|v| v.get("classifiers")).and_then(|v| v.get(&classifier_key)) {
@@ -119,7 +122,7 @@ fn library_allowed(library: &Value) -> bool {
         let os_matches = rule.get("os").is_none_or(|value| {
             value.get("name").and_then(Value::as_str).is_none_or(|name| name == os)
                 && value.get("arch").and_then(Value::as_str).is_none_or(|pattern| {
-                    if pattern == "x86" { arch == "x86" || arch == "x86_64" } else { pattern == arch }
+                    if pattern == "x86" { arch == "x86" } else { pattern == arch }
                 })
         });
         if os_matches {
