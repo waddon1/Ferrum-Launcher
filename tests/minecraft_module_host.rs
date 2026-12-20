@@ -285,17 +285,20 @@ fn minecraft_module_exports_and_imports_safe_instance_archives() {
   let ResponseOutcome::Error(error)=collision else{panic!("import collision was accepted")};
   assert_eq!(error.code,"already_exists");
   let malicious=root.join("malicious.tar.gz");
+  use std::io::Write as _;
   let file=fs::File::create(&malicious).unwrap();
-  let encoder=flate2::write::GzEncoder::new(file,flate2::Compression::default());
-  let mut archive=tar::Builder::new(encoder);
+  let mut encoder=flate2::write::GzEncoder::new(file,flate2::Compression::default());
   let payload=b"outside";
   let mut header=tar::Header::new_gnu();
   header.set_size(payload.len() as u64);
   header.set_mode(0o600);
+  header.as_mut_bytes()[..13].copy_from_slice(b"../escape.txt");
   header.set_cksum();
-  archive.append_data(&mut header,"../escape.txt",&payload[..]).unwrap();
-  archive.finish().unwrap();
-  let encoder=archive.into_inner().unwrap();
+  encoder.write_all(header.as_bytes()).unwrap();
+  encoder.write_all(payload).unwrap();
+  let padding=(512-(payload.len()%512))%512;
+  encoder.write_all(&vec![0u8;padding]).unwrap();
+  encoder.write_all(&[0u8;1024]).unwrap();
   encoder.finish().unwrap();
   let traversal=module.request_authorized(&manifest,&permissions,"minecraft.instances.import",
    serde_json::json!({"archive_path":malicious.to_string_lossy(),"new_name":"UnsafeImport"})).await.unwrap();
