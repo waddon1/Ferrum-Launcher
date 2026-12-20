@@ -363,6 +363,28 @@ mod tests {
     }
 
     #[test]
+    fn rpc_authorization_requires_declared_and_version_scoped_approval() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        item.permissions.push(PermissionGrant {
+            permission: ModulePermission::ReadModuleData,
+            reason: "Read Minecraft instance metadata".into(),
+        });
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.instances.list").is_err());
+        store.grant_permissions(
+            &item,
+            &[ModulePermission::ReadModuleData],
+            &temp.0,
+        ).unwrap();
+        let reloaded = PermissionStore::load(&temp.0).unwrap();
+        assert!(reloaded.authorize_method(&item, "minecraft.instances.list").is_ok());
+        assert!(reloaded.authorize_method(&manifest("2.0.0"), "minecraft.instances.list").is_err());
+        assert!(reloaded.authorize_method(&item, "minecraft.unregistered.operation").is_err());
+        assert!(reloaded.authorize_method(&item, "minecraft.instances.remove").is_err());
+    }
+
+    #[test]
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
