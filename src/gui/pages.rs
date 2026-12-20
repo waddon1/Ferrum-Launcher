@@ -1367,7 +1367,7 @@ impl App {
                         let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
                             &root, &contribution, &action
                         )).map_err(|error| format!("{error:#}"));
-                        events::emit(Event::ModuleUiAction(result));
+                        events::emit(Event::ModuleUiAction(result.map(|value| (action.method.clone(), value))));
                     });
                 }
             });
@@ -1513,8 +1513,7 @@ impl App {
             module_id: contribution.module_id.clone(),
             screens: vec![screen],
         };
-        let statuses = std::collections::HashMap::new();
-        let actions = super::module_ui::render(ui, &selected_contribution, &statuses);
+        let actions = super::module_ui::render(ui, &selected_contribution, &self.module_ui_status);
         if let Some(action) = actions.into_iter().next() {
             self.module_status = format!("Running module action: {}", action.method);
             let root = crate::util::root();
