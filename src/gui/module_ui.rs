@@ -302,7 +302,7 @@ fn add_box(
         [cx-sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz-sz], [cx-sx,cy+sy,cz-sz],
         [cx-sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz+sz], [cx-sx,cy-sy,cz+sz],
     ];
-    let uv_order=[3,5,2,4,0,1];
+    let uv_order=[0,1,2,3,4,5];
     for face in 0..6 {
         let mut projected=[(egui::Pos2::ZERO,egui::Pos2::ZERO);4];
         let mut depth=0.0;
