@@ -185,6 +185,13 @@ impl PermissionStore {
                 ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
                 ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
             ],
+            "minecraft.studio.curseforge.check_updates" => &[
+                ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
+            ],
+            "minecraft.studio.curseforge.apply_update" => &[
+                ModulePermission::ReadModuleData, ModulePermission::WriteModuleData,
+                ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials,
+            ],
             "minecraft.studio.project.create" | "minecraft.studio.project.update_metadata" => &[ModulePermission::WriteModuleData],
             "minecraft.studio.project.refresh" => &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
             "minecraft.modpacks.install" => &[
