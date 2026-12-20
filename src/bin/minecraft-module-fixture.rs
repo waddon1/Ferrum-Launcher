@@ -76,21 +76,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protocol = initialize
         .supported_protocols
         .iter()
-        .find(|range| range.major == 1 && range.min_minor <= 0 && range.max_minor >= 0)
-        .map(|range| ProtocolVersion { major: range.major, minor: 0 })
+        .find(|range| range.major == 1 && range.min_minor == 0 && range.max_minor >= 0)
+        .map(|range| ProtocolVersion {
+            major: range.major,
+            minor: 0,
+        })
         .ok_or("host does not support protocol 1.0")?;
 
     let stdout = io::stdout();
     let mut stdout = stdout.lock();
-    write_line(&mut stdout, &InitializeResponse {
-        module_id: initialize.module_id,
-        module_version: initialize.module_version,
-        protocol,
-        capabilities: vec![
-            "minecraft.instances.list".into(),
-            "module.describe".into(),
-        ],
-    })?;
+    write_line(
+        &mut stdout,
+        &InitializeResponse {
+            module_id: initialize.module_id,
+            module_version: initialize.module_version,
+            protocol,
+            capabilities: vec![
+                "minecraft.instances.list".into(),
+                "module.describe".into(),
+            ],
+        },
+    )?;
 
     for line in lines {
         let line = line?;
@@ -126,11 +132,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         };
 
-        write_line(&mut stdout, &Response {
-            protocol,
-            id: request.id,
-            outcome,
-        })?;
+        write_line(
+            &mut stdout,
+            &Response {
+                protocol,
+                id: request.id,
+                outcome,
+            },
+        )?;
     }
 
     Ok(())
