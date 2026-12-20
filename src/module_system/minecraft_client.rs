@@ -45,9 +45,13 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
         return Ok(None);
     }
 
+    let args = vec![
+        "--data-root".to_owned(),
+        data_root.to_string_lossy().into_owned(),
+    ];
     let mut process = ModuleProcess::start(
         &module.executable,
-        &[],
+        &args,
         &module.manifest,
         env!("CARGO_PKG_VERSION"),
     ).await?;
