@@ -15,9 +15,7 @@ pub struct ProtocolVersion {
 impl ProtocolVersion {
     /// Minor versions are backward-compatible within the same major version.
     pub fn is_compatible_with(self, supported: ProtocolRange) -> bool {
-        self.major == supported.major
-            && self.min_minor <= supported.max_minor
-            && supported.min_minor <= self.minor
+        supported.supports(self)
     }
 }
 
