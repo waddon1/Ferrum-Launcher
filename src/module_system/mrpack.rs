@@ -276,4 +276,31 @@ mod tests {
         }"#);
         assert!(inspect_bytes(&archive).unwrap_err().contains("HTTPS"));
     }
+
+    #[test]
+    fn inspect_file_rejects_symlinks() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ferrum-mrpack-{nonce}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("target.mrpack");
+        let link = root.join("link.mrpack");
+        std::fs::write(&target, b"not a pack").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            assert!(inspect_file(&link).unwrap_err().contains("symbolic link"));
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn inspect_file_rejects_directories() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ferrum-mrpack-dir-{nonce}"));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(inspect_file(&root).unwrap_err().contains("regular file"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
