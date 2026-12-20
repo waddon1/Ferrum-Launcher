@@ -11,6 +11,7 @@ pub mod module_client;
 pub mod mrpack;
 pub mod portable;
 pub mod protocol;
+pub mod ui_registry;
 pub mod permissions;
 pub mod release;
 pub mod registry;
