@@ -128,6 +128,25 @@ impl ModuleProcess {
         self.request_unchecked(method, params).await
     }
 
+    /// Dispatch an authorised request and deserialize a successful response into
+    /// a stable module API DTO.
+    pub async fn request_authorized_typed<T: DeserializeOwned>(
+        &mut self,
+        manifest: &ModuleManifest,
+        permissions: &PermissionStore,
+        method: &str,
+        params: Value,
+    ) -> Result<T> {
+        match self.request_authorized(manifest, permissions, method, params).await? {
+            ResponseOutcome::Success(value) => {
+                serde_json::from_value(value).context("module response did not match the expected DTO")
+            }
+            ResponseOutcome::Error(error) => {
+                bail!("module operation '{}' failed ({}): {}", method, error.code, error.message)
+            }
+        }
+    }
+
     async fn request_unchecked(&mut self, method: &str, params: Value) -> Result<ResponseOutcome> {
         if method.trim().is_empty() {
             bail!("module method must not be empty");
