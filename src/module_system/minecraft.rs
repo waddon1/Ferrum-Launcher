@@ -21,7 +21,8 @@ pub mod method {
     pub const UPDATE_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.update";
     pub const DUPLICATE_INSTANCE: &str = "minecraft.instances.duplicate";
     pub const EXPORT_INSTANCE: &str = "minecraft.instances.export";
-    pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";\n    pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
+    pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";
+    pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
     pub const STUDIO_PROJECT_OPEN: &str = "minecraft.studio.project.open";
     pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
     pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
