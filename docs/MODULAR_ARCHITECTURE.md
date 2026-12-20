@@ -237,7 +237,7 @@ user-selected permissions for an exact module ID and version. Previously approve
 permissions are preselected; unchecking and saving revokes those approvals. Missing
 or invalid permission stores fail closed. Release review explicitly warns that
 publisher signatures are not yet verified. Package installation and module launch
-remain disabled, and saved consent is not yet enforced by a host dispatch layer.
+remain disabled, and saved consent is enforced by the host RPC dispatch layer for the registered Minecraft methods; filesystem roots and OS-level process isolation are still not enforced.
 
 ### Catalogue browser
 
