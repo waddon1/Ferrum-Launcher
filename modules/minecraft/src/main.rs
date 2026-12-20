@@ -1165,6 +1165,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "cape-equip-result", "key": "cape-equip" },
                                     { "type": "status", "id": "cape-remove-result", "key": "cape-remove" },
                                     { "type": "status", "id": "skin-preview-result", "key": "skin-preview-assets" },
+                                    { "type": "avatar_preview", "id": "rotating-player-preview", "key": "skin-preview-assets" },
                                     { "type": "status", "id": "skin-profile-result", "key": "skin-profile" },
                                     { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
                                     { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
