@@ -1030,6 +1030,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
                 "minecraft.instances.create".into(),
+                "minecraft.loaders.available_versions".into(),
                 "minecraft.instances.settings.get".into(),
                 "minecraft.instances.settings.update".into(),
                 "minecraft.instances.duplicate".into(),
@@ -1125,6 +1126,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
                                     { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
                                     { "type": "text_input", "id": "new-instance-loader-version", "label": "Loader version (required except Vanilla)", "placeholder": "e.g. 0.16.10" },
+                                    { "type": "action", "id": "find-loader-versions", "label": "Find compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
                                     { "type": "action", "id": "create-instance", "label": "Install instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } }
                                 ] },
                                 { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
@@ -1148,6 +1150,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
                                 ] },
                                 { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
+                                { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
                                 { "type": "status", "id": "instance-create-status", "key": "create-instance" },
                                 { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
                                 { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
@@ -1587,6 +1590,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
+                }
+            },
+            "minecraft.loaders.available_versions" => {
+                let loader = request.params.get("loader").and_then(Value::as_str);
+                let minecraft_version = request.params.get("minecraft_version").and_then(Value::as_str);
+                match (loader, minecraft_version) {
+                    (Some(loader), Some(minecraft_version)) => match runtime.block_on(loaders::available_versions(loader, minecraft_version)) {
+                        Ok(versions) => Outcome::Success(json!({
+                            "loader": loader,
+                            "minecraft_version": minecraft_version,
+                            "versions": versions,
+                            "count": versions.len()
+                        })),
+                        Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "loader and minecraft_version must be strings".into() }),
                 }
             },
             "minecraft.instances.create" => match runtime.block_on(create_instance(&root, &request.params)) {
