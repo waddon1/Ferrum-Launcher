@@ -1,0 +1,45 @@
+//! Minecraft Java profile skin management.
+use serde_json::{json,Value};
+use std::path::Path;
+
+pub async fn profile()->Result<Value,String> {
+    let token=crate::auth::session_token().await?;
+    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
+        .get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(token).send().await.map_err(|e|format!("Minecraft profile request failed: {e}"))?;
+    let status=response.status();let body:Value=response.json().await.unwrap_or(Value::Null);
+    if !status.is_success(){return Err(format!("Minecraft profile request failed (HTTP {}): {}",status.as_u16(),body));}
+    Ok(body)
+}
+
+pub async fn upload(path:&str,slim:bool)->Result<Value,String> {
+    let token=crate::auth::session_token().await?;
+    let path=Path::new(path);
+    if path.extension().and_then(|e|e.to_str()).is_none_or(|e|!e.eq_ignore_ascii_case("png")){return Err("Choose a PNG skin file.".into());}
+    let bytes=std::fs::read(path).map_err(|e|format!("Could not read skin file: {e}"))?;
+    if image::guess_format(&bytes).map_err(|e|format!("Could not identify skin image: {e}"))?!=image::ImageFormat::Png{return Err("Minecraft skins must be PNG images.".into());}
+    let image=image::load_from_memory(&bytes).map_err(|e|format!("Invalid PNG skin: {e}"))?;
+    if image.width()!=64||image.height()!=64{return Err("Minecraft skins must measure exactly 64 × 64 pixels.".into());}
+    let boundary="----FerrumMinecraftSkinUpload";
+    let mut body=Vec::with_capacity(bytes.len()+256);
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{}\r\n",if slim{"SLIM"}else{"CLASSIC"}).as_bytes());
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes());
+    body.extend_from_slice(&bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
+        .put("https://api.minecraftservices.com/minecraft/profile/skins").bearer_auth(token)
+        .header("Content-Type",format!("multipart/form-data; boundary={boundary}")).body(body).send().await
+        .map_err(|e|format!("Skin upload request failed: {e}"))?;
+    let status=response.status();let detail=response.text().await.unwrap_or_default();
+    if !status.is_success(){return Err(format!("Minecraft rejected the skin upload (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
+    Ok(json!({"uploaded":true,"message":"Skin uploaded. It may take a few minutes to appear in-game."}))
+}
+
+pub async fn reset()->Result<Value,String> {
+    let token=crate::auth::session_token().await?;
+    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
+        .delete("https://api.minecraftservices.com/minecraft/profile/skins/active").bearer_auth(token).send().await
+        .map_err(|e|format!("Skin reset request failed: {e}"))?;
+    let status=response.status();let detail=response.text().await.unwrap_or_default();
+    if !status.is_success(){return Err(format!("Minecraft rejected the skin reset (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
+    Ok(json!({"reset":true}))
+}
