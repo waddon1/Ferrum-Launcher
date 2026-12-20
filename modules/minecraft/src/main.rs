@@ -1119,8 +1119,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Instances",
                             "nodes": [
                                 { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
-                                { "type": "group", "id": "create-instance-group", "label": "Install vanilla instance", "children": [
-                                    { "type": "text", "id": "create-instance-note", "text": "Downloads a vanilla Minecraft installation. Modpack imports install the loader declared by the .mrpack." },
+                                { "type": "group", "id": "create-instance-group", "label": "Install Minecraft instance", "children": [
+                                    { "type": "text", "id": "create-instance-note", "text": "Installs a vanilla or modded Minecraft instance. Choose a loader and discover compatible versions before installation." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
