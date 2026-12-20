@@ -88,7 +88,7 @@ mod tests {
         registry.register(contribution("io.example.alpha", "Original")).unwrap();
 
         let mut invalid = contribution("io.example.alpha", "Replacement");
-        invalid.module_id = "io.example.other".into();
+        invalid.screens[0].id.clear();
         assert!(registry.register(invalid).is_err());
 
         assert_eq!(
