@@ -175,7 +175,7 @@ pub async fn rename_instance(
         data_root,
         method::RENAME_INSTANCE,
         serde_json::to_value(request)?,
-        ModulePermission::WriteModuleData,
+        &[ModulePermission::WriteModuleData],
     )
     .await
 }
@@ -189,7 +189,7 @@ pub async fn remove_instance(
         data_root,
         method::REMOVE_INSTANCE,
         serde_json::to_value(request)?,
-        ModulePermission::WriteModuleData,
+        &[ModulePermission::WriteModuleData],
     )
     .await
 }
@@ -217,7 +217,7 @@ pub async fn update_instance_settings(
         data_root,
         method::UPDATE_INSTANCE_SETTINGS,
         serde_json::to_value(request)?,
-        ModulePermission::WriteModuleData,
+        &[ModulePermission::WriteModuleData],
     )
     .await
 }
