@@ -213,7 +213,7 @@ new Ferrum-named directories while retaining compatibility and explicit migratio
 ### Recommended extraction order
 
 1. Keep the protocol and manifest layer game-neutral.
-2. Finalize the Minecraft RPC contract and validate it with a headless fixture.
+2. Finalize the Minecraft RPC contract and validate it with the first-party module executable and host integration tests.
 3. Enforce module permissions at the host dispatch boundary.
 4. Move read-only Minecraft services behind the contract, beginning with instance
    listing, and provide a legacy adapter for the existing GUI/CLI.
@@ -256,10 +256,13 @@ implemented as transport DTOs and stable method identifiers in
 `src/module_system/minecraft.rs`. It covers module description, instance listing,
 modpack search/install, update checks, instance update/launch/removal, and account
 status. The DTOs deliberately omit absolute paths and credential material. Unit
-tests cover stable method names and representative JSON round trips. This is a
-contract only: the existing Minecraft services still run inside the legacy launcher,
-and no RPC operation has been migrated yet.
+tests cover stable method names and representative JSON round trips. The first
+read-only operation, `minecraft.instances.list`, is now implemented by the separate
+`ferrum-minecraft-module` process. It reads the existing instance metadata format
+and returns path-free summaries. Search, installation, updates, launch, removal,
+and account status remain contract-only; the legacy launcher still owns those
+services and the GUI/CLI have not yet switched to module RPC.
 
-The cross-platform workflow now includes the Minecraft contract file in its
-formatting check. The latest completed Ubuntu test job passed; the corresponding
-Windows test job was still running at the time of this documentation update.
+The cross-platform workflow checks formatting and runs the module-host integration
+test on Ubuntu 24.04 and Windows 2022. The first run against the formatted
+first-party module is in progress; results will be recorded after both jobs finish.
