@@ -17,7 +17,23 @@ pub fn render(
 ) -> Vec<(String, UiAction)> {
     let mut selected = Vec::new();
     let mut inputs = HashMap::new();
-    for screen in &contribution.screens {
+    if contribution.screens.is_empty() { return selected; }
+    let navigation_id = egui::Id::new(("module-ui-screen", &contribution.module_id));
+    let mut active_screen = ui.ctx().data(|data| data.get_temp::<String>(navigation_id))
+        .filter(|id| contribution.screens.iter().any(|screen| &screen.id == id))
+        .unwrap_or_else(|| contribution.screens[0].id.clone());
+    let active_title = contribution.screens.iter().find(|screen| screen.id == active_screen)
+        .map(|screen| screen.title.as_str()).unwrap_or("Module");
+    egui::ComboBox::from_id_salt(navigation_id)
+        .selected_text(active_title)
+        .width(ui.available_width().min(320.0))
+        .show_ui(ui, |ui| {
+            for screen in &contribution.screens {
+                ui.selectable_value(&mut active_screen, screen.id.clone(), &screen.title);
+            }
+        });
+    ui.ctx().data_mut(|data| data.insert_temp(navigation_id, active_screen.clone()));
+    if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
         ui.heading(&screen.title);
         ui.add_space(6.0);
         render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected);
