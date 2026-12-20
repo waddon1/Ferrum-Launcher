@@ -58,7 +58,9 @@ pub async fn create_instance(
         declaration.permission == crate::module_system::manifest::ModulePermission::WriteModuleData
     });
     if !declares_write {
-        bail!("Minecraft module does not declare the write permission required to create instances");
+        bail!(
+            "Minecraft module does not declare the write permission required to create instances"
+        );
     }
     if permissions
         .missing_permissions(&module.manifest)?
