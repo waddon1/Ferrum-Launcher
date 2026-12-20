@@ -111,6 +111,41 @@ impl PermissionStore {
         self.save(data_root)
     }
 
+    /// Replace the complete approval set for one exact module version.
+    /// This supports explicit revocation when a user unchecks a permission.
+    pub fn set_permissions(
+        &mut self,
+        manifest: &ModuleManifest,
+        approved: &[ModulePermission],
+        data_root: &Path,
+    ) -> Result<()> {
+        manifest.validate().map_err(anyhow::Error::msg)?;
+        let declared: BTreeSet<_> = manifest.permissions.iter()
+            .map(|declaration| declaration.permission).collect();
+        let selected: BTreeSet<_> = approved.iter().copied().collect();
+        if selected.len() != approved.len() {
+            bail!("permission selection contains duplicates");
+        }
+        if selected.iter().any(|permission| !declared.contains(permission)) {
+            bail!("cannot approve a permission that the module did not declare");
+        }
+        self.grants.retain(|grant|
+            grant.module_id != manifest.id || grant.version != manifest.version
+        );
+        if !selected.is_empty() {
+            self.grants.push(ModuleVersionGrant {
+                module_id: manifest.id.clone(),
+                version: manifest.version.clone(),
+                permissions: selected.into_iter().collect(),
+            });
+        }
+        self.grants.sort_by(|a, b|
+            a.module_id.cmp(&b.module_id).then_with(|| a.version.cmp(&b.version))
+        );
+        self.schema_version = 1;
+        self.save(data_root)
+    }
+
     /// Revoke all approvals for one exact module version.
     pub fn revoke_module_version(
         &mut self,
