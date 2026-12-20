@@ -1,0 +1,198 @@
+//! Remote module catalogue parsing and retrieval.
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use std::collections::HashSet;
+
+const MAX_CATALOGUE_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RepositoryCatalogue {
+    pub schema_version: u32,
+    pub repository_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    pub modules: Vec<CatalogueModule>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogueModule {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    pub versions: Vec<CatalogueVersion>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogueVersion {
+    pub version: String,
+    pub release_metadata: String,
+    #[serde(default)]
+    pub yanked: bool,
+}
+
+impl RepositoryCatalogue {
+    /// Parse and validate a catalogue before presenting or installing entries.
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() > MAX_CATALOGUE_BYTES {
+            bail!("module catalogue exceeds the 4 MiB size limit");
+        }
+        let catalogue: Self = serde_json::from_slice(bytes)
+            .context("module repository returned invalid JSON")?;
+        catalogue.validate()?;
+        Ok(catalogue)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.schema_version != 1 {
+            bail!("unsupported module catalogue schema {}", self.schema_version);
+        }
+        if !valid_reverse_domain_id(&self.repository_id) {
+            bail!("invalid module repository identifier");
+        }
+        if self.name.trim().is_empty() || self.name.len() > 128 {
+            bail!("module repository name must contain 1 to 128 characters");
+        }
+        validate_optional_https_url(self.homepage.as_deref(), "repository homepage")?;
+
+        let mut module_ids = HashSet::new();
+        for module in &self.modules {
+            if !valid_reverse_domain_id(&module.id) {
+                bail!("invalid module identifier '{}'", module.id);
+            }
+            if !module_ids.insert(&module.id) {
+                bail!("duplicate module identifier '{}'", module.id);
+            }
+            if module.name.trim().is_empty() || module.name.len() > 128 {
+                bail!("module '{}' has an invalid name", module.id);
+            }
+            if module.description.len() > 2000 {
+                bail!("module '{}' description is too long", module.id);
+            }
+            validate_optional_https_url(module.homepage.as_deref(), "module homepage")?;
+            validate_optional_https_url(module.source.as_deref(), "module source")?;
+
+            if module.versions.is_empty() {
+                bail!("module '{}' has no published versions", module.id);
+            }
+            let mut versions = HashSet::new();
+            for version in &module.versions {
+                if version.version.trim().is_empty() || version.version.len() > 64 {
+                    bail!("module '{}' has an invalid version", module.id);
+                }
+                if !versions.insert(&version.version) {
+                    bail!("module '{}' has duplicate version '{}'", module.id, version.version);
+                }
+                validate_https_url(&version.release_metadata, "release metadata URL")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Return published versions that have not been yanked.
+    pub fn available_versions<'a>(&'a self, module_id: &str) -> impl Iterator<Item = &'a CatalogueVersion> {
+        self.modules
+            .iter()
+            .find(|module| module.id == module_id)
+            .into_iter()
+            .flat_map(|module| module.versions.iter())
+            .filter(|version| !version.yanked)
+    }
+}
+
+/// Fetch a catalogue over HTTPS with a strict response-size limit.
+pub async fn fetch_catalogue(url: &str) -> Result<RepositoryCatalogue> {
+    validate_https_url(url, "module repository URL")?;
+    let bytes = crate::util::get_bytes_capped(url, MAX_CATALOGUE_BYTES).await
+        .with_context(|| format!("failed to download module catalogue from {url}"))?;
+    RepositoryCatalogue::parse(&bytes)
+}
+
+fn valid_reverse_domain_id(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('.').collect();
+    parts.len() >= 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.as_bytes()[0].is_ascii_lowercase()
+                && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+                && !part.ends_with('-')
+        })
+}
+
+fn validate_optional_https_url(value: Option<&str>, label: &str) -> Result<()> {
+    if let Some(value) = value {
+        validate_https_url(value, label)?;
+    }
+    Ok(())
+}
+
+fn validate_https_url(value: &str, label: &str) -> Result<()> {
+    let url = reqwest::Url::parse(value).with_context(|| format!("invalid {label}"))?;
+    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        bail!("{label} must be an HTTPS URL without embedded credentials");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALID: &str = r#"{
+        "schema_version": 1,
+        "repository_id": "io.github.example.modules",
+        "name": "Example Modules",
+        "modules": [{
+            "id": "io.github.example.minecraft",
+            "name": "Minecraft",
+            "description": "Example game module",
+            "versions": [{
+                "version": "0.1.0",
+                "release_metadata": "https://example.org/releases/0.1.0.json"
+            }]
+        }]
+    }"#;
+
+    #[test]
+    fn parses_valid_catalogue() {
+        let catalogue = RepositoryCatalogue::parse(VALID.as_bytes()).unwrap();
+        assert_eq!(catalogue.modules.len(), 1);
+        assert_eq!(catalogue.available_versions("io.github.example.minecraft").count(), 1);
+    }
+
+    #[test]
+    fn rejects_duplicate_module_ids() {
+        let duplicate = VALID.replace(
+            r#""modules": ["#,
+            r#""modules": [{"id":"io.github.example.minecraft","name":"Duplicate","description":"","versions":[{"version":"1","release_metadata":"https://example.org/1.json"}]}, "#,
+        );
+        assert!(RepositoryCatalogue::parse(duplicate.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_http_release_urls() {
+        let invalid = VALID.replace("https://example.org", "http://example.org");
+        assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_schema_versions() {
+        let invalid = VALID.replace(r#""schema_version": 1"#, r#""schema_version": 2"#);
+        assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_catalogues_over_size_limit() {
+        assert!(RepositoryCatalogue::parse(&vec![b' '; MAX_CATALOGUE_BYTES + 1]).is_err());
+    }
+}
