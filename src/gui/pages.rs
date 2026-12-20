@@ -1590,19 +1590,21 @@ impl App {
                 let event_source = source.clone();
                 let search_path = project_path.clone();
                 std::thread::spawn(move || {
-                    let result = handle.block_on(async move {
-                        if source == "Modrinth" {
+                    if event_source == "Modrinth" {
+                        let result = handle.block_on(async move {
                             crate::module_system::minecraft_client::search_studio_modrinth(&root,
-                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path: search_path.clone(), query: query.clone(), limit: 30 })
+                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path: search_path, query, limit: 30 })
                                 .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or network/read permissions are not approved"))
-                        } else {
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::MinecraftStudioModrinthSearch(result));
+                    } else {
+                        let result = handle.block_on(async move {
                             crate::module_system::minecraft_client::search_studio_curseforge(&root,
                                 crate::module_system::minecraft::StudioCurseForgeSearchRequest { project_path: search_path, query, limit: 30, api_key: String::new() })
                                 .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or CurseForge credential/network permissions are not approved"))
-                        }
-                    }).map_err(|error| format!("{error:#}"));
-                    if event_source == "Modrinth" { events::emit(Event::MinecraftStudioModrinthSearch(result)); }
-                    else { events::emit(Event::MinecraftStudioCurseForgeSearch(result)); }
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::MinecraftStudioCurseForgeSearch(result));
+                    }
                 });
             }
             if studio.source == "Modrinth" {
@@ -1929,13 +1931,17 @@ impl App {
                                     std::thread::spawn(move || {
                                         let result = handle.block_on(async move {
                                             if source == "Modrinth" {
-                                                crate::module_system::minecraft_client::set_studio_modrinth_pin(&root,
+                                                let response = crate::module_system::minecraft_client::set_studio_modrinth_pin(&root,
                                                     crate::module_system::minecraft::StudioModrinthSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
+                                                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                                Ok::<String, anyhow::Error>(response.message)
                                             } else {
-                                                crate::module_system::minecraft_client::set_studio_curseforge_pin(&root,
+                                                let response = crate::module_system::minecraft_client::set_studio_curseforge_pin(&root,
                                                     crate::module_system::minecraft::StudioCurseForgeSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
-                                            }.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))
-                                        }).map(|response| response.message).map_err(|error| format!("{error:#}"));
+                                                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                                Ok::<String, anyhow::Error>(response.message)
+                                            }
+                                        }).map_err(|error| format!("{error:#}"));
                                         events::emit(Event::MinecraftStudioModAdded(result));
                                     });
                                 }
