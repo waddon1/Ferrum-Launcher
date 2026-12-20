@@ -16,7 +16,7 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.4";
+const VERSION: &str = "0.1.5";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
@@ -1041,6 +1041,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.profile".into(),
                 "minecraft.skin.upload".into(),
                 "minecraft.skin.reset".into(),
+                "minecraft.skin.preview_assets".into(),
+                "minecraft.skin.remove_cape".into(),
+                "minecraft.skin.set_cape".into(),
                 "minecraft.skin.set_cape".into(),
                 "minecraft.skin.remove_cape".into(),
                 "minecraft.skin.preview_assets".into(),
