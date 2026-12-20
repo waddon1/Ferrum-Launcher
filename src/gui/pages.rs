@@ -1327,7 +1327,54 @@ impl App {
                 } else if let Some(contribution) = &self.minecraft_studio_ui {
                     let statuses = std::collections::HashMap::new();
                     let _selected_actions = super::module_ui::render(ui, contribution, &statuses);
-                    ui.weak("Module screens are rendered by Ferrum Core. Project actions and live data bindings are the next integration step.");
+                    ui.separator();
+                    ui.strong("Project workspace");
+                    ui.horizontal(|ui| {
+                        if ui.button("Open Packwiz project…").clicked() && !self.minecraft_studio_project_loading {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_title("Open an existing Packwiz project")
+                                .pick_folder()
+                            {
+                                let path_text = path.display().to_string();
+                                self.minecraft_studio_project_path = Some(path_text.clone());
+                                self.minecraft_studio_project = None;
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let request = crate::module_system::minecraft::StudioProjectPathRequest {
+                                            project_path: path_text,
+                                        };
+                                        let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone())
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        }
+                        if self.minecraft_studio_project_loading { ui.spinner(); }
+                        if let Some(path) = &self.minecraft_studio_project_path {
+                            ui.label(path);
+                        }
+                    });
+                    if let Some((project, validation)) = &self.minecraft_studio_project {
+                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                            ui.heading(&project.name);
+                            ui.label(format!("Minecraft {}", project.minecraft_version));
+                            ui.label(format!("Pack format: {}", project.pack_format));
+                            ui.label(format!("Indexed files: {}", project.mod_count));
+                            ui.label(format!("Index validation: {}", if validation.valid { "Valid" } else { "Invalid" }));
+                            if let Some(message) = &validation.message {
+                                ui.label(message);
+                            }
+                        });
+                    }
                 } else {
                     ui.label("Loading screens from the installed Minecraft module…");
                 }

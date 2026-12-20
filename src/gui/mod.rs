@@ -114,6 +114,9 @@ pub struct App {
     minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
     minecraft_studio_ui_loading: bool,
     minecraft_studio_ui_error: Option<String>,
+    minecraft_studio_project: Option<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation)>,
+    minecraft_studio_project_path: Option<String>,
+    minecraft_studio_project_loading: bool,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -283,6 +286,9 @@ impl App {
             minecraft_studio_ui: None,
             minecraft_studio_ui_loading: false,
             minecraft_studio_ui_error: None,
+            minecraft_studio_project: None,
+            minecraft_studio_project_path: None,
+            minecraft_studio_project_loading: false,
         };
         app.refresh();
         app.check_updates(); // look for modpack updates on every start
@@ -626,6 +632,19 @@ impl App {
                         Err(error) => {
                             self.module_status = format!("Release preview failed: {error}");
                             self.push_log(format!("Module release preview error: {error}"));
+                        }
+                    }
+                }
+                Event::MinecraftStudioProject(result) => {
+                    self.minecraft_studio_project_loading = false;
+                    match result {
+                        Ok(project) => {
+                            self.minecraft_studio_project = Some(project);
+                            self.status = "Packwiz project opened through the Minecraft module.".into();
+                        }
+                        Err(error) => {
+                            self.minecraft_studio_project = None;
+                            self.fail(&format!("Minecraft module could not open the project: {error}"));
                         }
                     }
                 }
