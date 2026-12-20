@@ -914,8 +914,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         }
         let count = available
             .iter()
-            .position(|byte| *byte == b'
-')
+            .position(|byte| *byte == b'\\n')
             .map_or(available.len(), |index| index + 1);
         if bytes.len().saturating_add(count) > MAX_LINE {
             return Err(io::Error::new(
@@ -923,8 +922,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
                 "protocol line exceeds 1 MiB",
             ));
         }
-        let has_newline = available[count - 1] == b'
-';
+        let has_newline = available[count - 1] == b'\\n';
         bytes.extend_from_slice(&available[..count]);
         reader.consume(count);
         if has_newline {
@@ -932,8 +930,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         }
     }
 
-    if bytes.last() == Some(&b'
-') {
+    if bytes.last() == Some(&b'\\n') {
         bytes.pop();
     }
     if bytes.last() == Some(&b'\r') {
@@ -946,8 +943,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
 
 fn write_line(writer: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, value)?;
-    writer.write_all(b"
-")?;
+    writer.write_all(b"\\n")?;
     writer.flush()
 }
 
