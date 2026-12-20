@@ -16,6 +16,9 @@ use crate::module_system::{
         StudioModrinthCheckUpdatesRequest, StudioModrinthCheckUpdatesResponse,
         StudioModrinthApplyUpdateRequest, StudioModrinthApplyUpdateResponse,
         StudioModrinthSetPinRequest, StudioModrinthSetPinResponse,
+        StudioCurseForgeSearchRequest, StudioCurseForgeSearchResponse,
+        StudioCurseForgeVersionsRequest, StudioCurseForgeVersionsResponse,
+        StudioCurseForgeAddRequest, StudioCurseForgeAddResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -256,6 +259,58 @@ pub async fn set_studio_modrinth_pin(
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
     )
     .await
+}
+
+fn curseforge_request_with_host_key<T: serde::Serialize>(mut request: T) -> Result<serde_json::Value> {
+    let key = crate::secrets::get_curseforge_api_key()?
+        .context("save a CurseForge API key in Account & Settings before using CurseForge")?;
+    let mut value = serde_json::to_value(&request)?;
+    let object = value.as_object_mut().context("CurseForge request must serialize as an object")?;
+    object.insert("api_key".into(), serde_json::Value::String(key));
+    let _ = &mut request;
+    Ok(value)
+}
+
+/// Search CurseForge with the API key supplied from the Core credential store.
+pub async fn search_studio_curseforge(
+    data_root: &Path,
+    mut request: StudioCurseForgeSearchRequest,
+) -> Result<Option<StudioCurseForgeSearchResponse>> {
+    request.api_key.clear();
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_SEARCH,
+        curseforge_request_with_host_key(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
+}
+
+/// List compatible CurseForge versions using the host-stored API key.
+pub async fn list_studio_curseforge_versions(
+    data_root: &Path,
+    mut request: StudioCurseForgeVersionsRequest,
+) -> Result<Option<StudioCurseForgeVersionsResponse>> {
+    request.api_key.clear();
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_VERSIONS,
+        curseforge_request_with_host_key(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
+}
+
+/// Add the exact CurseForge file selected by the user.
+pub async fn add_studio_curseforge_file(
+    data_root: &Path,
+    mut request: StudioCurseForgeAddRequest,
+) -> Result<Option<StudioCurseForgeAddResponse>> {
+    request.api_key.clear();
+    request_module(
+        data_root,
+        method::STUDIO_CURSEFORGE_ADD,
+        curseforge_request_with_host_key(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    ).await
 }
 
 /// Inspect a user-selected Modrinth .mrpack archive before installation.
