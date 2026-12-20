@@ -41,6 +41,7 @@ pub mod method {
     pub const STUDIO_CURSEFORGE_CHECK_UPDATES: &str = "minecraft.studio.curseforge.check_updates";
     pub const STUDIO_CURSEFORGE_APPLY_UPDATE: &str = "minecraft.studio.curseforge.apply_update";
     pub const STUDIO_CURSEFORGE_SET_PIN: &str = "minecraft.studio.curseforge.set_pin";
+    pub const STUDIO_DIRECT_URL_APPLY_UPDATE: &str = "minecraft.studio.direct_url.apply_update";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -284,6 +285,21 @@ pub struct StudioCurseForgeSetPinRequest {
 pub struct StudioCurseForgeSetPinResponse {
     pub metafile_path: String,
     pub pinned: bool,
+    pub message: String,
+}
+/// Replace the URL in one explicitly selected direct-source Packwiz metafile.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioDirectUrlApplyUpdateRequest {
+    pub project_path: String,
+    pub metafile_path: String,
+    pub expected_current_url: String,
+    pub replacement_url: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioDirectUrlApplyUpdateResponse {
+    pub metafile_path: String,
+    pub previous_url: String,
+    pub replacement_url: String,
     pub message: String,
 }
 /// Check CurseForge-managed Packwiz metafiles for newer compatible files.
