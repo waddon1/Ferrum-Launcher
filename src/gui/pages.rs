@@ -839,6 +839,9 @@ impl App {
         ui.spacing_mut().item_spacing.y = 4.0;
         if nav_item(ui, self.tab == Tab::Featured, "Featured", 0).clicked() {
             self.tab = Tab::Featured;
+            if self.featured.is_empty() && !self.featured_loading {
+                self.load_featured(false);
+            }
         }
         if nav_item(ui, self.tab == Tab::Library, "Library", self.updates.len()).clicked() {
             self.tab = Tab::Library;
