@@ -391,10 +391,6 @@ mod tests {
     fn rpc_authorization_requires_declared_and_version_scoped_approval() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::ReadModuleData,
-            reason: "Read Minecraft instance metadata".into(),
-        });
         let mut store = PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item, "example.instances.list").is_err());
         store.grant_permissions(
@@ -413,16 +409,6 @@ mod tests {
     fn modrinth_update_check_is_read_only_and_apply_requires_write_approval() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        for permission in [
-            ModulePermission::ReadModuleData,
-            ModulePermission::WriteModuleData,
-            ModulePermission::NetworkAccess,
-        ] {
-            item.permissions.push(PermissionGrant {
-                permission,
-                reason: "Studio Modrinth update workflow".into(),
-            });
-        }
         let mut store = PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item, "example.studio.modrinth.check_updates").is_err());
         assert!(store.authorize_method(&item, "example.studio.modrinth.apply_update").is_err());
@@ -440,14 +426,6 @@ mod tests {
     fn modrinth_pin_changes_require_read_and_write_approval_but_not_network() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::ReadModuleData,
-            reason: "Read mod metadata".into(),
-        });
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::WriteModuleData,
-            reason: "Save pin preferences".into(),
-        });
         let mut store = PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item, "example.studio.modrinth.set_pin").is_err());
         store.grant_permissions(&item, &[ModulePermission::ReadModuleData], &temp.0).unwrap();
@@ -460,17 +438,6 @@ mod tests {
     fn curseforge_operations_require_explicit_stored_credential_permission() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        for permission in [
-            ModulePermission::ReadModuleData,
-            ModulePermission::WriteModuleData,
-            ModulePermission::NetworkAccess,
-            ModulePermission::UseStoredCredentials,
-        ] {
-            item.permissions.push(PermissionGrant {
-                permission,
-                reason: "CurseForge integration".into(),
-            });
-        }
         let mut store = PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item, "example.studio.curseforge.search").is_err());
         store.grant_permissions(&item, &[
@@ -489,17 +456,6 @@ mod tests {
     fn curseforge_update_check_is_read_only_and_apply_requires_write_and_credentials() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        for permission in [
-            ModulePermission::ReadModuleData,
-            ModulePermission::WriteModuleData,
-            ModulePermission::NetworkAccess,
-            ModulePermission::UseStoredCredentials,
-        ] {
-            item.permissions.push(PermissionGrant {
-                permission,
-                reason: "CurseForge update management".into(),
-            });
-        }
         let mut store = PermissionStore::load(&temp.0).unwrap();
         store.grant_permissions(&item, &[
             ModulePermission::ReadModuleData,
@@ -516,12 +472,6 @@ mod tests {
     fn direct_url_update_requires_read_and_write_approval_without_network_or_credentials() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::ReadModuleData, reason: "Review Packwiz metafiles".into(),
-        });
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::WriteModuleData, reason: "Apply selected URL replacement".into(),
-        });
         let mut store=PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item,"example.studio.direct_url.apply_update").is_err());
         store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
@@ -534,12 +484,6 @@ mod tests {
     fn curseforge_pin_management_requires_read_and_write_but_not_network_or_credentials() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::ReadModuleData, reason: "Read mod metadata".into(),
-        });
-        item.permissions.push(PermissionGrant {
-            permission: ModulePermission::WriteModuleData, reason: "Save pin preferences".into(),
-        });
         let mut store=PermissionStore::load(&temp.0).unwrap();
         assert!(store.authorize_method(&item,"minecraft.studio.curseforge.set_pin").is_err());
         store.grant_permissions(&item,&[ModulePermission::ReadModuleData],&temp.0).unwrap();
