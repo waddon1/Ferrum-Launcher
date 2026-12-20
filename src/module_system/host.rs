@@ -28,6 +28,7 @@ pub struct ModuleProcess {
     output: BufReader<ChildStdout>,
     next_request_id: u64,
     module_id: String,
+    module_version: String,
     protocol: ProtocolVersion,
 }
 
@@ -105,6 +106,7 @@ impl ModuleProcess {
             output,
             next_request_id: 1,
             module_id: manifest.id.clone(),
+            module_version: manifest.version.clone(),
             protocol: response.protocol,
         })
     }
@@ -119,6 +121,9 @@ impl ModuleProcess {
         method: &str,
         params: Value,
     ) -> Result<ResponseOutcome> {
+        if manifest.id != self.module_id || manifest.version != self.module_version {
+            bail!("permission manifest does not match the running module identity/version");
+        }
         permissions.authorize_method(manifest, method)?;
         self.request_unchecked(method, params).await
     }
