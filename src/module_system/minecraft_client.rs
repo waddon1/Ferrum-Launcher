@@ -11,6 +11,7 @@ use crate::module_system::{
         DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
         StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
+        StudioModrinthSearchRequest, StudioModrinthSearchResponse,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -151,6 +152,21 @@ pub async fn refresh_studio_project(data_root: &Path, request: StudioProjectPath
 /// List files tracked by an existing Packwiz Studio project.
 pub async fn list_studio_mods(data_root: &Path, request: StudioModsListRequest) -> Result<Option<StudioModsListResponse>> {
     request_module(data_root, method::STUDIO_MODS_LIST, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
+}
+
+
+/// Search Modrinth mods using the Minecraft version and loader in the selected Studio project.
+pub async fn search_studio_modrinth(
+    data_root: &Path,
+    request: StudioModrinthSearchRequest,
+) -> Result<Option<StudioModrinthSearchResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_SEARCH,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
 }
 
 /// Inspect a user-selected Modrinth .mrpack archive before installation.
