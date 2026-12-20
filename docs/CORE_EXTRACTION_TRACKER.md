@@ -187,3 +187,11 @@ target package, with Core communicating only through the generic module contract
 - All loader downloads require HTTPS; downloaded profile/library paths are validated and library SHA-1 values are checked when supplied.
 - Vanilla instance creation remains vanilla-only; loader-aware installation is currently reached through Modrinth `.mrpack` imports.
 - These changes have not yet been compiled or tested. Do not treat loader support as verified until the manual Linux build and real modpack installation checks pass.
+
+
+### Regular instance loader installation wiring
+- Connected the module's regular instance-creation RPC to the module-owned loader installer instead of rejecting every non-Vanilla loader.
+- The Instances screen now offers Vanilla, Fabric, Quilt, Forge and NeoForge and accepts an explicit loader version for non-Vanilla installs.
+- Vanilla installs retain the selected version profile ID. Modded installs first install the matching vanilla base version, then use the loader-generated profile ID in instance metadata.
+- Forge/NeoForge setup now creates the `launcher_profiles.json` file expected by their official installer. Quilt library fallback uses the Quilt Maven repository.
+- This is still a partial port: Forge/NeoForge currently use system Java rather than the original launcher's managed Java resolver; loader version discovery and launch are not yet migrated. No compilation or real install test has been run.
