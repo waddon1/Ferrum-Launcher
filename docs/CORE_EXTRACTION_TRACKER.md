@@ -216,3 +216,14 @@ target package, with Core communicating only through the generic module contract
 ### Next Minecraft migration work
 - Microsoft account authentication and secure token handling.
 - Minecraft skin viewing and changing.
+
+
+### Microsoft account and skin migration (initial backend)
+- Added a Minecraft-module-owned Microsoft device-code flow: begin sign-in, display verification URI/user code, then complete sign-in by polling Microsoft until approval or expiry.
+- Ported the Xbox Live → XSTS → Minecraft Services exchange and Java profile lookup. Accounts without Minecraft: Java Edition ownership are rejected.
+- Microsoft refresh tokens are stored in the operating-system credential store via keyring; only the non-secret username/UUID profile is stored in the module data directory. Sign-out removes both.
+- Added account status, sign-in, sign-out, profile-view, skin-upload and skin-reset RPC operations, module UI screen, manifest permission declarations and capabilities.
+- Skin upload validates PNG format and exact 64×64 dimensions, supports CLASSIC/SLIM model selection, and uses the Minecraft Services profile endpoint. Profile view exposes current skin/cape metadata.
+- Current implementation calls the OS credential store from the module under the declared `use_stored_credentials` permission. A future host-mediated credential broker would better match the Core credential-mediation boundary; no tokens are passed through UI state or protocol responses.
+- Legacy Core authentication/skin code has deliberately not been removed. Additional original skin-library functions (saved skins, URL/username imports, cape controls) remain to be migrated before removing those Core implementations.
+- Not compiled or integration-tested. Microsoft app registration approval and real account sign-in remain unverified; device-code completion can wait until approval/expiry.
