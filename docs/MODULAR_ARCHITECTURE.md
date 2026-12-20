@@ -62,7 +62,7 @@ The initial transport should be JSON messages over standard input/output:
   parameters/results.
 - Standard output is reserved for protocol messages; diagnostics go to standard
   error.
-- The host handles process lifetime, cancellation, timeouts, and crash reporting.
+- The host handles process lifetime, cancellation, timeouts, and crash reporting. Incoming protocol lines are capped at 1 MiB so a module cannot force unbounded host memory growth by emitting an oversized or unterminated message.
 - Unknown protocol versions and unsupported required capabilities fail closed.
 - The protocol must define an initialization/handshake exchange before commands run.
 
