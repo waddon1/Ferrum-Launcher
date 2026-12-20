@@ -587,43 +587,10 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Playing");
-                let mut changed = false;
-                changed |= ui
-                    .checkbox(
-                        &mut self.settings.offline,
-                        "Offline mode (no login needed; can't join online servers)",
-                    )
-                    .changed();
-                if self.settings.offline {
-                    ui.horizontal(|ui| {
-                        ui.label(dim("Player name"));
-                        changed |= ui
-                            .add(egui::TextEdit::singleline(&mut self.settings.offline_name).desired_width(180.0))
-                            .changed();
-                    });
-                    if self.settings.offline_name.trim().is_empty() {
-                        self.settings.offline_name = "Player".into();
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    changed |= ui
-                        .checkbox(&mut self.settings.sandbox, "Sandbox the game (experimental, needs bubblewrap)")
-                        .on_hover_text("Mods can only write to their own folder and can't see the rest of your home directory.")
-                        .changed();
-                }
-                ui.horizontal(|ui| {
-                    ui.label(dim("Default memory"));
-                    changed |= ui
-                        .add(egui::Slider::new(&mut self.settings.memory_gb, 1..=32).suffix(" GB"))
-                        .changed();
-                });
-                ui.label(dim("Each modpack can override its memory, Java and arguments from its Settings button in the Library."));
-                if changed {
-                    self.settings.save();
-                }
+                section_title(ui, "Minecraft preferences");
+                ui.label(dim("Default memory, offline mode, player name and sandbox settings are managed by the installed Minecraft module."));
             });
+            ui.add_space(8.0);
             ui.add_space(8.0);
             ui.label(dim(&format!("{TITLE} v{}", env!("CARGO_PKG_VERSION"))));
         });
