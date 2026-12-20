@@ -12,6 +12,7 @@ use crate::module_system::{
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
         StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
         StudioModrinthSearchRequest, StudioModrinthSearchResponse, StudioModrinthAddRequest, StudioModrinthAddResponse,
+        UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
