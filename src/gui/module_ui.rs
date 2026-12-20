@@ -6,7 +6,7 @@
 
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
-use std::collections::HashMap;
+use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
 
 /// Render every contributed screen and return the actions explicitly selected
 /// by the user. The caller is responsible for permission-checked dispatch.
@@ -121,6 +121,9 @@ fn render_nodes(
                     Err(_) => { ui.label(raw); }
                 }
             }
+            UiNode::AvatarPreview { id, key } => {
+                render_avatar_preview(ui, module_id, id, key, status_values);
+            }
             UiNode::Status { key, .. } => {
                 let value = status_values
                     .get(key)
@@ -135,6 +138,144 @@ fn render_nodes(
     }
 }
 
+
+
+fn render_avatar_preview(
+    ui: &mut egui::Ui,
+    module_id: &str,
+    element_id: &str,
+    key: &str,
+    status_values: &HashMap<String, String>,
+) {
+    let Some(raw) = status_values.get(key) else {
+        ui.label("Load the current skin preview to display your avatar.");
+        return;
+    };
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(raw) else {
+        ui.label("The preview data could not be read.");
+        return;
+    };
+    let Some(encoded) = data.get("skin_png_base64").and_then(serde_json::Value::as_str) else {
+        ui.label("No active skin texture is available.");
+        return;
+    };
+    use base64::Engine as _;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) else {
+        ui.label("The skin texture data is invalid.");
+        return;
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    raw.hash(&mut hasher);
+    let fingerprint = hasher.finish();
+    let texture_id = egui::Id::new(("module-avatar-texture", module_id, element_id));
+    let texture = ui.ctx().data(|data| data.get_temp::<(u64, egui::TextureHandle)>(texture_id))
+        .filter(|(saved, _)| *saved == fingerprint)
+        .map(|(_, texture)| texture)
+        .or_else(|| {
+            let decoded = image::load_from_memory(&bytes).ok()?.to_rgba8();
+            if decoded.width() != 64 || decoded.height() != 64 { return None; }
+            let color = egui::ColorImage::from_rgba_unmultiplied([64, 64], decoded.as_raw());
+            let texture = ui.ctx().load_texture(
+                format!("minecraft-avatar-{module_id}-{element_id}"),
+                color,
+                egui::TextureOptions::NEAREST,
+            );
+            ui.ctx().data_mut(|data| data.insert_temp(texture_id, (fingerprint, texture.clone())));
+            Some(texture)
+        });
+    let Some(texture) = texture else {
+        ui.label("Could not decode the skin texture.");
+        return;
+    };
+
+    let state_id = egui::Id::new(("module-avatar-rotation", module_id, element_id));
+    let mut angle = ui.ctx().data(|data| data.get_temp::<f32>(state_id)).unwrap_or(0.0);
+    angle = (angle + 0.004).rem_euclid(std::f32::consts::TAU);
+    ui.ctx().data_mut(|data| data.insert_temp(state_id, angle));
+    ui.ctx().request_repaint_after(Duration::from_millis(40));
+
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(240.0, 270.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
+    let center = egui::pos2(rect.center().x, rect.center().y + 4.0);
+    let model = data.get("skin_model").and_then(egui::Value::as_str).unwrap_or("CLASSIC");
+    let slim = model.eq_ignore_ascii_case("SLIM");
+    let mut faces = Vec::new();
+    let head = [uv(8,8,16,16), uv(24,8,32,16), uv(0,8,8,16), uv(16,8,24,16), uv(8,0,16,8), uv(16,0,24,8)];
+    let torso = [uv(20,20,28,32), uv(32,20,40,32), uv(16,20,20,32), uv(28,20,32,32), uv(20,16,28,20), uv(28,16,36,20)];
+    let right_arm = [uv(44,20,48,32), uv(52,20,56,32), uv(40,20,44,32), uv(48,20,52,32), uv(44,16,48,20), uv(48,16,52,20)];
+    let left_arm = [uv(36,52,40,64), uv(44,52,48,64), uv(32,52,36,64), uv(40,52,44,64), uv(36,48,40,52), uv(40,48,44,52)];
+    let right_leg = [uv(4,20,8,32), uv(12,20,16,32), uv(0,20,4,32), uv(8,20,12,32), uv(4,16,8,20), uv(8,16,12,20)];
+    let left_leg = [uv(20,52,24,64), uv(28,52,32,64), uv(16,52,20,64), uv(24,52,28,64), uv(20,48,24,52), uv(24,48,28,52)];
+
+    add_box(&mut faces, [-0.0, 20.0, 0.0], [8.0,8.0,8.0], &head, angle, center, 3.0);
+    add_box(&mut faces, [0.0, 2.0, 0.0], [8.0,12.0,4.0], &torso, angle, center, 3.0);
+    let arm_width = if slim { 3.0 } else { 4.0 };
+    add_box(&mut faces, [-6.0, 2.0, 0.0], [arm_width,12.0,4.0], &right_arm, angle, center, 3.0);
+    add_box(&mut faces, [6.0, 2.0, 0.0], [arm_width,12.0,4.0], &left_arm, angle, center, 3.0);
+    add_box(&mut faces, [-2.0, -20.0, 0.0], [4.0,12.0,4.0], &right_leg, angle, center, 3.0);
+    add_box(&mut faces, [2.0, -20.0, 0.0], [4.0,12.0,4.0], &left_leg, angle, center, 3.0);
+    faces.sort_by(|a,b| a.0.total_cmp(&b.0));
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    for (_, vertices) in faces {
+        let base = mesh.vertices.len() as u32;
+        for (position, tex_uv) in vertices {
+            mesh.vertices.push(egui::epaint::Vertex { pos: position, uv: tex_uv, color: egui::Color32::WHITE });
+        }
+        mesh.indices.extend_from_slice(&[base,base+1,base+2,base,base+2,base+3]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    if let Some(username) = data.get("username").and_then(egui::Value::as_str) {
+        painter.text(egui::pos2(rect.center().x, rect.bottom()-8.0), egui::Align2::CENTER_BOTTOM, username, egui::FontId::proportional(12.0), ui.visuals().text_color());
+    }
+}
+
+fn uv(x0: u32, y0: u32, x1: u32, y1: u32) -> egui::Rect {
+    egui::Rect::from_min_max(
+        egui::pos2(x0 as f32 / 64.0, y0 as f32 / 64.0),
+        egui::pos2(x1 as f32 / 64.0, y1 as f32 / 64.0),
+    )
+}
+
+fn add_box(
+    faces: &mut Vec<(f32, [(egui::Pos2, egui::Pos2); 4])>,
+    center: [f32; 3],
+    size: [f32; 3],
+    uvs: &[egui::Rect; 6],
+    angle: f32,
+    screen_center: egui::Pos2,
+    scale: f32,
+) {
+    let [cx,cy,cz]=center;
+    let [sx,sy,sz]=[size[0]/2.0,size[1]/2.0,size[2]/2.0];
+    let corners: [[f32;3];6] = [
+        [cx-sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx-sx,cy+sy,cz+sz],
+        [cx+sx,cy-sy,cz-sz], [cx-sx,cy-sy,cz-sz], [cx-sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz-sz],
+        [cx+sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz+sz],
+        [cx-sx,cy-sy,cz-sz], [cx-sx,cy-sy,cz+sz], [cx-sx,cy+sy,cz+sz], [cx-sx,cy+sy,cz-sz],
+        [cx-sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz-sz], [cx-sx,cy+sy,cz-sz],
+        [cx-sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz+sz], [cx-sx,cy-sy,cz+sz],
+    ];
+    let uv_order=[3,5,2,4,0,1];
+    for face in 0..6 {
+        let mut projected=[(egui::Pos2::ZERO,egui::Pos2::ZERO);4];
+        let mut depth=0.0;
+        for corner in 0..4 {
+            let [x,y,z]=corners[face*4+corner];
+            let rx=x*angle.cos()+z*angle.sin();
+            let rz=-x*angle.sin()+z*angle.cos();
+            depth+=rz;
+            let perspective=150.0/(150.0-rz);
+            let pos=egui::pos2(screen_center.x+rx*scale*perspective,screen_center.y-y*scale*perspective);
+            let uv_rect=uvs[uv_order[face]];
+            let uv=match corner {
+                0=>uv_rect.left_top(),1=>uv_rect.right_top(),2=>uv_rect.right_bottom(),_=>uv_rect.left_bottom()
+            };
+            projected[corner]=(pos,uv);
+        }
+        faces.push((depth/4.0,projected));
+    }
+}
 
 fn replace_input_tokens(value: &mut serde_json::Value, inputs: &HashMap<String, String>) {
     match value {
