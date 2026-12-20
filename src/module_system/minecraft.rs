@@ -169,7 +169,9 @@ pub struct StudioModEntry {
     pub alias: Option<String>,
     pub bytes: u64,
     pub exists: bool,
+    #[serde(default)]
     pub source: String,
+    #[serde(default)]
     pub detail: String,
     pub project_id: Option<String>,
     pub version_id: Option<String>,
