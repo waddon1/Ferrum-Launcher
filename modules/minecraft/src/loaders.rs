@@ -77,8 +77,12 @@ async fn install_profile_loader(
             .unwrap_or(maven_path(name)?);
         let relative = safe_relative(&relative)?;
         let artifact = library.get("downloads").and_then(|v| v.get("artifact"));
-        let base = library.get("url").and_then(Value::as_str)
-            .unwrap_or("https://maven.fabricmc.net/");
+        let default_maven = if loader == "quilt" {
+            "https://maven.quiltmc.org/repository/release/"
+        } else {
+            "https://maven.fabricmc.net/"
+        };
+        let base = library.get("url").and_then(Value::as_str).unwrap_or(default_maven);
         let url = artifact.and_then(|v| v.get("url")).and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{}{}", base.trim_end_matches('/').to_owned() + "/", relative.to_string_lossy()));
@@ -120,6 +124,11 @@ async fn install_java_loader(
 
     let java = find_system_java()?;
     fs::create_dir_all(game_dir).await.map_err(|e| e.to_string())?;
+    let profiles = game_dir.join("launcher_profiles.json");
+    if fs::metadata(&profiles).await.is_err() {
+        fs::write(&profiles, br#"{"profiles":{}}"#).await
+            .map_err(|e| format!("could not create launcher_profiles.json for {loader}: {e}"))?;
+    }
     let versions_dir = game_dir.join("versions");
     let before = version_ids(&versions_dir).await?;
     let status = Command::new(&java)
