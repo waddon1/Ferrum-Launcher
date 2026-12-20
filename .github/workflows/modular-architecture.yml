@@ -1,7 +1,6 @@
 name: Modular architecture checks
 
-# CI is intentionally manual while the modular architecture is under active development.
-# Run this workflow from the Actions tab when a milestone is ready for verification.
+# Run cross-platform checks on every modular-architecture push and allow manual reruns.
 on:
   push:
     branches:
