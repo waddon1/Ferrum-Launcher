@@ -7,7 +7,7 @@ description = "Ferrum Launcher — a cross-platform Minecraft launcher and mod m
 
 [features]
 default = []
-module-fixture = []
+minecraft-module = []
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
@@ -50,6 +50,6 @@ codegen-units = 16
 strip = true
 
 [[bin]]
-name = "ferrum-minecraft-module-fixture"
-path = "src/bin/minecraft-module-fixture.rs"
-required-features = ["module-fixture"]
+name = "ferrum-minecraft-module"
+path = "src/bin/minecraft-module.rs"
+required-features = ["minecraft-module"]
