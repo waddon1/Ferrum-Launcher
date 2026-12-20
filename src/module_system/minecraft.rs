@@ -23,6 +23,7 @@ pub mod method {
     pub const EXPORT_INSTANCE: &str = "minecraft.instances.export";
     pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";
     pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
+    pub const STUDIO_UI_DESCRIBE: &str = "minecraft.studio.ui.describe";
     pub const STUDIO_PROJECT_OPEN: &str = "minecraft.studio.project.open";
     pub const STUDIO_EXPORT_PACKWIZ_ARCHIVE: &str = "minecraft.studio.export.packwiz_archive";
     pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
@@ -55,6 +56,11 @@ pub struct ModuleDescription {
     pub game_ids: Vec<String>,
     pub capabilities: Vec<String>,
 }
+
+
+/// Request the Minecraft module's declarative Modpack Studio navigation and screens.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioUiDescribeRequest {}
 
 /// Export a Packwiz project as a self-contained ZIP archive to a user-selected path.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

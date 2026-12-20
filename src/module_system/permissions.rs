@@ -170,7 +170,7 @@ impl PermissionStore {
             "minecraft.instances.list" => &[ModulePermission::ReadModuleData],
             "minecraft.modpacks.search" => &[ModulePermission::NetworkAccess],
             "minecraft.modpacks.inspect" => &[ModulePermission::ReadModuleData],
-            "minecraft.studio.project.open" | "minecraft.studio.project.validate" => &[ModulePermission::ReadModuleData],
+            "minecraft.studio.ui.describe" | "minecraft.studio.project.open" | "minecraft.studio.project.validate" => &[ModulePermission::ReadModuleData],
             "minecraft.studio.mods.list" => &[ModulePermission::ReadModuleData],
             "minecraft.studio.modrinth.search" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
             "minecraft.studio.modrinth.versions" => &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],

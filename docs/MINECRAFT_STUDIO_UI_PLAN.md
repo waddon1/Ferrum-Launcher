@@ -46,3 +46,7 @@ moving any legacy Studio widgets.
 ## UI contribution contract milestone
 
 Ferrum Core's game-neutral protocol now defines schema-v1 declarative contributions: screens, text, action, group and status nodes. Contributions are validated for module identity, schema version, unique safe identifiers, bounded element counts, bounded nesting and action metadata before rendering. UI actions remain ordinary module RPC calls and MUST pass through the host's existing permission enforcement. The Minecraft module has not yet begun publishing a contribution and the Core renderer is not yet implemented.
+
+## First Studio UI publication
+
+The Minecraft module now advertises `minecraft.studio.ui.describe` and returns a schema-v1 contribution with Project Workspace and Mod Inventory screens. The host client exposes a permission-checked adapter for retrieving it. This is a first static navigation contribution: project pickers, live status binding, action routing and full Studio workflow controls remain subsequent renderer/integration work.

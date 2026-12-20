@@ -19,6 +19,7 @@ const TITLE: &str = "Ferrum Launcher";
 const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 
 mod browser;
+mod module_ui;
 mod icons;
 mod pages;
 mod skin_preview;

@@ -142,6 +142,16 @@ pub async fn create_instance(
 }
 
 
+/// Retrieve the Minecraft module's declarative Studio UI contribution.
+pub async fn describe_studio_ui(data_root: &Path) -> Result<Option<crate::module_system::protocol::UiContribution>> {
+    request_module(
+        data_root,
+        method::STUDIO_UI_DESCRIBE,
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    ).await
+}
+
 /// Open an existing Packwiz project through the Minecraft module.
 pub async fn open_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectOpenResponse>> {
     request_module(data_root, method::STUDIO_PROJECT_OPEN, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await

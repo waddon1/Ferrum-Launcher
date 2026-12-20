@@ -1013,6 +1013,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.export".into(),
                 "minecraft.instances.import".into(),
                 "minecraft.modpacks.inspect".into(),
+                "minecraft.studio.ui.describe".into(),
                 "minecraft.studio.project.open".into(),
                 "minecraft.studio.project.create".into(),
                 "minecraft.studio.project.validate".into(),
@@ -1075,6 +1076,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             },
 
+            "minecraft.studio.ui.describe" => {
+                Outcome::Success(json!({
+                    "schema_version": 1,
+                    "module_id": ID,
+                    "screens": [
+                        {
+                            "id": "studio-workspace",
+                            "title": "Project workspace",
+                            "nodes": [
+                                { "type": "text", "id": "workspace-intro", "text": "Create or open a Packwiz project to manage its metadata, mods, updates and exports." },
+                                { "type": "status", "id": "active-project", "key": "active_project" },
+                                { "type": "status", "id": "project-validation", "key": "validation" }
+                            ]
+                        },
+                        {
+                            "id": "studio-inventory",
+                            "title": "Mod inventory",
+                            "nodes": [
+                                { "type": "text", "id": "inventory-intro", "text": "Installed project mods, source details, pinned versions and update status will appear here after a project is opened." },
+                                { "type": "status", "id": "inventory-count", "key": "mod_count" }
+                            ]
+                        }
+                    ]
+                }))
+            },
             "minecraft.studio.project.open" => {
                 match request.params.get("project_path").and_then(Value::as_str) {
                     Some(path) => match packwiz::open(Path::new(path)) {
