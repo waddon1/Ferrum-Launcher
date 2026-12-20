@@ -66,6 +66,7 @@ pub enum Event {
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
     ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
+    ModuleReleasePreview(Result<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest), String>),
 }
 
 static SINK: Mutex<Option<Sender<Event>>> = Mutex::new(None);
