@@ -462,7 +462,7 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
                 minecraft_version,
             ).await?
         };
-        let mut metadata = metadata;
+        let mut metadata = metadata.clone();
         metadata["version_id"] = json!(installed_version_id);
         let path = staging.join("instance.json");
         let mut file = fs::OpenOptions::new()
