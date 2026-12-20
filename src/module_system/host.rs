@@ -137,12 +137,19 @@ impl ModuleProcess {
         method: &str,
         params: Value,
     ) -> Result<T> {
-        match self.request_authorized(manifest, permissions, method, params).await? {
-            ResponseOutcome::Success(value) => {
-                serde_json::from_value(value).context("module response did not match the expected DTO")
-            }
+        match self
+            .request_authorized(manifest, permissions, method, params)
+            .await?
+        {
+            ResponseOutcome::Success(value) => serde_json::from_value(value)
+                .context("module response did not match the expected DTO"),
             ResponseOutcome::Error(error) => {
-                bail!("module operation '{}' failed ({}): {}", method, error.code, error.message)
+                bail!(
+                    "module operation '{}' failed ({}): {}",
+                    method,
+                    error.code,
+                    error.message
+                )
             }
         }
     }
