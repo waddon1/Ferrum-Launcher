@@ -135,7 +135,7 @@ pub async fn open_studio_project(data_root: &Path, request: StudioProjectPathReq
 
 /// Create a Packwiz project through the Minecraft module.
 pub async fn create_studio_project(data_root: &Path, request: CreateStudioProjectRequest) -> Result<Option<StudioProjectOpenResponse>> {
-    request_module(data_root, method::STUDIO_PROJECT_CREATE, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData]).await
+    request_module(data_root, method::STUDIO_PROJECT_CREATE, serde_json::to_value(request)?, &[ModulePermission::WriteModuleData]).await
 }
 
 /// Validate a Packwiz project and its indexed file hashes.
