@@ -1041,6 +1041,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.profile".into(),
                 "minecraft.skin.upload".into(),
                 "minecraft.skin.reset".into(),
+                "minecraft.skin.set_cape".into(),
+                "minecraft.skin.remove_cape".into(),
+                "minecraft.skin.preview_assets".into(),
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
@@ -1149,6 +1152,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "select", "id": "skin-model", "label": "Player model", "options": ["CLASSIC", "SLIM"], "default": "CLASSIC" },
                                     { "type": "action", "id": "skin-upload", "label": "Upload skin", "action": { "method": "minecraft.skin.upload", "params": { "path": { "$input": "skin-file-path" }, "model": { "$input": "skin-model" } } } },
                                     { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } },
+                                    { "type": "text", "id": "cape-instructions", "text": "Available capes are listed in your profile. Copy a cape ID below to equip it, or remove the active cape." },
+                                    { "type": "action", "id": "cape-profile", "label": "Refresh profile and cape list", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "alias", "secondary_fields": ["id", "state"] },
+                                    { "type": "text_input", "id": "cape-id", "label": "Cape ID", "placeholder": "Paste an ID from the cape list" },
+                                    { "type": "action", "id": "cape-equip", "label": "Equip selected cape", "action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$input": "cape-id" } } } },
+                                    { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
+                                    { "type": "action", "id": "skin-preview-assets", "label": "Load rotating 3D preview", "action": { "method": "minecraft.skin.preview_assets", "params": {} } },
+                                    { "type": "status", "id": "cape-equip-result", "key": "cape-equip" },
+                                    { "type": "status", "id": "cape-remove-result", "key": "cape-remove" },
+                                    { "type": "status", "id": "skin-preview-result", "key": "skin-preview-assets" },
                                     { "type": "status", "id": "skin-profile-result", "key": "skin-profile" },
                                     { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
                                     { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
@@ -1663,6 +1676,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"path and a CLASSIC or SLIM model are required".into()}),
                 }
+            },
+            "minecraft.skin.set_cape" => match request.params.get("cape_id").and_then(Value::as_str) {
+                Some(cape_id) => match runtime.block_on(skin::set_cape(cape_id)) {
+                    Ok(result)=>Outcome::Success(result),
+                    Err(message)=>Outcome::Error(ProtocolError {code:"cape_error".into(),message}),
+                },
+                None=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"cape_id must be a string".into()}),
+            },
+            "minecraft.skin.remove_cape" => match runtime.block_on(skin::remove_cape()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"cape_error".into(),message}),
+            },
+            "minecraft.skin.preview_assets" => match runtime.block_on(skin::preview_assets()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_preview_error".into(),message}),
             },
             "minecraft.skin.reset" => match runtime.block_on(skin::reset()) {
                 Ok(result)=>Outcome::Success(result),
