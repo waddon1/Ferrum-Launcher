@@ -199,10 +199,12 @@ fn render_avatar_preview(
     painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
     let center = egui::pos2(rect.center().x, rect.center().y + 4.0);
     let mut faces = Vec::new();
-    if let Some(parts)=data.get("parts").and_then(serde_json::Value::as_array) {
+    if let Some(parts)=data.get("parts").and_then(serde_json::Value::as_array).filter(|parts|parts.len()<=32) {
         for part in parts {
             let Some(model_center)=read_vec3(part.get("center")) else { continue; };
             let Some(size)=read_vec3(part.get("size")) else { continue; };
+            if model_center.iter().any(|v|!v.is_finite()||v.abs()>64.0)
+                || size.iter().any(|v|!v.is_finite()||*v<=0.0||*v>64.0) { continue; }
             let Some(uv_values)=part.get("uvs").and_then(serde_json::Value::as_array) else { continue; };
             if uv_values.len()!=6 { continue; }
             let zero=egui::Rect::from_min_max(egui::pos2(0.0,0.0),egui::pos2(0.0,0.0));
@@ -212,7 +214,8 @@ fn render_avatar_preview(
                 let Some(values)=value.as_array() else {valid=false;break;};
                 if values.len()!=4 {valid=false;break;}
                 let coords:Vec<f32>=values.iter().filter_map(serde_json::Value::as_f64).map(|v|v as f32).collect();
-                if coords.len()!=4 {valid=false;break;}
+                if coords.len()!=4 || coords.iter().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
+                    || coords[0]>=coords[2] || coords[1]>=coords[3] {valid=false;break;}
                 uvs[index]=egui::Rect::from_min_max(egui::pos2(coords[0],coords[1]),egui::pos2(coords[2],coords[3]));
             }
             if valid { add_box(&mut faces,model_center,size,&uvs,angle,center,4.2); }
