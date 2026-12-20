@@ -4,7 +4,7 @@
 //! allowed to download files or extract overrides.
 
 use serde::Deserialize;
-use std::io::{Cursor, Read};
+use std::{fs, io::{Cursor, Read}, path::Path};
 use zip::ZipArchive;
 
 const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024 * 1024;
@@ -75,6 +75,20 @@ pub struct MrpackSummary {
     pub distributable_files: usize,
     pub override_files: usize,
     pub expanded_bytes: u64,
+}
+
+pub fn inspect_file(path: &Path) -> Result<MrpackSummary, String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("cannot inspect selected mrpack: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("selected mrpack must be a regular file, not a symbolic link".into());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_ARCHIVE_BYTES as u64 {
+        return Err("mrpack archive is empty or exceeds the 2 GiB limit".into());
+    }
+    let bytes = fs::read(path)
+        .map_err(|error| format!("cannot read selected mrpack: {error}"))?;
+    inspect_bytes(&bytes)
 }
 
 pub fn inspect_bytes(bytes: &[u8]) -> Result<MrpackSummary, String> {
