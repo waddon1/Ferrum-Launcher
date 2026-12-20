@@ -350,3 +350,61 @@ fn host_updates_packwiz_project_metadata_through_authorized_module_rpc() {
   fs::remove_dir_all(root).unwrap();
  });
 }
+
+#[test]
+fn host_applies_explicit_direct_url_update_through_authorized_module_rpc() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-studio-direct-url-{}-{n}",std::process::id()));
+  fs::create_dir_all(&root).unwrap();
+  let project=root.join("DirectProject");
+  let manifest=manifest();
+  let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
+  }]};
+  let denied=PermissionStore{schema_version:1,grants:vec![]};
+  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+  let description=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();
+  let ResponseOutcome::Success(description)=description else {panic!("module.describe failed")};
+  assert!(description["capabilities"].as_array().unwrap().iter().any(|cap|cap=="minecraft.studio.direct_url.apply_update"));
+  let created=module.request_authorized(&manifest,&permissions,"minecraft.studio.project.create",serde_json::json!({
+   "project_path":project.to_string_lossy(),"name":"Direct Pack","minecraft_version":"1.21.4",
+   "loader":"fabric","loader_version":"0.16.9"
+  })).await.unwrap();
+  assert!(matches!(created,ResponseOutcome::Success(_)),"project creation failed: {created:?}");
+  fs::create_dir_all(project.join("mods")).unwrap();
+  fs::write(project.join("mods/direct.pw.toml"),r#"
+name = "Direct Mod"
+filename = "direct.jar"
+side = "both"
+[download]
+url = "https://downloads.example.com/old.jar"
+hash-format = "sha256"
+hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+"#).unwrap();
+  let refreshed=module.request_authorized(&manifest,&permissions,"minecraft.studio.project.refresh",serde_json::json!({
+   "project_path":project.to_string_lossy()
+  })).await.unwrap();
+  assert!(matches!(refreshed,ResponseOutcome::Success(_)),"project refresh failed: {refreshed:?}");
+  let request=serde_json::json!({
+   "project_path":project.to_string_lossy(),
+   "metafile_path":"mods/direct.pw.toml",
+   "expected_current_url":"https://downloads.example.com/old.jar",
+   "replacement_url":"https://downloads.example.com/new.jar"
+  });
+  assert!(module.request_authorized(&manifest,&denied,"minecraft.studio.direct_url.apply_update",request.clone()).await.is_err());
+  let updated=module.request_authorized(&manifest,&permissions,"minecraft.studio.direct_url.apply_update",request).await.unwrap();
+  let ResponseOutcome::Success(updated)=updated else {panic!("direct URL update failed: {updated:?}")};
+  assert_eq!(updated["previous_url"],"https://downloads.example.com/old.jar");
+  assert_eq!(updated["replacement_url"],"https://downloads.example.com/new.jar");
+  let metadata:toml::Value=toml::from_str(&fs::read_to_string(project.join("mods/direct.pw.toml")).unwrap()).unwrap();
+  assert_eq!(metadata["download"]["url"].as_str(),Some("https://downloads.example.com/new.jar"));
+  assert!(metadata["download"].get("hash").is_none());
+  assert_eq!(metadata["name"].as_str(),Some("Direct Mod"));
+  module.terminate().await.unwrap();
+  fs::remove_dir_all(root).unwrap();
+ });
+}
