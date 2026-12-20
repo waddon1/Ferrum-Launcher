@@ -111,9 +111,6 @@ impl IconCache {
             }
             None => Slot::Failed,
         };
-        if !self.slots.contains_key(&url) {
-            self.insertion_order.push_back(url.clone());
-        }
         self.slots.insert(url, slot);
         // TextureHandles own image allocations; bound the resident cache so
         // visiting many pages cannot grow it without limit.
@@ -126,6 +123,9 @@ impl IconCache {
     }
 
     fn request(&mut self, url: &str) {
+        if !self.slots.contains_key(url) {
+            self.insertion_order.push_back(url.to_string());
+        }
         self.slots.insert(url.to_string(), Slot::Loading);
         let url = url.to_string();
         let h = self.handle.clone();
