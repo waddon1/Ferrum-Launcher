@@ -7,9 +7,9 @@ use crate::module_system::{
     host::ModuleProcess,
     manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     minecraft::{
-        CreateInstanceRequest, CreateInstanceResponse, InstanceIdRequest,
+        CreateInstanceRequest, CreateInstanceResponse, GetInstanceSettingsRequest,\n        InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
-        RenameInstanceResponse, method,
+        RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
     },
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
@@ -147,6 +147,34 @@ pub async fn remove_instance(
     request_module(
         data_root,
         method::REMOVE_INSTANCE,
+        serde_json::to_value(request)?,
+        ModulePermission::WriteModuleData,
+    )
+    .await
+}
+
+/// Read persistent launch settings after explicit read approval.
+pub async fn get_instance_settings(
+    data_root: &Path,
+    request: GetInstanceSettingsRequest,
+) -> Result<Option<InstanceSettingsResponse>> {
+    request_module(
+        data_root,
+        method::GET_INSTANCE_SETTINGS,
+        serde_json::to_value(request)?,
+        ModulePermission::ReadModuleData,
+    )
+    .await
+}
+
+/// Update persistent launch settings after explicit write approval.
+pub async fn update_instance_settings(
+    data_root: &Path,
+    request: UpdateInstanceSettingsRequest,
+) -> Result<Option<InstanceSettingsResponse>> {
+    request_module(
+        data_root,
+        method::UPDATE_INSTANCE_SETTINGS,
         serde_json::to_value(request)?,
         ModulePermission::WriteModuleData,
     )
