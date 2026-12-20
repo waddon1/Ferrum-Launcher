@@ -990,6 +990,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.export".into(),
                 "minecraft.instances.import".into(),
                 "minecraft.modpacks.inspect".into(),
+                "minecraft.studio.project.open".into(),
+                "minecraft.studio.project.create".into(),
+                "minecraft.studio.project.validate".into(),
+                "minecraft.studio.project.refresh".into(),
             ],
         },
     )?;
@@ -1219,7 +1223,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.instances.settings.get",
                     "minecraft.instances.settings.update",
                     "minecraft.modpacks.inspect"
-                ]
+                ,
+                    "minecraft.studio.project.open",
+                    "minecraft.studio.project.create",
+                    "minecraft.studio.project.validate",
+                    "minecraft.studio.project.refresh"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
