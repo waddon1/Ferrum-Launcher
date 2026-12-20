@@ -1118,6 +1118,37 @@ version = "V1a2B3c4"
     }
 
     #[test]
+    fn curseforge_update_patch_preserves_custom_fields_and_changes_selected_file() {
+        let original = r#"
+name = "Example"
+filename = "old.jar"
+side = "both"
+[download]
+url = "https://edge.forgecdn.net/old.jar"
+hash-format = "sha1"
+hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+[update.curseforge]
+project-id = 12345
+file-id = 67890
+[custom]
+keep = "yes"
+"#;
+        let replacement = CurseForgeFile {
+            id: 67891, mod_id: Some(12345), display_name: Some("Example 1.1".into()),
+            file_name: "new.jar".into(), release_type: 1,
+            date_published: None,
+            download_url: Some("https://edge.forgecdn.net/new.jar".into()),
+            hashes: vec![CurseForgeHash { value: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(), algo: 1 }],
+        };
+        let (updated, rendered) = update_curseforge_metafile(original, &replacement, 12345).unwrap();
+        assert_eq!(updated["update"]["curseforge"]["file-id"].as_integer(), Some(67891));
+        assert_eq!(updated["filename"].as_str(), Some("new.jar"));
+        assert_eq!(updated["custom"]["keep"].as_str(), Some("yes"));
+        assert!(rendered.contains("keep = \"yes\""));
+        assert!(update_curseforge_metafile(original, &replacement, 99999).is_err());
+    }
+
+    #[test]
     fn modrinth_update_patch_preserves_custom_metadata_and_changes_only_selected_version() {
         let original = r#"
 name = "Example Mod"
