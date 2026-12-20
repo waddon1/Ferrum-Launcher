@@ -22,6 +22,10 @@ pub mod method {
     pub const DUPLICATE_INSTANCE: &str = "minecraft.instances.duplicate";
     pub const EXPORT_INSTANCE: &str = "minecraft.instances.export";
     pub const IMPORT_INSTANCE: &str = "minecraft.instances.import";\n    pub const INSPECT_MRPACK: &str = "minecraft.modpacks.inspect";
+    pub const STUDIO_PROJECT_OPEN: &str = "minecraft.studio.project.open";
+    pub const STUDIO_PROJECT_CREATE: &str = "minecraft.studio.project.create";
+    pub const STUDIO_PROJECT_VALIDATE: &str = "minecraft.studio.project.validate";
+    pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -144,6 +148,52 @@ pub struct ExportInstanceResponse {
 pub struct ImportInstanceRequest {
     pub archive_path: String,
     pub new_name: String,
+}
+
+/// User-selected Packwiz project directory. The host must authorize this path.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioProjectPathRequest {
+    pub project_path: String,
+}
+
+/// Parameters for creating a new Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CreateStudioProjectRequest {
+    pub project_path: String,
+    pub name: String,
+    pub minecraft_version: String,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+    pub author: Option<String>,
+}
+
+/// Stable, UI-neutral summary of a Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioProjectSummary {
+    pub name: String,
+    pub pack_format: String,
+    pub minecraft_version: String,
+    pub loader: Option<String>,
+    pub loader_version: Option<String>,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub version: Option<String>,
+    pub mod_count: usize,
+}
+
+/// Result of validating a Packwiz project and its index.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioProjectValidation {
+    pub valid: bool,
+    pub indexed_file_count: usize,
+    pub message: Option<String>,
+}
+
+/// Result of refreshing a Packwiz project index.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioProjectRefresh {
+    pub updated_file_count: usize,
+    pub message: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
