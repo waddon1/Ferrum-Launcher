@@ -14,7 +14,7 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.2";
+const VERSION: &str = "0.1.3";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
@@ -476,17 +476,17 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         drop(file);
         fs::rename(&staging, &target)
             .map_err(|error| format!("could not publish new instance: {error}"))?;
-        Ok::<(), String>(())
+        Ok::<String, String>(installed_version_id)
     }.await;
     if result.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
-    result?;
+    let installed_version_id = result?;
     Ok(json!({
         "instance": {
             "name": name,
             "minecraft_version": minecraft_version,
-            "version_id": version_id,
+            "version_id": installed_version_id,
             "game_directory": ".minecraft",
             "loader": loader,
             "loader_version": loader_version
