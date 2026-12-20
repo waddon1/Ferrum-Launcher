@@ -399,6 +399,33 @@ mod tests {
     }
 
     #[test]
+    fn modrinth_update_check_is_read_only_and_apply_requires_write_approval() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        for permission in [
+            ModulePermission::ReadModuleData,
+            ModulePermission::WriteModuleData,
+            ModulePermission::NetworkAccess,
+        ] {
+            item.permissions.push(PermissionGrant {
+                permission,
+                reason: "Studio Modrinth update workflow".into(),
+            });
+        }
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.check_updates").is_err());
+        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_err());
+        store.grant_permissions(&item, &[
+            ModulePermission::ReadModuleData,
+            ModulePermission::NetworkAccess,
+        ], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.check_updates").is_ok());
+        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_err());
+        store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.modrinth.apply_update").is_ok());
+    }
+
+    #[test]
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
