@@ -777,7 +777,7 @@ impl App {
                                             lines.push(format!("{name} — Minecraft {version} ({loader})"));
                                         }
                                         if items.len() > 40 { lines.push(format!("…and {} more", items.len() - 40)); }
-                                        lines.join("\\n")
+                                        lines.join("\n")
                                     }
                                     None => format!("Unexpected response: {value}"),
                                 };
