@@ -186,7 +186,7 @@ where
             break;
         }
 
-        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let newline = available.iter().position(|byte| *byte == b'\n');
         let count = newline.map_or(available.len(), |index| index + 1);
         if line.len().saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
             bail!("module protocol message exceeds the 1 MiB limit");
@@ -198,7 +198,7 @@ where
         }
     }
 
-    if line.last() == Some(&b'\\n') {
+    if line.last() == Some(&b'\n') {
         line.pop();
     }
     if line.last() == Some(&b'\\r') {
