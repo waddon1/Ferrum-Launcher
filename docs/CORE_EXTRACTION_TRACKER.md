@@ -75,9 +75,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
      method identifiers and per-method permission declarations in each module manifest.
    - [x] Add a game-neutral installed-module client that discovers a module by stable ID and dispatches opaque RPC through manifest-enforced permission checks.
 - [ ] Remove game-specific DTO imports and the Minecraft-specific client adapter from Core; the existing Minecraft adapter now delegates process/RPC transport to the generic client but remains a domain-specific wrapper.
-   - Define generic module navigation, screen state, action dispatch and typed
-     host-mediated capabilities.
-   - Core must render a module contribution without knowing its game identifier.
+   - [x] Define the initial generic declarative UI action dispatch path; Core validates the contribution, accepts only an action declared by that contribution, and dispatches it through manifest-enforced permissions.
+   - [ ] Generalize module navigation and screen state so Core can host contributions from any installed module without Minecraft-specific loading or state.
 2. **Separate build/package boundary**
    - Introduce a workspace/package for the Minecraft module with its own dependency
      graph, executable, tests and assets.
