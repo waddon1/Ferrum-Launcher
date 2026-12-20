@@ -446,6 +446,8 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
             .map_err(|error| format!("could not create instance metadata: {error}"))?;
         serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
+        // Windows cannot rename a directory while a file handle inside it remains open.
+        drop(file);
         fs::rename(&staging, &target)
             .map_err(|error| format!("could not publish new instance: {error}"))?;
         Ok(())
