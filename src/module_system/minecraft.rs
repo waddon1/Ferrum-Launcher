@@ -17,6 +17,8 @@ pub mod method {
     pub const REMOVE_INSTANCE: &str = "minecraft.instances.remove";
     pub const RENAME_INSTANCE: &str = "minecraft.instances.rename";
     pub const CREATE_INSTANCE: &str = "minecraft.instances.create";
+    pub const GET_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.get";
+    pub const UPDATE_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.update";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -146,6 +148,38 @@ pub struct RenameInstanceResponse {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RemoveInstanceResponse {
     pub removed: String,
+}
+
+/// Persistent launch configuration for one instance. Does not contain secrets.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InstanceLaunchSettings {
+    #[serde(default)]
+    pub java_path: String,
+    #[serde(default)]
+    pub memory_mb: Option<u32>,
+    #[serde(default)]
+    pub min_memory_mb: Option<u32>,
+    #[serde(default)]
+    pub jvm_args: String,
+    #[serde(default)]
+    pub game_args: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct GetInstanceSettingsRequest {
+    pub instance_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct UpdateInstanceSettingsRequest {
+    pub instance_id: String,
+    pub settings: InstanceLaunchSettings,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct InstanceSettingsResponse {
+    pub instance_id: String,
+    pub settings: InstanceLaunchSettings,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
