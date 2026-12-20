@@ -10,6 +10,7 @@ use crate::module_system::{
         CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,
         DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
         ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
+        StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -124,6 +125,27 @@ pub async fn create_instance(
         &[ModulePermission::WriteModuleData],
     )
     .await
+}
+
+
+/// Open an existing Packwiz project through the Minecraft module.
+pub async fn open_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectOpenResponse>> {
+    request_module(data_root, method::STUDIO_PROJECT_OPEN, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
+}
+
+/// Create a Packwiz project through the Minecraft module.
+pub async fn create_studio_project(data_root: &Path, request: CreateStudioProjectRequest) -> Result<Option<StudioProjectOpenResponse>> {
+    request_module(data_root, method::STUDIO_PROJECT_CREATE, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData]).await
+}
+
+/// Validate a Packwiz project and its indexed file hashes.
+pub async fn validate_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectValidation>> {
+    request_module(data_root, method::STUDIO_PROJECT_VALIDATE, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
+}
+
+/// Refresh a Packwiz project's index from its local files.
+pub async fn refresh_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectRefresh>> {
+    request_module(data_root, method::STUDIO_PROJECT_REFRESH, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData]).await
 }
 
 /// Inspect a user-selected Modrinth .mrpack archive before installation.
