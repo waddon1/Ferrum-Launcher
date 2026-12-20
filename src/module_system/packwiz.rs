@@ -27,8 +27,8 @@ fn safe_filename(name: &str) -> Result<()> {
         || name == "."
         || name == ".."
         || name.contains('/')
-        || name.contains('\\\\')
-        || name.contains('\\0')
+        || name.contains(char::from(92))
+        || name.contains(char::from(0))
         || Path::new(name).components().count() != 1
         || Path::new(name).file_name().and_then(|value| value.to_str()) != Some(name)
     {
