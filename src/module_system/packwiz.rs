@@ -765,6 +765,38 @@ mod tests {
         std::env::temp_dir().join(format!("ferrum-packwiz-{label}-{}-{nonce}",std::process::id()))
     }
     #[test]
+    fn modrinth_pins_persist_outside_packwiz_index_and_control_update_discovery() {
+        let root = temp_project("modrinth-pins");
+        create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        let metafile = r#"
+name = "Example Mod"
+filename = "example.jar"
+side = "both"
+[download]
+url = "https://cdn.modrinth.com/example.jar"
+hash-format = "sha1"
+hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+[update.modrinth]
+mod-id = "A1b2C3d4"
+version = "V1a2B3c4"
+"#;
+        std::fs::write(root.join("mods/example.pw.toml"), metafile).unwrap();
+        refresh(&root).unwrap();
+        assert_eq!(validate(&root).unwrap(), 1);
+        let before = std::fs::read(root.join("index.toml")).unwrap();
+        set_modrinth_pin(&root, "mods/example.pw.toml", true).unwrap();
+        let store = load_modrinth_pins(&root).unwrap();
+        assert_eq!(store.pins.len(), 1);
+        assert_eq!(store.pins[0].version_id, "V1a2B3c4");
+        assert_eq!(std::fs::read(root.join("index.toml")).unwrap(), before);
+        set_modrinth_pin(&root, "mods/example.pw.toml", false).unwrap();
+        assert!(load_modrinth_pins(&root).unwrap().pins.is_empty());
+        assert_eq!(validate(&root).unwrap(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn modrinth_update_patch_preserves_custom_metadata_and_changes_only_selected_version() {
         let original = r#"
 name = "Example Mod"
