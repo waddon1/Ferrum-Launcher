@@ -467,6 +467,84 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     }))
 }
 
+
+fn read_instance_metadata(root: &Path, name: &str) -> Result<(PathBuf, Value), String> {
+    if !valid_instance_name(name) { return Err("invalid instance identifier".into()); }
+    let instances = root.join("instances");
+    let im = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound { "instance does not exist".to_owned() } else { format!("could not inspect instances directory: {e}") })?;
+    if im.file_type().is_symlink() || !im.is_dir() { return Err("instances path must be a real directory".into()); }
+    let directory = instances.join(name);
+    let dm = fs::symlink_metadata(&directory).map_err(|e| if e.kind() == io::ErrorKind::NotFound { "instance does not exist".to_owned() } else { format!("could not inspect instance directory: {e}") })?;
+    if dm.file_type().is_symlink() || !dm.is_dir() { return Err("instance path must be a real directory".into()); }
+    let path = directory.join("instance.json");
+    let meta = fs::symlink_metadata(&path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_INSTANCE_METADATA { return Err("instance metadata is not a safe regular file".into()); }
+    let bytes = fs::read(&path).map_err(|e| format!("could not read instance metadata: {e}"))?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if value.get("name").and_then(Value::as_str) != Some(name) { return Err("instance metadata name does not match its directory".into()); }
+    Ok((path, value))
+}
+
+fn validate_launch_settings(settings: &Value) -> Result<(), String> {
+    let object = settings.as_object().ok_or("settings must be a JSON object")?;
+    let java_path = object.get("java_path").and_then(Value::as_str).unwrap_or("");
+    let jvm_args = object.get("jvm_args").and_then(Value::as_str).unwrap_or("");
+    let game_args = object.get("game_args").and_then(Value::as_str).unwrap_or("");
+    if java_path.len() > 4096 || jvm_args.len() > 16384 || game_args.len() > 16384
+        || [java_path, jvm_args, game_args].iter().any(|v| v.chars().any(char::is_control)) {
+        return Err("Java path and launch arguments contain invalid or oversized values".into());
+    }
+    for key in ["memory_mb", "min_memory_mb"] {
+        if let Some(value) = object.get(key).filter(|v| !v.is_null()) {
+            let memory = value.as_u64().ok_or_else(|| format!("{key} must be an integer or null"))?;
+            if !(256..=131072).contains(&memory) { return Err(format!("{key} must be between 256 and 131072 MiB")); }
+        }
+    }
+    let max = object.get("memory_mb").and_then(Value::as_u64);
+    let min = object.get("min_memory_mb").and_then(Value::as_u64);
+    if max.zip(min).is_some_and(|(max, min)| min > max) { return Err("minimum memory cannot exceed maximum memory".into()); }
+    Ok(())
+}
+
+fn get_instance_settings(root: &Path, name: &str) -> Result<Value, String> {
+    let (_, metadata) = read_instance_metadata(root, name)?;
+    let settings = metadata.get("launch").cloned().unwrap_or_else(|| json!({
+        "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": ""
+    }));
+    validate_launch_settings(&settings)?;
+    Ok(json!({ "instance_id": name, "settings": settings }))
+}
+
+fn update_instance_settings(root: &Path, name: &str, settings: &Value) -> Result<Value, String> {
+    validate_launch_settings(settings)?;
+    let (metadata_path, mut metadata) = read_instance_metadata(root, name)?;
+    metadata.as_object_mut().ok_or("instance metadata must be a JSON object")?.insert("launch".into(), settings.clone());
+    let directory = metadata_path.parent().ok_or("invalid instance metadata path")?;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let suffix = format!("{}.{}", std::process::id(), nonce);
+    let temporary = directory.join(format!(".instance.json.settings-{suffix}.tmp"));
+    let backup = directory.join(format!(".instance.json.settings-{suffix}.bak"));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|e| format!("could not stage instance settings: {e}"))?;
+    let result = (|| -> Result<(), String> {
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        fs::rename(&metadata_path, &backup).map_err(|e| format!("could not stage existing instance metadata: {e}"))?;
+        if let Err(e) = fs::rename(&temporary, &metadata_path) {
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not publish instance settings: {e}"));
+        }
+        fs::remove_file(&backup).map_err(|e| format!("could not clean up metadata backup: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+        if backup.exists() && !metadata_path.exists() { let _ = fs::rename(&backup, &metadata_path); }
+    }
+    result?;
+    Ok(json!({ "instance_id": name, "settings": settings }))
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -621,7 +699,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
-                "minecraft.instances.create".into(),
+                "minecraft.instances.create".into(),\n                "minecraft.instances.settings.get".into(),\n                "minecraft.instances.settings.update".into(),
             ],
         },
     )?;
@@ -636,7 +714,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
-            "minecraft.instances.create" => match create_instance(&root, &request.params) {
+            
+            "minecraft.instances.settings.get" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(name) => match get_instance_settings(&root, name) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id must be a string".into() }),
+                }
+            }
+            "minecraft.instances.settings.update" => {
+                let name = request.params.get("instance_id").and_then(Value::as_str);
+                let settings = request.params.get("settings");
+                match (name, settings) {
+                    (Some(name), Some(settings)) => match update_instance_settings(&root, name, settings) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            }
+"minecraft.instances.create" => match create_instance(&root, &request.params) {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError {
                     code: if message.contains("already exists") {
