@@ -13,6 +13,8 @@ use crate::module_system::{
         StudioProjectPathRequest, CreateStudioProjectRequest, StudioProjectOpenResponse, StudioProjectValidation, StudioProjectRefresh, StudioModsListRequest, StudioModsListResponse,
         StudioModrinthSearchRequest, StudioModrinthSearchResponse, StudioModrinthAddRequest, StudioModrinthAddResponse,
         StudioModrinthVersionsRequest, StudioModrinthVersionsResponse,
+        StudioModrinthCheckUpdatesRequest, StudioModrinthCheckUpdatesResponse,
+        StudioModrinthApplyUpdateRequest, StudioModrinthApplyUpdateResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -209,6 +211,34 @@ pub async fn list_studio_modrinth_versions(
         method::STUDIO_MODRINTH_VERSIONS,
         serde_json::to_value(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Discover compatible Modrinth updates without modifying the project.
+pub async fn check_studio_modrinth_updates(
+    data_root: &Path,
+    request: StudioModrinthCheckUpdatesRequest,
+) -> Result<Option<StudioModrinthCheckUpdatesResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_CHECK_UPDATES,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Apply one explicitly selected Modrinth update.
+pub async fn apply_studio_modrinth_update(
+    data_root: &Path,
+    request: StudioModrinthApplyUpdateRequest,
+) -> Result<Option<StudioModrinthApplyUpdateResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_APPLY_UPDATE,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
     )
     .await
 }
