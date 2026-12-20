@@ -34,6 +34,8 @@ pub struct InstanceSummary {
     pub id: String,
     pub name: String,
     pub minecraft_version: String,
+    /// Resolved version profile identifier under the shared versions directory.
+    pub version_id: String,
     pub loader: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader_version: Option<String>,
@@ -120,6 +122,7 @@ mod tests {
             id: "survival".into(),
             name: "Survival".into(),
             minecraft_version: "1.21.4".into(),
+            version_id: "fabric-loader-1.21.4".into(),
             loader: "fabric".into(),
             loader_version: Some("0.16.9".into()),
             pack_name: None,
