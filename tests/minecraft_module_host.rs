@@ -72,3 +72,54 @@ fn minecraft_client_falls_back_without_consent_and_uses_module_after_approval() 
   fs::remove_dir_all(root).unwrap();
  });
 }
+
+
+#[test]
+fn minecraft_client_creates_instances_only_after_write_approval() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-mc-create-client-{}-{n}",std::process::id()));
+  let version_dir=root.join("modules/io.github.waddon1.minecraft/0.1.0");
+  fs::create_dir_all(version_dir.join("bin")).unwrap();
+  let executable=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let target=version_dir.join(if cfg!(windows) {"ferrum-minecraft-module.exe"} else {"ferrum-minecraft-module"});
+  fs::copy(executable,&target).unwrap();
+  #[cfg(unix)] {
+   use std::os::unix::fs::PermissionsExt;
+   fs::set_permissions(&target,fs::Permissions::from_mode(0o755)).unwrap();
+  }
+  let manifest=manifest();
+  fs::write(version_dir.join("module.json"),serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+  let request=minecraft_impl::CreateInstanceRequest {
+   name:"CreatedByCore".into(),
+   minecraft_version:"1.21.4".into(),
+   version_id:"vanilla-1.21.4".into(),
+   loader:"vanilla".into(),
+   loader_version:None,
+  };
+  assert!(module_system::minecraft_client::create_instance(&root,request.clone()).await.unwrap().is_none(),
+   "creation must fall back until write permission is explicitly approved");
+
+  let permissions=PermissionStore {
+   schema_version:1,
+   grants:vec![ModuleVersionGrant {
+    module_id:manifest.id.clone(),
+    version:manifest.version.clone(),
+    permissions:vec![ModulePermission::WriteModuleData],
+   }],
+  };
+  fs::write(root.join("module-permissions.json"),serde_json::to_vec(&permissions).unwrap()).unwrap();
+
+  let created=module_system::minecraft_client::create_instance(&root,request.clone()).await.unwrap().unwrap();
+  assert_eq!(created.instance.name,"CreatedByCore");
+  assert_eq!(created.instance.minecraft_version,"1.21.4");
+  assert_eq!(created.instance.loader,"vanilla");
+  assert!(root.join("instances/CreatedByCore/instance.json").is_file());
+
+  let duplicate=module_system::minecraft_client::create_instance(&root,request).await;
+  assert!(duplicate.is_err(),"duplicate instance names must be rejected by the module");
+  fs::remove_dir_all(root).unwrap();
+ });
+}
