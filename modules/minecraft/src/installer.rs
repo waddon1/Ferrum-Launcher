@@ -17,9 +17,6 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
     }
     let manifest = crate::mrpack::load_manifest(archive_path)?;
     let (loader, loader_version) = crate::mrpack::loader_info(&manifest.dependencies)?;
-    if loader != "vanilla" {
-        return Err(format!("This modpack requires {loader} {version}; loader installation is not yet implemented. The pack has not been installed.", version=loader_version.as_deref().unwrap_or("an unspecified version")));
-    }
     let instances = root.join("instances");
     fs::create_dir_all(&instances).await.map_err(|e| format!("could not create instances directory: {e}"))?;
     let target = instances.join(instance_name);
@@ -32,6 +29,12 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
     let result = async {
         let game_dir = staging.join(".minecraft");
         crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft).await?;
+        let version_id = crate::loaders::install_loader(
+            &game_dir,
+            &loader,
+            loader_version.as_deref(),
+            &manifest.dependencies.minecraft,
+        ).await?;
         let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.0").build().map_err(|e| e.to_string())?;
         let mut jobs = Vec::new();
         for file in &manifest.files {
@@ -50,7 +53,7 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
         let metadata = serde_json::json!({
             "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
             "mc_version": manifest.dependencies.minecraft, "loader": loader, "loader_version": loader_version,
-            "version_id": manifest.dependencies.minecraft, "game_directory": ".minecraft",
+            "version_id": version_id, "game_directory": ".minecraft",
             "project": null, "source_version": null, "icon_url": null,
             "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
             "pack_files": []
@@ -63,7 +66,7 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
     }.await;
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
     result?;
-    Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"installed":true}))
+    Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
 fn safe_relative(value: &str) -> Result<PathBuf, String> {
