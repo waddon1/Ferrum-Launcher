@@ -1,14 +1,16 @@
 mod module_system {
-    #[path = "../src/module_system/protocol.rs"]
+    #[path = "../../src/module_system/protocol.rs"]
     pub(crate) mod protocol;
-    #[path = "../src/module_system/manifest.rs"]
+    #[path = "../../src/module_system/manifest.rs"]
     pub(crate) mod manifest;
-    #[path = "../src/module_system/host.rs"]
+    #[path = "../../src/module_system/host.rs"]
     pub(crate) mod host;
 }
 
 use module_system::host::ModuleProcess;
-use module_system::manifest::{Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget};
+use module_system::manifest::{
+    Architecture, CoreCompatibility, ModuleManifest, OperatingSystem, PlatformTarget,
+};
 use module_system::protocol::{ProtocolRange, ResponseOutcome};
 use serde_json::Value;
 use std::path::Path;
@@ -30,7 +32,11 @@ fn fixture_manifest() -> ModuleManifest {
         name: "Ferrum Minecraft".into(),
         version: "0.1.0".into(),
         description: "Headless integration-test module".into(),
-        protocol: ProtocolRange { major: 1, min_minor: 0, max_minor: 0 },
+        protocol: ProtocolRange {
+            major: 1,
+            min_minor: 0,
+            max_minor: 0,
+        },
         core_compatibility: CoreCompatibility {
             minimum_version: "1.0.0".into(),
             maximum_version: None,
@@ -84,6 +90,9 @@ fn host_negotiates_and_calls_headless_minecraft_module() {
         };
         assert_eq!(error.code, "unsupported_method");
 
-        module.terminate().await.expect("fixture should terminate cleanly");
+        module
+            .terminate()
+            .await
+            .expect("fixture should terminate cleanly");
     });
 }
