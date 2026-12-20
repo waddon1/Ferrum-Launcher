@@ -578,9 +578,9 @@ fn add_curseforge_file_recursive<'a>(
             )?;
             let files:CurseForgeEnvelope<Vec<CurseForgeFile>>=curseforge_json(client,url.as_str(),api_key).await
                 .with_context(||format!("finding a compatible file for required dependency {}",dependency.mod_id))?;
-            let dep_file=files.data.into_iter().find(|file|file.release_type==1)
-                .or_else(||None)
-                .context("required CurseForge dependency has no compatible release file")?;
+            let mut candidates=files.data.into_iter();
+            let dep_file=candidates.find(|file|file.release_type==1).or_else(||candidates.next())
+                .context("required CurseForge dependency has no compatible file")?;
             added+=add_curseforge_file_recursive(
                 root,pack,dependency.mod_id,dep_project.data.name,dep_file,client,api_key,
                 loader_type,visited,depth+1,created,
@@ -1232,6 +1232,7 @@ keep = "yes"
             date_published: None,
             download_url: Some("https://edge.forgecdn.net/new.jar".into()),
             hashes: vec![CurseForgeHash { value: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(), algo: 1 }],
+            dependencies: Vec::new(),
         };
         let (updated, rendered) = update_curseforge_metafile(original, &replacement, 12345).unwrap();
         assert_eq!(updated["update"]["curseforge"]["file-id"].as_integer(), Some(67891));
