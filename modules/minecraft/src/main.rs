@@ -8,6 +8,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod installer;
 mod mrpack;
 mod packwiz;
 
@@ -320,7 +321,7 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     Ok(json!({ "old_name": old_name, "new_name": new_name }))
 }
 
-fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
+async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -384,16 +385,18 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
             return Err(format!("{field} must be 1-128 non-control characters"));
         }
     }
-    if !matches!(
-        loader,
-        "vanilla" | "fabric" | "quilt" | "forge" | "neoforge"
-    ) {
-        return Err("unsupported loader".into());
+    if loader != "vanilla" {
+        return Err("Minecraft instance installation currently supports Vanilla only. Fabric, Quilt, Forge and NeoForge installers are not yet implemented.".into());
     }
     if loader_version.is_some_and(|value| {
         value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
     }) {
         return Err("loader_version must be 1-128 non-control characters".into());
+    }
+    if !valid_instance_name(version_id)
+        || version_id.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err("invalid Minecraft version profile ID".into());
     }
 
     fs::create_dir_all(root).map_err(|error| format!("could not create data root: {error}"))?;
@@ -440,7 +443,9 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
         "pack_files": []
     });
-    let result = (|| -> Result<(), String> {
+    let result = async {
+        let game_dir = staging.join(".minecraft");
+        installer::install_vanilla(&game_dir, minecraft_version, version_id).await?;
         let path = staging.join("instance.json");
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -453,8 +458,8 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         drop(file);
         fs::rename(&staging, &target)
             .map_err(|error| format!("could not publish new instance: {error}"))?;
-        Ok(())
-    })();
+        Ok::<(), String>(())
+    }.await;
     if result.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
@@ -464,6 +469,7 @@ fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
             "name": name,
             "minecraft_version": minecraft_version,
             "version_id": version_id,
+            "game_directory": ".minecraft",
             "loader": loader,
             "loader_version": loader_version
         }
@@ -1543,7 +1549,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
                 }
             },
-            "minecraft.instances.create" => match create_instance(&root, &request.params) {
+            "minecraft.instances.create" => match runtime.block_on(create_instance(&root, &request.params)) {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError {
                     code: if message.contains("already exists") {
