@@ -169,7 +169,11 @@ fn extract_zip(bytes: &[u8], root: &Path) -> Result<()> {
     let mut remaining = MAX_EXTRACTED_BYTES;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let relative = safe_archive_path(entry.name())?;
+        let raw_name = entry.name().to_owned();
+        if entry.is_dir() && matches!(raw_name.as_str(), "." | "./") {
+            continue;
+        }
+        let relative = safe_archive_path(&raw_name)?;
         if entry.is_dir() {
             let dir = create_parent_dirs(root, &relative)?;
             fs::create_dir_all(dir)?;
@@ -218,6 +222,9 @@ fn extract_tar_gz(bytes: &[u8], root: &Path) -> Result<()> {
         let mut entry = item?;
         let kind = entry.header().entry_type();
         let raw = entry.path()?.to_string_lossy().into_owned();
+        if kind.is_dir() && matches!(raw.as_str(), "." | "./") {
+            continue;
+        }
         let relative = safe_archive_path(&raw)?;
         if kind.is_dir() {
             let dir = create_parent_dirs(root, &relative)?;
