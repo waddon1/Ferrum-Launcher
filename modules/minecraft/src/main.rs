@@ -1019,6 +1019,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.export".into(),
                 "minecraft.instances.import".into(),
                 "minecraft.modpacks.inspect".into(),
+                "minecraft.modpacks.install".into(),
                 "minecraft.studio.ui.describe".into(),
                 "minecraft.studio.project.open".into(),
                 "minecraft.studio.project.create".into(),
@@ -1107,6 +1108,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
                                     { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla"], "default": "vanilla" },
                                     { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" } } }
+                                ] },
+                                { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
+                                    { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance. This currently supports Vanilla packs; packs requiring Fabric, Quilt, Forge or NeoForge will be rejected until their installers are added." },
+                                    { "type": "text_input", "id": "modrinth-pack-path", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack" },
+                                    { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
+                                    { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
                                 ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
@@ -1492,6 +1499,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(error) => Outcome::Error(ProtocolError { code:"project_refresh_failed".into(),message:format!("{error:#}") }),
                     },
                     None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.modpacks.install" => {
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                let name = request.params.get("instance_name").and_then(Value::as_str);
+                match (path, name) {
+                    (Some(path), Some(name)) => match runtime.block_on(installer::install_modrinth_pack(&root, Path::new(path), name)) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "archive_path and instance_name must be strings".into() }),
                 }
             },
             "minecraft.modpacks.inspect" => {
