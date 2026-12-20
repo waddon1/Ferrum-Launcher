@@ -227,3 +227,5 @@ target package, with Core communicating only through the generic module contract
 - Current implementation calls the OS credential store from the module under the declared `use_stored_credentials` permission. A future host-mediated credential broker would better match the Core credential-mediation boundary; no tokens are passed through UI state or protocol responses.
 - Legacy Core authentication/skin code has deliberately not been removed. Additional original skin-library functions (saved skins, URL/username imports, cape controls) remain to be migrated before removing those Core implementations.
 - Not compiled or integration-tested. Microsoft app registration approval and real account sign-in remain unverified; device-code completion can wait until approval/expiry.
+
+- Device-code completion is non-blocking: each click checks Microsoft approval once and returns a pending state if the browser step is not finished, rather than holding the module request open for the entire device-code lifetime.
