@@ -91,7 +91,8 @@ The current implementation lives in:
 - [ ] Edit project name, author, description, Minecraft version and loader
 - [ ] Search and add Modrinth projects
 - [ ] Search and add CurseForge projects
-- [ ] Local mod inventory and metadata
+- [x] Local Packwiz index inventory (initial file/hash/alias/size listing; source metadata is still pending)
+- [ ] Full mod inventory metadata and source identification
 - [ ] Pin mods and choose versions
 - [ ] Check updates for all mods
 - [ ] Review and accept/cancel updates per mod
@@ -102,9 +103,10 @@ The current implementation lives in:
 
 ## Current status
 
-Initial project operations are now implemented in the standalone Minecraft module:
-open, create, validate and refresh. The module currently supports SHA-256 Packwiz
-indexes only. The Core-side typed adapters and permission mappings are in place.
-The existing Studio UI and legacy Packwiz engine remain authoritative; mod search,
-editing, update review, exports and UI cutover are still outstanding. Builds and
-tests have deliberately not been run while the user-requested build pause remains.
+The Minecraft module now owns initial Packwiz project operations (open, create,
+validate and refresh) plus local index inventory. The Core-side typed adapters,
+capability declarations and permission mappings are in place. The implementation
+currently supports SHA-256 Packwiz indexes only. The Studio UI has not yet been
+migrated; the legacy UI remains available until module feature parity is reached.
+Mod search/addition, metadata editing, source identification, update review, exports
+and UI cutover remain outstanding. Builds and tests remain paused as requested.
