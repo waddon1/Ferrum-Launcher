@@ -208,11 +208,13 @@ pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Resul
         .timeout(std::time::Duration::from_secs(20))
         .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
         .build()?;
+    let facets_json = facets.to_string();
+    let limit_string = limit.to_string();
     let response: ModrinthSearchEnvelope = client.get("https://api.modrinth.com/v2/search")
         .query(&[
             ("query", query),
-            ("facets", &facets.to_string()),
-            ("limit", &limit.to_string()),
+            ("facets", facets_json.as_str()),
+            ("limit", limit_string.as_str()),
             ("index", if query.is_empty() { "downloads" } else { "relevance" }),
         ])
         .send().await.context("connecting to Modrinth")?
@@ -423,6 +425,40 @@ mod tests {
         let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("ferrum-packwiz-{label}-{}-{nonce}",std::process::id()))
     }
+    #[test]
+    fn modrinth_ids_and_download_metadata_are_validated() {
+        assert!(modrinth_id("A1b2C3d4"));
+        assert!(!modrinth_id("../evil"));
+        assert!(!modrinth_id(""));
+        let project = ModrinthProject {
+            id: "A1b2C3d4".into(),
+            title: "Example".into(),
+            project_type: "mod".into(),
+        };
+        let version = ModrinthVersion {
+            id: "V1a2B3c4".into(),
+            project_id: Some(project.id.clone()),
+            version_number: "1.0".into(),
+            version_type: "release".into(),
+            game_versions: vec!["1.21.4".into()],
+            loaders: vec!["fabric".into()],
+            files: vec![ModrinthFile {
+                url: "https://cdn.modrinth.com/data/A1b2C3d4/versions/V1a2B3c4/example.jar".into(),
+                filename: "example.jar".into(),
+                primary: true,
+                hashes: ModrinthHashes { sha1: Some("a".repeat(40)), sha512: None },
+            }],
+            dependencies: vec![],
+        };
+        let root = temp_project("modrinth-meta");
+        create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
+        let (path, contents) = modrinth_metafile(&root, &project, &version).unwrap();
+        assert!(path.ends_with("mods/example.pw.toml"));
+        assert!(contents.contains("mod-id = \"A1b2C3d4\""));
+        assert!(contents.contains("version = \"V1a2B3c4\""));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn supported_hash_formats_match_known_vectors() {
         assert_eq!(hash("sha256",b"abc").unwrap(),"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
