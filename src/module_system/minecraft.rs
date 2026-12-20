@@ -33,6 +33,7 @@ pub mod method {
     pub const STUDIO_MODRINTH_VERSIONS: &str = "minecraft.studio.modrinth.versions";
     pub const STUDIO_MODRINTH_CHECK_UPDATES: &str = "minecraft.studio.modrinth.check_updates";
     pub const STUDIO_MODRINTH_APPLY_UPDATE: &str = "minecraft.studio.modrinth.apply_update";
+    pub const STUDIO_MODRINTH_SET_PIN: &str = "minecraft.studio.modrinth.set_pin";
     pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
@@ -229,6 +230,19 @@ pub struct StudioModrinthUpdateProposal {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StudioModrinthCheckUpdatesResponse {
     pub updates: Vec<StudioModrinthUpdateProposal>,
+}
+/// Pin or unpin one Modrinth mod in this Packwiz project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthSetPinRequest {
+    pub project_path: String,
+    pub metafile_path: String,
+    pub pinned: bool,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthSetPinResponse {
+    pub metafile_path: String,
+    pub pinned: bool,
+    pub message: String,
 }
 /// Apply one explicitly selected update proposal.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
