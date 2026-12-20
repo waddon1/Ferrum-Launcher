@@ -443,7 +443,7 @@ pub async fn list_curseforge_versions(root: &Path, project_id: u64, limit: u32, 
 pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api_key: &str) -> Result<String> {
     validate_curseforge_key(api_key)?;
     if project_id == 0 || file_id == 0 { bail!("invalid CurseForge project or file ID"); }
-    let (pack, loader, _) = curseforge_context(root)?;
+    let (pack, loader, loader_type) = curseforge_context(root)?;
     let project_id_text = project_id.to_string();
     if list_mods(root)?.iter().any(|entry| entry.source == "CurseForge" && entry.project_id.as_deref() == Some(project_id_text.as_str())) {
         bail!("this CurseForge project is already in the Packwiz project");
@@ -460,6 +460,35 @@ pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api
     if !compatible.iter().any(|candidate| candidate.id == file_id) {
         bail!("selected CurseForge file is not compatible with this Minecraft version and loader");
     }
+    let project_url = format!("https://api.curseforge.com/v1/mods/{project_id}");
+    let project: CurseForgeEnvelope<CurseForgeSearchProject> = curseforge_json(&client, &project_url, api_key).await
+        .context("resolving selected CurseForge project")?;
+    if project.data.id != project_id || project.data.class_id != Some(6) {
+        bail!("selected CurseForge project is not a Minecraft mod");
+    }
+    let mut visited = std::collections::HashSet::new();
+    let mut created = Vec::new();
+    let result = add_curseforge_file_recursive(
+        root, &pack, project_id, project.data.name, file, &client, api_key,
+        loader_type, &mut visited, 0, &mut created,
+    ).await;
+    let added = match result {
+        Ok(count) => count,
+        Err(error) => {
+            for path in &created { let _ = std::fs::remove_file(path); }
+            let _ = refresh(root);
+            return Err(error).context("adding CurseForge mod and required dependencies");
+        }
+    };
+    if let Err(error) = refresh(root).and_then(|_|validate(root)) {
+        for path in &created { let _ = std::fs::remove_file(path); }
+        let _ = refresh(root);
+        return Err(error).context("validating added CurseForge mods and dependencies");
+    }
+    Ok(format!("Added {added} CurseForge mod file(s), including required dependencies, for Minecraft {} / {}.", pack.versions.minecraft, loader))
+}
+
+fn create_curseforge_metafile(root: &Path, project_id: u64, project_name: &str, file: &CurseForgeFile) -> Result<PathBuf> {
     safe_filename(&file.file_name)?;
     let stem = Path::new(&file.file_name).file_stem().and_then(|s|s.to_str()).unwrap_or("curseforge-mod");
     let mut filename = format!("{stem}.pw.toml");
@@ -468,44 +497,99 @@ pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api
         filename = format!("{stem}-{project_id}.pw.toml");
         target = join(root, &format!("mods/{filename}"))?;
     }
-    if target.exists() { bail!("a unique Packwiz metafile could not be created for this CurseForge mod"); }
-    let name = file.display_name.clone().filter(|s|!s.trim().is_empty()).unwrap_or_else(||file.file_name.clone());
+    if target.exists() { bail!("a unique Packwiz metafile could not be created for CurseForge project {project_id}"); }
+    let name = file.display_name.clone().filter(|s|!s.trim().is_empty()).unwrap_or_else(||project_name.to_string());
     let mut value = toml::map::Map::new();
-    value.insert("name".into(), toml::Value::String(name.clone()));
+    value.insert("name".into(), toml::Value::String(name));
     value.insert("filename".into(), toml::Value::String(file.file_name.clone()));
     value.insert("side".into(), toml::Value::String("both".into()));
     if let Some(url) = file.download_url.as_deref().filter(|u| {
-        reqwest::Url::parse(u).ok().is_some_and(|url| url.scheme()=="https" && url.host_str().is_some_and(|h|h=="edge.forgecdn.net" || h=="media.forgecdn.net"))
+        reqwest::Url::parse(u).ok().is_some_and(|url|url.scheme()=="https" && url.host_str().is_some_and(|h|h=="edge.forgecdn.net" || h=="media.forgecdn.net"))
     }) {
         let mut download = toml::map::Map::new();
-        download.insert("url".into(), toml::Value::String(url.to_string()));
-        if let Some(hash) = file.hashes.iter().find(|h| h.algo == 1) {
-            download.insert("hash-format".into(), toml::Value::String("sha1".into()));
-            download.insert("hash".into(), toml::Value::String(hash.value.clone()));
+        download.insert("url".into(),toml::Value::String(url.to_string()));
+        if let Some(hash)=file.hashes.iter().find(|h|h.algo==1) {
+            download.insert("hash-format".into(),toml::Value::String("sha1".into()));
+            download.insert("hash".into(),toml::Value::String(hash.value.clone()));
         }
-        value.insert("download".into(), toml::Value::Table(download));
+        value.insert("download".into(),toml::Value::Table(download));
     }
-    let mut update = toml::map::Map::new();
-    let mut curseforge = toml::map::Map::new();
-    curseforge.insert("project-id".into(), toml::Value::Integer(project_id as i64));
-    curseforge.insert("file-id".into(), toml::Value::Integer(file_id as i64));
-    update.insert("curseforge".into(), toml::Value::Table(curseforge));
-    value.insert("update".into(), toml::Value::Table(update));
-    let contents = toml::to_string_pretty(&toml::Value::Table(value))?;
-    std::fs::create_dir_all(target.parent().context("metafile has no parent")?)?;
-    {
-        use std::io::Write;
-        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
-        if let Err(error) = out.write_all(contents.as_bytes()).and_then(|_|out.sync_all()) {
-            let _=std::fs::remove_file(&target); return Err(error.into());
-        }
+    let mut update=toml::map::Map::new();
+    let mut cf=toml::map::Map::new();
+    cf.insert("project-id".into(),toml::Value::Integer(project_id as i64));
+    cf.insert("file-id".into(),toml::Value::Integer(file.id as i64));
+    update.insert("curseforge".into(),toml::Value::Table(cf));
+    value.insert("update".into(),toml::Value::Table(update));
+    let contents=toml::to_string_pretty(&toml::Value::Table(value))?;
+    std::fs::create_dir_all(target.parent().context("metafile has no parent directory")?)?;
+    use std::io::Write;
+    let mut output=std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+    if let Err(error)=output.write_all(contents.as_bytes()).and_then(|_|output.sync_all()) {
+        let _=std::fs::remove_file(&target);return Err(error.into());
     }
-    if let Err(error) = refresh(root).and_then(|_|validate(root)) {
-        let _=std::fs::remove_file(&target); let _=refresh(root);
-        return Err(error).context("validating added CurseForge metafile");
-    }
-    Ok(format!("Added {} ({}) for Minecraft {} / {}.", name, file.file_name, pack.versions.minecraft, loader))
+    Ok(target)
 }
+
+#[allow(clippy::too_many_arguments)]
+fn add_curseforge_file_recursive<'a>(
+    root: &'a Path,
+    pack: &'a Pack,
+    project_id: u64,
+    project_name: String,
+    file: CurseForgeFile,
+    client: &'a reqwest::Client,
+    api_key: &'a str,
+    loader_type: u32,
+    visited: &'a mut std::collections::HashSet<u64>,
+    depth: usize,
+    created: &'a mut Vec<PathBuf>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output=Result<usize>> + Send + 'a>> {
+    Box::pin(async move {
+        if depth > 16 { bail!("CurseForge dependency chain exceeded the 16-level safety limit"); }
+        if visited.len() >= 128 { bail!("CurseForge dependency graph exceeded the 128-mod safety limit"); }
+        if !visited.insert(project_id) { return Ok(0); }
+        let project_id_text=project_id.to_string();
+        if list_mods(root)?.iter().any(|entry|entry.source=="CurseForge" && entry.project_id.as_deref()==Some(project_id_text.as_str())) {
+            return Ok(0);
+        }
+        let dependencies=file.dependencies.clone();
+        let path=create_curseforge_metafile(root,project_id,&project_name,&file)?;
+        created.push(path);
+        refresh(root)?;
+        let mut added=1usize;
+        for dependency in dependencies.into_iter().filter(|dependency|dependency.relation_type==3) {
+            if dependency.mod_id==0 { continue; }
+            let dep_text=dependency.mod_id.to_string();
+            if list_mods(root)?.iter().any(|entry|entry.source=="CurseForge" && entry.project_id.as_deref()==Some(dep_text.as_str())) {
+                continue;
+            }
+            let project_url=format!("https://api.curseforge.com/v1/mods/{}",dependency.mod_id);
+            let dep_project:CurseForgeEnvelope<CurseForgeSearchProject>=curseforge_json(client,&project_url,api_key).await
+                .with_context(||format!("looking up required CurseForge dependency {}",dependency.mod_id))?;
+            if dep_project.data.id!=dependency.mod_id || dep_project.data.class_id!=Some(6) {
+                bail!("required CurseForge dependency {} is not a Minecraft mod",dependency.mod_id);
+            }
+            let limit="50".to_string();
+            let loader=loader_type.to_string();
+            let url=reqwest::Url::parse_with_params(
+                &format!("https://api.curseforge.com/v1/mods/{}/files",dependency.mod_id),
+                &[("gameVersion",pack.versions.minecraft.as_str()),("modLoaderType",loader.as_str()),
+                  ("pageSize",limit.as_str()),("sortField","2"),("sortOrder","desc")],
+            )?;
+            let files:CurseForgeEnvelope<Vec<CurseForgeFile>>=curseforge_json(client,url.as_str(),api_key).await
+                .with_context(||format!("finding a compatible file for required dependency {}",dependency.mod_id))?;
+            let dep_file=files.data.into_iter().find(|file|file.release_type==1)
+                .or_else(||None)
+                .context("required CurseForge dependency has no compatible release file")?;
+            added+=add_curseforge_file_recursive(
+                root,pack,dependency.mod_id,dep_project.data.name,dep_file,client,api_key,
+                loader_type,visited,depth+1,created,
+            ).await?;
+        }
+        Ok(added)
+    })
+}
+
 
 #[derive(Clone, Debug, Serialize)]
 pub struct CurseForgeUpdateProposal {
