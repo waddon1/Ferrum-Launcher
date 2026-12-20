@@ -1,8 +1,13 @@
 name: Modular architecture checks
 
-# Builds are intentionally paused during Minecraft module feature work.
-# Run cross-platform checks manually when a deliberate validation milestone is reached.
+# Validate the modular development branch automatically.
 on:
+  push:
+    branches:
+      - modular-architecture
+  pull_request:
+    branches:
+      - modular-architecture
   workflow_dispatch:
 
 permissions:
