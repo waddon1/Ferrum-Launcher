@@ -77,6 +77,44 @@ pub struct MrpackSummary {
     pub expanded_bytes: u64,
 }
 
+pub fn load_manifest(path: &Path) -> Result<MrpackManifest, String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("cannot inspect selected mrpack: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_ARCHIVE_BYTES as u64 {
+        return Err("selected mrpack must be a regular, non-empty file smaller than 2 GiB".into());
+    }
+    let file = fs::File::open(path).map_err(|error| format!("cannot open selected mrpack: {error}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|_| "mrpack is not a valid ZIP archive".to_owned())?;
+    if archive.len() == 0 || archive.len() > MAX_ENTRIES {
+        return Err("mrpack entry count is invalid or exceeds the 50,000 entry limit".into());
+    }
+    let mut manifest = None;
+    let mut names = std::collections::HashSet::new();
+    let mut expanded = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|_| "mrpack contains an unreadable ZIP entry".to_owned())?;
+        let name = String::from_utf8(entry.name_raw().to_owned()).map_err(|_| "mrpack contains a non-UTF-8 path".to_owned())?;
+        if !names.insert(name.clone()) { return Err("mrpack contains duplicate archive paths".into()); }
+        if entry.is_dir() { validate_archive_path(name.trim_end_matches('/'))?; continue; }
+        validate_archive_path(&name)?;
+        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
+            return Err("mrpack symbolic links are not permitted".into());
+        }
+        expanded = expanded.checked_add(entry.size()).ok_or_else(|| "mrpack expanded size overflow".to_owned())?;
+        if expanded > MAX_EXPANDED_BYTES { return Err("mrpack expanded content exceeds the 10 GiB limit".into()); }
+        if name == "modrinth.index.json" {
+            if entry.size() > MAX_MANIFEST_BYTES { return Err("mrpack manifest exceeds the 1 MiB limit".into()); }
+            let mut bytes = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut bytes).map_err(|_| "could not read mrpack manifest".to_owned())?;
+            manifest = Some(bytes);
+        }
+    }
+    let bytes = manifest.ok_or_else(|| "mrpack is missing modrinth.index.json".to_owned())?;
+    let parsed: MrpackManifest = serde_json::from_slice(&bytes).map_err(|_| "mrpack manifest is invalid".to_owned())?;
+    validate_manifest(&parsed)?;
+    Ok(parsed)
+}
+
 pub fn inspect_file(path: &Path) -> Result<MrpackSummary, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("cannot inspect selected mrpack: {error}"))?;
