@@ -168,7 +168,7 @@ impl PermissionStore {
         let required: &[ModulePermission] = match method {
             "module.describe" | "minecraft.accounts.status" => &[],
             "minecraft.instances.list" => &[ModulePermission::ReadModuleData],
-            "minecraft.modpacks.search" => &[ModulePermission::NetworkAccess],
+            "minecraft.modpacks.search" => &[ModulePermission::NetworkAccess],\n            "minecraft.modpacks.inspect" => &[ModulePermission::ReadModuleData],
             "minecraft.modpacks.install" => &[
                 ModulePermission::NetworkAccess,
                 ModulePermission::WriteModuleData,
