@@ -186,7 +186,8 @@ impl PermissionStore {
                 ModulePermission::ReadModuleData,
                 ModulePermission::LaunchGameProcess,
             ],
-            "minecraft.instances.remove" | "minecraft.instances.rename" | "minecraft.instances.create" => &[ModulePermission::WriteModuleData],
+            "minecraft.instances.remove" | "minecraft.instances.rename" | "minecraft.instances.create" | "minecraft.instances.settings.update" => &[ModulePermission::WriteModuleData],
+            "minecraft.instances.settings.get" => &[ModulePermission::ReadModuleData],
             _ => bail!("module operation is not registered with the host"),
         };
 
