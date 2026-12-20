@@ -524,7 +524,7 @@ impl App {
         page_header(
             ui,
             "Account & Settings",
-            "Sign in and set the defaults for playing",
+            "Configure Ferrum Launcher updates, appearance and general play preferences",
             |_| {},
         );
 
