@@ -1,0 +1,152 @@
+//! Process host for independently installed Ferrum modules.
+
+use crate::module_system::{
+    manifest::ModuleManifest,
+    protocol::{InitializeRequest, InitializeResponse, ProtocolVersion, Request, Response, ResponseOutcome, HOST_PROTOCOL},
+};
+use anyhow::{bail, Context, Result};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::{path::Path, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    time::timeout,
+};
+
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A running module process with a negotiated protocol connection.
+pub struct ModuleProcess {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    next_request_id: u64,
+    module_id: String,
+    protocol: ProtocolVersion,
+}
+
+impl ModuleProcess {
+    /// Start a module, negotiate the protocol, and reject mismatched identities.
+    pub async fn start(
+        executable: &Path,
+        args: &[String],
+        manifest: &ModuleManifest,
+        host_version: &str,
+    ) -> Result<Self> {
+        manifest.validate().map_err(anyhow::Error::msg)?;
+        if !manifest.protocol.supports(HOST_PROTOCOL) {
+            bail!("module '{}' does not support host protocol {}.{}", manifest.id, HOST_PROTOCOL.major, HOST_PROTOCOL.minor);
+        }
+
+        let mut child = Command::new(executable)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .with_context(|| format!("failed to start module '{}'", manifest.id))?;
+
+        let mut input = child.stdin.take().context("module stdin was not piped")?;
+        let output = child.stdout.take().context("module stdout was not piped")?;
+        let mut output = BufReader::new(output);
+
+        let initialize = InitializeRequest {
+            module_id: manifest.id.clone(),
+            module_version: manifest.version.clone(),
+            supported_protocols: vec![manifest.protocol],
+            host_version: host_version.to_owned(),
+        };
+        if let Err(error) = write_message(&mut input, &initialize).await {
+            let _ = child.kill().await;
+            return Err(error).context("failed to send module initialization");
+        }
+
+        let response = match timeout(HANDSHAKE_TIMEOUT, read_message::<InitializeResponse>(&mut output)).await {
+            Ok(Ok(response)) => response,
+            Ok(Err(error)) => {
+                let _ = child.kill().await;
+                return Err(error).context("failed to read module initialization response");
+            }
+            Err(_) => {
+                let _ = child.kill().await;
+                bail!("module '{}' timed out during initialization", manifest.id);
+            }
+        };
+
+        if response.module_id != manifest.id || response.module_version != manifest.version {
+            let _ = child.kill().await;
+            bail!("module identity/version did not match its installed manifest");
+        }
+        if response.protocol != HOST_PROTOCOL || !manifest.protocol.supports(response.protocol) {
+            let _ = child.kill().await;
+            bail!("module selected an unsupported protocol version");
+        }
+
+        Ok(Self {
+            child,
+            input,
+            output,
+            next_request_id: 1,
+            module_id: manifest.id.clone(),
+            protocol: response.protocol,
+        })
+    }
+
+    /// Send one request and wait for its matching response.
+    pub async fn request(&mut self, method: &str, params: Value) -> Result<ResponseOutcome> {
+        if method.trim().is_empty() {
+            bail!("module method must not be empty");
+        }
+        let id = self.next_request_id;
+        self.next_request_id = self.next_request_id.checked_add(1)
+            .context("module request ID space exhausted")?;
+        let request = Request { protocol: self.protocol, id, method: method.to_owned(), params };
+        write_message(&mut self.input, &request).await
+            .with_context(|| format!("failed to send request to module '{}'", self.module_id))?;
+        let response = timeout(REQUEST_TIMEOUT, read_message::<Response>(&mut self.output)).await
+            .context("module request timed out")?
+            .context("failed to read module response")?;
+        if response.id != id {
+            bail!("module response ID mismatch: expected {id}, received {}", response.id);
+        }
+        if response.protocol != self.protocol {
+            bail!("module response protocol changed during the session");
+        }
+        Ok(response.outcome)
+    }
+
+    /// Terminate the module process.
+    pub async fn terminate(&mut self) -> Result<()> {
+        if self.child.id().is_some() {
+            self.child.kill().await.context("failed to terminate module process")?;
+        }
+        Ok(())
+    }
+}
+
+async fn write_message<W, T>(writer: &mut W, message: &T) -> Result<()>
+where
+    W: AsyncWriteExt + Unpin,
+    T: serde::Serialize,
+{
+    let encoded = serde_json::to_vec(message)?;
+    writer.write_all(&encoded).await?;
+    writer.write_all(b"\n").await?;
+    writer.flush().await?;
+    Ok(())
+}
+
+async fn read_message<T>(reader: &mut BufReader<ChildStdout>) -> Result<T>
+where
+    T: DeserializeOwned,
+{
+    let mut line = String::new();
+    let bytes = reader.read_line(&mut line).await?;
+    if bytes == 0 {
+        bail!("module closed its protocol output");
+    }
+    serde_json::from_str(line.trim_end()).context("module sent invalid JSON")
+}
