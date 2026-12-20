@@ -19,6 +19,7 @@ pub mod method {
     pub const CREATE_INSTANCE: &str = "minecraft.instances.create";
     pub const GET_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.get";
     pub const UPDATE_INSTANCE_SETTINGS: &str = "minecraft.instances.settings.update";
+    pub const DUPLICATE_INSTANCE: &str = "minecraft.instances.duplicate";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -116,6 +117,18 @@ pub struct CreateInstanceRequest {
     pub loader: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader_version: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DuplicateInstanceRequest {
+    pub instance_id: String,
+    pub new_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DuplicateInstanceResponse {
+    pub source_instance_id: String,
+    pub instance_id: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
