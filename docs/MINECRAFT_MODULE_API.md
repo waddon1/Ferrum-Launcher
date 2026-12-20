@@ -86,6 +86,25 @@ Long-running operations need a subsequent protocol extension for progress and
 cancellation. Until that extension is implemented, Core must apply request timeouts
 and must not present a long-running operation as cancellable when it is not.
 
+## Host-side Minecraft client
+
+`src/module_system/minecraft_client.rs` provides the first host adapter for the
+read-only instance-list operation. It discovers the installed first-party module,
+checks its declared platform target, loads version-scoped permission approvals,
+and starts the module through `ModuleProcess`. The request is sent through the
+permission-enforcing typed RPC method and the process is terminated after the
+response.
+
+The adapter returns no module result when the module is not installed or when
+`ReadModuleData` has not been explicitly approved. The caller can then retain the
+legacy instance-list path without silently granting permission. Invalid installed
+module metadata, unsupported platforms, permission-store errors, and module process
+failures are surfaced as errors rather than being mistaken for an absent module.
+
+This adapter is not yet wired into the Library UI. The UI continues to use the
+legacy `Instance::list` path until the module package, consent experience, and
+end-to-end regression coverage are ready.
+
 ## Migration order
 
 1. Add and test the contract DTOs without changing existing application behaviour.
