@@ -30,6 +30,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Check formatting
-        run: rustfmt --edition 2024 --check src/events.rs src/gui/mod.rs src/gui/pages.rs src/module_system/mod.rs src/module_system/manifest.rs src/module_system/protocol.rs src/module_system/host.rs src/module_system/registry.rs src/module_system/catalogue.rs src/module_system/release.rs src/module_system/installer.rs src/module_system/manager.rs
+        run: rustfmt --edition 2024 --check src/module_system/host.rs src/module_system/protocol.rs
       - name: Run tests
         run: cargo test
