@@ -15,6 +15,7 @@ use crate::module_system::{
         StudioModrinthVersionsRequest, StudioModrinthVersionsResponse,
         StudioModrinthCheckUpdatesRequest, StudioModrinthCheckUpdatesResponse,
         StudioModrinthApplyUpdateRequest, StudioModrinthApplyUpdateResponse,
+        StudioModrinthSetPinRequest, StudioModrinthSetPinResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -239,6 +240,20 @@ pub async fn apply_studio_modrinth_update(
         method::STUDIO_MODRINTH_APPLY_UPDATE,
         serde_json::to_value(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Pin or unpin a Modrinth-managed mod in a Packwiz Studio project.
+pub async fn set_studio_modrinth_pin(
+    data_root: &Path,
+    request: StudioModrinthSetPinRequest,
+) -> Result<Option<StudioModrinthSetPinResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_MODRINTH_SET_PIN,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
     )
     .await
 }
