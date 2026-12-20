@@ -652,6 +652,25 @@ mod tests {
     }
 
     #[test]
+    fn studio_direct_url_update_contract_round_trips() {
+        assert_eq!(method::STUDIO_DIRECT_URL_APPLY_UPDATE, "minecraft.studio.direct_url.apply_update");
+        let request = StudioDirectUrlApplyUpdateRequest {
+            project_path: "/packs/example".into(),
+            metafile_path: "mods/direct.pw.toml".into(),
+            expected_current_url: "https://downloads.example.com/old.jar".into(),
+            replacement_url: "https://downloads.example.com/new.jar".into(),
+        };
+        assert_eq!(serde_json::from_str::<StudioDirectUrlApplyUpdateRequest>(&serde_json::to_string(&request).unwrap()).unwrap(), request);
+        let response = StudioDirectUrlApplyUpdateResponse {
+            metafile_path: request.metafile_path.clone(),
+            previous_url: request.expected_current_url.clone(),
+            replacement_url: request.replacement_url.clone(),
+            message: "Updated".into(),
+        };
+        assert_eq!(serde_json::from_str::<StudioDirectUrlApplyUpdateResponse>(&serde_json::to_string(&response).unwrap()).unwrap(), response);
+    }
+
+    #[test]
     fn studio_curseforge_pin_contract_round_trips() {
         assert_eq!(method::STUDIO_CURSEFORGE_SET_PIN, "minecraft.studio.curseforge.set_pin");
         let request = StudioCurseForgeSetPinRequest {
