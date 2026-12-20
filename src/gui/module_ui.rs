@@ -223,15 +223,15 @@ fn render_avatar_preview(
                     });
                 let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
                 let half_width=5.0;
-                let top=10.0;
-                let bottom=-14.0;
+                let top=12.0;
+                let bottom=-12.0;
                 let points=[[-half_width,top,-3.0],[half_width,top,-3.0],[half_width,bottom,-3.0],[-half_width,bottom,-3.0]];
                 let mut vertices=Vec::new();
                 for (index,[x,y,z]) in points.into_iter().enumerate() {
                     let rx=x*angle.cos()+z*angle.sin();
                     let rz=-x*angle.sin()+z*angle.cos();
                     let perspective=150.0/(150.0-rz);
-                    let pos=egui::pos2(center.x+rx*3.0*perspective,center.y-y*3.0*perspective);
+                    let pos=egui::pos2(center.x+rx*4.2*perspective,center.y-y*4.2*perspective);
                     let uv=match index {0=>egui::pos2(0.0,0.0),1=>egui::pos2(1.0,0.0),2=>egui::pos2(1.0,1.0),_=>egui::pos2(0.0,1.0)};
                     vertices.push(egui::epaint::Vertex{pos,uv,color:egui::Color32::WHITE});
                 }
@@ -249,13 +249,13 @@ fn render_avatar_preview(
     let right_leg = [uv(4,20,8,32), uv(12,20,16,32), uv(0,20,4,32), uv(8,20,12,32), uv(4,16,8,20), uv(8,16,12,20)];
     let left_leg = [uv(20,52,24,64), uv(28,52,32,64), uv(16,52,20,64), uv(24,52,28,64), uv(20,48,24,52), uv(24,48,28,52)];
 
-    add_box(&mut faces, [-0.0, 20.0, 0.0], [8.0,8.0,8.0], &head, angle, center, 3.0);
-    add_box(&mut faces, [0.0, 2.0, 0.0], [8.0,12.0,4.0], &torso, angle, center, 3.0);
+    add_box(&mut faces, [0.0, 16.0, 0.0], [8.0,8.0,8.0], &head, angle, center, 4.2);
+    add_box(&mut faces, [0.0, 6.0, 0.0], [8.0,12.0,4.0], &torso, angle, center, 3.0);
     let arm_width = if slim { 3.0 } else { 4.0 };
-    add_box(&mut faces, [-6.0, 2.0, 0.0], [arm_width,12.0,4.0], &right_arm, angle, center, 3.0);
-    add_box(&mut faces, [6.0, 2.0, 0.0], [arm_width,12.0,4.0], &left_arm, angle, center, 3.0);
-    add_box(&mut faces, [-2.0, -20.0, 0.0], [4.0,12.0,4.0], &right_leg, angle, center, 3.0);
-    add_box(&mut faces, [2.0, -20.0, 0.0], [4.0,12.0,4.0], &left_leg, angle, center, 3.0);
+    add_box(&mut faces, [-6.0, 6.0, 0.0], [arm_width,12.0,4.0], &right_arm, angle, center, 3.0);
+    add_box(&mut faces, [6.0, 6.0, 0.0], [arm_width,12.0,4.0], &left_arm, angle, center, 3.0);
+    add_box(&mut faces, [-2.0, -6.0, 0.0], [4.0,12.0,4.0], &right_leg, angle, center, 3.0);
+    add_box(&mut faces, [2.0, -6.0, 0.0], [4.0,12.0,4.0], &left_leg, angle, center, 3.0);
     faces.sort_by(|a,b| a.0.total_cmp(&b.0));
     let mut mesh = egui::Mesh::with_texture(texture.id());
     for (_, vertices) in faces {
