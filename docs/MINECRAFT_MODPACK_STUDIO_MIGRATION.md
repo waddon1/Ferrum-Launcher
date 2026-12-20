@@ -103,7 +103,9 @@ The current implementation lives in:
 - [x] Browse compatible Modrinth versions and add an exact selected version through the RPC (UI selection remains outstanding)
 - [x] Discover compatible Modrinth updates without modifying project files
 - [x] Apply or reject Modrinth updates independently through explicit per-mod RPCs
-- [ ] Extend update discovery and per-mod approval to CurseForge and direct sources
+- [x] CurseForge update discovery and explicit per-mod update application
+- [x] Persistent CurseForge per-mod pins; pinned mods are excluded from update discovery
+- [ ] Extend update discovery and per-mod approval to direct Packwiz URL sources
 - [ ] Packwiz sync and export
 - [ ] CurseForge export
 - [ ] Modrinth `.mrpack` export
@@ -112,23 +114,27 @@ The current implementation lives in:
 ## Current status
 
 The Minecraft module owns Packwiz project open/create/validate/refresh, metadata editing,
-local mod inventory, Modrinth search and Modrinth addition with required dependency
-resolution. Packwiz index and file validation support SHA-256, SHA-512, SHA-1, MD5
-and Murmur2. Metadata edits preserve the existing index. Modrinth addition now
-accepts an optional exact version ID and validates that version against the selected
-project, Minecraft version and loader; when omitted, the module chooses the latest
-compatible release. The UI for browsing versions, pinning mods, reviewing update proposals and approving
-individual changes is not yet wired. CurseForge calls use the host's stored API key; the
-key is passed transiently to the module only after the module receives the explicit
-`UseStoredCredentials` permission. The initial CurseForge add operation installs the
-selected compatible file as a Packwiz metafile; required CurseForge dependencies are now resolved recursively during addition, with cycle detection and bounded depth/graph size. CurseForge update checks are read-only;
-applying an individual proposal requires stored-credential, network, read and write approvals,
-and revalidates the selected file's project and compatibility before changing its metafile. Update checks are read-only; applying one proposal requires both network
-and write permission and revalidates the selected project, version, loader and metafile
-before replacing only that metafile. Pinned Modrinth mods are excluded from update discovery;
-pin state lives in `.ferrum/` and is deliberately excluded from the Packwiz index.
+local mod inventory, Modrinth search/addition with required dependency resolution,
+persistent Modrinth pins, and Modrinth update discovery with explicit per-metafile
+application. Packwiz index and file validation support SHA-256, SHA-512, SHA-1, MD5
+and Murmur2. Metadata edits preserve the existing index. Modrinth addition supports
+an optional exact version ID and validates it against the selected project, Minecraft
+version and loader; otherwise the latest compatible release is selected.
+
+CurseForge now supports loader/version-filtered search, compatible file browsing,
+exact-file installation, recursive required-dependency resolution with bounded depth
+and graph size, read-only update discovery, explicit per-metafile update application,
+and persistent per-mod pins. CurseForge API keys are retrieved by Ferrum Core from
+its secure credential store and passed to the module transiently only with the
+`UseStoredCredentials` permission. Update application also requires network, read and
+write approvals, and revalidates the selected file's project and compatibility.
+Modrinth and CurseForge pin stores live under `.ferrum/` outside the Packwiz index.
+
+The Studio UI for browsing versions, managing pins, reviewing update proposals and
+approving individual changes is not yet wired. The legacy UI remains available until
+feature parity is reached.
 
 The Studio UI has not been migrated; the legacy UI remains available until feature
-parity is reached. CurseForge icon resolution, export,
+parity is reached. Direct-source update discovery, CurseForge icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
