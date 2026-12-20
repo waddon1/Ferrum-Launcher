@@ -100,8 +100,9 @@ The current implementation lives in:
 - [x] Initial Modrinth/CurseForge/direct-URL source identification from Packwiz metafiles
 - [ ] Full mod metadata, icon resolution and richer per-mod details
 - [ ] Pin mods and choose versions (compatible Modrinth version listing and exact-version add RPC are implemented; UI selection and persisted pin management remain outstanding)
-- [ ] Check updates for all mods
-- [ ] Review and accept/cancel updates per mod
+- [x] Discover compatible Modrinth updates without modifying project files
+- [x] Apply or reject Modrinth updates independently through explicit per-mod RPCs
+- [ ] Extend update discovery and per-mod approval to CurseForge and direct sources
 - [ ] Packwiz sync and export
 - [ ] CurseForge export
 - [ ] Modrinth `.mrpack` export
@@ -115,9 +116,12 @@ resolution. Packwiz index and file validation support SHA-256, SHA-512, SHA-1, M
 and Murmur2. Metadata edits preserve the existing index. Modrinth addition now
 accepts an optional exact version ID and validates that version against the selected
 project, Minecraft version and loader; when omitted, the module chooses the latest
-compatible release. The UI for browsing versions and choosing one is not yet wired.
+compatible release. The UI for browsing versions, reviewing update proposals and approving individual changes
+is not yet wired. Update checks are read-only; applying one proposal requires both network
+and write permission and revalidates the selected project, version, loader and metafile
+before replacing only that metafile.
 
 The Studio UI has not been migrated; the legacy UI remains available until feature
-parity is reached. CurseForge, update discovery/review, icon resolution, export,
+parity is reached. CurseForge update discovery/review, icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
