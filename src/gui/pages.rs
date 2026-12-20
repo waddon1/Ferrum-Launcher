@@ -829,6 +829,138 @@ impl App {
         });
     }
 
+    pub(super) fn refresh_module_inventory(&mut self) {
+        match crate::module_system::manager::installed_modules(&crate::util::root()) {
+            Ok(report) => {
+                let count = report.modules.len();
+                let issues = report.issues.len();
+                self.module_report = Some(report);
+                self.module_status = if issues == 0 {
+                    format!("{count} installed module version(s).")
+                } else {
+                    format!("{count} installed module version(s); {issues} issue(s) need attention.")
+                };
+            }
+            Err(error) => {
+                self.module_report = None;
+                self.module_status = format!("Could not scan installed modules: {error:#}");
+            }
+        }
+    }
+
+    pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Modules", "Manage independently installed game modules", |ui| {
+            if ui.button("Refresh").clicked() {
+                self.refresh_module_inventory();
+            }
+        });
+        ui.label(dim("Modules extend Ferrum with support for individual games. The host remains usable without any modules installed."));
+        ui.add_space(10.0);
+
+        if !self.module_status.is_empty() {
+            ui.label(&self.module_status);
+        }
+
+        if let Some((module_id, version)) = self.module_remove_confirm.clone() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Remove module version?").strong());
+                ui.label(format!("{module_id} · {version}"));
+                ui.label(dim("This deletes only the selected installed version. Other versions are kept."));
+                ui.horizontal(|ui| {
+                    if ui.add(danger("Remove version")).clicked() {
+                        match crate::module_system::manager::remove_module_version(
+                            &crate::util::root(), &module_id, &version
+                        ) {
+                            Ok(()) => self.module_status = format!("Removed {module_id} {version}."),
+                            Err(error) => self.module_status = format!("Removal failed: {error:#}"),
+                        }
+                        self.module_remove_confirm = None;
+                        self.refresh_module_inventory();
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.module_remove_confirm = None;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
+
+        let Some(report) = self.module_report.as_ref() else {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label("Module inventory is not available.");
+                if ui.button("Try again").clicked() {
+                    self.refresh_module_inventory();
+                }
+            });
+            return;
+        };
+
+        if report.modules.is_empty() && report.issues.is_empty() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("No modules installed").strong());
+                ui.label(dim("The module catalogue and installation workflow will appear here as they are connected to the host."));
+            });
+        }
+
+        let modules: Vec<_> = report.modules.iter().map(|module| {
+            (
+                module.manifest.id.clone(),
+                module.manifest.name.clone(),
+                module.manifest.version.clone(),
+                module.manifest.description.clone(),
+                module.manifest.permissions.iter().map(|permission| {
+                    format!("{:?}: {}", permission.permission, permission.reason)
+                }).collect::<Vec<_>>(),
+            )
+        }).collect();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            gutter(ui);
+            for (id, name, version, description, permissions) in modules {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(name).size(17.0).strong());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(dim(&format!("v{version}")));
+                        });
+                    });
+                    ui.label(dim(&id));
+                    if !description.is_empty() {
+                        ui.label(&description);
+                    }
+                    if !permissions.is_empty() {
+                        ui.collapsing("Declared permissions", |ui| {
+                            for permission in &permissions {
+                                ui.label(permission);
+                            }
+                        });
+                    } else {
+                        ui.label(dim("No permissions declared."));
+                    }
+                    ui.add_space(5.0);
+                    if ui.add(danger("Uninstall version")).clicked() {
+                        self.module_remove_confirm = Some((id.clone(), version.clone()));
+                    }
+                });
+                ui.add_space(8.0);
+            }
+            if let Some(report) = self.module_report.as_ref() {
+                for issue in &report.issues {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Installation issue").color(WARN).strong());
+                        ui.label(issue.path.display().to_string());
+                        ui.label(dim(&issue.message));
+                    });
+                    ui.add_space(6.0);
+                }
+            }
+        });
+    }
+
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
@@ -864,6 +996,12 @@ impl App {
         }
         if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
             self.tab = Tab::Account;
+        }
+        if nav_item(ui, self.tab == Tab::Modules, "Modules", 0).clicked() {
+            self.tab = Tab::Modules;
+            if self.module_report.is_none() {
+                self.refresh_module_inventory();
+            }
         }
 
         // Push the account box to the bottom of the sidebar.
