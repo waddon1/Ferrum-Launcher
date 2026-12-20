@@ -121,13 +121,14 @@ compatible release. The UI for browsing versions, pinning mods, reviewing update
 individual changes is not yet wired. CurseForge calls use the host's stored API key; the
 key is passed transiently to the module only after the module receives the explicit
 `UseStoredCredentials` permission. The initial CurseForge add operation installs the
-selected compatible file as a Packwiz metafile; required dependency resolution and
-CurseForge update review are still outstanding. Update checks are read-only; applying one proposal requires both network
+selected compatible file as a Packwiz metafile; required dependency resolution is still outstanding. CurseForge update checks are read-only;
+applying an individual proposal requires stored-credential, network, read and write approvals,
+and revalidates the selected file's project and compatibility before changing its metafile. Update checks are read-only; applying one proposal requires both network
 and write permission and revalidates the selected project, version, loader and metafile
 before replacing only that metafile. Pinned Modrinth mods are excluded from update discovery;
 pin state lives in `.ferrum/` and is deliberately excluded from the Packwiz index.
 
 The Studio UI has not been migrated; the legacy UI remains available until feature
-parity is reached. CurseForge dependency resolution and update discovery/review, icon resolution, export,
+parity is reached. CurseForge dependency resolution, icon resolution, export,
 backup/recovery and module-owned UI remain outstanding. Automated builds are paused;
 manual workflow dispatch remains available for deliberate validation checkpoints.
