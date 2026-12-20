@@ -17,15 +17,15 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.6";
+const VERSION: &str = "0.1.7";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
-struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool }
+struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool }
 impl Default for MinecraftPreferences {
-    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false } }
+    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false, migration_complete: false } }
 }
 fn preferences_path(root: &Path) -> PathBuf { root.join("modules").join(ID).join("preferences.json") }
 fn read_preferences(root: &Path) -> Result<Value, String> {
@@ -55,7 +55,7 @@ fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
     let prefs = MinecraftPreferences {
         memory_gb, offline: parse_bool("offline")?,
         offline_name: params.get("offline_name").and_then(Value::as_str).ok_or("offline_name is required")?.trim().to_string(),
-        sandbox: parse_bool("sandbox")?,
+        sandbox: parse_bool("sandbox")?, migration_complete: true,
     };
     validate_preferences(&prefs)?;
     let path = preferences_path(root);
