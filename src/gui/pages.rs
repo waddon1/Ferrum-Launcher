@@ -1335,6 +1335,78 @@ impl App {
                     ui.label(dim("CurseForge requires an API key saved in Account & Settings. The key is supplied by Core and is not shown to the module UI."));
                 }
             }
+            let mut check_updates = false;
+            if ui.button("Check managed-mod updates").clicked() && !studio.module_checking_updates && !studio.module_adding {
+                check_updates = true;
+            }
+            if check_updates {
+                studio.module_checking_updates = true;
+                studio.module_modrinth_updates.clear();
+                studio.module_curseforge_updates.clear();
+                let source = studio.source.clone();
+                let handle = self.handle.clone();
+                let root = crate::util::root();
+                let update_path = project_path.clone();
+                std::thread::spawn(move || {
+                    if source == "Modrinth" {
+                        let result = handle.block_on(crate::module_system::minecraft_client::check_studio_modrinth_updates(&root,
+                            crate::module_system::minecraft::StudioModrinthCheckUpdatesRequest { project_path: update_path }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or update/network permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioModrinthUpdates(result));
+                    } else {
+                        let result = handle.block_on(crate::module_system::minecraft_client::check_studio_curseforge_updates(&root,
+                            crate::module_system::minecraft::StudioCurseForgeCheckUpdatesRequest { project_path: update_path, api_key: String::new() }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/network permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioCurseForgeUpdates(result));
+                    }
+                });
+            }
+            if studio.module_checking_updates { ui.horizontal(|ui| { ui.spinner(); ui.label("Checking for compatible updates…"); }); }
+            if studio.source == "Modrinth" {
+                for proposal in studio.module_modrinth_updates.clone() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{}: {} → {}", proposal.project_title, proposal.current_version_number.as_deref().unwrap_or(&proposal.current_version_id), proposal.available_version_number));
+                        if ui.add_enabled(!studio.module_adding, egui::Button::new("Apply this update")).clicked() {
+                            studio.module_adding = true;
+                            let handle = self.handle.clone();
+                            let root = crate::util::root();
+                            let path = project_path.clone();
+                            std::thread::spawn(move || {
+                                let result = handle.block_on(crate::module_system::minecraft_client::apply_studio_modrinth_update(&root,
+                                    crate::module_system::minecraft::StudioModrinthApplyUpdateRequest {
+                                        project_path: path, metafile_path: proposal.metafile_path, project_id: proposal.project_id, version_id: proposal.available_version_id
+                                    }))
+                                    .map_err(|error| format!("{error:#}"))
+                                    .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or write/network permissions are not approved".to_owned()));
+                                events::emit(Event::MinecraftStudioModAdded(result));
+                            });
+                        }
+                    });
+                }
+            } else {
+                for proposal in studio.module_curseforge_updates.clone() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{}: {} → {}", proposal.project_name, proposal.current_file_name, proposal.available_display_name));
+                        if ui.add_enabled(!studio.module_adding, egui::Button::new("Apply this update")).clicked() {
+                            studio.module_adding = true;
+                            let handle = self.handle.clone();
+                            let root = crate::util::root();
+                            let path = project_path.clone();
+                            std::thread::spawn(move || {
+                                let result = handle.block_on(crate::module_system::minecraft_client::apply_studio_curseforge_update(&root,
+                                    crate::module_system::minecraft::StudioCurseForgeApplyUpdateRequest {
+                                        project_path: path, metafile_path: proposal.metafile_path, project_id: proposal.project_id, file_id: proposal.available_file_id, api_key: String::new()
+                                    }))
+                                    .map_err(|error| format!("{error:#}"))
+                                    .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));
+                                events::emit(Event::MinecraftStudioModAdded(result));
+                            });
+                        }
+                    });
+                }
+            }
             if studio.module_searching || studio.module_loading_versions || studio.module_adding {
                 ui.horizontal(|ui| { ui.spinner(); ui.label(if studio.module_adding { "Adding mod and resolving dependencies…" } else if studio.module_loading_versions { "Loading compatible versions…" } else { "Searching…" }); });
             }

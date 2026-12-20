@@ -682,6 +682,26 @@ impl App {
                         Err(error) => self.packwiz_studio.message = Some((false, format!("Could not load CurseForge versions: {error}"))),
                     }
                 }
+                Event::MinecraftStudioModrinthUpdates(result) => {
+                    self.packwiz_studio.module_checking_updates = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_modrinth_updates = response.updates;
+                            self.packwiz_studio.message = Some((true, format!("{} Modrinth update(s) available.", self.packwiz_studio.module_modrinth_updates.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Modrinth update check failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeUpdates(result) => {
+                    self.packwiz_studio.module_checking_updates = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_curseforge_updates = response.updates;
+                            self.packwiz_studio.message = Some((true, format!("{} CurseForge update(s) available.", self.packwiz_studio.module_curseforge_updates.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("CurseForge update check failed: {error}"))),
+                    }
+                }
                 Event::MinecraftStudioModAdded(result) => {
                     self.packwiz_studio.module_adding = false;
                     match result {

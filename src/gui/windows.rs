@@ -851,6 +851,9 @@ pub(super) struct PackwizStudioState {
     pub(super) module_searching: bool,
     pub(super) module_loading_versions: bool,
     pub(super) module_adding: bool,
+    pub(super) module_modrinth_updates: Vec<crate::module_system::minecraft::StudioModrinthUpdateProposal>,
+    pub(super) module_curseforge_updates: Vec<crate::module_system::minecraft::StudioCurseForgeUpdateProposal>,
+    pub(super) module_checking_updates: bool,
 }
 
 impl Default for PackwizStudioState {
@@ -888,6 +891,9 @@ impl Default for PackwizStudioState {
             module_searching: false,
             module_loading_versions: false,
             module_adding: false,
+            module_modrinth_updates: Vec::new(),
+            module_curseforge_updates: Vec::new(),
+            module_checking_updates: false,
         }
     }
 }

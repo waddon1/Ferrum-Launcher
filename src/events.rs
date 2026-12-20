@@ -73,6 +73,8 @@ pub enum Event {
     MinecraftStudioModrinthVersions(Result<crate::module_system::minecraft::StudioModrinthVersionsResponse, String>),
     MinecraftStudioCurseForgeVersions(Result<crate::module_system::minecraft::StudioCurseForgeVersionsResponse, String>),
     MinecraftStudioModAdded(Result<String, String>),
+    MinecraftStudioModrinthUpdates(Result<crate::module_system::minecraft::StudioModrinthCheckUpdatesResponse, String>),
+    MinecraftStudioCurseForgeUpdates(Result<crate::module_system::minecraft::StudioCurseForgeCheckUpdatesResponse, String>),
     ModuleReleasePreview(Result<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest), String>),
 }
 
