@@ -37,7 +37,13 @@ pub async fn run(inst: &Instance, o: Opts) -> Result<()> {
             "0".to_string(),
             "legacy",
         )
+    } else if let Some(session) = crate::module_system::minecraft_client::launch_session(&util::root()).await? {
+        let username = session["username"].as_str().context("Minecraft module returned no account username")?.to_owned();
+        let uuid = session["uuid"].as_str().context("Minecraft module returned no account UUID")?.to_owned();
+        let token = session["access_token"].as_str().context("Minecraft module returned no launch token")?.to_owned();
+        (username, uuid, token, "msa")
     } else {
+        // Compatibility for installations that have not installed/enabled the Minecraft module yet.
         let a = auth::session().await?;
         (a.username, a.uuid, a.mc_token, "msa")
     };
