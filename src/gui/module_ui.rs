@@ -198,64 +198,26 @@ fn render_avatar_preview(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
     let center = egui::pos2(rect.center().x, rect.center().y + 4.0);
-    let model = data.get("skin_model").and_then(serde_json::Value::as_str).unwrap_or("CLASSIC");
-    let slim = model.eq_ignore_ascii_case("SLIM");
-    if let Some(cape_encoded) = data.get("cape_png_base64").and_then(serde_json::Value::as_str) {
-        if let Ok(cape_bytes) = base64::engine::general_purpose::STANDARD.decode(cape_encoded) {
-            if let Ok(cape_image) = image::load_from_memory(&cape_bytes) {
-                let rgba = cape_image.to_rgba8();
-                let [width,height] = [rgba.width() as usize, rgba.height() as usize];
-                let mut cape_hasher=std::collections::hash_map::DefaultHasher::new();
-                cape_encoded.hash(&mut cape_hasher);
-                let cape_fingerprint=cape_hasher.finish();
-                let cape_id=egui::Id::new(("module-avatar-cape-texture",module_id,element_id));
-                let cape_texture=ui.ctx().data(|data|data.get_temp::<(u64,egui::TextureHandle)>(cape_id))
-                    .filter(|(saved,_)|*saved==cape_fingerprint)
-                    .map(|(_,texture)|texture)
-                    .unwrap_or_else(|| {
-                        let texture=ui.ctx().load_texture(
-                            format!("minecraft-cape-{module_id}-{element_id}"),
-                            egui::ColorImage::from_rgba_unmultiplied([width,height],rgba.as_raw()),
-                            egui::TextureOptions::NEAREST,
-                        );
-                        ui.ctx().data_mut(|data|data.insert_temp(cape_id,(cape_fingerprint,texture.clone())));
-                        texture
-                    });
-                let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
-                let half_width=5.0;
-                let top=12.0;
-                let bottom=-12.0;
-                let points=[[-half_width,top,-3.0],[half_width,top,-3.0],[half_width,bottom,-3.0],[-half_width,bottom,-3.0]];
-                let mut vertices=Vec::new();
-                for (index,[x,y,z]) in points.into_iter().enumerate() {
-                    let rx=x*angle.cos()+z*angle.sin();
-                    let rz=-x*angle.sin()+z*angle.cos();
-                    let perspective=150.0/(150.0-rz);
-                    let pos=egui::pos2(center.x+rx*4.2*perspective,center.y-y*4.2*perspective);
-                    let uv=match index {0=>egui::pos2(0.0,0.0),1=>egui::pos2(1.0,0.0),2=>egui::pos2(1.0,1.0),_=>egui::pos2(0.0,1.0)};
-                    vertices.push(egui::epaint::Vertex{pos,uv,color:egui::Color32::WHITE});
-                }
-                cape_mesh.vertices.extend(vertices);
-                cape_mesh.indices.extend_from_slice(&[0,1,2,0,2,3]);
-                painter.add(egui::Shape::mesh(cape_mesh));
+    let mut faces = Vec::new();
+    if let Some(parts)=data.get("parts").and_then(serde_json::Value::as_array) {
+        for part in parts {
+            let Some(center)=read_vec3(part.get("center")) else { continue; };
+            let Some(size)=read_vec3(part.get("size")) else { continue; };
+            let Some(uv_values)=part.get("uvs").and_then(serde_json::Value::as_array) else { continue; };
+            if uv_values.len()!=6 { continue; }
+            let zero=egui::Rect::from_min_max(egui::pos2(0.0,0.0),egui::pos2(0.0,0.0));
+            let mut uvs=[zero;6];
+            let mut valid=true;
+            for (index,value) in uv_values.iter().enumerate() {
+                let Some(values)=value.as_array() else {valid=false;break;};
+                if values.len()!=4 {valid=false;break;}
+                let coords:Vec<f32>=values.iter().filter_map(serde_json::Value::as_f64).map(|v|v as f32).collect();
+                if coords.len()!=4 {valid=false;break;}
+                uvs[index]=egui::Rect::from_min_max(egui::pos2(coords[0],coords[1]),egui::pos2(coords[2],coords[3]));
             }
+            if valid { add_box(&mut faces,center,size,&uvs,angle,center,4.2); }
         }
     }
-    let mut faces = Vec::new();
-    let head = [uv(8,8,16,16), uv(24,8,32,16), uv(0,8,8,16), uv(16,8,24,16), uv(8,0,16,8), uv(16,0,24,8)];
-    let torso = [uv(20,20,28,32), uv(32,20,40,32), uv(16,20,20,32), uv(28,20,32,32), uv(20,16,28,20), uv(28,16,36,20)];
-    let right_arm = [uv(44,20,48,32), uv(52,20,56,32), uv(40,20,44,32), uv(48,20,52,32), uv(44,16,48,20), uv(48,16,52,20)];
-    let left_arm = [uv(36,52,40,64), uv(44,52,48,64), uv(32,52,36,64), uv(40,52,44,64), uv(36,48,40,52), uv(40,48,44,52)];
-    let right_leg = [uv(4,20,8,32), uv(12,20,16,32), uv(0,20,4,32), uv(8,20,12,32), uv(4,16,8,20), uv(8,16,12,20)];
-    let left_leg = [uv(20,52,24,64), uv(28,52,32,64), uv(16,52,20,64), uv(24,52,28,64), uv(20,48,24,52), uv(24,48,28,52)];
-
-    add_box(&mut faces, [0.0, 16.0, 0.0], [8.0,8.0,8.0], &head, angle, center, 4.2);
-    add_box(&mut faces, [0.0, 6.0, 0.0], [8.0,12.0,4.0], &torso, angle, center, 3.0);
-    let arm_width = if slim { 3.0 } else { 4.0 };
-    add_box(&mut faces, [-6.0, 6.0, 0.0], [arm_width,12.0,4.0], &right_arm, angle, center, 3.0);
-    add_box(&mut faces, [6.0, 6.0, 0.0], [arm_width,12.0,4.0], &left_arm, angle, center, 3.0);
-    add_box(&mut faces, [-2.0, -6.0, 0.0], [4.0,12.0,4.0], &right_leg, angle, center, 3.0);
-    add_box(&mut faces, [2.0, -6.0, 0.0], [4.0,12.0,4.0], &left_leg, angle, center, 3.0);
     faces.sort_by(|a,b| a.0.total_cmp(&b.0));
     let mut mesh = egui::Mesh::with_texture(texture.id());
     for (_, vertices) in faces {
@@ -271,11 +233,14 @@ fn render_avatar_preview(
     }
 }
 
-fn uv(x0: u32, y0: u32, x1: u32, y1: u32) -> egui::Rect {
-    egui::Rect::from_min_max(
-        egui::pos2(x0 as f32 / 64.0, y0 as f32 / 64.0),
-        egui::pos2(x1 as f32 / 64.0, y1 as f32 / 64.0),
-    )
+fn read_vec3(value: Option<&serde_json::Value>) -> Option<[f32;3]> {
+    let values=value?.as_array()?;
+    if values.len()!=3 {return None;}
+    Some([
+        values[0].as_f64()? as f32,
+        values[1].as_f64()? as f32,
+        values[2].as_f64()? as f32
+    ])
 }
 
 fn add_box(
