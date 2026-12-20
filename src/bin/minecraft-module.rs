@@ -8,6 +8,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[path = "../module_system/mrpack.rs"]
+mod mrpack;
+
 const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = "0.1.0";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
@@ -983,7 +986,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.settings.update".into(),
                 "minecraft.instances.duplicate".into(),
                 "minecraft.instances.export".into(),
-                "minecraft.instances.import".into(),
+                "minecraft.instances.import".into(),\n                "minecraft.modpacks.inspect".into(),
             ],
         },
     )?;
@@ -1023,6 +1026,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            },
+            "minecraft.modpacks.inspect" => {
+                match request.params.get("archive_path").and_then(Value::as_str) {
+                    Some(path) => match mrpack::inspect_file(Path::new(path)) {
+                        Ok(summary) => Outcome::Success(serde_json::to_value(summary)?),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: "invalid_mrpack".into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "archive_path must be a string".into(),
+                    }),
                 }
             },
             "minecraft.instances.export" => {
