@@ -239,11 +239,30 @@ async fn resolve_managed_java(runtime_root: &Path, feature: u32) -> Result<PathB
     find_java(&directory, 0).ok_or_else(|| "Java binary not found after runtime installation".into())
 }
 
+async fn find_managed_java(game_dir: &Path, minecraft_version: &str) -> Result<PathBuf, String> {
+    let feature = java_feature_for_minecraft(minecraft_version);
+    let runtime_root = game_dir.ancestors().nth(3)
+        .ok_or_else(|| "could not resolve Minecraft module data root for managed Java".to_owned())?
+        .join("runtimes");
+    if let Ok(java) = resolve_managed_java(&runtime_root, feature).await {
+        return Ok(java);
+    }
+    let executable = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        let candidate = PathBuf::from(home).join("bin").join(executable);
+        if candidate.is_file() { return Ok(candidate); }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for directory in std::env::split_paths(&path) {
+            let candidate = directory.join(executable);
+            if candidate.is_file() { return Ok(candidate); }
+        }
+    }
+    Err(format!("could not install managed Java {feature} and no system Java was found"))
+}
+
 fn find_java(directory: &Path, depth: u32) -> Option<PathBuf> {
     if depth > 5 || !directory.is_dir() { return None; }
-    let feature = java_feature_for_minecraft(minecraft_version);
-    let runtime_root = game_dir.parent().unwrap_or(game_dir).join("runtimes");
-    if let Ok(java) = resolve_managed_java(&runtime_root, feature).await { return Ok(java); }
     let executable = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
     let candidate = directory.join("bin").join(executable);
     if candidate.is_file() { return Some(candidate); }
@@ -264,98 +283,6 @@ fn java_feature_for_minecraft(version: &str) -> u32 {
     if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
     else if second >= 18 { 17 }
     else { 8 }
-}
-
-async fn find_managed_java(game_dir: &Path, minecraft_version: &str) -> Result<PathBuf, String> {
-    let executable = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
-    if let Some(home) = std::env::var_os("JAVA_HOME") {
-        let candidate = PathBuf::from(home).join("bin").join(executable);
-        if candidate.is_file() { return Ok(candidate); }
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path) {
-            let candidate = directory.join(executable);
-            if candidate.is_file() { return Ok(candidate); }
-        }
-    }
-    Err("Forge and NeoForge installation requires Java. Install a compatible Java runtime or configure the launcher's managed Java runtime first.".into())
-}
-
-async fn version_ids(path: &Path) -> Result<HashSet<String>, String> {
-    let mut ids = HashSet::new();
-    let mut entries = match fs::read_dir(path).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ids),
-        Err(error) => return Err(format!("could not inspect installed version profiles: {error}")),
-    };
-    while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
-        let ty = entry.file_type().await.map_err(|e| e.to_string())?;
-        if ty.is_dir() {
-            let file_name = entry.file_name();
-            if let Some(name) = file_name.to_str() { ids.insert(name.to_owned()); }
-        }
-    }
-    Ok(ids)
-}
-
-async fn download_libraries(
-    client: &reqwest::Client,
-    jobs: Vec<(String, PathBuf, Option<String>)>,
-) -> Result<(), String> {
-    for (url, path, expected_sha1) in jobs {
-        if !url.starts_with("https://") {
-            return Err("loader library metadata contains a non-HTTPS URL".into());
-        }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
-        }
-        let response = client.get(&url).send().await
-            .map_err(|e| format!("loader library download failed: {e}"))?
-            .error_for_status().map_err(|e| format!("loader library request failed: {e}"))?;
-        let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-        if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
-            return Err(format!("loader library is empty or too large: {}", path.display()));
-        }
-        if let Some(expected) = expected_sha1 {
-            let actual = format!("{:x}", Sha1::digest(&bytes));
-            if !actual.eq_ignore_ascii_case(&expected) {
-                return Err(format!("SHA-1 verification failed for loader library {}", path.display()));
-            }
-        }
-        let temporary = path.with_extension(format!("download-{}", std::process::id()));
-        fs::write(&temporary, &bytes).await.map_err(|e| e.to_string())?;
-        fs::rename(&temporary, &path).await
-            .map_err(|e| format!("could not publish loader library: {e}"))?;
-    }
-    Ok(())
-}
-
-fn maven_path(coordinate: &str) -> Result<String, String> {
-    let parts: Vec<_> = coordinate.split(':').collect();
-    if !(3..=4).contains(&parts.len()) || parts.iter().any(|part| part.is_empty() || part.contains('/') || part.contains('\\')) {
-        return Err(format!("invalid Maven coordinate: {coordinate}"));
-    }
-    let group = parts[0].replace('.', "/");
-    let artifact = parts[1];
-    let version = parts[2];
-    let classifier = parts.get(3).map(|part| format!("-{part}")).unwrap_or_default();
-    Ok(format!("{group}/{artifact}/{version}/{artifact}-{version}{classifier}.jar"))
-}
-
-fn safe_relative(value: &str) -> Result<PathBuf, String> {
-    let path = Path::new(value);
-    if value.is_empty() || value.contains('\\') || value.contains(':')
-        || path.components().any(|component| !matches!(component, Component::Normal(_))) {
-        return Err("loader profile contains an unsafe library path".into());
-    }
-    Ok(path.to_path_buf())
-}
-
-fn validate_id(value: &str) -> Result<(), String> {
-    if value.is_empty() || value.len() > 256 || value.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')) {
-        return Err("loader returned an invalid version profile ID".into());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
