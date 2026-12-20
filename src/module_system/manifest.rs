@@ -126,7 +126,13 @@ fn valid_module_id(id: &str) -> bool {
 }
 
 fn valid_version(version: &str) -> bool {
-    !version.trim().is_empty() && version.len() <= 64 && !version.chars().any(char::is_whitespace)
+    !version.is_empty()
+        && version.len() <= 64
+        && version.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_')
+        })
+        && version != "."
+        && version != ".."
 }
 
 fn safe_relative_entrypoint(entrypoint: &str) -> bool {
@@ -213,3 +219,4 @@ mod tests {
         assert_eq!(decoded, manifest);
     }
 }
+
