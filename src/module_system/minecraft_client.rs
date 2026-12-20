@@ -26,9 +26,11 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
         .collect();
 
     if installed.is_empty() {
-        if let Some(issue) = report.issues.iter().find(|issue| {
-            issue.path.to_string_lossy().contains(MINECRAFT_MODULE_ID)
-        }) {
+        if let Some(issue) = report
+            .issues
+            .iter()
+            .find(|issue| issue.path.to_string_lossy().contains(MINECRAFT_MODULE_ID))
+        {
             bail!(
                 "installed Minecraft module could not be validated: {}",
                 issue.message
