@@ -61,9 +61,7 @@ impl ModuleRelease {
         if !valid_module_id(&self.module_id) {
             bail!("invalid module identifier in release metadata");
         }
-        if self.version.trim().is_empty() || self.version.len() > 64
-            || self.version.chars().any(char::is_whitespace)
-        {
+        if !valid_version(&self.version) {
             bail!("invalid module release version");
         }
         validate_https_url(&self.manifest_url, "module manifest URL")?;
@@ -116,6 +114,16 @@ pub fn current_platform() -> (OperatingSystem, Architecture) {
         Architecture::X86_64
     };
     (os, architecture)
+}
+
+fn valid_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 64
+        && version.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-' | b'_')
+        })
+        && version != "."
+        && version != ".."
 }
 
 fn valid_module_id(value: &str) -> bool {
