@@ -4,4 +4,5 @@ pub mod catalogue;
 pub mod host;
 pub mod manifest;
 pub mod protocol;
+pub mod release;
 pub mod registry;
