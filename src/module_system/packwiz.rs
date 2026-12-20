@@ -124,7 +124,34 @@ pub fn refresh(root:&Path)->Result<usize>{
  walk(root,root,&mut files)?;
  for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(f.hash_format.as_deref().unwrap_or(&p.index.hash_format),&read(&join(root,&f.file)?,2*1024*1024*1024)?)?;}
  files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:p.index.hash_format.clone(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(&p.index.hash_format,it.as_bytes())?;let pt=toml::to_string_pretty(&p)?;
- std::fs::write(root.join("index.toml.tmp"),it)?;std::fs::write(root.join("pack.toml.tmp"),pt)?;std::fs::rename(root.join("index.toml.tmp"),root.join("index.toml"))?;std::fs::rename(root.join("pack.toml.tmp"),root.join("pack.toml"))?;Ok(i.files.len())
+ write_staged(root,&"index.toml.tmp",&it)?;write_staged(root,&"pack.toml.tmp",&pt)?;
+ replace_file(&root.join("index.toml.tmp"),&root.join("index.toml"))?;
+ replace_file(&root.join("pack.toml.tmp"),&root.join("pack.toml"))?;
+ Ok(i.files.len())
+}
+fn write_staged(root:&Path,name:&str,contents:&str)->Result<()> {
+ use std::io::Write;
+ let path=root.join(name);
+ let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&path)
+  .with_context(||format!("cannot create staged Packwiz file {}",path.display()))?;
+ if let Err(error)=file.write_all(contents.as_bytes()).and_then(|_|file.sync_all()) {
+  let _=std::fs::remove_file(&path);return Err(error.into());
+ }
+ Ok(())
+}
+fn replace_file(temp:&Path,destination:&Path)->Result<()> {
+ #[cfg(windows)]
+ if destination.exists() {
+  let backup=destination.with_extension(format!("bak.{}",std::process::id()));
+  std::fs::rename(destination,&backup).context("staging previous Packwiz file")?;
+  if let Err(error)=std::fs::rename(temp,destination) {
+   let _=std::fs::rename(&backup,destination);
+   return Err(error).context("publishing Packwiz file");
+  }
+  let _=std::fs::remove_file(backup);
+  return Ok(());
+ }
+ std::fs::rename(temp,destination).context("publishing Packwiz file")
 }
 
 
@@ -153,6 +180,7 @@ mod tests {
         assert_eq!(pack.name,"Example Pack");
         assert_eq!(pack.versions.fabric.as_deref(),Some("0.16.9"));
         std::fs::write(root.join("config.txt"),"hello").unwrap();
+        assert_eq!(refresh(&root).unwrap(),1);
         assert_eq!(refresh(&root).unwrap(),1);
         assert_eq!(validate(&root).unwrap(),1);
         std::fs::remove_dir_all(root).unwrap();
