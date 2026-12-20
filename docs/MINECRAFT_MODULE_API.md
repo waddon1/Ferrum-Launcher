@@ -186,10 +186,10 @@ introduced for Studio project open, create, validate and refresh operations.
 The request DTOs use a user-selected project directory; the host must authorize
 filesystem access before invoking module operations.
 
-These contracts are scaffolding only. The four Studio RPC handlers and host
-adapters are not implemented yet. The existing `src/packwiz.rs` and
-`src/gui/pages.rs` remain the authoritative implementation until the migration
-phases in `docs/MINECRAFT_MODPACK_STUDIO_MIGRATION.md` are complete.
+The initial project RPC handlers and host adapters are now implemented. Local
+mod inventory is also exposed through `minecraft.studio.mods.list`. The existing
+`src/gui/pages.rs` remains the authoritative UI until the Studio interface is
+migrated into the Minecraft module.
 
 
 ## Initial Modpack Studio project RPCs
@@ -205,3 +205,17 @@ hashes. Other Packwiz hash formats and the full Packwiz project editing/search
 workflow remain part of the migration backlog. Project paths are explicit
 user-selected absolute paths; the module rejects symlink roots and symlink
 traversal, and applies file-count and file-size limits.
+
+
+## Microsoft authentication status
+
+Microsoft device-code authentication has **not** been migrated into the Minecraft
+module yet. The existing implementation remains in Core's `src/auth.rs` and uses
+the Microsoft OAuth device-code flow followed by Xbox Live, XSTS and Minecraft
+Services token exchange.
+
+The migration must move the complete account lifecycle into the Minecraft module:
+device-code start/poll, Xbox/XSTS/Minecraft token exchange, secure refresh-token
+storage via a host-mediated secret API, refresh, account status, logout and offline
+mode. Tokens must never be returned in RPC payloads or written to module logs.
+The UI should receive only safe status/profile DTOs and device-code instructions.
