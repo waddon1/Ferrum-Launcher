@@ -4,7 +4,7 @@ use super::theme::{DIM, HOVER};
 use crate::events::{self, Event};
 use crate::modrinth;
 use eframe::egui::{self, Align2, FontId};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use tokio::runtime::Handle;
 
 // ---- icons -----------------------------------------------------------------------------------
@@ -19,7 +19,10 @@ enum Slot {
 pub(super) struct IconCache {
     handle: Handle,
     slots: HashMap<String, Slot>,
+    insertion_order: VecDeque<String>,
 }
+
+const MAX_RESIDENT_ICONS: usize = 128;
 
 fn icon_cache_path(url: &str) -> std::path::PathBuf {
     use sha1::{Digest, Sha1};
@@ -90,6 +93,7 @@ impl IconCache {
         Self {
             handle,
             slots: HashMap::new(),
+            insertion_order: VecDeque::new(),
         }
     }
 
@@ -108,9 +112,19 @@ impl IconCache {
             None => Slot::Failed,
         };
         self.slots.insert(url, slot);
+        // Keep decoded textures bounded; evict the oldest completed cache entries.
+        while self.slots.len() > MAX_RESIDENT_ICONS {
+            let Some(oldest) = self.insertion_order.pop_front() else { break };
+            if !matches!(self.slots.get(&oldest), Some(Slot::Loading)) {
+                self.slots.remove(&oldest);
+            }
+        }
     }
 
     fn request(&mut self, url: &str) {
+        if !self.slots.contains_key(url) {
+            self.insertion_order.push_back(url.to_string());
+        }
         self.slots.insert(url.to_string(), Slot::Loading);
         let url = url.to_string();
         let h = self.handle.clone();
