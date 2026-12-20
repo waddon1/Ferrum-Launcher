@@ -67,3 +67,35 @@ pub async fn remove_cape()->Result<Value,String> {
     if !status.is_success(){return Err(format!("Minecraft rejected the cape removal (HTTP {}): {}",status.as_u16(),detail.chars().take(240).collect::<String>()));}
     Ok(json!({"removed":true}))
 }
+
+pub async fn preview_assets()->Result<Value,String> {
+    use base64::{engine::general_purpose::STANDARD,Engine as _};
+    let profile=profile().await?;
+    let skin=profile["skins"].as_array().and_then(|items|items.iter().find(|item|item["state"]=="ACTIVE"))
+        .ok_or("No active skin was returned by Minecraft Services")?;
+    let skin_url=skin["url"].as_str().ok_or("Active skin has no texture URL")?;
+    let client=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?;
+    let skin_response=client.get(skin_url).send().await.map_err(|e|format!("Could not download skin texture: {e}"))?
+        .error_for_status().map_err(|e|format!("Skin texture download failed: {e}"))?;
+    let skin_bytes=skin_response.bytes().await.map_err(|e|format!("Could not read skin texture: {e}"))?;
+    if skin_bytes.len()>1024*1024{return Err("Skin texture exceeded the preview size limit.".into());}
+    let decoded=image::load_from_memory(&skin_bytes).map_err(|e|format!("Minecraft returned an invalid skin texture: {e}"))?;
+    if decoded.width()!=64||decoded.height()!=64{return Err("Minecraft returned a skin texture with unexpected dimensions.".into());}
+    let cape=profile["capes"].as_array().and_then(|items|items.iter().find(|item|item["state"]=="ACTIVE"));
+    let cape_texture=if let Some(cape)=cape {
+        if let Some(url)=cape["url"].as_str() {
+            let response=client.get(url).send().await.map_err(|e|format!("Could not download cape texture: {e}"))?
+                .error_for_status().map_err(|e|format!("Cape texture download failed: {e}"))?;
+            let bytes=response.bytes().await.map_err(|e|format!("Could not read cape texture: {e}"))?;
+            if bytes.len()>1024*1024{return Err("Cape texture exceeded the preview size limit.".into());}
+            Some(STANDARD.encode(bytes))
+        } else { None }
+    } else { None };
+    Ok(json!({
+        "skin_png_base64":STANDARD.encode(&skin_bytes),
+        "skin_model":skin["variant"].as_str().unwrap_or("CLASSIC"),
+        "cape_png_base64":cape_texture,
+        "username":profile["name"],
+        "uuid":profile["id"]
+    }))
+}
