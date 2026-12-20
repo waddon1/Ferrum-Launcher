@@ -203,3 +203,16 @@ target package, with Core communicating only through the generic module contract
 - Runtime archives are SHA-256 verified against Adoptium metadata and cached in a shared module-level `runtimes` directory rather than per-instance folders.
 - If managed runtime installation fails, the module falls back to `JAVA_HOME` and then `PATH` system Java.
 - This port has not been compiled or tested. Archive extraction, platform permissions, and actual Forge/NeoForge installs still require a manual Linux-Vulkan build and runtime testing.
+
+
+### Compatible loader version discovery
+- Ported the original launcher's `available_versions` implementation into the Minecraft module for Fabric, Quilt, Forge and NeoForge.
+- Added the `minecraft.loaders.available_versions` RPC, declared its network permission, and exposed a Find compatible loader versions action in the instance creation screen.
+- The result includes the selected loader, Minecraft version, compatible version list and count; users can copy a returned version into the loader-version field.
+- Corrected regular instance creation to return the generated loader profile ID (rather than the requested base version ID).
+- Bumped the module to 0.1.3.
+- Not compiled or integration-tested yet. The returned list is currently presented as action output rather than dynamically populating the loader-version input; that UI enhancement remains open.
+
+### Next Minecraft migration work
+- Microsoft account authentication and secure token handling.
+- Minecraft skin viewing and changing.
