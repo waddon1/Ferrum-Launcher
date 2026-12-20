@@ -327,40 +327,40 @@ pub struct ModrinthSearchResult {
 #[derive(Clone, Debug, serde::Deserialize)]
 struct CurseForgeEnvelope<T> { data: T }
 #[derive(Clone, Debug, serde::Deserialize)]
-struct CurseForgeSearchProject {
-    id: u64,
-    name: String,
+pub struct CurseForgeSearchProject {
+    pub id: u64,
+    pub name: String,
     #[serde(default)]
-    summary: String,
+    pub summary: String,
     #[serde(default, rename = "downloadCount")]
-    downloads: u64,
+    pub downloads: u64,
     #[serde(default)]
-    logo: Option<CurseForgeLogo>,
+    pub logo: Option<CurseForgeLogo>,
     #[serde(default, rename = "classId")]
     class_id: Option<u64>,
 }
 #[derive(Clone, Debug, serde::Deserialize)]
-struct CurseForgeLogo { url: Option<String> }
+pub struct CurseForgeLogo { pub url: Option<String> }
 #[derive(Clone, Debug, serde::Deserialize)]
-struct CurseForgeFile {
-    id: u64,
+pub struct CurseForgeFile {
+    pub id: u64,
     #[serde(default, rename = "modId")]
-    mod_id: Option<u64>,
+    pub mod_id: Option<u64>,
     #[serde(default, rename = "displayName")]
-    display_name: Option<String>,
+    pub display_name: Option<String>,
     #[serde(rename = "fileName")]
-    file_name: String,
+    pub file_name: String,
     #[serde(default, rename = "releaseType")]
-    release_type: u32,
+    pub release_type: u32,
     #[serde(default, rename = "fileDate")]
-    date_published: Option<String>,
+    pub date_published: Option<String>,
     #[serde(default, rename = "downloadUrl")]
-    download_url: Option<String>,
+    pub download_url: Option<String>,
     #[serde(default)]
-    hashes: Vec<CurseForgeHash>,
+    pub hashes: Vec<CurseForgeHash>,
 }
 #[derive(Clone, Debug, serde::Deserialize)]
-struct CurseForgeHash { value: String, algo: u32 }
+pub struct CurseForgeHash { pub value: String, pub algo: u32 }
 
 fn curseforge_loader_type(loader: &str) -> Result<u32> {
     match loader {
@@ -446,7 +446,7 @@ pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api
     if file.id != file_id || file.mod_id != Some(project_id) {
         bail!("selected CurseForge file does not belong to the requested project");
     }
-    let mut compatible = list_curseforge_versions(root, project_id, 50, api_key).await?;
+    let compatible = list_curseforge_versions(root, project_id, 50, api_key).await?;
     if !compatible.iter().any(|candidate| candidate.id == file_id) {
         bail!("selected CurseForge file is not compatible with this Minecraft version and loader");
     }
