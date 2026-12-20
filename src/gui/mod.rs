@@ -730,6 +730,17 @@ impl App {
                         }
                     }
                 }
+                Event::ModuleUiAction(result) => {
+                    match result {
+                        Ok(value) => {
+                            self.module_status = format!("Module action completed: {}", value);
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Module action failed: {error}");
+                            self.push_log(format!("Module UI action error: {error}"));
+                        }
+                    }
+                }
                 Event::ModuleCatalogue(result) => {
                     self.module_catalogue_loading = false;
                     match result {

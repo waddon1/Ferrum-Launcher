@@ -1587,7 +1587,21 @@ impl App {
                     ui.label(egui::RichText::new(error).color(egui::Color32::LIGHT_RED));
                 } else if let Some(contribution) = &self.minecraft_studio_ui {
                     let statuses = std::collections::HashMap::new();
-                    let _selected_actions = super::module_ui::render(ui, contribution, &statuses);
+                    let selected_actions = super::module_ui::render(ui, contribution, &statuses);
+                    if let Some(action) = selected_actions.into_iter().next() {
+                        let contribution = contribution.clone();
+                        let root = crate::util::root();
+                        self.module_status = format!("Running module action: {}", action.method);
+                        self.handle.spawn(async move {
+                            let result = crate::module_system::module_client::dispatch_ui_action(
+                                &root, &contribution, &action
+                            ).await.map_err(|error| format!("{error:#}"));
+                            events::emit(Event::ModuleUiAction(result));
+                        });
+                    }
+                    if !self.module_status.is_empty() {
+                        ui.label(dim(&self.module_status));
+                    }
                     ui.separator();
                     ui.strong("Project workspace");
                     ui.horizontal(|ui| {
