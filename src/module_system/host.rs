@@ -2,9 +2,12 @@
 
 use crate::module_system::{
     manifest::ModuleManifest,
-    protocol::{InitializeRequest, InitializeResponse, ProtocolVersion, Request, Response, ResponseOutcome, HOST_PROTOCOL},
+    protocol::{
+        HOST_PROTOCOL, InitializeRequest, InitializeResponse, ProtocolVersion, Request, Response,
+        ResponseOutcome,
+    },
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::{path::Path, process::Stdio, time::Duration};
@@ -37,7 +40,12 @@ impl ModuleProcess {
     ) -> Result<Self> {
         manifest.validate().map_err(anyhow::Error::msg)?;
         if !manifest.protocol.supports(HOST_PROTOCOL) {
-            bail!("module '{}' does not support host protocol {}.{}", manifest.id, HOST_PROTOCOL.major, HOST_PROTOCOL.minor);
+            bail!(
+                "module '{}' does not support host protocol {}.{}",
+                manifest.id,
+                HOST_PROTOCOL.major,
+                HOST_PROTOCOL.minor
+            );
         }
 
         let mut child = Command::new(executable)
@@ -64,7 +72,12 @@ impl ModuleProcess {
             return Err(error).context("failed to send module initialization");
         }
 
-        let response = match timeout(HANDSHAKE_TIMEOUT, read_message::<InitializeResponse>(&mut output)).await {
+        let response = match timeout(
+            HANDSHAKE_TIMEOUT,
+            read_message::<InitializeResponse>(&mut output),
+        )
+        .await
+        {
             Ok(Ok(response)) => response,
             Ok(Err(error)) => {
                 let _ = child.kill().await;
@@ -101,16 +114,28 @@ impl ModuleProcess {
             bail!("module method must not be empty");
         }
         let id = self.next_request_id;
-        self.next_request_id = self.next_request_id.checked_add(1)
+        self.next_request_id = self
+            .next_request_id
+            .checked_add(1)
             .context("module request ID space exhausted")?;
-        let request = Request { protocol: self.protocol, id, method: method.to_owned(), params };
-        write_message(&mut self.input, &request).await
+        let request = Request {
+            protocol: self.protocol,
+            id,
+            method: method.to_owned(),
+            params,
+        };
+        write_message(&mut self.input, &request)
+            .await
             .with_context(|| format!("failed to send request to module '{}'", self.module_id))?;
-        let response = timeout(REQUEST_TIMEOUT, read_message::<Response>(&mut self.output)).await
+        let response = timeout(REQUEST_TIMEOUT, read_message::<Response>(&mut self.output))
+            .await
             .context("module request timed out")?
             .context("failed to read module response")?;
         if response.id != id {
-            bail!("module response ID mismatch: expected {id}, received {}", response.id);
+            bail!(
+                "module response ID mismatch: expected {id}, received {}",
+                response.id
+            );
         }
         if response.protocol != self.protocol {
             bail!("module response protocol changed during the session");
@@ -121,7 +146,10 @@ impl ModuleProcess {
     /// Terminate the module process.
     pub async fn terminate(&mut self) -> Result<()> {
         if self.child.id().is_some() {
-            self.child.kill().await.context("failed to terminate module process")?;
+            self.child
+                .kill()
+                .await
+                .context("failed to terminate module process")?;
         }
         Ok(())
     }
