@@ -122,7 +122,7 @@ async fn install_java_loader(
     let installer = installer_dir.join(format!("{loader}-{minecraft_version}-{loader_version}.jar"));
     fs::write(&installer, &bytes).await.map_err(|e| format!("could not save {loader} installer: {e}"))?;
 
-    let java = find_system_java()?;
+    let java = find_managed_java(game_dir, minecraft_version).await?;
     fs::create_dir_all(game_dir).await.map_err(|e| e.to_string())?;
     let profiles = game_dir.join("launcher_profiles.json");
     if fs::metadata(&profiles).await.is_err() {
@@ -151,7 +151,122 @@ async fn install_java_loader(
         .ok_or_else(|| format!("the {loader} installer completed but its launch profile could not be found"))
 }
 
-fn find_system_java() -> Result<PathBuf, String> {
+
+
+#[derive(serde::Deserialize)]
+struct AdoptiumAsset {
+    binary: AdoptiumBinary,
+}
+#[derive(serde::Deserialize)]
+struct AdoptiumBinary {
+    package: AdoptiumPackage,
+}
+#[derive(serde::Deserialize)]
+struct AdoptiumPackage {
+    link: String,
+    checksum: String,
+}
+
+/// Port of the original launcher's managed Temurin JRE resolver.
+/// The runtime is cached under the Minecraft module data root.
+async fn resolve_managed_java(runtime_root: &Path, feature: u32) -> Result<PathBuf, String> {
+    let directory = runtime_root.join(format!("java-{feature}"));
+    if let Some(java) = find_java(&directory, 0) {
+        return Ok(java);
+    }
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        other => return Err(format!("managed Java is unavailable for architecture {other}")),
+    };
+    let (os, archive) = if cfg!(target_os = "windows") {
+        ("windows", "zip")
+    } else if cfg!(target_os = "macos") {
+        ("mac", "tar.gz")
+    } else {
+        ("linux", "tar.gz")
+    };
+    let url = format!(
+        "https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={arch}&image_type=jre&os={os}&vendor=eclipse"
+    );
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.1").build()
+        .map_err(|e| format!("could not create Java runtime client: {e}"))?;
+    let assets: Vec<AdoptiumAsset> = client.get(&url).send().await
+        .map_err(|e| format!("could not look up Java {feature}: {e}"))?
+        .error_for_status().map_err(|e| format!("Java {feature} lookup failed: {e}"))?
+        .json().await.map_err(|e| format!("invalid Java {feature} metadata: {e}"))?;
+    let package = assets.into_iter().next()
+        .ok_or_else(|| format!("no Java {feature} runtime is available for this platform"))?.binary.package;
+    let host_ok = reqwest::Url::parse(&package.link).ok().and_then(|u| {
+        u.host_str().map(|h| h == "github.com" || h == "adoptium.net" || h.ends_with(".adoptium.net"))
+    }).unwrap_or(false);
+    if !host_ok { return Err("refusing Java runtime download from an unexpected host".into()); }
+    let bytes = client.get(&package.link).send().await
+        .map_err(|e| format!("could not download Java {feature}: {e}"))?
+        .error_for_status().map_err(|e| format!("Java download failed: {e}"))?
+        .bytes().await.map_err(|e| format!("could not read Java archive: {e}"))?;
+    if bytes.is_empty() || bytes.len() > 512 * 1024 * 1024 {
+        return Err("Java runtime archive is empty or exceeds 512 MiB".into());
+    }
+    let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+    if !digest.eq_ignore_ascii_case(&package.checksum) {
+        return Err("Java runtime SHA-256 verification failed".into());
+    }
+    fs::create_dir_all(&directory).await.map_err(|e| format!("could not create runtime directory: {e}"))?;
+    if archive == "zip" {
+        let cursor = std::io::Cursor::new(bytes);
+        let mut zip = zip::ZipArchive::new(cursor).map_err(|e| format!("invalid Java ZIP: {e}"))?;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
+            let Some(relative) = entry.enclosed_name().map(|p| p.to_owned()) else { continue; };
+            let destination = directory.join(relative);
+            if entry.is_dir() {
+                fs::create_dir_all(&destination).await.map_err(|e| e.to_string())?;
+            } else {
+                if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
+                let mut output = fs::File::create(&destination).await.map_err(|e| e.to_string())?;
+                tokio::io::copy(&mut entry, &mut output).await.map_err(|e| e.to_string())?;
+            }
+        }
+    } else {
+        let directory_clone = directory.clone();
+        tokio::task::spawn_blocking(move || {
+            let decoder = flate2::read::GzDecoder::new(std::io::Cursor::new(bytes));
+            tar::Archive::new(decoder).unpack(&directory_clone)
+                .map_err(|e| format!("could not extract Java runtime: {e}"))
+        }).await.map_err(|e| format!("Java extraction task failed: {e}"))??;
+    }
+    find_java(&directory, 0).ok_or_else(|| "Java binary not found after runtime installation".into())
+}
+
+fn find_java(directory: &Path, depth: u32) -> Option<PathBuf> {
+    if depth > 5 || !directory.is_dir() { return None; }
+    let feature = java_feature_for_minecraft(minecraft_version);
+    let runtime_root = game_dir.parent().unwrap_or(game_dir).join("runtimes");
+    if let Ok(java) = resolve_managed_java(&runtime_root, feature).await { return Ok(java); }
+    let executable = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
+    let candidate = directory.join("bin").join(executable);
+    if candidate.is_file() { return Some(candidate); }
+    for entry in std::fs::read_dir(directory).ok()? {
+        let entry = entry.ok()?;
+        if entry.file_type().ok()?.is_dir() {
+            if let Some(found) = find_java(&entry.path(), depth + 1) { return Some(found); }
+        }
+    }
+    None
+}
+
+fn java_feature_for_minecraft(version: &str) -> u32 {
+    let mut parts = version.split('.').filter_map(|part| part.parse::<u32>().ok());
+    let first = parts.next().unwrap_or(1);
+    let second = parts.next().unwrap_or(0);
+    let third = parts.next().unwrap_or(0);
+    if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
+    else if second >= 18 { 17 }
+    else { 8 }
+}
+
+async fn find_managed_java(game_dir: &Path, minecraft_version: &str) -> Result<PathBuf, String> {
     let executable = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
     if let Some(home) = std::env::var_os("JAVA_HOME") {
         let candidate = PathBuf::from(home).join("bin").join(executable);
