@@ -1072,7 +1072,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match (path,name,mc) {
                     (Some(path),Some(name),Some(mc)) => match packwiz::create(Path::new(path),name,mc,loader.zip(loader_version),author) {
                         Ok(()) => match packwiz::open(Path::new(path)) {
-                            Ok(pack) => Outcome::Success(json!({"name":pack.name,"pack_format":pack.pack_format,"minecraft_version":pack.versions.minecraft,"author":pack.author,"mod_count":0})),
+                            Ok(pack) => {
+                                let (loader, loader_version) = [
+                                    ("fabric", pack.versions.fabric),
+                                    ("quilt", pack.versions.quilt),
+                                    ("forge", pack.versions.forge),
+                                    ("neoforge", pack.versions.neoforge),
+                                    ("liteloader", pack.versions.liteloader),
+                                ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
+                                Outcome::Success(json!({
+                                    "name":pack.name,"pack_format":pack.pack_format,
+                                    "minecraft_version":pack.versions.minecraft,
+                                    "loader":if loader.is_empty(){None}else{Some(loader)},
+                                    "loader_version":if loader_version.is_empty(){None}else{Some(loader_version)},
+                                    "author":pack.author,"description":pack.description,
+                                    "version":pack.version,"mod_count":0
+                                }))
+                            },
                             Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
                         },
                         Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
