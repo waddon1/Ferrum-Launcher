@@ -16,6 +16,7 @@ pub mod method {
     pub const LAUNCH_INSTANCE: &str = "minecraft.instances.launch";
     pub const REMOVE_INSTANCE: &str = "minecraft.instances.remove";
     pub const RENAME_INSTANCE: &str = "minecraft.instances.rename";
+    pub const CREATE_INSTANCE: &str = "minecraft.instances.create";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -103,6 +104,16 @@ pub struct LaunchInstanceRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct InstanceIdRequest {
     pub instance_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CreateInstanceRequest {
+    pub name: String,
+    pub minecraft_version: String,
+    pub version_id: String,
+    pub loader: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loader_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
