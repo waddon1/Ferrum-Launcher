@@ -1,4 +1,5 @@
 //! First-party Minecraft module: instance management and vanilla game installation.
+#![recursion_limit = "512"]
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
