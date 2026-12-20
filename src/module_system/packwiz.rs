@@ -324,6 +324,150 @@ pub async fn list_modrinth_versions(root: &Path, project_id: &str, limit: u32) -
     Ok(result)
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModrinthUpdateProposal {
+    pub metafile_path: String,
+    pub project_id: String,
+    pub project_title: String,
+    pub current_version_id: String,
+    pub current_version_number: Option<String>,
+    pub available_version_id: String,
+    pub available_version_number: String,
+    pub version_type: String,
+    pub date_published: Option<String>,
+    pub filename: String,
+}
+
+pub async fn check_modrinth_updates(root: &Path) -> Result<Vec<ModrinthUpdateProposal>> {
+    let pack = open(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before checking updates")?.to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
+        .build()?;
+    let entries = list_mods(root)?;
+    let mut checked = std::collections::HashSet::new();
+    let mut proposals = Vec::new();
+    for entry in entries.into_iter().filter(|entry| entry.source == "Modrinth" && entry.metafile && entry.exists) {
+        let (Some(project_id), Some(current_version_id)) = (entry.project_id, entry.version_id) else { continue; };
+        if !modrinth_id(&project_id) || !modrinth_id(&current_version_id) || !checked.insert(project_id.clone()) {
+            continue;
+        }
+        let project: ModrinthProject = modrinth_json(&client, &format!("https://api.modrinth.com/v2/project/{project_id}"))
+            .await.with_context(|| format!("looking up Modrinth project {project_id}"))?;
+        if project.id != project_id || project.project_type != "mod" { continue; }
+        let current: ModrinthVersion = modrinth_json(&client, &format!("https://api.modrinth.com/v2/version/{current_version_id}"))
+            .await.with_context(|| format!("looking up installed Modrinth version {current_version_id}"))?;
+        if current.project_id.as_deref() != Some(project_id.as_str()) { continue; }
+        let loaders = serde_json::to_string(&[loader.as_str()])?;
+        let games = serde_json::to_string(&[pack.versions.minecraft.as_str()])?;
+        let url = reqwest::Url::parse_with_params(
+            &format!("https://api.modrinth.com/v2/project/{project_id}/version"),
+            &[("loaders", loaders.as_str()), ("game_versions", games.as_str())],
+        )?;
+        let versions: Vec<ModrinthVersion> = modrinth_json(&client, url.as_str()).await
+            .with_context(|| format!("checking compatible versions for {}", project.title))?;
+        let latest = versions.iter()
+            .find(|v| v.version_type == "release")
+            .or(versions.first());
+        let Some(latest) = latest else { continue; };
+        if latest.id == current_version_id || latest.project_id.as_deref() != Some(project_id.as_str())
+            || !latest.game_versions.iter().any(|v| v == &pack.versions.minecraft)
+            || !latest.loaders.iter().any(|v| v == &loader) {
+            continue;
+        }
+        let Some(file) = latest.files.iter().find(|f| f.primary).or(latest.files.first()) else { continue; };
+        proposals.push(ModrinthUpdateProposal {
+            metafile_path: entry.file,
+            project_id,
+            project_title: project.title,
+            current_version_id,
+            current_version_number: Some(current.version_number),
+            available_version_id: latest.id.clone(),
+            available_version_number: latest.version_number.clone(),
+            version_type: latest.version_type.clone(),
+            date_published: latest.date_published.clone(),
+            filename: file.filename.clone(),
+        });
+    }
+    proposals.sort_by(|a,b| a.project_title.to_lowercase().cmp(&b.project_title.to_lowercase()));
+    Ok(proposals)
+}
+
+/// Apply one explicitly selected Modrinth update. Other mods and metafiles remain untouched.
+pub async fn apply_modrinth_update(
+    root: &Path,
+    metafile_path: &str,
+    project_id: &str,
+    version_id: &str,
+) -> Result<(String, String)> {
+    if !modrinth_id(project_id) || !modrinth_id(version_id) { bail!("invalid Modrinth project or version ID"); }
+    if !metafile_path.starts_with("mods/") || !metafile_path.ends_with(".pw.toml") {
+        bail!("update target must be a Packwiz metafile under mods/");
+    }
+    let pack = open(root)?;
+    let loader = selected_loader(&pack).context("select a mod loader before applying updates")?.to_string();
+    let target = join(root, metafile_path)?;
+    let metadata = std::fs::symlink_metadata(&target)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 1024 * 1024 {
+        bail!("update target must be a regular Packwiz metafile no larger than 1 MiB");
+    }
+    let original = std::fs::read_to_string(&target)?;
+    let mut value: toml::Value = toml::from_str(&original).context("parsing existing Packwiz metafile")?;
+    let existing_project = value.get("update").and_then(|v|v.get("modrinth"))
+        .and_then(|v|v.get("mod-id")).and_then(toml::Value::as_str);
+    if existing_project != Some(project_id) { bail!("selected metafile no longer matches the Modrinth project"); }
+    let previous_version = value.get("update").and_then(|v|v.get("modrinth"))
+        .and_then(|v|v.get("version")).and_then(toml::Value::as_str)
+        .context("existing metafile has no pinned Modrinth version")?.to_string();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
+        .build()?;
+    let project: ModrinthProject = modrinth_json(&client, &format!("https://api.modrinth.com/v2/project/{project_id}"))
+        .await.context("looking up Modrinth project")?;
+    let version: ModrinthVersion = modrinth_json(&client, &format!("https://api.modrinth.com/v2/version/{version_id}"))
+        .await.context("looking up selected Modrinth version")?;
+    if project.id != project_id || project.project_type != "mod"
+        || version.project_id.as_deref() != Some(project_id)
+        || !version.game_versions.iter().any(|v|v == &pack.versions.minecraft)
+        || !version.loaders.iter().any(|v|v == &loader) {
+        bail!("selected Modrinth version is not compatible with this project");
+    }
+    if previous_version == version.id { bail!("selected version is already installed"); }
+    let (_generated_path, generated) = modrinth_metafile(root, &project, &version)?;
+    let replacement: toml::Value = toml::from_str(&generated)?;
+    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
+    let generated_table = replacement.as_table().context("generated metafile is invalid")?;
+    for key in ["filename", "download"] {
+        if let Some(field) = generated_table.get(key) { table.insert(key.into(), field.clone()); }
+    }
+    let update = table.get_mut("update").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no update table")?;
+    let modrinth = update.get_mut("modrinth").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no Modrinth update table")?;
+    modrinth.insert("version".into(), toml::Value::String(version.id.clone()));
+    let contents = toml::to_string_pretty(&value)?;
+    let temp = target.with_file_name(format!(".{}.ferrum-tmp", target.file_name().and_then(|v|v.to_str()).unwrap_or("mod.pw.toml")));
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+            .context("creating staged Modrinth update metafile")?;
+        if let Err(error) = file.write_all(contents.as_bytes()).and_then(|_|file.sync_all()) {
+            let _=std::fs::remove_file(&temp); return Err(error.into());
+        }
+    }
+    if let Err(error) = replace_file(&temp, &target) {
+        let _=std::fs::remove_file(&temp); return Err(error);
+    }
+    if let Err(error) = refresh(root).and_then(|_|validate(root)) {
+        std::fs::write(&target, &original).context("restoring metafile after failed update validation")?;
+        let _=refresh(root);
+        return Err(error).context("validating updated Packwiz project");
+    }
+    Ok((previous_version, version.id))
+}
+
 #[derive(Clone, Debug, serde::Deserialize)]
 struct ModrinthProject {
     id: String,
