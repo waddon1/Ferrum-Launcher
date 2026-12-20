@@ -22,6 +22,21 @@ pub struct Index { #[serde(rename="hash-format")] pub hash_format:String, #[serd
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct IndexEntry { pub file:String, pub hash:String, #[serde(default)] pub metafile:Option<bool>, #[serde(default)] pub preserve:Option<bool>, #[serde(default)] pub alias:Option<String>, #[serde(rename="hash-format",default)] pub hash_format:Option<String> }
 
+fn safe_filename(name: &str) -> Result<()> {
+    if name.trim().is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\\\')
+        || name.contains('\\0')
+        || Path::new(name).components().count() != 1
+        || Path::new(name).file_name().and_then(|value| value.to_str()) != Some(name)
+    {
+        bail!("unsafe downloaded filename");
+    }
+    Ok(())
+}
+
 fn hash(format:&str,bytes:&[u8])->Result<String> {
  let digest=match format.to_ascii_lowercase().as_str() {
   "sha256"=>Sha256::digest(bytes).to_vec(),

@@ -124,7 +124,7 @@ fn valid_ui_id(id: &str) -> bool {
 
 fn validate_ui_nodes(
     nodes: &[UiNode],
-    ids: &mut std::collections::HashSet<&str>,
+    ids: &mut std::collections::HashSet<String>,
     depth: usize,
 ) -> Result<(), &'static str> {
     if depth > 8 { return Err("UI nesting limit exceeded"); }
@@ -148,7 +148,7 @@ fn validate_ui_nodes(
                 (id, None)
             }
         };
-        if !valid_ui_id(id) || !ids.insert(id.as_str()) {
+        if !valid_ui_id(id) || !ids.insert(id.clone()) {
             return Err("invalid or duplicate UI element identifier");
         }
         if let Some(children) = children {

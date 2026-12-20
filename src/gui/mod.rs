@@ -114,7 +114,7 @@ pub struct App {
     minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
     minecraft_studio_ui_loading: bool,
     minecraft_studio_ui_error: Option<String>,
-    minecraft_studio_project: Option<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation)>,
+    minecraft_studio_project: Option<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation, crate::module_system::minecraft::StudioModsListResponse)>,
     minecraft_studio_project_path: Option<String>,
     minecraft_studio_project_loading: bool,
 }

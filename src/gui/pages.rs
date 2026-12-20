@@ -1059,6 +1059,7 @@ impl App {
                             crate::module_system::manifest::ModulePermission::WriteModuleData => "Write module data",
                             crate::module_system::manifest::ModulePermission::NetworkAccess => "Network access",
                             crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game process",
+                            crate::module_system::manifest::ModulePermission::UseStoredCredentials => "Use stored credentials",
                         };
                         let mut selected = self.module_permission_selection.contains(permission);
                         if ui.checkbox(&mut selected, label).changed() {
