@@ -235,3 +235,54 @@ fn minecraft_module_duplicates_instance_tree_only_with_write_approval() {
   fs::remove_dir_all(root).unwrap();
  });
 }
+
+
+#[test]
+fn minecraft_module_exports_and_imports_safe_instance_archives() {
+ let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+ rt.block_on(async {
+  let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+  let root=std::env::temp_dir().join(format!("ferrum-mc-archive-{}-{n}",std::process::id()));
+  let source=root.join("instances/ArchiveSource");
+  fs::create_dir_all(source.join("mods")).unwrap();
+  fs::write(source.join("instance.json"),serde_json::json!({
+   "name":"ArchiveSource","mc_version":"1.21.4","version_id":"vanilla-1.21.4","loader":"vanilla",
+   "launch":{"memory_mb":6144}
+  }).to_string()).unwrap();
+  fs::write(source.join("mods/sample.jar"),b"archive payload").unwrap();
+  let manifest=manifest();
+  let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
+  }]};
+  let read_only=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{
+   module_id:manifest.id.clone(),version:manifest.version.clone(),
+   permissions:vec![ModulePermission::ReadModuleData],
+  }]};
+  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+  let archive=root.join("instance-backup.tar.gz");
+  let denied=module.request_authorized(&manifest,&read_only,"minecraft.instances.export",
+   serde_json::json!({"instance_id":"ArchiveSource","archive_path":archive.to_string_lossy()})).await;
+  assert!(denied.is_err(),"export must require explicit write approval as well as read approval");
+  let exported=module.request_authorized(&manifest,&permissions,"minecraft.instances.export",
+   serde_json::json!({"instance_id":"ArchiveSource","archive_path":archive.to_string_lossy()})).await.unwrap();
+  let ResponseOutcome::Success(exported)=exported else{panic!("export failed: {exported:?}")};
+  assert!(exported["archive_bytes"].as_u64().unwrap()>0);
+  assert!(archive.is_file());
+  let imported=module.request_authorized(&manifest,&permissions,"minecraft.instances.import",
+   serde_json::json!({"archive_path":archive.to_string_lossy(),"new_name":"ArchiveRestored"})).await.unwrap();
+  let ResponseOutcome::Success(imported)=imported else{panic!("import failed: {imported:?}")};
+  assert_eq!(imported["instance_id"],"ArchiveRestored");
+  assert_eq!(fs::read(root.join("instances/ArchiveRestored/mods/sample.jar")).unwrap(),b"archive payload");
+  let metadata:Value=serde_json::from_slice(&fs::read(root.join("instances/ArchiveRestored/instance.json")).unwrap()).unwrap();
+  assert_eq!(metadata["name"],"ArchiveRestored");
+  assert_eq!(metadata["launch"]["memory_mb"],6144);
+  let collision=module.request_authorized(&manifest,&permissions,"minecraft.instances.import",
+   serde_json::json!({"archive_path":archive.to_string_lossy(),"new_name":"ArchiveRestored"})).await.unwrap();
+  let ResponseOutcome::Error(error)=collision else{panic!("import collision was accepted")};
+  assert_eq!(error.code,"already_exists");
+  module.terminate().await.unwrap();
+  fs::remove_dir_all(root).unwrap();
+ });
+}
