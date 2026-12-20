@@ -11,7 +11,7 @@ const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_name: &str) -> Result<Value, String> {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
-        || instance_name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || instance_name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
     {
         return Err("invalid instance name".into());
     }
