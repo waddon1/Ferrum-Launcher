@@ -1179,8 +1179,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.studio.modrinth.add" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
                 match (path, project_id) {
-                    (Some(path), Some(project_id)) => match runtime.block_on(packwiz::add_modrinth_project(Path::new(path), project_id)) {
+                    (Some(path), Some(project_id)) => match runtime.block_on(packwiz::add_modrinth_project(Path::new(path), project_id, version_id)) {
                         Ok(message) => Outcome::Success(json!({"message":message})),
                         Err(error) => Outcome::Error(ProtocolError { code:"modrinth_install_failed".into(),message:format!("{error:#}") }),
                     },
