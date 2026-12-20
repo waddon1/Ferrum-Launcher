@@ -220,3 +220,17 @@ new Ferrum-named directories while retaining compatibility and explicit migratio
 
 This order avoids making a large GUI rewrite and keeps the current application
 usable while the architecture changes.
+
+## Current module management UI milestone
+
+The graphical host now includes a **Modules** page. It reads the local versioned
+module inventory from the existing Ferrum data root, shows each validated module's
+identity, version, description, and declared permissions, and reports installations
+that failed discovery. A user can request removal of one exact installed version;
+the page requires an explicit confirmation and leaves other versions untouched.
+
+This is an installed-module management view only. It does not yet browse the remote
+catalogue, install packages from the UI, launch modules, or persist user-approved
+permission grants. Manifest permission declarations are displayed as declarations,
+not treated as grants. Those actions must be connected to a separate permission
+review and consent flow before modules can execute.
