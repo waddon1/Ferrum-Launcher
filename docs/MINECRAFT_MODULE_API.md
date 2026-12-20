@@ -36,7 +36,7 @@ changes require a protocol major-version change and compatibility review.
 | `module.describe` | Return module identity, supported game IDs and capabilities | None |
 | `minecraft.instances.list` | List safe instance summaries | Read module data |
 | `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
-| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |
+| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |\n| `minecraft.instances.create` | Create a new instance metadata scaffold | Write module data |
 | `minecraft.modpacks.search` | Search supported modpack sources | Network access |
 | `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
 | `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
@@ -68,7 +68,7 @@ Initial parameter DTOs:
   "username"?: string, "memory_mb"?: number, "java_path"?: string,
   "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
   mutate persistent instance settings.
-- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.\n- `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
+- `minecraft.instances.create`: `{ "name": string, "minecraft_version": string, "version_id": string, "loader": "vanilla" | "fabric" | "quilt" | "forge" | "neoforge", "loader_version"?: string }`. The module validates portable names, version fields and supported loader IDs, stages a complete legacy-compatible `instance.json`, and atomically publishes the new instance directory without overwriting an existing instance.\n- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.\n- `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
 
 List operations return an `instances` array of summaries containing IDs, names,
 Minecraft version, loader and optional loader/pack versions. They must not return
@@ -118,6 +118,6 @@ end-to-end regression coverage are ready.
    and data-compatibility tests exist.
 6. Move Minecraft UI pages after service parity is demonstrated.
 
-The first real module must preserve the existing data root, instance layout,
+The first real module now implements permission-gated instance listing, creation, renaming and removal. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.\n\nThe first real module must preserve the existing data root, instance layout,
 authentication integration, and all existing Minecraft features. This contract is
 not a justification to remove or rewrite legacy functionality.
