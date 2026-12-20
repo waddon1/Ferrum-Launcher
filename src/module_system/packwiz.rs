@@ -1299,6 +1299,34 @@ version = "V1a2B3c4"
     }
 
     #[test]
+    fn curseforge_pins_persist_outside_packwiz_index_and_control_update_discovery() {
+        let root = temp_project("curseforge-pins");
+        create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        let metafile = r#"
+name = "Example Mod"
+filename = "example.jar"
+side = "both"
+[update.curseforge]
+project-id = 12345
+file-id = 67890
+"#;
+        std::fs::write(root.join("mods/example.pw.toml"), metafile).unwrap();
+        refresh(&root).unwrap();
+        let before=std::fs::read(root.join("index.toml")).unwrap();
+        set_curseforge_pin(&root,"mods/example.pw.toml",true).unwrap();
+        let store=load_curseforge_pins(&root).unwrap();
+        assert_eq!(store.pins.len(),1);
+        assert_eq!(store.pins[0].project_id,12345);
+        assert_eq!(store.pins[0].file_id,67890);
+        assert_eq!(std::fs::read(root.join("index.toml")).unwrap(),before);
+        set_curseforge_pin(&root,"mods/example.pw.toml",false).unwrap();
+        assert!(load_curseforge_pins(&root).unwrap().pins.is_empty());
+        assert_eq!(validate(&root).unwrap(),1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn curseforge_metafile_creation_records_exact_project_and_file_ids() {
         let root = temp_project("curseforge-add");
         create(&root, "Example", "1.21.4", Some(("fabric", "0.16.9")), None).unwrap();
