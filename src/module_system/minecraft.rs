@@ -29,6 +29,7 @@ pub mod method {
     pub const STUDIO_PROJECT_REFRESH: &str = "minecraft.studio.project.refresh";
     pub const STUDIO_MODS_LIST: &str = "minecraft.studio.mods.list";
     pub const STUDIO_MODRINTH_SEARCH: &str = "minecraft.studio.modrinth.search";
+    pub const STUDIO_MODRINTH_ADD: &str = "minecraft.studio.modrinth.add";
     pub const ACCOUNT_STATUS: &str = "minecraft.accounts.status";
 }
 
@@ -178,6 +179,18 @@ pub struct StudioModEntry {
     pub project_id: Option<String>,
     pub version_id: Option<String>,
     pub download_url: Option<String>,
+}
+
+
+/// Add a Modrinth project and its required dependencies to a Packwiz Studio project.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthAddRequest {
+    pub project_path: String,
+    pub project_id: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StudioModrinthAddResponse {
+    pub message: String,
 }
 
 /// Search Modrinth mods compatible with the selected Packwiz project's Minecraft version and loader.
