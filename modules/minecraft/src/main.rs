@@ -1098,7 +1098,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
-                                    { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": "vanilla" } } }
+                                    { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
+                                    { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" } } }
                                 ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
