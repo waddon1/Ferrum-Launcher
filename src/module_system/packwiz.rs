@@ -394,6 +394,26 @@ pub async fn check_modrinth_updates(root: &Path) -> Result<Vec<ModrinthUpdatePro
     Ok(proposals)
 }
 
+fn update_modrinth_metafile(original: &str, replacement: &str, project_id: &str, version_id: &str) -> Result<(toml::Value, String)> {
+    let mut value: toml::Value = toml::from_str(original).context("parsing existing Packwiz metafile")?;
+    let generated: toml::Value = toml::from_str(replacement).context("parsing replacement Packwiz metafile")?;
+    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
+    let generated_table = generated.as_table().context("generated metafile is invalid")?;
+    for key in ["filename", "download"] {
+        if let Some(field) = generated_table.get(key) { table.insert(key.into(), field.clone()); }
+    }
+    let update = table.get_mut("update").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no update table")?;
+    let modrinth = update.get_mut("modrinth").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no Modrinth update table")?;
+    if modrinth.get("mod-id").and_then(toml::Value::as_str) != Some(project_id) {
+        bail!("selected metafile no longer matches the Modrinth project");
+    }
+    modrinth.insert("version".into(), toml::Value::String(version_id.to_string()));
+    let contents = toml::to_string_pretty(&value)?;
+    Ok((value, contents))
+}
+
 /// Apply one explicitly selected Modrinth update. Other mods and metafiles remain untouched.
 pub async fn apply_modrinth_update(
     root: &Path,
@@ -413,11 +433,11 @@ pub async fn apply_modrinth_update(
         bail!("update target must be a regular Packwiz metafile no larger than 1 MiB");
     }
     let original = std::fs::read_to_string(&target)?;
-    let mut value: toml::Value = toml::from_str(&original).context("parsing existing Packwiz metafile")?;
-    let existing_project = value.get("update").and_then(|v|v.get("modrinth"))
+    let existing_value: toml::Value = toml::from_str(&original).context("parsing existing Packwiz metafile")?;
+    let existing_project = existing_value.get("update").and_then(|v|v.get("modrinth"))
         .and_then(|v|v.get("mod-id")).and_then(toml::Value::as_str);
     if existing_project != Some(project_id) { bail!("selected metafile no longer matches the Modrinth project"); }
-    let previous_version = value.get("update").and_then(|v|v.get("modrinth"))
+    let previous_version = existing_value.get("update").and_then(|v|v.get("modrinth"))
         .and_then(|v|v.get("version")).and_then(toml::Value::as_str)
         .context("existing metafile has no pinned Modrinth version")?.to_string();
     let client = reqwest::Client::builder()
@@ -436,18 +456,7 @@ pub async fn apply_modrinth_update(
     }
     if previous_version == version.id { bail!("selected version is already installed"); }
     let (_generated_path, generated) = modrinth_metafile(root, &project, &version)?;
-    let replacement: toml::Value = toml::from_str(&generated)?;
-    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
-    let generated_table = replacement.as_table().context("generated metafile is invalid")?;
-    for key in ["filename", "download"] {
-        if let Some(field) = generated_table.get(key) { table.insert(key.into(), field.clone()); }
-    }
-    let update = table.get_mut("update").and_then(toml::Value::as_table_mut)
-        .context("existing Packwiz metafile has no update table")?;
-    let modrinth = update.get_mut("modrinth").and_then(toml::Value::as_table_mut)
-        .context("existing Packwiz metafile has no Modrinth update table")?;
-    modrinth.insert("version".into(), toml::Value::String(version.id.clone()));
-    let contents = toml::to_string_pretty(&value)?;
+    let (_updated_value, contents) = update_modrinth_metafile(&original, &generated, project_id, &version.id)?;
     let temp = target.with_file_name(format!(".{}.ferrum-tmp", target.file_name().and_then(|v|v.to_str()).unwrap_or("mod.pw.toml")));
     {
         use std::io::Write;
