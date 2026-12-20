@@ -9,7 +9,7 @@ use crate::module_system::{
     minecraft::{
         CreateInstanceRequest, CreateInstanceResponse, DuplicateInstanceRequest,
         DuplicateInstanceResponse, ExportInstanceRequest, ExportInstanceResponse,
-        ImportInstanceRequest, ImportInstanceResponse, GetInstanceSettingsRequest,
+        ImportInstanceRequest, ImportInstanceResponse, InspectMrpackRequest, MrpackPreview, GetInstanceSettingsRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
@@ -122,6 +122,20 @@ pub async fn create_instance(
         method::CREATE_INSTANCE,
         serde_json::to_value(request)?,
         &[ModulePermission::WriteModuleData],
+    )
+    .await
+}
+
+/// Inspect a user-selected Modrinth .mrpack archive before installation.
+pub async fn inspect_mrpack(
+    data_root: &Path,
+    request: InspectMrpackRequest,
+) -> Result<Option<MrpackPreview>> {
+    request_module(
+        data_root,
+        method::INSPECT_MRPACK,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData],
     )
     .await
 }
