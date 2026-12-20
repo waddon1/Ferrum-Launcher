@@ -1514,7 +1514,7 @@ impl App {
             screens: vec![screen],
         };
         let actions = super::module_ui::render(ui, &selected_contribution, &self.module_ui_status);
-        if let Some(action) = actions.into_iter().next() {
+        if let Some((action_id, action)) = actions.into_iter().next() {
             self.module_status = format!("Running module action: {}", action.method);
             let root = crate::util::root();
             let handle = self.handle.clone();
@@ -1522,7 +1522,7 @@ impl App {
                 let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
                     &root, &selected_contribution, &action
                 )).map_err(|error| format!("{error:#}"));
-                events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
+                events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
             });
         }
         if !self.module_status.is_empty() {
