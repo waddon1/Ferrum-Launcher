@@ -581,6 +581,9 @@ fn add_curseforge_file_recursive<'a>(
             let mut candidates=files.data.into_iter();
             let dep_file=candidates.find(|file|file.release_type==1).or_else(||candidates.next())
                 .context("required CurseForge dependency has no compatible file")?;
+            if dep_file.mod_id != Some(dependency.mod_id) {
+                bail!("CurseForge returned a file belonging to the wrong required dependency");
+            }
             added+=add_curseforge_file_recursive(
                 root,pack,dependency.mod_id,dep_project.data.name,dep_file,client,api_key,
                 loader_type,visited,depth+1,created,
