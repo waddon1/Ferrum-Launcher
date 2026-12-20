@@ -67,7 +67,7 @@ Initial parameter DTOs:
   "username"?: string, "memory_mb"?: number, "java_path"?: string,
   "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
   mutate persistent instance settings.
-- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.
+- `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.\n- `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
 
 List operations return an `instances` array of summaries containing IDs, names,
 Minecraft version, loader and optional loader/pack versions. They must not return
@@ -89,7 +89,7 @@ and must not present a long-running operation as cancellable when it is not.
 ## Host-side Minecraft client
 
 `src/module_system/minecraft_client.rs` provides the first host adapter for the
-read-only instance-list operation. It discovers the installed first-party module,
+instance-list operation. It discovers the installed first-party module,
 checks its declared platform target, loads version-scoped permission approvals,
 and starts the module through `ModuleProcess`. The request is sent through the
 permission-enforcing typed RPC method and the process is terminated after the
