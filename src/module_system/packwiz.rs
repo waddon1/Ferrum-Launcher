@@ -498,6 +498,137 @@ pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api
     Ok(format!("Added {} ({}) for Minecraft {} / {}.", name, file.file_name, pack.versions.minecraft, loader))
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct CurseForgeUpdateProposal {
+    pub metafile_path: String,
+    pub project_id: u64,
+    pub project_name: String,
+    pub current_file_id: u64,
+    pub current_file_name: String,
+    pub available_file_id: u64,
+    pub available_display_name: String,
+    pub available_file_name: String,
+    pub release_type: u32,
+    pub date_published: Option<String>,
+}
+
+/// Discover compatible updates for every CurseForge-managed metafile. This is read-only.
+pub async fn check_curseforge_updates(root: &Path, api_key: &str) -> Result<Vec<CurseForgeUpdateProposal>> {
+    validate_curseforge_key(api_key)?;
+    let client = curseforge_client()?;
+    let entries = list_mods(root)?;
+    let mut proposals = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries.into_iter().filter(|entry| entry.source == "CurseForge" && entry.metafile && entry.exists) {
+        let (Some(project_text), Some(file_text)) = (entry.project_id, entry.version_id) else { continue; };
+        let (Ok(project_id), Ok(current_file_id)) = (project_text.parse::<u64>(), file_text.parse::<u64>()) else { continue; };
+        if project_id == 0 || current_file_id == 0 || !seen.insert((entry.file.clone(), project_id)) { continue; }
+        let project_url = format!("https://api.curseforge.com/v1/mods/{project_id}");
+        let project: CurseForgeEnvelope<CurseForgeSearchProject> = curseforge_json(&client, &project_url, api_key).await
+            .with_context(|| format!("looking up CurseForge project {project_id}"))?;
+        if project.data.id != project_id || project.data.class_id != Some(6) { continue; }
+        let current_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{current_file_id}");
+        let current: CurseForgeEnvelope<CurseForgeFile> = curseforge_json(&client, &current_url, api_key).await
+            .with_context(|| format!("looking up installed CurseForge file {current_file_id}"))?;
+        if current.data.id != current_file_id || current.data.mod_id != Some(project_id) { continue; }
+        let versions = list_curseforge_versions(root, project_id, 50, api_key).await?;
+        let latest = versions.iter().find(|file| file.release_type == 1).or_else(|| versions.first());
+        let Some(latest) = latest else { continue; };
+        if latest.id == current_file_id { continue; }
+        proposals.push(CurseForgeUpdateProposal {
+            metafile_path: entry.file,
+            project_id,
+            project_name: project.data.name,
+            current_file_id,
+            current_file_name: current.data.file_name,
+            available_file_id: latest.id,
+            available_display_name: latest.display_name.clone().unwrap_or_else(||latest.file_name.clone()),
+            available_file_name: latest.file_name.clone(),
+            release_type: latest.release_type,
+            date_published: latest.date_published.clone(),
+        });
+    }
+    proposals.sort_by(|a,b|a.project_name.to_lowercase().cmp(&b.project_name.to_lowercase()));
+    Ok(proposals)
+}
+
+fn update_curseforge_metafile(original: &str, replacement: &CurseForgeFile, project_id: u64) -> Result<(toml::Value, String)> {
+    let mut value: toml::Value = toml::from_str(original).context("parsing existing Packwiz metafile")?;
+    let table = value.as_table_mut().context("Packwiz metafile root must be a table")?;
+    let update = table.get_mut("update").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no update table")?;
+    let curseforge = update.get_mut("curseforge").and_then(toml::Value::as_table_mut)
+        .context("existing Packwiz metafile has no CurseForge update table")?;
+    if curseforge.get("project-id").and_then(toml::Value::as_integer).and_then(|v|u64::try_from(v).ok()) != Some(project_id) {
+        bail!("selected metafile no longer matches the CurseForge project");
+    }
+    table.insert("filename".into(), toml::Value::String(replacement.file_name.clone()));
+    if let Some(url) = replacement.download_url.as_deref().filter(|u| {
+        reqwest::Url::parse(u).ok().is_some_and(|url|url.scheme()=="https" && url.host_str().is_some_and(|h|h=="edge.forgecdn.net" || h=="media.forgecdn.net"))
+    }) {
+        let mut download = toml::map::Map::new();
+        download.insert("url".into(), toml::Value::String(url.to_string()));
+        if let Some(hash) = replacement.hashes.iter().find(|h|h.algo==1) {
+            download.insert("hash-format".into(),toml::Value::String("sha1".into()));
+            download.insert("hash".into(),toml::Value::String(hash.value.clone()));
+        }
+        table.insert("download".into(),toml::Value::Table(download));
+    } else {
+        table.remove("download");
+    }
+    curseforge.insert("file-id".into(),toml::Value::Integer(replacement.id as i64));
+    let contents=toml::to_string_pretty(&value)?;
+    Ok((value,contents))
+}
+
+/// Apply one selected CurseForge update, preserving custom metafile fields and rolling back on validation failure.
+pub async fn apply_curseforge_update(root: &Path, metafile_path: &str, project_id: u64, file_id: u64, api_key: &str) -> Result<u64> {
+    validate_curseforge_key(api_key)?;
+    if project_id==0 || file_id==0 || !metafile_path.starts_with("mods/") || !metafile_path.ends_with(".pw.toml") {
+        bail!("invalid CurseForge update target");
+    }
+    let target=join(root,metafile_path)?;
+    let metadata=std::fs::symlink_metadata(&target)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len()>1024*1024 {
+        bail!("update target must be a regular Packwiz metafile no larger than 1 MiB");
+    }
+    let original=std::fs::read_to_string(&target)?;
+    let existing:toml::Value=toml::from_str(&original).context("parsing existing Packwiz metafile")?;
+    let cf=existing.get("update").and_then(|v|v.get("curseforge")).context("metafile is not CurseForge-managed")?;
+    let existing_project=cf.get("project-id").and_then(toml::Value::as_integer).and_then(|v|u64::try_from(v).ok());
+    let previous_file_id=cf.get("file-id").and_then(toml::Value::as_integer).and_then(|v|u64::try_from(v).ok())
+        .context("metafile has no valid CurseForge file ID")?;
+    if existing_project!=Some(project_id) { bail!("selected metafile no longer matches the CurseForge project"); }
+    let client=curseforge_client()?;
+    let url=format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}");
+    let response:CurseForgeEnvelope<CurseForgeFile>=curseforge_json(&client,&url,api_key).await
+        .context("resolving selected CurseForge update")?;
+    let selected=response.data;
+    if selected.id!=file_id || selected.mod_id!=Some(project_id) { bail!("selected CurseForge file does not belong to this project"); }
+    let compatible=list_curseforge_versions(root,project_id,50,api_key).await?;
+    if !compatible.iter().any(|candidate|candidate.id==file_id) {
+        bail!("selected CurseForge file is not compatible with this Minecraft version and loader");
+    }
+    safe_filename(&selected.file_name)?;
+    let (_updated,contents)=update_curseforge_metafile(&original,&selected,project_id)?;
+    let temp=target.with_file_name(format!(".{}.ferrum-tmp",target.file_name().and_then(|v|v.to_str()).unwrap_or("mod.pw.toml")));
+    {
+        use std::io::Write;
+        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+            .context("creating staged CurseForge update metafile")?;
+        if let Err(error)=file.write_all(contents.as_bytes()).and_then(|_|file.sync_all()) {
+            let _=std::fs::remove_file(&temp);return Err(error.into());
+        }
+    }
+    if let Err(error)=replace_file(&temp,&target) {let _=std::fs::remove_file(&temp);return Err(error);}
+    if let Err(error)=refresh(root).and_then(|_|validate(root)) {
+        std::fs::write(&target,&original).context("restoring metafile after failed CurseForge update validation")?;
+        let _=refresh(root);
+        return Err(error).context("validating updated CurseForge project");
+    }
+    Ok(previous_file_id)
+}
+
 pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Result<Vec<ModrinthSearchResult>> {
     let pack = open(root)?;
     let loader = [
