@@ -45,7 +45,9 @@ Core must start successfully when no modules are installed.
 A game module owns game-specific behaviour and UI contributions, including game
 detection, installation layouts, mod formats, launch/deployment operations, and
 game-specific validation. The Minecraft module is the first migration target.
-Mass Effect Legendary Edition Multiplayer is a later official module.
+Mass Effect Legendary Edition Multiplayer is a later official module. See
+MINECRAFT_MODULE_MIGRATION.md for the feature preservation checklist and staged
+extraction plan.
 
 Modules are independently versioned executables, not Rust `.so`/DLL plugins. This
 avoids Rust ABI instability and lets modules use their own dependency graph and
