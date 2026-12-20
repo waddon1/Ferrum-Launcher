@@ -42,7 +42,7 @@ fn manifest()->ModuleManifest{
  let malformed=root.join("instances/Broken");fs::create_dir_all(&malformed).unwrap();fs::write(malformed.join("instance.json"),b"{not json").unwrap();
  let oversized=root.join("instances/Oversized");fs::create_dir_all(&oversized).unwrap();fs::write(oversized.join("instance.json"),vec![b' ';1024*1024+1]).unwrap();
  let manifest=manifest();let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{module_id:"io.github.waddon1.minecraft".into(),version:"0.1.0".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess,ModulePermission::WriteModuleData]}]};
- let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+ let exe=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
  let d=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();let ResponseOutcome::Success(d)=d else{panic!("describe failed")};assert_eq!(d["id"],"io.github.waddon1.minecraft");assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.remove"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.rename"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.create"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.settings.get"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.settings.update"));
  assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.export"));
  assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.import"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.create"));
@@ -71,7 +71,7 @@ fn minecraft_client_falls_back_without_consent_and_uses_module_after_approval() 
   fs::create_dir_all(version_dir.join("bin")).unwrap();
   fs::create_dir_all(&instances).unwrap();
   fs::write(instances.join("instance.json"),serde_json::json!({"name":"ClientTest","mc_version":"1.21.4","version_id":"vanilla-1.21.4","loader":"vanilla"}).to_string()).unwrap();
-  let executable=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let executable=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let target=version_dir.join(if cfg!(windows) {"ferrum-minecraft-module.exe"} else {"ferrum-minecraft-module"});
   fs::copy(executable,&target).unwrap();
   #[cfg(unix)] {
@@ -105,7 +105,7 @@ fn minecraft_client_creates_instances_only_after_write_approval() {
   let root=std::env::temp_dir().join(format!("ferrum-mc-create-client-{}-{n}",std::process::id()));
   let version_dir=root.join("modules/io.github.waddon1.minecraft/0.1.0");
   fs::create_dir_all(version_dir.join("bin")).unwrap();
-  let executable=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let executable=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let target=version_dir.join(if cfg!(windows) {"ferrum-minecraft-module.exe"} else {"ferrum-minecraft-module"});
   fs::copy(executable,&target).unwrap();
   #[cfg(unix)] {
@@ -231,7 +231,7 @@ fn minecraft_module_duplicates_instance_tree_only_with_write_approval() {
    module_id:manifest.id.clone(),version:manifest.version.clone(),
    permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess,ModulePermission::WriteModuleData],
   }]};
-  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let exe=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
   let denied_result=module.request_authorized(&manifest,&denied,"minecraft.instances.duplicate",
    serde_json::json!({"instance_id":"Original","new_name":"Copy"})).await;
@@ -282,7 +282,7 @@ fn minecraft_module_exports_and_imports_safe_instance_archives() {
    module_id:manifest.id.clone(),version:manifest.version.clone(),
    permissions:vec![ModulePermission::ReadModuleData],
   }]};
-  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let exe=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
   let archive=root.join("instance-backup.tar.gz");
   let denied=module.request_authorized(&manifest,&read_only,"minecraft.instances.export",
@@ -345,7 +345,7 @@ fn host_updates_packwiz_project_metadata_through_authorized_module_rpc() {
    module_id:manifest.id.clone(),version:manifest.version.clone(),
    permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
   }]};
-  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let exe=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
   let created=module.request_authorized(&manifest,&permissions,"minecraft.studio.project.create",serde_json::json!({
    "project_path":project.to_string_lossy(),"name":"Before","minecraft_version":"1.21.4",
@@ -386,7 +386,7 @@ fn host_applies_explicit_direct_url_update_through_authorized_module_rpc() {
    permissions:vec![ModulePermission::ReadModuleData,ModulePermission::WriteModuleData],
   }]};
   let denied=PermissionStore{schema_version:1,grants:vec![]};
-  let exe=Path::new(env!("CARGO_BIN_EXE_ferrum-minecraft-module"));
+  let exe=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
   let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
   let description=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();
   let ResponseOutcome::Success(description)=description else {panic!("module.describe failed")};
