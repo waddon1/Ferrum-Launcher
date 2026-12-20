@@ -490,6 +490,33 @@ mod tests {
     }
 
     #[test]
+    fn curseforge_update_check_is_read_only_and_apply_requires_write_and_credentials() {
+        let temp = TestDirectory::new();
+        let mut item = manifest("1.0.0");
+        for permission in [
+            ModulePermission::ReadModuleData,
+            ModulePermission::WriteModuleData,
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ] {
+            item.permissions.push(PermissionGrant {
+                permission,
+                reason: "CurseForge update management".into(),
+            });
+        }
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        store.grant_permissions(&item, &[
+            ModulePermission::ReadModuleData,
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.check_updates").is_ok());
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.apply_update").is_err());
+        store.grant_permissions(&item, &[ModulePermission::WriteModuleData], &temp.0).unwrap();
+        assert!(store.authorize_method(&item, "minecraft.studio.curseforge.apply_update").is_ok());
+    }
+
+    #[test]
     fn missing_store_means_no_permissions_are_granted() {
         let temp = TestDirectory::new();
         let store = PermissionStore::load(&temp.0).unwrap();
