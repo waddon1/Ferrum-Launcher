@@ -473,6 +473,16 @@ pub async fn update_instance_settings(
     .await
 }
 
+/// Obtain a one-use launch token from the Minecraft module's own Microsoft account store.
+pub async fn launch_session(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.account.launch_session",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData, ModulePermission::UseStoredCredentials, ModulePermission::NetworkAccess],
+    ).await
+}
+
 fn ensure_supported_platform(manifest: &ModuleManifest) -> Result<()> {
     let (os, architecture) = current_platform();
     if !manifest
