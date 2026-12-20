@@ -157,3 +157,96 @@ pub async fn preview_assets()->Result<Value,String> {
         "uuid":profile["id"]
     }))
 }
+
+
+fn library_dir() -> std::path::PathBuf { crate::module_root().join("skins") }
+
+fn safe_skin_name(name:&str)->Result<String,String> {
+    let name=name.trim();
+    if name.is_empty() || name.len()>64 || name=="." || name==".." ||
+        !name.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,' '|'_'|'-'|'.')) {
+        return Err("Use a skin name containing only letters, numbers, spaces, dots, underscores or hyphens.".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn validate_skin_png(bytes:&[u8])->Result<(),String> {
+    if bytes.len()>2*1024*1024 { return Err("Skin image exceeds the 2 MiB limit.".into()); }
+    if image::guess_format(bytes).map_err(|e|format!("Could not identify skin image: {e}"))? != image::ImageFormat::Png {
+        return Err("Minecraft skins must be PNG images.".into());
+    }
+    let image=image::load_from_memory(bytes).map_err(|e|format!("Invalid PNG skin: {e}"))?;
+    if image.width()!=64||image.height()!=64 { return Err("Minecraft skins must measure exactly 64 × 64 pixels.".into()); }
+    Ok(())
+}
+
+fn save_library_skin(name:&str,bytes:&[u8])->Result<Value,String> {
+    let name=safe_skin_name(name)?;
+    validate_skin_png(bytes)?;
+    std::fs::create_dir_all(library_dir()).map_err(|e|format!("Could not create skin library: {e}"))?;
+    let path=library_dir().join(format!("{name}.png"));
+    let temp=path.with_extension(format!("png.tmp-{}",std::process::id()));
+    std::fs::write(&temp,bytes).map_err(|e|format!("Could not save skin: {e}"))?;
+    std::fs::rename(&temp,&path).map_err(|e|format!("Could not finish saving skin: {e}"))?;
+    Ok(json!({"saved":true,"name":name,"path":path.to_string_lossy()}))
+}
+
+pub async fn import_url(url:&str,name:&str)->Result<Value,String> {
+    let parsed=reqwest::Url::parse(url).map_err(|_|"Enter a valid HTTPS skin image URL".to_owned())?;
+    if parsed.scheme()!="https" || parsed.host_str().is_none() { return Err("Skin image URLs must use HTTPS.".into()); }
+    let response=reqwest::Client::builder().https_only(true).redirect(reqwest::redirect::Policy::limited(5)).build()
+        .map_err(|e|e.to_string())?.get(parsed).send().await.map_err(|e|format!("Skin download failed: {e}"))?
+        .error_for_status().map_err(|e|format!("Skin download failed: {e}"))?;
+    if response.content_length().is_some_and(|n|n>2*1024*1024) { return Err("Skin image exceeds the 2 MiB limit.".into()); }
+    let bytes=response.bytes().await.map_err(|e|format!("Could not read skin download: {e}"))?;
+    save_library_skin(name,&bytes)
+}
+
+pub async fn import_username(username:&str)->Result<Value,String> {
+    let username=username.trim();
+    if username.is_empty()||username.len()>16||!username.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_') {
+        return Err("Enter a valid Minecraft username.".into());
+    }
+    let client=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?;
+    let profile:Value=client.get(format!("https://api.mojang.com/users/profiles/minecraft/{username}"))
+        .send().await.map_err(|e|format!("Could not look up Minecraft username: {e}"))?
+        .error_for_status().map_err(|e|format!("Minecraft username lookup failed: {e}"))?
+        .json().await.map_err(|e|format!("Invalid Minecraft profile response: {e}"))?;
+    let uuid=profile["id"].as_str().ok_or("Minecraft profile lookup returned no UUID")?;
+    let session:Value=client.get(format!("https://sessionserver.mojang.com/session/minecraft/profile/{uuid}"))
+        .send().await.map_err(|e|format!("Could not retrieve Minecraft skin profile: {e}"))?
+        .error_for_status().map_err(|e|format!("Minecraft skin profile request failed: {e}"))?
+        .json().await.map_err(|e|format!("Invalid Minecraft skin profile: {e}"))?;
+    let encoded=session["properties"].as_array().and_then(|items|items.iter().find(|item|item["name"]=="textures"))
+        .and_then(|item|item["value"].as_str()).ok_or("Minecraft profile does not contain a skin texture")?;
+    use base64::{engine::general_purpose::STANDARD,Engine as _};
+    let decoded=STANDARD.decode(encoded).map_err(|e|format!("Invalid Minecraft texture data: {e}"))?;
+    let texture:Value=serde_json::from_slice(&decoded).map_err(|e|format!("Invalid Minecraft texture metadata: {e}"))?;
+    let url=texture["textures"]["SKIN"]["url"].as_str().ok_or("Minecraft profile has no skin URL")?;
+    let url=secure_texture_url(url)?;
+    let bytes=client.get(url).send().await.map_err(|e|format!("Could not download Minecraft skin: {e}"))?
+        .error_for_status().map_err(|e|format!("Minecraft skin download failed: {e}"))?
+        .bytes().await.map_err(|e|format!("Could not read Minecraft skin: {e}"))?;
+    save_library_skin(username,&bytes)
+}
+
+pub fn list_library()->Result<Value,String> {
+    let dir=library_dir();
+    if !dir.exists(){return Ok(json!({"skins":[]}));}
+    let mut skins=Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e|format!("Could not read skin library: {e}"))? {
+        let entry=entry.map_err(|e|e.to_string())?;
+        let path=entry.path();
+        if path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("png")) && path.is_file() {
+            if let Some(name)=path.file_stem().and_then(|n|n.to_str()) {
+                skins.push(json!({"name":name,"path":path.to_string_lossy()}));
+            }
+        }
+    }
+    skins.sort_by(|a,b|a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(json!({"skins":skins}))
+}
+
+pub async fn upload_saved(path:&str,slim:bool)->Result<Value,String> {
+    upload(path,slim).await
+}
