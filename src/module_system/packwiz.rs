@@ -69,6 +69,89 @@ pub struct ModEntry {
  pub file:String, pub hash:String, pub metafile:bool, pub alias:Option<String>, pub bytes:u64, pub exists:bool,
  pub source:String, pub detail:String, pub project_id:Option<String>, pub version_id:Option<String>, pub download_url:Option<String>
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModrinthPinStore {
+    schema_version: u32,
+    #[serde(default)]
+    pins: Vec<ModrinthPin>,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModrinthPin {
+    metafile_path: String,
+    project_id: String,
+    version_id: String,
+}
+fn modrinth_pin_path(root: &Path) -> PathBuf { root.join(".ferrum").join("modrinth-pins.json") }
+fn load_modrinth_pins(root: &Path) -> Result<ModrinthPinStore> {
+    let path = modrinth_pin_path(root);
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ModrinthPinStore { schema_version: 1, pins: Vec::new() }),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 1024 * 1024 {
+        bail!("Modrinth pin store must be a regular file no larger than 1 MiB");
+    }
+    let store: ModrinthPinStore = serde_json::from_slice(&std::fs::read(&path)?)?;
+    if store.schema_version != 1 { bail!("unsupported Modrinth pin store schema"); }
+    let mut seen = std::collections::HashSet::new();
+    for pin in &store.pins {
+        if !pin.metafile_path.starts_with("mods/") || !pin.metafile_path.ends_with(".pw.toml")
+            || !modrinth_id(&pin.project_id) || !modrinth_id(&pin.version_id)
+            || !seen.insert(pin.metafile_path.clone()) {
+            bail!("invalid or duplicate entry in Modrinth pin store");
+        }
+    }
+    Ok(store)
+}
+fn save_modrinth_pins(root: &Path, store: &ModrinthPinStore) -> Result<()> {
+    let directory = root.join(".ferrum");
+    match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => bail!("Ferrum project metadata directory must be a real directory"),
+        Ok(_) => {},
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&directory)?,
+        Err(error) => return Err(error.into()),
+    }
+    let path = modrinth_pin_path(root);
+    let temp = directory.join("modrinth-pins.json.tmp");
+    let contents = serde_json::to_vec_pretty(store)?;
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)
+            .context("creating staged Modrinth pin store")?;
+        if let Err(error) = file.write_all(&contents).and_then(|_|file.sync_all()) {
+            let _=std::fs::remove_file(&temp); return Err(error.into());
+        }
+    }
+    if let Err(error) = replace_file(&temp, &path) {
+        let _=std::fs::remove_file(&temp); return Err(error);
+    }
+    Ok(())
+}
+/// Persist a user-selected pin for one Modrinth metafile. Pins are stored outside Packwiz's index.
+pub fn set_modrinth_pin(root: &Path, metafile_path: &str, pinned: bool) -> Result<()> {
+    if !metafile_path.starts_with("mods/") || !metafile_path.ends_with(".pw.toml") {
+        bail!("pin target must be a Packwiz metafile under mods/");
+    }
+    let entry = list_mods(root)?.into_iter().find(|entry| entry.file == metafile_path && entry.metafile && entry.exists)
+        .context("Modrinth pin target is not an existing indexed metafile")?;
+    if entry.source != "Modrinth" { bail!("only Modrinth-managed metafiles can be pinned"); }
+    let project_id = entry.project_id.context("Modrinth metafile has no project ID")?;
+    let version_id = entry.version_id.context("Modrinth metafile has no version ID")?;
+    if !modrinth_id(&project_id) || !modrinth_id(&version_id) { bail!("Modrinth metafile contains invalid IDs"); }
+    let mut store = load_modrinth_pins(root)?;
+    store.schema_version = 1;
+    store.pins.retain(|pin| pin.metafile_path != metafile_path);
+    if pinned {
+        store.pins.push(ModrinthPin { metafile_path: metafile_path.to_string(), project_id, version_id });
+    }
+    store.pins.sort_by(|a,b| a.metafile_path.cmp(&b.metafile_path));
+    save_modrinth_pins(root, &store)?;
+    Ok(())
+}
+
 pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  let p=open(root)?;let i=index(root,&p)?;let mut out=Vec::with_capacity(i.files.len());
  for f in i.files {
@@ -168,7 +251,7 @@ pub fn update_metadata(
 
 pub fn refresh(root:&Path)->Result<usize>{
  let mut p=open(root)?;let old=index(root,&p).ok();let mut files=Vec::new();
- fn walk(root:&Path,dir:&Path,out:&mut Vec<IndexEntry>)->Result<()>{for e in std::fs::read_dir(dir)?{let e=e?;let path=e.path();let t=e.file_type()?;if t.is_symlink(){bail!("Packwiz project contains a symbolic link")}if t.is_dir(){if matches!(e.file_name().to_str(),Some(".git"|"target"|".github")){continue}walk(root,&path,out)?}else if t.is_file(){let rel=path.strip_prefix(root)?.components().map(|c|c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");if !matches!(rel.as_str(),"pack.toml"|"index.toml"|".packwizignore")&&!rel.ends_with(".part"){out.push(IndexEntry{file:rel,hash:String::new(),metafile:None,preserve:None,alias:None,hash_format:None});if out.len()>50_000{bail!("too many project files")}}}}Ok(())}
+ fn walk(root:&Path,dir:&Path,out:&mut Vec<IndexEntry>)->Result<()>{for e in std::fs::read_dir(dir)?{let e=e?;let path=e.path();let t=e.file_type()?;if t.is_symlink(){bail!("Packwiz project contains a symbolic link")}if t.is_dir(){if matches!(e.file_name().to_str(),Some(".git"|"target"|".github"|".ferrum")){continue}walk(root,&path,out)?}else if t.is_file(){let rel=path.strip_prefix(root)?.components().map(|c|c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");if !matches!(rel.as_str(),"pack.toml"|"index.toml"|".packwizignore")&&!rel.ends_with(".part"){out.push(IndexEntry{file:rel,hash:String::new(),metafile:None,preserve:None,alias:None,hash_format:None});if out.len()>50_000{bail!("too many project files")}}}}Ok(())}
  walk(root,root,&mut files)?;
  for f in &mut files{if let Some(prev)=old.as_ref().and_then(|i|i.files.iter().find(|x|x.file==f.file)){f.preserve=prev.preserve;f.alias=prev.alias.clone();f.hash_format=prev.hash_format.clone()}f.hash=hash(f.hash_format.as_deref().unwrap_or(&p.index.hash_format),&read(&join(root,&f.file)?,2*1024*1024*1024)?)?;}
  files.sort_by(|a,b|a.file.cmp(&b.file));let i=Index{hash_format:p.index.hash_format.clone(),files};let it=toml::to_string_pretty(&i)?;p.index.hash=hash(&p.index.hash_format,it.as_bytes())?;let pt=toml::to_string_pretty(&p)?;
@@ -346,8 +429,10 @@ pub async fn check_modrinth_updates(root: &Path) -> Result<Vec<ModrinthUpdatePro
         .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)")
         .build()?;
     let entries = list_mods(root)?;
+    let pins = load_modrinth_pins(root)?;
     let mut proposals = Vec::new();
     for entry in entries.into_iter().filter(|entry| entry.source == "Modrinth" && entry.metafile && entry.exists) {
+        if pins.pins.iter().any(|pin| pin.metafile_path == entry.file) { continue; }
         let (Some(project_id), Some(current_version_id)) = (entry.project_id, entry.version_id) else { continue; };
         if !modrinth_id(&project_id) || !modrinth_id(&current_version_id) {
             continue;
