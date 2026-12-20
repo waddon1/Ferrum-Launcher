@@ -386,8 +386,11 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
             return Err(format!("{field} must be 1-128 non-control characters"));
         }
     }
-    if loader != "vanilla" {
-        return Err("Minecraft instance installation currently supports Vanilla only. Fabric, Quilt, Forge and NeoForge installers are not yet implemented.".into());
+    if !matches!(loader, "vanilla" | "fabric" | "quilt" | "forge" | "neoforge") {
+        return Err(format!("unsupported Minecraft loader: {loader}"));
+    }
+    if loader != "vanilla" && loader_version.is_none() {
+        return Err(format!("{loader} version is required"));
     }
     if loader_version.is_some_and(|value| {
         value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
@@ -447,7 +450,15 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     });
     let result = async {
         let game_dir = staging.join(".minecraft");
-        installer::install_vanilla(&game_dir, minecraft_version, version_id).await?;
+        installer::install_vanilla(&game_dir, minecraft_version, minecraft_version).await?;
+        let installed_version_id = loaders::install_loader(
+            &game_dir,
+            loader,
+            loader_version,
+            minecraft_version,
+        ).await?;
+        let mut metadata = metadata;
+        metadata["version_id"] = json!(installed_version_id);
         let path = staging.join("instance.json");
         let mut file = fs::OpenOptions::new()
             .write(true)
@@ -1107,8 +1118,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
-                                    { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla"], "default": "vanilla" },
-                                    { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" } } }
+                                    { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
+                                    { "type": "text_input", "id": "new-instance-loader-version", "label": "Loader version (required except Vanilla)", "placeholder": "e.g. 0.16.10" },
+                                    { "type": "action", "id": "create-instance", "label": "Install instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } }
                                 ] },
                                 { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
                                     { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance, including its declared Fabric, Quilt, Forge or NeoForge loader." },
