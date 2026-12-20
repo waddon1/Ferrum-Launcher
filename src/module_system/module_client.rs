@@ -128,7 +128,7 @@ fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
     nodes.iter().any(|node| match node {
         UiNode::Action { action, .. } => action == requested,
         UiNode::Group { children, .. } => contains_action(children, requested),
-        UiNode::Text { .. } | UiNode::Status { .. } => false,
+        _ => false,
     })
 }
 
