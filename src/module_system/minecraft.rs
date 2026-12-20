@@ -409,6 +409,24 @@ mod tests {
     }
 
     #[test]
+    fn studio_modrinth_add_supports_optional_pinned_version_and_legacy_requests() {
+        let legacy = serde_json::json!({
+            "project_path": "/packs/example",
+            "project_id": "A1b2C3d4"
+        });
+        let legacy_request: StudioModrinthAddRequest = serde_json::from_value(legacy).unwrap();
+        assert_eq!(legacy_request.version_id, None);
+
+        let pinned = StudioModrinthAddRequest {
+            project_path: "/packs/example".into(),
+            project_id: "A1b2C3d4".into(),
+            version_id: Some("V1a2B3c4".into()),
+        };
+        let encoded = serde_json::to_value(&pinned).unwrap();
+        assert_eq!(serde_json::from_value::<StudioModrinthAddRequest>(encoded).unwrap(), pinned);
+    }
+
+    #[test]
     fn studio_modrinth_search_contract_round_trips() {
         assert_eq!(method::STUDIO_MODRINTH_SEARCH, "minecraft.studio.modrinth.search");
         assert_eq!(method::STUDIO_PROJECT_UPDATE_METADATA, "minecraft.studio.project.update_metadata");
