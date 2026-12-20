@@ -22,6 +22,7 @@ use crate::module_system::{
         StudioCurseForgeCheckUpdatesRequest, StudioCurseForgeCheckUpdatesResponse,
         StudioCurseForgeApplyUpdateRequest, StudioCurseForgeApplyUpdateResponse,
         StudioCurseForgeSetPinRequest, StudioCurseForgeSetPinResponse,
+        StudioDirectUrlApplyUpdateRequest, StudioDirectUrlApplyUpdateResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
         ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
@@ -355,6 +356,19 @@ pub async fn set_studio_curseforge_pin(
     request_module(
         data_root,
         method::STUDIO_CURSEFORGE_SET_PIN,
+        serde_json::to_value(request)?,
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
+
+/// Apply a user-selected direct Packwiz URL replacement after read/write approval.
+pub async fn apply_studio_direct_url_update(
+    data_root: &Path,
+    request: StudioDirectUrlApplyUpdateRequest,
+) -> Result<Option<StudioDirectUrlApplyUpdateResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_DIRECT_URL_APPLY_UPDATE,
         serde_json::to_value(request)?,
         &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
     ).await
