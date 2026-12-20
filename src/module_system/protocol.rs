@@ -105,7 +105,7 @@ impl UiContribution {
         if self.screens.len() > 32 { return Err("too many UI screens"); }
         let mut ids = std::collections::HashSet::new();
         for screen in &self.screens {
-            if !valid_ui_id(&screen.id) || !ids.insert(screen.id.as_str()) {
+            if !valid_ui_id(&screen.id) || !ids.insert(screen.id.clone()) {
                 return Err("invalid or duplicate UI element identifier");
             }
             if screen.title.trim().is_empty() || screen.title.len() > 120 {
