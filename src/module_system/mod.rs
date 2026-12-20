@@ -9,7 +9,6 @@ pub mod manager;
 pub mod minecraft;
 pub mod minecraft_client;
 pub mod module_client;
-pub mod mrpack;
 pub mod portable;
 pub mod protocol;
 pub mod ui_registry;
