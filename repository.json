@@ -4,5 +4,20 @@
   "name": "Ferrum Official Modules",
   "description": "Official game modules for Ferrum Launcher.",
   "homepage": "https://github.com/waddon1/Ferrum-Modules",
-  "modules": []
+  "modules": [
+    {
+      "id": "io.github.waddon1.minecraft",
+      "name": "Minecraft",
+      "description": "Experimental Minecraft module for Ferrum Launcher. Development build; functionality is incomplete.",
+      "homepage": "https://github.com/waddon1/Ferrum-Launcher",
+      "source": "https://github.com/waddon1/Ferrum-Launcher/tree/modular-architecture",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.0/module-release.json",
+          "yanked": false
+        }
+      ]
+    }
+  ]
 }
