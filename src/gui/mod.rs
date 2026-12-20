@@ -991,22 +991,46 @@ impl App {
         if self.busy || self.playing {
             return;
         }
-        let opts = launch::Opts {
+        // Keep a snapshot of the old Core values so existing installations can
+        // migrate once, without losing preferences when module permissions are absent.
+        let legacy = crate::module_system::minecraft::MinecraftPreferences {
+            memory_gb: self.settings.memory_gb.clamp(1, 32),
             offline: self.settings.offline,
-            username: self.settings.offline_name.trim().to_string(),
-            memory: None, // the pack's own setting, else the global default below
-            default_memory: format!("{}G", self.settings.memory_gb),
-            java: None,
-            dry_run: false,
+            offline_name: self.settings.offline_name.trim().to_string(),
             sandbox: self.settings.sandbox,
+            migration_complete: true,
         };
         self.playing = true;
         self.status = format!("Starting {}...", inst.name);
         let h = self.handle.clone();
         std::thread::spawn(move || {
-            let r = h
-                .block_on(launch::run(&inst, opts))
-                .map_err(|e| format!("{e:#}"));
+            let r = h.block_on(async move {
+                let root = crate::util::root();
+                let preferences = match crate::module_system::minecraft_client::get_preferences(&root).await? {
+                    Some(mut current) if !current.migration_complete => {
+                        current.memory_gb = legacy.memory_gb;
+                        current.offline = legacy.offline;
+                        current.offline_name = if legacy.offline_name.is_empty() { "Player".into() } else { legacy.offline_name.clone() };
+                        current.sandbox = legacy.sandbox;
+                        match crate::module_system::minecraft_client::update_preferences(&root, &current).await? {
+                            Some(saved) => saved,
+                            None => legacy,
+                        }
+                    }
+                    Some(current) => current,
+                    None => legacy,
+                };
+                let opts = launch::Opts {
+                    offline: preferences.offline,
+                    username: preferences.offline_name,
+                    memory: None, // the pack's own setting overrides the module-wide default
+                    default_memory: format!("{}G", preferences.memory_gb),
+                    java: None,
+                    dry_run: false,
+                    sandbox: preferences.sandbox,
+                };
+                launch::run(&inst, opts).await
+            }).map_err(|e| format!("{e:#}"));
             events::emit(Event::GameExited(r));
         });
     }
