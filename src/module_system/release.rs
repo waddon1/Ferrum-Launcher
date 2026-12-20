@@ -6,8 +6,6 @@ use serde::Deserialize;
 use std::collections::HashSet;
 
 const MAX_RELEASE_METADATA_BYTES: usize = 1024 * 1024;
-const MAX_MODULE_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleRelease {
