@@ -595,6 +595,7 @@ impl App {
                     match result {
                         Ok((release, manifest)) => {
                             self.module_permission_selection.clear();
+                            let mut permission_warning = None;
                             match crate::module_system::permissions::PermissionStore::load(&crate::util::root()) {
                                 Ok(store) => match store.missing_permissions(&manifest) {
                                     Ok(missing) => {
@@ -604,11 +605,15 @@ impl App {
                                             }
                                         }
                                     }
-                                    Err(error) => self.module_status = format!("Could not load existing permission approvals: {error:#}"),
+                                    Err(error) => permission_warning = Some(format!("{error:#}")),
                                 },
-                                Err(error) => self.module_status = format!("Permission approvals could not be loaded; none will be assumed: {error:#}"),
+                                Err(error) => permission_warning = Some(format!("{error:#}")),
                             }
-                            self.module_status = format!("Release {} is ready for permission review. No files have been installed.", release.version);
+                            self.module_status = if let Some(error) = permission_warning {
+                                format!("Release {} is ready for review, but saved approvals could not be loaded; none are assumed: {error}", release.version)
+                            } else {
+                                format!("Release {} is ready for permission review. No files have been installed.", release.version)
+                            };
                             self.module_preview = Some((release, manifest));
                         }
                         Err(error) => {
