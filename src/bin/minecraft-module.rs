@@ -85,6 +85,12 @@ struct InstanceMetadata {
     loader: String,
     #[serde(default)]
     loader_version: Option<String>,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    source_version: Option<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
 }
 
 fn default_root() -> Result<PathBuf, String> {
@@ -207,7 +213,10 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "loader": metadata.loader,
             "loader_version": metadata.loader_version,
             "pack_name": metadata.pack_name,
-            "pack_version": metadata.pack_version
+            "pack_version": metadata.pack_version,
+            "project": metadata.project,
+            "source_version": metadata.source_version,
+            "icon_url": metadata.icon_url
         }));
     }
 
