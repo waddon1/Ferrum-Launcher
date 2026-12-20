@@ -195,12 +195,42 @@ fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
 }
 
 fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value, String> {
-    if !valid_instance_name(old_name) || !valid_instance_name(new_name)
+    if !valid_instance_name(old_name)
+        || !valid_instance_name(new_name)
         || [old_name, new_name].iter().any(|name| {
-            name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
-                || name.ends_with('.') || name.ends_with(' ')
-                || matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
-                    "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+            name.chars()
+                .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+                || name.ends_with('.')
+                || name.ends_with(' ')
+                || matches!(
+                    name.split('.')
+                        .next()
+                        .unwrap_or("")
+                        .to_ascii_uppercase()
+                        .as_str(),
+                    "CON"
+                        | "PRN"
+                        | "AUX"
+                        | "NUL"
+                        | "COM1"
+                        | "COM2"
+                        | "COM3"
+                        | "COM4"
+                        | "COM5"
+                        | "COM6"
+                        | "COM7"
+                        | "COM8"
+                        | "COM9"
+                        | "LPT1"
+                        | "LPT2"
+                        | "LPT3"
+                        | "LPT4"
+                        | "LPT5"
+                        | "LPT6"
+                        | "LPT7"
+                        | "LPT8"
+                        | "LPT9"
+                )
         })
     {
         return Err("invalid instance identifier".into());
