@@ -12,6 +12,7 @@ const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = "0.1.0";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
+const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
 
 #[derive(Deserialize)]
 struct InitializeRequest {
@@ -142,6 +143,16 @@ fn valid_instance_name(name: &str) -> bool {
 
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
+    let directory_metadata = match fs::symlink_metadata(&directory) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(json!({ "instances": [] }));
+        }
+        Err(error) => return Err(format!("could not inspect instances directory: {error}")),
+    };
+    if directory_metadata.file_type().is_symlink() || !directory_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
     let entries = match fs::read_dir(&directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -165,6 +176,13 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             Err(error) => return Err(error.to_string()),
         };
         if !metadata_type.is_file() || metadata_type.is_symlink() {
+            continue;
+        }
+        let metadata_info = match fs::metadata(&metadata_path) {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        if metadata_info.len() > MAX_INSTANCE_METADATA {
             continue;
         }
 
