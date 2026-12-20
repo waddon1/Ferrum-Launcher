@@ -159,8 +159,8 @@ pub fn update_metadata(
  let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
  let staged=format!("pack.toml.edit-{}-{nonce}.tmp",std::process::id());
  write_staged(root,&staged,&serialized)?;
- if let Err(error)=replace_file(&root.join(staged),&root.join("pack.toml")) {
-  let _=std::fs::remove_file(root.join(staged));
+ if let Err(error)=replace_file(&root.join(&staged),&root.join("pack.toml")) {
+  let _=std::fs::remove_file(root.join(&staged));
   return Err(error);
  }
  Ok(())
