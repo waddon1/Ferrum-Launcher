@@ -139,6 +139,20 @@ pub async fn create_studio_project(data_root: &Path, request: CreateStudioProjec
     request_module(data_root, method::STUDIO_PROJECT_CREATE, serde_json::to_value(request)?, &[ModulePermission::WriteModuleData]).await
 }
 
+/// Update Packwiz project metadata through the Minecraft module.
+pub async fn update_studio_project_metadata(
+    data_root: &Path,
+    request: UpdateStudioProjectMetadataRequest,
+) -> Result<Option<StudioProjectOpenResponse>> {
+    request_module(
+        data_root,
+        method::STUDIO_PROJECT_UPDATE_METADATA,
+        serde_json::to_value(request)?,
+        &[ModulePermission::WriteModuleData],
+    )
+    .await
+}
+
 /// Validate a Packwiz project and its indexed file hashes.
 pub async fn validate_studio_project(data_root: &Path, request: StudioProjectPathRequest) -> Result<Option<StudioProjectValidation>> {
     request_module(data_root, method::STUDIO_PROJECT_VALIDATE, serde_json::to_value(request)?, &[ModulePermission::ReadModuleData]).await
