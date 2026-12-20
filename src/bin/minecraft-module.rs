@@ -1028,6 +1028,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.curseforge.search".into(),
                 "minecraft.studio.curseforge.versions".into(),
                 "minecraft.studio.curseforge.add".into(),
+                "minecraft.studio.curseforge.check_updates".into(),
+                "minecraft.studio.curseforge.apply_update".into(),
             ],
         },
     )?;
@@ -1284,6 +1286,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and host-supplied api_key are required".into() }),
                 }
             },
+            "minecraft.studio.curseforge.check_updates" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let key = request.params.get("api_key").and_then(Value::as_str);
+                match (path, key) {
+                    (Some(path), Some(key)) => match runtime.block_on(packwiz::check_curseforge_updates(Path::new(path), key)) {
+                        Ok(updates) => Outcome::Success(json!({"updates":updates})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_check_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and host-supplied api_key are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let file_id = request.params.get("file_id").and_then(Value::as_u64);
+                let key = request.params.get("api_key").and_then(Value::as_str);
+                match (path, metafile, project_id, file_id, key) {
+                    (Some(path), Some(metafile), Some(project_id), Some(file_id), Some(key)) =>
+                        match runtime.block_on(packwiz::apply_curseforge_update(Path::new(path), metafile, project_id, file_id, key)) {
+                            Ok(previous) => Outcome::Success(json!({
+                                "message":format!("Updated {metafile} from CurseForge file {previous} to {file_id}."),
+                                "previous_file_id":previous,
+                                "updated_file_id":file_id
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_apply_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id, file_id and host-supplied api_key are required".into() }),
+                }
+            },
             "minecraft.studio.modrinth.add" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
@@ -1469,7 +1501,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.studio.modrinth.add",
                     "minecraft.studio.curseforge.search",
                     "minecraft.studio.curseforge.versions",
-                    "minecraft.studio.curseforge.add"]
+                    "minecraft.studio.curseforge.add",
+                    "minecraft.studio.curseforge.check_updates",
+                    "minecraft.studio.curseforge.apply_update"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
