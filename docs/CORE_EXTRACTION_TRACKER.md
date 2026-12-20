@@ -45,8 +45,9 @@ package still builds the legacy launcher and its game-specific modules together.
 ## Extraction sequence and gates
 
 1. **Generic host boundary**
-   - Remove hard-coded Minecraft method names and DTO imports from generic host
-     protocol/permission code.
+   - [x] Replace Core's hard-coded Minecraft RPC permission allowlist with opaque
+     method identifiers and per-method permission declarations in each module manifest.
+   - [ ] Remove game-specific DTO imports and the Minecraft-specific client adapter from Core.
    - Define generic module navigation, screen state, action dispatch and typed
      host-mediated capabilities.
    - Core must render a module contribution without knowing its game identifier.
@@ -76,6 +77,17 @@ package still builds the legacy launcher and its game-specific modules together.
    - Linux OpenGL, Linux Vulkan, Windows, upgrade, rollback and existing-data
      compatibility tests pass before release-branch integration.
 
+## Completed generic-host groundwork
+
+- RPC method names are now opaque to Core. Each module manifest can declare
+  `rpc_permissions`, mapping its own method identifiers to generic host permission
+  categories. Core validates method syntax, duplicate entries, duplicate grants,
+  and that every operation permission is also declared for the module.
+- `module.describe` remains the sole built-in permission-free operation. Unknown
+  methods and methods absent from the manifest are denied by default.
+- Permission tests now use a neutral example module and method namespace rather
+  than Minecraft-specific method names.
+
 ## Current blocking violations
 
 The following are confirmed in the current source and must be treated as unfinished:
@@ -88,8 +100,11 @@ The following are confirmed in the current source and must be treated as unfinis
 - `src/settings.rs` mixes global accent colour with Minecraft launch preferences.
 - `src/module_system/minecraft.rs` and `minecraft_client.rs` put the first-party
   module's DTOs, method names and adapter in Core.
-- `src/module_system/permissions.rs` contains a hard-coded allowlist of
-  `minecraft.*` RPC methods.
+- `src/module_system/permissions.rs` now reads per-method permission requirements
+  from `ModuleManifest::rpc_permissions`; the first-party Minecraft client and DTOs
+  are still in Core and remain extraction blockers. Existing manifests without
+  `rpc_permissions` fail closed for every operation except `module.describe`, so
+  module packages must publish the new declarations before relying on RPC.
 - `src/module_system/packwiz.rs` keeps the Packwiz engine in Core.
 - The module executable exists, but it is not yet the sole owner of the Minecraft
   application experience.
