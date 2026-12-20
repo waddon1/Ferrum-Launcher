@@ -862,6 +862,40 @@ impl App {
         });
     }
 
+    pub(super) fn preview_module_release(&mut self, module_id: String, version: String, metadata_url: String) {
+        if self.module_preview_loading {
+            return;
+        }
+        self.module_preview_loading = true;
+        self.module_preview = None;
+        self.module_status = format!("Fetching {module_id} {version} metadata…");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async move {
+                let release = crate::module_system::release::fetch_release(&metadata_url).await?;
+                if release.module_id != module_id || release.version != version {
+                    anyhow::bail!("catalogue entry and release metadata identity/version do not match");
+                }
+                let (os, architecture) = crate::module_system::release::current_platform();
+                if release.asset_for(os, architecture).is_none() {
+                    anyhow::bail!("this release has no package for the current platform");
+                }
+                let bytes = crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024).await?;
+                let manifest: crate::module_system::manifest::ModuleManifest =
+                    serde_json::from_slice(&bytes).context("module manifest is invalid JSON")?;
+                manifest.validate().map_err(anyhow::Error::msg)?;
+                if manifest.id != release.module_id || manifest.version != release.version {
+                    anyhow::bail!("release metadata and manifest identity/version do not match");
+                }
+                if !manifest.targets.iter().any(|target| target.os == os && target.architecture == architecture) {
+                    anyhow::bail!("module manifest does not declare support for the current platform");
+                }
+                Ok((release, manifest))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleReleasePreview(result));
+        });
+    }
+
     pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
         let mut refresh_catalogue = false;
         page_header(ui, "Modules", "Discover and manage independently installed game modules", |ui| {
@@ -895,8 +929,8 @@ impl App {
                 });
             }
             let modules: Vec<_> = catalogue.modules.iter().map(|module| {
-                let versions: Vec<String> = catalogue.available_versions(&module.id)
-                    .map(|version| version.version.clone()).collect();
+                let versions: Vec<(String, String)> = catalogue.available_versions(&module.id)
+                    .map(|version| (version.version.clone(), version.release_metadata.clone())).collect();
                 (module.id.clone(), module.name.clone(), module.description.clone(),
                  module.homepage.clone(), module.source.clone(), versions)
             }).collect();
@@ -907,6 +941,7 @@ impl App {
                     ui.label(dim(&catalogue_description));
                 }
             });
+            let mut preview_request: Option<(String, String, String)> = None;
             for (id, name, description, homepage, source, versions) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -918,8 +953,10 @@ impl App {
                     } else {
                         ui.label(RichText::new("Available versions").strong());
                         ui.horizontal_wrapped(|ui| {
-                            for version in &versions {
-                                chip(ui, version, accent());
+                            for (version, metadata_url) in &versions {
+                                if ui.button(format!("Review {version}")).clicked() {
+                                    preview_request = Some((id.clone(), version.clone(), metadata_url.clone()));
+                                }
                             }
                         });
                     }
@@ -938,6 +975,9 @@ impl App {
                 });
                 ui.add_space(8.0);
             }
+            if let Some((id, version, url)) = preview_request {
+                self.preview_module_release(id, version, url);
+            }
         } else if !self.module_catalogue_loading {
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -951,6 +991,54 @@ impl App {
             self.refresh_module_catalogue();
         }
 
+        if self.module_preview_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Validating release metadata and manifest…");
+            });
+        }
+        if let Some((release, manifest)) = self.module_preview.as_ref() {
+            let release_version = release.version.clone();
+            let module_name = manifest.name.clone();
+            let module_id = manifest.id.clone();
+            let module_description = manifest.description.clone();
+            let minimum_core = manifest.core_compatibility.minimum_version.clone();
+            let maximum_core = manifest.core_compatibility.maximum_version.clone();
+            let entrypoint = manifest.entrypoint.clone();
+            let permissions: Vec<_> = manifest.permissions.iter().map(|permission| {
+                (format!("{:?}", permission.permission), permission.reason.clone())
+            }).collect();
+            let has_signature = release.asset_for(
+                crate::module_system::release::current_platform().0,
+                crate::module_system::release::current_platform().1
+            ).and_then(|asset| asset.signature_url.as_ref()).is_some();
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(format!("Release review: {module_name} {release_version}")).strong());
+                ui.label(dim(&module_id));
+                if !module_description.is_empty() {
+                    ui.label(&module_description);
+                }
+                ui.label(format!("Ferrum Core compatibility: {} to {}", minimum_core,
+                    maximum_core.as_deref().unwrap_or("no upper limit")));
+                ui.label(format!("Entrypoint: {entrypoint}"));
+                ui.label(if has_signature {
+                    "Package signature URL is supplied; signature verification is not implemented."
+                } else {
+                    "No package signature is supplied. SHA-256 only verifies package integrity, not publisher identity."
+                });
+                ui.separator();
+                ui.label(RichText::new("Requested permissions").strong());
+                if permissions.is_empty() {
+                    ui.label("No permissions declared.");
+                } else {
+                    for (permission, reason) in &permissions {
+                        ui.label(format!("{permission}: {reason}"));
+                    }
+                }
+                ui.label(dim("These are declarations only. No permissions have been granted, no module has been launched, and no files have been installed."));
+            });
+        }
         if !self.module_status.is_empty() {
             ui.label(&self.module_status);
         }
