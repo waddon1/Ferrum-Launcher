@@ -79,11 +79,11 @@ async fn download_mod_file(client: &reqwest::Client, url: &str, path: &Path, sha
     let bytes = response.bytes().await.map_err(|e| e.to_string())?;
     if bytes.len() as u64 != expected_size { return Err(format!("file size mismatch for {}", path.display())); }
     if let Some(expected) = sha1 {
-        let actual = format!("{:x}", Sha1::digest(&bytes));
+        let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-1 verification failed for {}", path.display())); }
     }
     if let Some(expected) = sha512 {
-        let actual = format!("{:x}", sha2::Sha512::digest(&bytes));
+        let actual = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-512 verification failed for {}", path.display())); }
     }
     let temporary = path.with_extension(format!("download-{}", std::process::id()));
@@ -98,7 +98,7 @@ fn extract_overrides(archive_path: &Path, game_dir: &Path) -> Result<(), String>
     let mut total = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().to_owned();
+        let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
         let prefix = if name.starts_with("overrides/") { "overrides/" } else if name.starts_with("client-overrides/") { "client-overrides/" } else { continue };
         if entry.is_dir() { continue; }
         let relative = &name[prefix.len()..];
@@ -264,7 +264,7 @@ async fn download_verified(client: &reqwest::Client, url: &str, path: &Path, exp
     let bytes = response.bytes().await.map_err(|e| format!("could not read download: {e}"))?;
     if bytes.len() > MAX_DOWNLOAD { return Err(format!("download exceeds the {MAX_DOWNLOAD} byte safety limit: {url}")); }
     if let Some(expected) = expected_sha1 {
-        let actual = format!("{:x}", Sha1::digest(&bytes));
+        let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
         if !actual.eq_ignore_ascii_case(expected) {
             return Err(format!("SHA-1 verification failed for {url}"));
         }
