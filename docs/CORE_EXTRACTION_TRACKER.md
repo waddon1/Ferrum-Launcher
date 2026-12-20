@@ -177,3 +177,13 @@ The following are confirmed in the current source and must be treated as unfinis
 Do not mark a row complete because an RPC wrapper or a second UI panel exists.
 Completion requires the implementation and its domain state to be owned by the
 target package, with Core communicating only through the generic module contract.
+
+
+### Minecraft instance installation — loader-aware Modrinth imports
+- Added a module-owned loader installer port based on the original launcher's `src/loaders.rs` implementation.
+- Modrinth `.mrpack` installation now resolves the declared loader and records the loader's launch profile ID in instance metadata.
+- Fabric and Quilt use their official profile JSON endpoints and download the profile's Maven libraries into the instance game directory.
+- Forge and NeoForge use their official installer JARs and run them against the instance game directory. This path currently requires a compatible Java executable available through `JAVA_HOME` or `PATH`; managed Java runtime migration remains outstanding.
+- All loader downloads require HTTPS; downloaded profile/library paths are validated and library SHA-1 values are checked when supplied.
+- Vanilla instance creation remains vanilla-only; loader-aware installation is currently reached through Modrinth `.mrpack` imports.
+- These changes have not yet been compiled or tested. Do not treat loader support as verified until the manual Linux build and real modpack installation checks pass.
