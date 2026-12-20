@@ -194,6 +194,89 @@ fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
     Ok(json!({ "removed": name }))
 }
 
+fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value, String> {
+    if !valid_instance_name(old_name) || !valid_instance_name(new_name)
+        || [old_name, new_name].iter().any(|name| {
+            name.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+                || name.ends_with('.') || name.ends_with(' ')
+                || matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+        })
+    {
+        return Err("invalid instance identifier".into());
+    }
+    if old_name == new_name {
+        return Err("new instance name is unchanged".into());
+    }
+    let instances = root.join("instances");
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let source = instances.join(old_name);
+    let target = instances.join(new_name);
+    let source_metadata = fs::symlink_metadata(&source)
+        .map_err(|error| if error.kind() == io::ErrorKind::NotFound {
+            "instance does not exist".to_owned()
+        } else { format!("could not inspect instance directory: {error}") })?;
+    if source_metadata.file_type().is_symlink() || !source_metadata.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("an instance with the requested name already exists".into());
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path)
+        .map_err(|error| format!("could not inspect instance metadata: {error}"))?;
+    if metadata_info.file_type().is_symlink() || !metadata_info.is_file()
+        || metadata_info.len() > MAX_INSTANCE_METADATA
+    {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let bytes = fs::read(&metadata_path)
+        .map_err(|error| format!("could not read instance metadata: {error}"))?;
+    let mut metadata: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(old_name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    let object = metadata.as_object_mut()
+        .ok_or_else(|| "instance metadata must be a JSON object".to_owned())?;
+    object.insert("name".into(), Value::String(new_name.into()));
+
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let suffix = format!("{}.{}", std::process::id(), nonce);
+    let temporary = source.join(format!(".instance.json.rename-{suffix}.tmp"));
+    let backup = source.join(format!(".instance.json.rename-{suffix}.bak"));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+        .map_err(|error| format!("could not stage updated metadata: {error}"))?;
+    let staged = (|| -> Result<(), String> {
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        fs::rename(&metadata_path, &backup)
+            .map_err(|error| format!("could not stage original metadata: {error}"))?;
+        if let Err(error) = fs::rename(&temporary, &metadata_path) {
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not publish updated metadata: {error}"));
+        }
+        if let Err(error) = fs::rename(&source, &target) {
+            let _ = fs::remove_file(&metadata_path);
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not rename instance directory: {error}"));
+        }
+        let _ = fs::remove_file(target.join(backup.file_name().unwrap_or_default()));
+        Ok(())
+    })();
+    if staged.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    staged?;
+    Ok(json!({ "old_name": old_name, "new_name": new_name }))
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -347,6 +430,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "module.describe".into(),
                 "minecraft.instances.list".into(),
                 "minecraft.instances.remove".into(),
+                "minecraft.instances.rename".into(),
             ],
         },
     )?;
@@ -361,6 +445,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "minecraft.instances.rename" => {
+                let old_name = request.params.get("instance_id").and_then(Value::as_str);
+                let new_name = request.params.get("new_name").and_then(Value::as_str);
+                match (old_name, new_name) {
+                    (Some(old_name), Some(new_name)) => match rename_instance(&root, old_name, new_name) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "instance_id and new_name must be strings".into(),
+                    }),
+                }
+            }
             "minecraft.instances.remove" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(instance_id) => match remove_instance(&root, instance_id) {
@@ -386,7 +487,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "name": "Ferrum Minecraft",
                 "version": VERSION,
                 "game_ids": ["minecraft"],
-                "capabilities": ["minecraft.instances.list", "minecraft.instances.remove"]
+                "capabilities": ["minecraft.instances.list", "minecraft.instances.remove", "minecraft.instances.rename"]
             })),
             "minecraft.instances.list"
                 if request.params.is_object() || request.params.is_null() =>
