@@ -395,6 +395,38 @@ impl App {
                     self.packwiz_studio.inventory = items;
                     self.packwiz_studio.message = Some((true, "Loaded Packwiz mod inventory.".into()));
                 }
+                Event::PackwizUpdates { updates, errors } => {
+                    self.busy = false;
+                    self.packwiz_studio.update_checking = false;
+                    let count = updates.len();
+                    self.packwiz_studio.updates = updates;
+                    self.packwiz_studio.update_errors = errors;
+                    self.packwiz_studio.message = Some((true, format!(
+                        "Update check complete: {count} update(s) available. Review each mod before applying."
+                    )));
+                }
+                Event::PackwizModUpdate { file, result } => {
+                    self.busy = false;
+                    match result {
+                        Ok(message) => {
+                            self.packwiz_studio.updates.retain(|update| update.file != file);
+                            self.packwiz_studio.message = Some((true, message.clone()));
+                            self.status = message.clone();
+                            self.push_log(message);
+                            let project_dir = std::path::PathBuf::from(self.packwiz_studio.directory.trim());
+                            let handle = self.handle.clone();
+                            handle.spawn(async move {
+                                if let Ok(items) = crate::packwiz::refresh_inventory(&project_dir).await {
+                                    events::emit(Event::PackwizInventory(items));
+                                }
+                            });
+                        }
+                        Err(error) => {
+                            self.packwiz_studio.message = Some((false, error.clone()));
+                            self.push_log(format!("ERROR: {error}"));
+                        }
+                    }
+                }
                 Event::PackwizVersions { file, page, versions, has_more, error } => {
                     self.busy = false;
                     if let Some(error) = error {
