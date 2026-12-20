@@ -302,7 +302,11 @@ mod tests {
         use std::os::unix::fs::symlink;
         let temp = TestDirectory::new();
         let manifest = fixture();
-        let version_dir = temp.0.join("modules").join(&manifest.id).join(&manifest.version);
+        let version_dir = temp
+            .0
+            .join("modules")
+            .join(&manifest.id)
+            .join(&manifest.version);
         fs::create_dir_all(version_dir.join("bin")).unwrap();
         fs::write(version_dir.join("bin/minecraft-module"), b"test executable").unwrap();
         let outside = temp.0.join("outside-manifest.json");
