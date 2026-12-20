@@ -2570,3 +2570,23 @@ fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
 fn module_version_is_newer(candidate: &str, installed: &str) -> bool {
     compare_module_versions(candidate, installed) == std::cmp::Ordering::Greater
 }
+
+#[cfg(test)]
+mod module_update_version_tests {
+    use super::{compare_module_versions, module_version_is_newer};
+    use std::cmp::Ordering;
+
+    #[test]
+    fn compares_dotted_versions_numerically() {
+        assert_eq!(compare_module_versions("1.10.0", "1.9.9"), Ordering::Greater);
+        assert_eq!(compare_module_versions("2.0.0", "2.0"), Ordering::Equal);
+        assert_eq!(compare_module_versions("0.9.0", "1.0.0"), Ordering::Less);
+    }
+
+    #[test]
+    fn update_check_only_flags_newer_versions() {
+        assert!(module_version_is_newer("1.2.0", "1.1.9"));
+        assert!(!module_version_is_newer("1.1.0", "1.1.0"));
+        assert!(!module_version_is_newer("1.0.9", "1.1.0"));
+    }
+}
