@@ -8,7 +8,7 @@ use std::{fs,path::Path,time::{SystemTime,UNIX_EPOCH}};
 fn manifest()->ModuleManifest{
  #[cfg(target_os="windows")]let os=OperatingSystem::Windows;#[cfg(not(target_os="windows"))]let os=OperatingSystem::Linux;
  #[cfg(target_arch="aarch64")]let architecture=Architecture::Aarch64;#[cfg(not(target_arch="aarch64"))]let architecture=Architecture::X86_64;
- ModuleManifest{schema_version:1,id:"io.github.waddon1.minecraft".into(),name:"Ferrum Minecraft".into(),version:"0.1.0".into(),description:"First-party Minecraft module".into(),protocol:ProtocolRange{major:1,min_minor:0,max_minor:0},core_compatibility:CoreCompatibility{minimum_version:"1.0.0".into(),maximum_version:None},targets:vec![PlatformTarget{os,architecture}],entrypoint:if cfg!(windows){"ferrum-minecraft-module.exe"}else{"ferrum-minecraft-module"}.into(),permissions:vec![],game_ids:vec!["minecraft".into()]}}
+ ModuleManifest{schema_version:1,id:"io.github.waddon1.minecraft".into(),name:"Ferrum Minecraft".into(),version:"0.1.0".into(),description:"First-party Minecraft module".into(),protocol:ProtocolRange{major:1,min_minor:0,max_minor:0},core_compatibility:CoreCompatibility{minimum_version:"1.0.0".into(),maximum_version:None},targets:vec![PlatformTarget{os,architecture}],entrypoint:if cfg!(windows){"ferrum-minecraft-module.exe"}else{"ferrum-minecraft-module"}.into(),permissions:vec![],game_ids:vec!["minecraft".into()]}
 }
 #[test]fn host_lists_existing_instance_metadata_through_first_party_module(){
  let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();rt.block_on(async{
