@@ -62,10 +62,10 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
         fs::write(&metadata_path, serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
             .await.map_err(|e| format!("could not write instance metadata: {e}"))?;
         fs::rename(&staging, &target).await.map_err(|e| format!("could not publish modpack instance: {e}"))?;
-        Ok::<(), String>(())
+        Ok::<String, String>(version_id)
     }.await;
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
-    result?;
+    let version_id = result?;
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
