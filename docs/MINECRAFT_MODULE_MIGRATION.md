@@ -47,11 +47,14 @@ dependencies, and regression tests.
 
 ### Phase A — establish the module contract
 
-- Finalize protocol requests for module metadata, capabilities, navigation/UI
-  contributions, diagnostics, and operation progress.
+- Define stable Minecraft RPC method identifiers and transport DTOs without exposing
+  internal GUI, event-bus, or credential types. The initial contract is documented in
+  `MINECRAFT_MODULE_API.md` and implemented in `src/module_system/minecraft.rs`.
 - Add a headless Minecraft module fixture that can be started by the existing host.
 - Add contract tests for handshake, unsupported protocol versions, process exit,
-  malformed messages, request timeouts, and cancellation.
+  malformed messages, request timeouts, and cancellation. Existing DTO serialization
+  tests are the first contract tests; the process fixture and host integration tests
+  are still outstanding.
 - Define the module-owned data directory while retaining access to existing
   Minecraft data through explicit compatibility paths.
 
