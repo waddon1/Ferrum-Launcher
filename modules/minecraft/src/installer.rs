@@ -69,15 +69,6 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
-fn safe_relative(value: &str) -> Result<PathBuf, String> {
-    let path = Path::new(value);
-    if path.as_os_str().is_empty() || value.contains('\\\\') || value.contains(':')
-        || path.components().any(|part| !matches!(part, Component::Normal(_))) {
-        return Err("modpack contains an unsafe file path".into());
-    }
-    Ok(path.to_path_buf())
-}
-
 async fn download_mod_file(client: &reqwest::Client, url: &str, path: &Path, sha1: Option<&str>, sha512: Option<&str>, expected_size: u64) -> Result<(), String> {
     if !url.starts_with("https://") { return Err("Modrinth file URLs must use HTTPS".into()); }
     if expected_size > MAX_DOWNLOAD as u64 { return Err(format!("modpack file exceeds download size limit: {}", path.display())); }
