@@ -324,6 +324,179 @@ pub struct ModrinthSearchResult {
 
 /// Search Modrinth's mod catalogue for the Minecraft and loader versions in a Packwiz project.
 /// Search is read-only; installing a result is a separate, explicitly authorized operation.
+#[derive(Clone, Debug, serde::Deserialize)]
+struct CurseForgeEnvelope<T> { data: T }
+#[derive(Clone, Debug, serde::Deserialize)]
+struct CurseForgeSearchProject {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default, rename = "downloadCount")]
+    downloads: u64,
+    #[serde(default)]
+    logo: Option<CurseForgeLogo>,
+    #[serde(default, rename = "classId")]
+    class_id: Option<u64>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct CurseForgeLogo { url: Option<String> }
+#[derive(Clone, Debug, serde::Deserialize)]
+struct CurseForgeFile {
+    id: u64,
+    #[serde(default, rename = "modId")]
+    mod_id: Option<u64>,
+    #[serde(default, rename = "displayName")]
+    display_name: Option<String>,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(default, rename = "releaseType")]
+    release_type: u32,
+    #[serde(default, rename = "fileDate")]
+    date_published: Option<String>,
+    #[serde(default, rename = "downloadUrl")]
+    download_url: Option<String>,
+    #[serde(default)]
+    hashes: Vec<CurseForgeHash>,
+}
+#[derive(Clone, Debug, serde::Deserialize)]
+struct CurseForgeHash { value: String, algo: u32 }
+
+fn curseforge_loader_type(loader: &str) -> Result<u32> {
+    match loader {
+        "forge" => Ok(1),
+        "fabric" => Ok(4),
+        "quilt" => Ok(5),
+        "neoforge" => Ok(6),
+        _ => bail!("unsupported CurseForge loader '{loader}'"),
+    }
+}
+fn validate_curseforge_key(key: &str) -> Result<()> {
+    let key = key.trim();
+    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+        bail!("a valid CurseForge API key is required");
+    }
+    Ok(())
+}
+async fn curseforge_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, url: &str, key: &str) -> Result<T> {
+    validate_curseforge_key(key)?;
+    Ok(client.get(url).header("x-api-key", key.trim()).send().await?
+        .error_for_status().context("CurseForge API request failed")?.json().await?)
+}
+fn curseforge_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder().timeout(std::time::Duration::from_secs(30))
+        .user_agent("FerrumLauncher/1.0 (Minecraft Modpack Studio)").build()?)
+}
+fn curseforge_context(root: &Path) -> Result<(Pack, String, u32)> {
+    let pack = open(root)?;
+    let loader = selected_loader(&pack).context("select a supported mod loader before using CurseForge")?.to_string();
+    let loader_type = curseforge_loader_type(&loader)?;
+    Ok((pack, loader, loader_type))
+}
+
+/// Search CurseForge for Minecraft mods compatible with this Packwiz project's loader.
+pub async fn search_curseforge_mods(root: &Path, query: &str, limit: u32, api_key: &str) -> Result<Vec<CurseForgeSearchProject>> {
+    validate_curseforge_key(api_key)?;
+    let (pack, _, loader_type) = curseforge_context(root)?;
+    let client = curseforge_client()?;
+    let limit = limit.clamp(1, 50).to_string();
+    let loader = loader_type.to_string();
+    let url = reqwest::Url::parse_with_params("https://api.curseforge.com/v1/mods/search", &[
+        ("gameId", "432"), ("classId", "6"), ("searchFilter", query.trim()),
+        ("gameVersion", pack.versions.minecraft.as_str()), ("modLoaderType", loader.as_str()),
+        ("pageSize", limit.as_str()), ("sortField", "2"), ("sortOrder", "desc"),
+    ])?;
+    let response: CurseForgeEnvelope<Vec<CurseForgeSearchProject>> = curseforge_json(&client, url.as_str(), api_key).await
+        .context("searching CurseForge Minecraft mods")?;
+    Ok(response.data.into_iter().filter(|project| project.class_id == Some(6))
+        .take(limit.parse::<usize>().unwrap_or(50)).collect())
+}
+
+/// List CurseForge files compatible with the project's Minecraft version and loader.
+pub async fn list_curseforge_versions(root: &Path, project_id: u64, limit: u32, api_key: &str) -> Result<Vec<CurseForgeFile>> {
+    validate_curseforge_key(api_key)?;
+    if project_id == 0 { bail!("invalid CurseForge project ID"); }
+    let (pack, _, loader_type) = curseforge_context(root)?;
+    let client = curseforge_client()?;
+    let limit = limit.clamp(1, 50).to_string();
+    let loader = loader_type.to_string();
+    let url = reqwest::Url::parse_with_params(&format!("https://api.curseforge.com/v1/mods/{project_id}/files"), &[
+        ("gameVersion", pack.versions.minecraft.as_str()), ("modLoaderType", loader.as_str()),
+        ("pageSize", limit.as_str()), ("sortField", "2"), ("sortOrder", "desc"),
+    ])?;
+    let response: CurseForgeEnvelope<Vec<CurseForgeFile>> = curseforge_json(&client, url.as_str(), api_key).await
+        .context("listing compatible CurseForge files")?;
+    Ok(response.data.into_iter().filter(|file| file.mod_id.is_none_or(|id| id == project_id))
+        .take(limit.parse::<usize>().unwrap_or(50)).collect())
+}
+
+/// Add an explicitly selected compatible CurseForge file as a Packwiz metafile.
+pub async fn add_curseforge_file(root: &Path, project_id: u64, file_id: u64, api_key: &str) -> Result<String> {
+    validate_curseforge_key(api_key)?;
+    if project_id == 0 || file_id == 0 { bail!("invalid CurseForge project or file ID"); }
+    let (pack, loader, _) = curseforge_context(root)?;
+    if list_mods(root)?.iter().any(|entry| entry.source == "CurseForge" && entry.project_id.as_deref() == Some(&project_id.to_string())) {
+        bail!("this CurseForge project is already in the Packwiz project");
+    }
+    let client = curseforge_client()?;
+    let endpoint = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}");
+    let response: CurseForgeEnvelope<CurseForgeFile> = curseforge_json(&client, &endpoint, api_key).await
+        .context("resolving selected CurseForge file")?;
+    let file = response.data;
+    if file.id != file_id || file.mod_id != Some(project_id) {
+        bail!("selected CurseForge file does not belong to the requested project");
+    }
+    let mut compatible = list_curseforge_versions(root, project_id, 50, api_key).await?;
+    if !compatible.iter().any(|candidate| candidate.id == file_id) {
+        bail!("selected CurseForge file is not compatible with this Minecraft version and loader");
+    }
+    safe_filename(&file.file_name)?;
+    let stem = Path::new(&file.file_name).file_stem().and_then(|s|s.to_str()).unwrap_or("curseforge-mod");
+    let mut filename = format!("{stem}.pw.toml");
+    let mut target = join(root, &format!("mods/{filename}"))?;
+    if target.exists() {
+        filename = format!("{stem}-{project_id}.pw.toml");
+        target = join(root, &format!("mods/{filename}"))?;
+    }
+    if target.exists() { bail!("a unique Packwiz metafile could not be created for this CurseForge mod"); }
+    let name = file.display_name.clone().filter(|s|!s.trim().is_empty()).unwrap_or_else(||file.file_name.clone());
+    let mut value = toml::map::Map::new();
+    value.insert("name".into(), toml::Value::String(name.clone()));
+    value.insert("filename".into(), toml::Value::String(file.file_name.clone()));
+    value.insert("side".into(), toml::Value::String("both".into()));
+    if let Some(url) = file.download_url.as_deref().filter(|u| {
+        reqwest::Url::parse(u).ok().is_some_and(|url| url.scheme()=="https" && url.host_str().is_some_and(|h|h=="edge.forgecdn.net" || h=="media.forgecdn.net"))
+    }) {
+        let mut download = toml::map::Map::new();
+        download.insert("url".into(), toml::Value::String(url.to_string()));
+        if let Some(hash) = file.hashes.iter().find(|h| h.algo == 1) {
+            download.insert("hash-format".into(), toml::Value::String("sha1".into()));
+            download.insert("hash".into(), toml::Value::String(hash.value.clone()));
+        }
+        value.insert("download".into(), toml::Value::Table(download));
+    }
+    let mut update = toml::map::Map::new();
+    let mut curseforge = toml::map::Map::new();
+    curseforge.insert("project-id".into(), toml::Value::Integer(project_id as i64));
+    curseforge.insert("file-id".into(), toml::Value::Integer(file_id as i64));
+    update.insert("curseforge".into(), toml::Value::Table(curseforge));
+    value.insert("update".into(), toml::Value::Table(update));
+    let contents = toml::to_string_pretty(&toml::Value::Table(value))?;
+    std::fs::create_dir_all(target.parent().context("metafile has no parent")?)?;
+    {
+        use std::io::Write;
+        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        if let Err(error) = out.write_all(contents.as_bytes()).and_then(|_|out.sync_all()) {
+            let _=std::fs::remove_file(&target); return Err(error.into());
+        }
+    }
+    if let Err(error) = refresh(root).and_then(|_|validate(root)) {
+        let _=std::fs::remove_file(&target); let _=refresh(root);
+        return Err(error).context("validating added CurseForge metafile");
+    }
+    Ok(format!("Added {} ({}) for Minecraft {} / {}.", name, file.file_name, pack.versions.minecraft, loader))
+}
+
 pub async fn search_modrinth_mods(root: &Path, query: &str, limit: u32) -> Result<Vec<ModrinthSearchResult>> {
     let pack = open(root)?;
     let loader = [
