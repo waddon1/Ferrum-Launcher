@@ -45,6 +45,12 @@ pub fn render(
     }).collect()
 }
 
+fn format_count(value: u64) -> String {
+    if value >= 1_000_000 { format!("{:.1}M", value as f64 / 1_000_000.0) }
+    else if value >= 1_000 { format!("{:.1}K", value as f64 / 1_000.0) }
+    else { value.to_string() }
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -66,7 +72,7 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
-            UiNode::ModpackCard { id, title, description, icon_data, action } => {
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, action } => {
                 ui.group(|ui| {
                     ui.horizontal_top(|ui| {
                         if let Some(encoded) = icon_data {
@@ -95,6 +101,10 @@ fn render_nodes(
                         ui.vertical(|ui| {
                             ui.strong(title);
                             ui.label(description);
+                            let mut stats = Vec::new();
+                            if let Some(downloads) = downloads { stats.push(format!("{} downloads", format_count(*downloads))); }
+                            if let Some(followers) = followers { stats.push(format!("{} followers", format_count(*followers))); }
+                            if !stats.is_empty() { ui.small(stats.join("  ·  ")); }
                             if ui.button("Install").clicked() {
                                 selected.push((id.clone(), action.clone()));
                             }
