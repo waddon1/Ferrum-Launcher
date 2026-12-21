@@ -30,12 +30,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
-      # Keep this workflow scoped to Ferrum Core. The Minecraft module has
-      # its own build, test, and publishing workflow on module-repository.
-      # Module-host integration tests that launch the real module binary are
-      # exercised by the module workflow, not by the Core-only build.
+      # Run the complete Ferrum Core test suite, including module-host protocol
+      # and permission integration tests. The separately packaged Minecraft
+      # module and FME CLI retain their own build and test workflow.
       - name: Test Ferrum Core
-        run: cargo test --locked --bin ferrum-launcher
+        run: cargo test --locked
 
       - name: Build Ferrum Core
         env:
