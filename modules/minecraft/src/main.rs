@@ -1668,7 +1668,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let request_id = request.id;
                         let result = runtime.block_on(installer::install_modrinth_project(
                             &root, slug, name,
-                            &|progress| {
+                            &mut |progress| {
                                 let message = json!({
                                     "type":"progress", "protocol":PROTOCOL, "id":request_id, "progress":progress
                                 });
