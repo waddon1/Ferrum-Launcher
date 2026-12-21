@@ -474,15 +474,15 @@ pub async fn update_instance_settings(
 }
 
 /// Read the Minecraft module's user-wide launch preferences.
-pub async fn get_preferences(data_root: &Path) -> Result<Option<super::minecraft::MinecraftPreferences>> {
+pub async fn get_preferences(data_root: &Path) -> Result<Option<crate::module_system::minecraft::MinecraftPreferences>> {
     request_module(data_root, method::GET_PREFERENCES, serde_json::json!({}), &[ModulePermission::ReadModuleData]).await
 }
 
 /// Save user-wide launch preferences through the Minecraft module.
 pub async fn update_preferences(
     data_root: &Path,
-    preferences: &super::minecraft::MinecraftPreferences,
-) -> Result<Option<super::minecraft::MinecraftPreferences>> {
+    preferences: &crate::module_system::minecraft::MinecraftPreferences,
+) -> Result<Option<crate::module_system::minecraft::MinecraftPreferences>> {
     let params = serde_json::json!({
         "memory_gb": preferences.memory_gb.to_string(),
         "offline": preferences.offline.to_string(),
