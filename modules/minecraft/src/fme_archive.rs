@@ -830,7 +830,7 @@ mod tests {
     #[test]
     fn imported_pack_ids_are_normalized_for_fme() {
         assert_eq!(safe_project_id("My Modpack 1.0"), "my-modpack-1-0");
-        assert_eq!(safe_project_id("..."), "...");
+        assert_eq!(safe_project_id("..."), "imported-modpack");
         assert_eq!(safe_project_id("   "), "imported-modpack");
     }
 
