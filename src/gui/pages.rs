@@ -1262,13 +1262,16 @@ impl App {
         if nav_item(ui, self.tab == Tab::InstalledModules, "Installed Modules", 0).clicked() {
             self.tab = Tab::InstalledModules;
             if self.module_report.is_none() { self.refresh_module_inventory(); }
-            if self.module_catalogue.is_none() && !self.module_catalogue_loading {
+            // Refresh on entry so newly published module versions are not hidden
+            // behind the catalogue snapshot loaded earlier in this session.
+            if !self.module_catalogue_loading {
                 self.refresh_module_catalogue();
             }
         }
         if nav_item(ui, self.tab == Tab::ModuleStore, "Module Store", 0).clicked() {
             self.tab = Tab::ModuleStore;
-            if self.module_catalogue.is_none() && !self.module_catalogue_loading {
+            // The catalogue can change while the launcher remains open.
+            if !self.module_catalogue_loading {
                 self.refresh_module_catalogue();
             }
         }
