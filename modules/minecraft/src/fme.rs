@@ -426,6 +426,27 @@ mod tests {
     }
 
     #[test]
+    fn older_manifest_entries_default_to_unpinned() {
+        let contents = r#"
+schema = 1
+[pack]
+id = "legacy-pack"
+name = "Legacy Pack"
+version = "1.0.0"
+[minecraft]
+version = "1.21.1"
+loader = "fabric"
+[[mods]]
+provider = "modrinth"
+project_id = "sodium"
+version_id = "version-1"
+path = "mods/sodium.jar"
+"#;
+        let manifest = Manifest::parse(contents).expect("legacy manifest remains valid");
+        assert!(!manifest.mods[0].pinned);
+    }
+
+    #[test]
     fn automatic_updates_exclude_pinned_mods_unless_overridden() {
         let mut manifest = sample();
         manifest.mods.push(ModDependency {
