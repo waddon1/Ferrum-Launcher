@@ -43,6 +43,11 @@ jobs:
         run: cargo tree --locked -d
       - name: Check all targets
         run: cargo check --all-targets --locked
+      # Module-host integration tests launch the real Minecraft module binary.
+      - name: Build Minecraft module for integration tests
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: cargo build --locked --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
       - name: Run tests
         run: cargo test --locked
       # Keep Clippy advisory while existing lint debt is cleaned up. The
