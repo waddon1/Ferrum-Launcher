@@ -329,14 +329,11 @@ async fn modrinth_dependency_version(
             && version.game_versions.iter().any(|item| item == &manifest.minecraft.version)
             && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
     };
-    if let Some(version) = versions.iter().find(|item| compatible(item) && item.version_type == "release") {
-        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
-    }
-    if let Some(version) = versions.iter().find(|item| compatible(item) && item.version_type == "beta") {
-        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
-    }
-    if let Some(version) = versions.iter().find(|item| compatible(item)) {
-        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
+    let preferred = versions.iter().position(|item| compatible(item) && item.version_type == "release")
+        .or_else(|| versions.iter().position(|item| compatible(item) && item.version_type == "beta"))
+        .or_else(|| versions.iter().position(compatible));
+    if let Some(index) = preferred {
+        return Ok(versions.remove(index));
     }
     Err(ResolveError(format!(
         "Modrinth required dependency {} has no compatible version for Minecraft {} and {}",
@@ -412,6 +409,19 @@ pub async fn resolve_manifest_with_dependencies(
             return Err(ResolveError(format!("Modrinth returned an unexpected version for project {project_id}")));
         }
         for dependency in version.dependencies.into_iter().filter(|item| item.dependency_type == "required") {
+            if let Some(requested_project) = dependency.project_id.as_deref() {
+                if let Some(existing) = expanded.mods.iter().find(|item| {
+                    item.provider == Provider::Modrinth && item.project_id == requested_project
+                }) {
+                    if dependency.version_id.as_deref().is_some_and(|required| required != existing.version_id) {
+                        return Err(ResolveError(format!(
+                            "conflicting Modrinth version requirements for project {requested_project}: manifest pins {}, dependency requires {}",
+                            existing.version_id, dependency.version_id.as_deref().unwrap_or_default()
+                        )));
+                    }
+                    continue;
+                }
+            }
             let selected = modrinth_dependency_version(
                 &client, &expanded, dependency.project_id.as_deref(), dependency.version_id.as_deref()
             ).await?;
