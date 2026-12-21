@@ -1667,6 +1667,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.modpacks.inspect".into(),
                 "minecraft.modpacks.install".into(),
                 "minecraft.modpacks.install_modrinth".into(),
+                "minecraft.modpacks.search_curseforge".into(),
+                "minecraft.modpacks.install_curseforge".into(),
                 "minecraft.studio.ui.describe".into(),
                 "minecraft.studio.project.open".into(),
                 "minecraft.studio.project.create".into(),
@@ -2959,6 +2961,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_slug and instance_name must be strings".into() }),
                 }
             },
+            "minecraft.modpacks.install_curseforge" => {
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let file_id = request.params.get("file_id").and_then(Value::as_str);
+                let name = request.params.get("instance_name").and_then(Value::as_str);
+                match (project_id, file_id, name) {
+                    (Some(project_id), Some(file_id), Some(name)) => {
+                        let request_id = request.id;
+                        let result = runtime.block_on(installer::install_curseforge_project(
+                            &root, project_id, file_id, name,
+                            &mut |progress| {
+                                let message = json!({"type":"progress","protocol":PROTOCOL,"id":request_id,"progress":progress});
+                                let _ = write_line(&mut output, &message);
+                            }
+                        ));
+                        match result {
+                            Ok(result) => Outcome::Success(result),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
+                                message,
+                            }),
+                        }
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_id, file_id and instance_name are required".into() }),
+                }
+            },
             "minecraft.modpacks.inspect" => {
                 match request.params.get("archive_path").and_then(Value::as_str) {
                     Some(path) => match mrpack::inspect_file(Path::new(path)) {
@@ -3697,6 +3724,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Err(message) => Outcome::Error(ProtocolError { code: "modrinth_search_failed".into(), message }),
                 }
             },
+            "minecraft.modpacks.search_curseforge" => {
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("").trim();
+                match runtime.block_on(search_curseforge_modpacks(query)) {
+                    Ok(result) => Outcome::Success(result),
+                    Err(message) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(), message }),
+                }
+            },
             _ => Outcome::Error(ProtocolError {
                 code: "unsupported_method".into(),
                 message: "The Minecraft module does not implement this method yet".into(),
@@ -3774,6 +3808,55 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
     }
     let count = results.len();
     Ok(json!({"results": results, "count": count}))
+}
+
+async fn search_curseforge_modpacks(query: &str) -> Result<Value, String> {
+    if query.len() > 200 || query.chars().any(char::is_control) {
+        return Err("Search query is invalid or too long".into());
+    }
+    if query.is_empty() { return Ok(json!({"results":[],"count":0})); }
+    let api_key = fme_resolver::curseforge_api_key().map_err(|error| error.to_string())?;
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").https_only(true)
+        .build().map_err(|error| error.to_string())?;
+    let response = client.get("https://api.curseforge.com/v1/mods/search")
+        .header("x-api-key", &api_key)
+        .query(&[("gameId","432"),("classId","4471"),("searchFilter",query),("pageSize","20"),("sortField","2"),("sortOrder","desc")])
+        .send().await.map_err(|error| format!("Could not contact CurseForge: {error}"))?
+        .error_for_status().map_err(|error| format!("CurseForge search failed: {error}"))?;
+    let body: Value = response.json().await.map_err(|error| format!("Invalid CurseForge search response: {error}"))?;
+    let hits = body.get("data").and_then(Value::as_array)
+        .ok_or("CurseForge response did not contain search results")?;
+    let mut results = Vec::new();
+    for hit in hits {
+        let Some(project_id) = hit.get("id").and_then(Value::as_u64) else { continue; };
+        let project_id = project_id.to_string();
+        let files_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files");
+        let files = match client.get(&files_url).header("x-api-key",&api_key)
+            .query(&[("pageSize","50"),("sortField","2"),("sortOrder","desc")])
+            .send().await {
+                Ok(response) if response.status().is_success() => response.json::<Value>().await
+                    .ok().and_then(|value|value.get("data").and_then(Value::as_array).cloned()).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+        let versions = files.iter().filter_map(|file| file.get("id").and_then(Value::as_u64).map(|id| id.to_string())).collect::<Vec<_>>();
+        let default_version = files.iter()
+            .find(|file| file.get("releaseType").and_then(Value::as_u64)==Some(1))
+            .or_else(||files.first())
+            .and_then(|file|file.get("id")).and_then(Value::as_u64).map(|id|id.to_string());
+        results.push(json!({
+            "project_id":project_id,
+            "title":hit.get("name").and_then(Value::as_str).unwrap_or(""),
+            "slug":hit.get("slug").and_then(Value::as_str).unwrap_or(""),
+            "description":hit.get("summary").and_then(Value::as_str).unwrap_or(""),
+            "downloads":hit.get("downloadCount").and_then(Value::as_u64).unwrap_or(0),
+            "icon_url":hit.get("logo").and_then(|logo|logo.get("url")).and_then(Value::as_str),
+            "versions":versions,
+            "default_version":default_version,
+            "project_url":format!("https://www.curseforge.com/minecraft/modpacks/{}",hit.get("slug").and_then(Value::as_str).unwrap_or(&project_id))
+        }));
+    }
+    let count=results.len();
+    Ok(json!({"results":results,"count":count}))
 }
 
 async fn available_minecraft_versions() -> Result<Vec<String>, String> {
