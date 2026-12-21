@@ -158,7 +158,7 @@ fn render_nodes(
                 }
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, open));
             }
-            UiNode::DataList { key, collection, primary_field, secondary_fields, .. } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label } => {
                 let Some(raw) = status_values.get(key) else {
                     ui.label("Refresh to load data.");
                     continue;
@@ -188,6 +188,17 @@ fn render_nodes(
                                                     }
                                                 });
                                             }
+                                        }
+                                    }
+                                    if let Some(action) = row_action {
+                                        let label = row_action_label.as_deref().unwrap_or("Install");
+                                        if ui.button(label).clicked() {
+                                            let mut action = action.clone();
+                                            replace_item_tokens(&mut action.params, item);
+                                            let item_id = item.get("slug").and_then(serde_json::Value::as_str)
+                                                .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
+                                                .unwrap_or("entry");
+                                            selected.push((format!("{id}-{item_id}"), action));
                                         }
                                     }
                                 });
@@ -398,6 +409,23 @@ fn add_box(
             projected[corner]=(pos,uv);
         }
         faces.push((depth/4.0,projected));
+    }
+}
+
+fn replace_item_tokens(value: &mut serde_json::Value, item: &serde_json::Value) {
+    match value {
+        serde_json::Value::Object(object) if object.len() == 1 && object.contains_key("$item") => {
+            if let Some(key) = object.get("$item").and_then(serde_json::Value::as_str) {
+                *value = item.get(key).cloned().unwrap_or(serde_json::Value::Null);
+            }
+        }
+        serde_json::Value::Object(object) => {
+            for child in object.values_mut() { replace_item_tokens(child, item); }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items { replace_item_tokens(child, item); }
+        }
+        _ => {}
     }
 }
 
