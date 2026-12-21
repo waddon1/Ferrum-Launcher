@@ -1252,15 +1252,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match request.params.get("manifest_contents").and_then(Value::as_str) {
                     Some(contents) => match fme::Manifest::parse(contents) {
                         Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest_with_dependencies(&manifest)) {
-                            Ok((expanded_manifest, resolution)) => {
-                                let expanded_contents = toml::to_string_pretty(&expanded_manifest).unwrap_or_default();
-                                Outcome::Success(json!({
+                            Ok((expanded_manifest, resolution)) => match toml::to_string_pretty(&expanded_manifest) {
+                                Ok(expanded_contents) => Outcome::Success(json!({
                                     "resolved": true,
                                     "resolution": resolution,
                                     "expanded_manifest": expanded_contents,
                                     "dependencies_added": expanded_manifest.mods.len().saturating_sub(manifest.mods.len()),
                                     "note": "Required dependencies are resolved to exact provider versions and included in the expanded native manifest."
-                                }))
+                                })),
+                                Err(error) => Outcome::Error(ProtocolError {
+                                    code: "fme_manifest_serialization_failed".into(),
+                                    message: error.to_string(),
+                                }),
                             },
                             Err(error) => Outcome::Error(ProtocolError {
                                 code: "fme_resolution_failed".into(),
