@@ -58,6 +58,9 @@ fn render_nodes(
             UiNode::Text { text, .. } => {
                 ui.label(text);
             }
+            UiNode::Link { label, url, .. } => {
+                ui.hyperlink_to(label, url);
+            }
             UiNode::Action { id, label, action } => {
                 if ui.button(label).clicked() {
                     selected.push((id.clone(), action.clone()));
