@@ -3404,7 +3404,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     } else { None };
                     let mut changes = Vec::<(fme::Provider, String, String, String)>::new();
                     for dependency in manifest.mods.iter().filter(|dependency| !dependency.pinned) {
-                        let versions = match dependency.provider {
+                        let versions = match &dependency.provider {
                             fme::Provider::Modrinth => runtime.block_on(fme_resolver::list_modrinth_project_versions(
                                 &dependency.project_id, &manifest, 100
                             )).map_err(|error| error.to_string())?,
@@ -3413,7 +3413,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             )).map_err(|error| error.to_string())?,
                             fme::Provider::Direct => continue,
                         };
-                        let selected = match dependency.provider {
+                        let selected = match &dependency.provider {
                             fme::Provider::Modrinth => versions.iter()
                                 .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
                                 .or_else(|| versions.iter().find(|version| version.get("version_type").and_then(Value::as_str) == Some("beta")))
@@ -3440,7 +3440,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let updated = mutate_fme_project(&project_path, |current| {
                         for (provider, project_id, version_id, install_path) in &changed {
                             if let Some(dependency) = current.mods.iter_mut().find(|item|
-                                item.provider == *provider && item.project_id == *project_id) {
+                                item.provider == provider.clone() && item.project_id == *project_id) {
                                 if !dependency.pinned {
                                     dependency.version_id = version_id.clone();
                                     dependency.path = install_path.clone();
