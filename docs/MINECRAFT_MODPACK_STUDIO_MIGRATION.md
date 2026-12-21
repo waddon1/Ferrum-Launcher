@@ -133,20 +133,20 @@ its secure credential store and passed to the module transiently only with the
 write approvals, and revalidates the selected file's project and compatibility.
 Modrinth and CurseForge pin stores live under `.ferrum/` outside the Packwiz index.
 
-The module-backed Studio now provides interactive Modrinth and CurseForge discovery for an
-opened Packwiz project. Search and compatible-version/file lookups are dispatched through
-typed, permission-checked host adapters; users select an exact version/file before adding.
-The module resolves required dependencies as part of installation. CurseForge credentials
-remain in Core and are supplied transiently only through the stored-credentials permission.
+The module-backed Studio now provides project lifecycle, mod inventory, Modrinth and
+CurseForge discovery/addition, update review/application and pin operations through
+module RPC. The Core host renders the module contribution and routes actions through
+the permission-checked module client. The separate module source also exposes FME
+MRPack and CurseForge archive import/export operations; those native FME workflows
+are distinct from Packwiz Studio export support.
 
-The same UI can check Modrinth or CurseForge managed mods for updates and presents each
-proposal separately. Each Apply action targets only that selected metafile/version and uses
-the module's existing revalidation and rollback behavior. No bulk auto-apply is exposed.
-The legacy Studio remains in place as a fallback while inventory editing, pin controls,
-exports, authentication and the remaining parity checklist are migrated. Automatic builds
-remain paused; manual workflow dispatch is available for deliberate validation checkpoints.
-Automated builds are paused;
-manual workflow dispatch remains available for deliberate validation checkpoints.
+The migration is not complete. The legacy Core-owned Studio remains in the application
+as a transitional path, and the module-backed Studio still needs fuller project editing,
+inventory controls, export UX, progress/error handling and end-to-end parity testing.
+The migration checklist below is the acceptance gate; do not treat the presence of
+RPC handlers as proof that the entire Studio workflow has moved. Module CI is active
+on `module-repository`; Core CI and release builds are maintained independently on
+`Linux-Vulkan`.
 
 
 ## Legacy Studio removal gate
