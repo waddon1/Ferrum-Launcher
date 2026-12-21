@@ -2646,9 +2646,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let project = request.params.get("project_path").and_then(Value::as_str);
                 let destination = request.params.get("destination_path").and_then(Value::as_str);
                 match (project, destination) {
-                    (Some(project), Some(destination)) => match runtime.block_on(fme_server::build_fme_server(
-                        Path::new(project), Path::new(destination), None
-                    )) {
+                    (Some(project), Some(destination)) => {
+                        let curseforge_key = auth::curseforge_api_key().ok();
+                        match runtime.block_on(fme_server::build_fme_server(
+                            Path::new(project), Path::new(destination), curseforge_key.as_deref()
+                        )) {
                         Ok((path, installed, excluded)) => Outcome::Success(json!({
                             "success": true,
                             "server_path": path,
@@ -2657,6 +2659,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "message": format!("Native FME NeoForge server deployed with {installed} verified mods; {excluded} client-only mods excluded. Review eula.txt before starting.")
                         })),
                         Err(error) => Outcome::Error(ProtocolError { code:"fme_server_install_failed".into(), message:format!("{error:#}") }),
+                        }
                     },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path and destination_path are required".into() }),
                 }
