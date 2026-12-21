@@ -1204,26 +1204,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "featured",
                             "title": "Featured Modpacks",
                             "nodes": featured_nodes,
-                                { "type": "text", "id": "featured-intro", "text": "Discover these Modrinth modpacks. Select a pack to open its Modrinth page." },
-                                { "type": "group", "id": "featured-technical-electrical", "label": "Technical Electrical", "children": [
-                                    { "type": "text", "id": "featured-technical-electrical-description", "text": "A technology and magic sandbox modpack for relaxed solo or multiplayer play." },
-                                    { "type": "link", "id": "featured-technical-electrical-link", "label": "View on Modrinth", "url": "https://modrinth.com/modpack/technical-electrical" }
-                                ] },
-                                { "type": "group", "id": "featured-quantum-freedom", "label": "Quantum Freedom 3", "children": [
-                                    { "type": "text", "id": "featured-quantum-freedom-description", "text": "A sandbox-style Quilt and Fabric modpack, continuing the Technical Electrical series." },
-                                    { "type": "link", "id": "featured-quantum-freedom-link", "label": "View on Modrinth", "url": "https://modrinth.com/modpack/quantum-freedom" }
-                                ] },
-                                { "type": "group", "id": "featured-performance-pack", "label": "Waddon1's Performance Modpack", "children": [
-                                    { "type": "text", "id": "featured-performance-pack-description", "text": "A Fabric pack focused on vanilla gameplay, performance improvements and client-side quality of life." },
-                                    { "type": "link", "id": "featured-performance-pack-link", "label": "View on Modrinth", "url": "https://modrinth.com/modpack/waddon1sperformancemodpack" }
-                                ] },
-                                { "type": "group", "id": "featured-cobblemon-pack", "label": "Waddon1 and RhysMC's Cobblemon Pack", "children": [
-                                    { "type": "text", "id": "featured-cobblemon-pack-description", "text": "A collaborative Fabric Cobblemon pack with a relaxed multiplayer focus and performance and quality-of-life features." },
-                                    { "type": "link", "id": "featured-cobblemon-pack-link", "label": "View on Modrinth", "url": "https://modrinth.com/modpack/waddon1-and-rhysmcs-cobblemon-pack" }
-                                ] }
-                            ]
                         },
-                        {
                             "id": "account",
                             "title": "Account & Skins",
                             "nodes": [
