@@ -202,6 +202,12 @@ struct ModrinthVersion {
     dependencies: Vec<ModrinthDependency>,
     #[serde(default)]
     version_type: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version_number: String,
+    #[serde(default)]
+    date_published: String,
 }
 
 #[derive(Deserialize)]
@@ -948,4 +954,142 @@ pub async fn download_and_lock(
     }).collect()).map_err(|issues| ResolveError(issues.into_iter().map(|item| item.message).collect::<Vec<_>>().join("; ")))?;
     let _ = fs::remove_dir_all(&staging);
     Ok(lock)
+}
+
+
+/// Search Modrinth mod projects for a native FME project target.
+pub async fn search_modrinth_projects(
+    query: &str, manifest: &Manifest, limit: u32,
+) -> Result<Vec<serde_json::Value>, ResolveError> {
+    let query = query.trim();
+    if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+        return Err(ResolveError("search query must contain 1–200 printable characters".into()));
+    }
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME").https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
+    let facets = serde_json::json!([
+        ["project_type:mod"],
+        [format!("versions:{}", manifest.minecraft.version)]
+    ]);
+    let response = client.get(format!("{MODRINTH_API}/search"))
+        .query(&[("query", query), ("limit", &limit.clamp(1, 50).to_string())])
+        .query(&[("facets", facets.to_string())])
+        .send().await.map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?
+        .error_for_status().map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?;
+    let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read Modrinth search: {error}")))?;
+    if bytes.len() > MAX_VERSION_RESPONSE { return Err(ResolveError("Modrinth search response is too large".into())); }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| ResolveError(format!("invalid Modrinth search response: {error}")))?;
+    Ok(payload.get("hits").and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(|hit| {
+            let id = hit.get("project_id")?.as_str()?;
+            Some(serde_json::json!({
+                "provider":"modrinth", "project_id":id,
+                "slug":hit.get("slug").and_then(|v|v.as_str()).unwrap_or(""),
+                "name":hit.get("title").and_then(|v|v.as_str()).unwrap_or(""),
+                "summary":hit.get("description").and_then(|v|v.as_str()).unwrap_or(""),
+                "downloads":hit.get("downloads").and_then(|v|v.as_u64()).unwrap_or(0),
+                "icon_url":hit.get("icon_url").and_then(|v|v.as_str())
+            }))
+        }).collect())
+}
+
+/// List exact Modrinth versions compatible with an FME project's game and loader.
+pub async fn list_modrinth_project_versions(
+    project_id: &str, manifest: &Manifest, limit: u32,
+) -> Result<Vec<serde_json::Value>, ResolveError> {
+    if project_id.trim().is_empty() || project_id.len() > 128 || project_id.chars().any(char::is_control) {
+        return Err(ResolveError("invalid Modrinth project ID".into()));
+    }
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME").https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
+    let endpoint = format!("{MODRINTH_API}/project/{}/version", project_id.trim());
+    let response = client.get(endpoint)
+        .query(&[("game_versions", serde_json::json!([manifest.minecraft.version]).to_string()),
+                 ("loaders", serde_json::json!([loader_id(&manifest.minecraft.loader)]).to_string())])
+        .send().await.map_err(|error| ResolveError(format!("Modrinth version lookup failed: {error}")))?
+        .error_for_status().map_err(|error| ResolveError(format!("Modrinth version lookup failed: {error}")))?;
+    let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read Modrinth versions: {error}")))?;
+    if bytes.len() > MAX_VERSION_RESPONSE { return Err(ResolveError("Modrinth versions response is too large".into())); }
+    let versions: Vec<ModrinthVersion> = serde_json::from_slice(&bytes)
+        .map_err(|error| ResolveError(format!("invalid Modrinth versions response: {error}")))?;
+    Ok(versions.into_iter().take(limit.clamp(1, 100) as usize).map(|version| serde_json::json!({
+        "provider":"modrinth", "project_id":version.project_id, "version_id":version.id,
+        "name":version.name, "version_number":version.version_number,
+        "version_type":version.version_type, "date_published":version.date_published,
+        "game_versions":version.game_versions, "loaders":version.loaders,
+        "files":version.files.iter().map(|file| serde_json::json!({"filename":file.filename,"primary":file.primary})).collect::<Vec<_>>()
+    })).collect())
+}
+
+/// Search CurseForge mods using the API key configured in Minecraft settings.
+pub async fn search_curseforge_projects(
+    query: &str, manifest: &Manifest, api_key: &str, limit: u32,
+) -> Result<Vec<serde_json::Value>, ResolveError> {
+    let query = query.trim();
+    if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+        return Err(ResolveError("search query must contain 1–200 printable characters".into()));
+    }
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME").https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
+    let mut request = client.get(format!("{CURSEFORGE_API}/mods/search"))
+        .header("x-api-key", api_key)
+        .query(&[("gameId", "432"), ("classId", "6"), ("searchFilter", query),
+                 ("gameVersion", manifest.minecraft.version.as_str()),
+                 ("pageSize", &limit.clamp(1, 50).to_string())]);
+    if let Some(loader) = curseforge_loader_type(&manifest.minecraft.loader) {
+        request = request.query(&[("modLoaderType", loader.to_string())]);
+    }
+    let response = request.send().await.map_err(|error| ResolveError(format!("CurseForge search failed: {error}")))?
+        .error_for_status().map_err(|error| ResolveError(format!("CurseForge search failed: {error}")))?;
+    let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read CurseForge search: {error}")))?;
+    if bytes.len() > MAX_VERSION_RESPONSE { return Err(ResolveError("CurseForge search response is too large".into())); }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| ResolveError(format!("invalid CurseForge search response: {error}")))?;
+    Ok(payload.get("data").and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(|item| {
+            let id = item.get("id")?.as_u64()?;
+            Some(serde_json::json!({
+                "provider":"curseforge", "project_id":id.to_string(),
+                "name":item.get("name").and_then(|v|v.as_str()).unwrap_or(""),
+                "summary":item.get("summary").and_then(|v|v.as_str()).unwrap_or(""),
+                "downloads":item.get("downloadCount").and_then(|v|v.as_u64()).unwrap_or(0),
+                "icon_url":item.get("logo").and_then(|v|v.get("url")).and_then(|v|v.as_str())
+            }))
+        }).collect())
+}
+
+/// List CurseForge file IDs compatible with the target Minecraft version and loader.
+pub async fn list_curseforge_project_versions(
+    project_id: &str, manifest: &Manifest, api_key: &str, limit: u32,
+) -> Result<Vec<serde_json::Value>, ResolveError> {
+    let id: u64 = project_id.parse().map_err(|_| ResolveError("CurseForge project ID must be numeric".into()))?;
+    if id == 0 { return Err(ResolveError("CurseForge project ID must be positive".into())); }
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME").https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
+    let mut request = client.get(format!("{CURSEFORGE_API}/mods/{id}/files"))
+        .header("x-api-key", api_key)
+        .query(&[("gameVersion", manifest.minecraft.version.as_str()),
+                 ("pageSize", &limit.clamp(1, 100).to_string()),
+                 ("sortField", "2"), ("sortOrder", "desc")]);
+    if let Some(loader) = curseforge_loader_type(&manifest.minecraft.loader) {
+        request = request.query(&[("modLoaderType", loader.to_string())]);
+    }
+    let response = request.send().await.map_err(|error| ResolveError(format!("CurseForge file lookup failed: {error}")))?
+        .error_for_status().map_err(|error| ResolveError(format!("CurseForge file lookup failed: {error}")))?;
+    let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read CurseForge files: {error}")))?;
+    if bytes.len() > MAX_VERSION_RESPONSE { return Err(ResolveError("CurseForge files response is too large".into())); }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| ResolveError(format!("invalid CurseForge files response: {error}")))?;
+    Ok(payload.get("data").and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(|file| {
+            let id = file.get("id")?.as_u64()?;
+            Some(serde_json::json!({
+                "provider":"curseforge", "project_id":project_id, "version_id":id.to_string(),
+                "name":file.get("displayName").and_then(|v|v.as_str()).unwrap_or_else(||file.get("fileName").and_then(|v|v.as_str()).unwrap_or("")),
+                "file_name":file.get("fileName").and_then(|v|v.as_str()).unwrap_or(""),
+                "release_type":file.get("releaseType").and_then(|v|v.as_u64()).unwrap_or(0),
+                "date_published":file.get("fileDate").and_then(|v|v.as_str()).unwrap_or("")
+            }))
+        }).collect())
 }
