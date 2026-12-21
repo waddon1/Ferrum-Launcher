@@ -1,3 +1,4 @@
+use futures_util::stream::{self, StreamExt};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use std::path::{Component, Path, PathBuf};
@@ -94,13 +95,33 @@ where F: FnMut(Value) {
             !file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported")
         }).collect::<Vec<_>>();
         let total_files = jobs.len() as u64;
-        progress(serde_json::json!({"stage":"Downloading modpack files","completed_files":0,"total_files":total_files,"bytes_received":0,"bytes_total":jobs.iter().map(|f| f.file_size).sum::<u64>()}));
+        let jobs_total_bytes = jobs.iter().map(|file| file.file_size).sum::<u64>();
+        progress(serde_json::json!({"stage":"Downloading modpack files","completed_files":0,"total_files":total_files,"bytes_received":0,"bytes_total":jobs_total_bytes}));
+        let mut downloads = stream::iter(jobs.into_iter().map(|file| {
+            let client = client.clone();
+            let path_result = safe_relative(&file.path);
+            let url = file.downloads.first().cloned();
+            async move {
+                let relative = path_result?;
+                let url = url.ok_or_else(|| format!("no download URL for {}", file.path))?;
+                let destination = game_dir.join(relative);
+                let display_name = destination.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_owned();
+                download_mod_file(
+                    &client, &url, &destination, file.hashes.sha1.as_deref(),
+                    file.hashes.sha512.as_deref(), file.file_size
+                ).await?;
+                Ok::<(String, u64), String>((display_name, file.file_size))
+            }
+        })).buffer_unordered(8);
         let mut completed_files = 0u64;
-        for file in jobs {
-            let relative = safe_relative(&file.path)?;
-            let url = file.downloads.first().ok_or_else(|| format!("no download URL for {}", file.path))?;
-            download_mod_file(&client, url, &game_dir.join(relative), file.hashes.sha1.as_deref(), file.hashes.sha512.as_deref(), file.file_size, progress, completed_files, total_files).await?;
+        while let Some(result) = downloads.next().await {
+            let (file_name, file_size) = result?;
             completed_files += 1;
+            progress(serde_json::json!({
+                "stage":"Downloading modpack files", "current_file":file_name,
+                "completed_files":completed_files, "total_files":total_files,
+                "bytes_received":file_size, "bytes_total":jobs_total_bytes
+            }));
         }
         progress(serde_json::json!({"stage":"Extracting modpack overrides","completed_files":completed_files,"total_files":total_files}));
         extract_overrides(archive_path, &game_dir)?;
@@ -123,12 +144,10 @@ where F: FnMut(Value) {
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
-async fn download_mod_file<F>(
-    client: &reqwest::Client, url: &str, path: &Path, expected_sha1: Option<&str>,
-    expected_sha512: Option<&str>, expected_size: u64, progress: &mut F,
-    completed_files: u64, total_files: u64,
-) -> Result<(), String>
-where F: FnMut(Value) {
+async fn download_mod_file(
+    client: &reqwest::Client, url: &str, path: &Path,
+    expected_sha1: Option<&str>, expected_sha512: Option<&str>, expected_size: u64,
+) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
     if !url.starts_with("https://") { return Err("Modrinth file URLs must use HTTPS".into()); }
     if expected_size == 0 || expected_size > MAX_DOWNLOAD as u64 {
@@ -155,11 +174,6 @@ where F: FnMut(Value) {
         sha1_hasher.update(&chunk);
         sha512_hasher.update(&chunk);
         output.write_all(&chunk).await.map_err(|e| format!("could not write download: {e}"))?;
-        progress(serde_json::json!({
-            "stage":"Downloading modpack files", "current_file":path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-            "completed_files":completed_files, "total_files":total_files,
-            "bytes_received":received, "bytes_total":expected_size
-        }));
     }
     output.flush().await.map_err(|e| e.to_string())?;
     drop(output);
@@ -182,11 +196,6 @@ where F: FnMut(Value) {
         }
     }
     fs::rename(&temporary, path).await.map_err(|e| format!("could not publish mod file: {e}"))?;
-    progress(serde_json::json!({
-        "stage":"Downloading modpack files", "current_file":path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-        "completed_files":completed_files + 1, "total_files":total_files,
-        "bytes_received":expected_size, "bytes_total":expected_size
-    }));
     Ok(())
 }
 
@@ -351,13 +360,20 @@ async fn download_many<F>(
 where F: FnMut(Value) {
     let total = jobs.len() as u64;
     progress(serde_json::json!({"stage":stage,"completed_files":0,"total_files":total}));
-    for (index, (url, path, sha)) in jobs.into_iter().enumerate() {
-        let completed = index as u64;
-        let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
+    let mut downloads = stream::iter(jobs.into_iter().map(|(url, path, sha)| {
+        let client = client.clone();
+        async move {
+            let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_owned();
+            download_verified(&client, &url, &path, sha.as_deref()).await
+                .map_err(|error| format!("{stage}: {error}"))?;
+            Ok::<String, String>(file_name)
+        }
+    })).buffer_unordered(8);
+    let mut completed = 0u64;
+    while let Some(result) = downloads.next().await {
+        let file_name = result?;
+        completed += 1;
         progress(serde_json::json!({"stage":stage,"completed_files":completed,"total_files":total,"current_file":file_name}));
-        download_verified(&client, &url, &path, sha.as_deref()).await
-            .map_err(|error| format!("{stage}: {error}"))?;
-        progress(serde_json::json!({"stage":stage,"completed_files":completed + 1,"total_files":total,"current_file":file_name}));
     }
     Ok(())
 }
