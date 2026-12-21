@@ -7,3 +7,5 @@ pub mod fme;
 pub mod fme_archive;
 pub mod fme_resolver;
 pub mod mrpack;
+
+pub mod packwiz_fme;
