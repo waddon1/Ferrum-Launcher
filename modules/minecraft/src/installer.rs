@@ -71,7 +71,9 @@ where F: FnMut(Value) {
     fs::create_dir_all(&staging).await.map_err(|e| format!("could not create staging directory: {e}"))?;
     let result = async {
         let game_dir = staging.join(".minecraft");
+        progress(serde_json::json!({"stage":"Installing Minecraft runtime"}));
         crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft).await?;
+        progress(serde_json::json!({"stage":"Installing mod loader"}));
         let version_id = crate::loaders::install_loader(
             &game_dir,
             &loader,
