@@ -1428,13 +1428,30 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
             .map(|issue| json!({"field":issue.field,"message":issue.message})).collect::<Vec<_>>()),
         None => (0, false, Vec::new()),
     };
+    let mods = manifest.mods.iter().map(|dependency| {
+        let mut value = serde_json::to_value(dependency).unwrap_or_else(|_| json!({}));
+        if let Some(object) = value.as_object_mut() {
+            object.insert("instance_id".into(), json!(instance_id));
+            object.insert("provider".into(), json!(match dependency.provider {
+                fme::Provider::Modrinth => "modrinth",
+                fme::Provider::CurseForge => "curseforge",
+                fme::Provider::Direct => "direct",
+            }));
+            object.insert("side".into(), json!(match dependency.side {
+                fme::ModSide::Both => "both",
+                fme::ModSide::Client => "client",
+                fme::ModSide::Server => "server",
+            }));
+        }
+        value
+    }).collect::<Vec<_>>();
     Ok(json!({
         "instance_id": instance_id,
         "engine": "fme",
         "manifest": manifest_text,
         "pack": manifest.pack,
         "minecraft": manifest.minecraft,
-        "mods": manifest.mods,
+        "mods": mods,
         "mod_count": manifest.mods.len(),
         "locked_file_count": locked_file_count,
         "lock_valid": lock_valid,
@@ -2305,7 +2322,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ] },
                                 { "type": "text_input", "id": "instance-new-name", "label": "New name for Rename or Duplicate", "placeholder": "Enter a new instance name" },
                                 { "type": "status", "id": "library-settings-result", "key": "installed-packs-list-Settings" },
-                                { "type": "data_list", "id": "library-instance-mods", "key": "installed-packs-list-Mods", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side"], "row_action_label": "Remove", "row_action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } },
+                                { "type": "data_list", "id": "library-instance-mods", "key": "installed-packs-list-Mods", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "enabled", "pinned"], "row_actions": [ { "label": "Enable / Disable", "action": { "method": "minecraft.instances.fme.mods.set_enabled", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } }, { "label": "Remove", "action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } } ] },
 
                                 { "type": "group", "id": "instance-settings", "label": "Instance settings", "children": [
                                     { "type": "text_input", "id": "selected-instance-id", "label": "Installed instance", "placeholder": "Enter the instance name shown above" },
@@ -3484,12 +3501,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                     let needs_curseforge = manifest.mods.iter().any(|dependency|
-                        !dependency.pinned && dependency.provider == fme::Provider::CurseForge);
+                        dependency.enabled && !dependency.pinned && dependency.provider == fme::Provider::CurseForge);
                     let curseforge_key = if needs_curseforge {
                         Some(auth::curseforge_api_key().map_err(|error| format!("CurseForge API key is required: {error}"))?)
                     } else { None };
                     let mut changes = Vec::<(fme::Provider, String, String, String)>::new();
-                    for dependency in manifest.mods.iter().filter(|dependency| !dependency.pinned) {
+                    for dependency in manifest.mods.iter().filter(|dependency| dependency.enabled && !dependency.pinned) {
                         let versions = match &dependency.provider {
                             fme::Provider::Modrinth => runtime.block_on(fme_resolver::list_modrinth_project_versions(
                                 &dependency.project_id, &manifest, 100
@@ -3520,7 +3537,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     if changes.is_empty() {
-                        return Ok(json!({"instance_id":id,"updates_available":0,"changes":[],"pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.pinned).count(),"message":"No compatible updates are available for unpinned provider-managed dependencies."}));
+                        return Ok(json!({"instance_id":id,"updates_available":0,"changes":[],"pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.enabled && dependency.pinned).count(),"message":"No compatible updates are available for unpinned provider-managed dependencies."}));
                     }
                     let changed = changes.clone();
                     let updated = mutate_fme_project(&project_path, |current| {
