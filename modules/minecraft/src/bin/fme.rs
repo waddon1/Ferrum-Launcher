@@ -270,7 +270,7 @@ async fn curseforge_versions(project_id: &str) -> Result<(), String> {
         .map_err(|error| format!("invalid CurseForge file-list response: {error}"))?;
     println!("Compatible CurseForge files for project {project} (Minecraft {}, {:?}):",
         manifest.minecraft.version, manifest.minecraft.loader);
-    for file in envelope.data {
+    for file in envelope.data.into_iter().filter(|file| file.mod_id == project && file.game_versions.iter().any(|version| version == &manifest.minecraft.version)) {
         println!("{} | {} | {} | release type {}",
             file.id, file.file_name, file.game_versions.join(", "), file.release_type);
     }
