@@ -42,6 +42,24 @@ pub fn set_active_module_version(data_root: &Path, module_id: &str, version: &st
         .set_active_version(module_id, version)
 }
 
+/// Remove every installed version of a module except the version just
+/// activated by a successful upgrade.
+pub fn remove_other_module_versions(data_root: &Path, module_id: &str, keep_version: &str) -> Result<()> {
+    if !valid_module_id(module_id) || !valid_version(keep_version) {
+        bail!("invalid module identifier or version");
+    }
+    let report = discover_installed_modules(data_root)?;
+    let old_versions: Vec<String> = report.modules.iter()
+        .filter(|module| module.manifest.id == module_id && module.manifest.version != keep_version)
+        .map(|module| module.manifest.version.clone())
+        .collect();
+    for version in old_versions {
+        remove_module_version(data_root, module_id, &version)
+            .with_context(|| format!("removing previous version {module_id} {version} after upgrade"))?;
+    }
+    Ok(())
+}
+
 /// Remove one exact installed version. The caller must obtain explicit user
 /// confirmation before invoking this operation.
 pub fn remove_module_version(data_root: &Path, module_id: &str, version: &str) -> Result<()> {
