@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/releases/latest";
-const ACTIONS_RUNS_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/workflows/modular-launcher-appimage.yml/runs?branch=modular-architecture&status=success&per_page=10";
+const ACTIONS_RUNS_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/workflows/modular-launcher-appimage.yml/runs?branch=modular-architecture&status=completed&per_page=20";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
