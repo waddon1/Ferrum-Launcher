@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Ferrum Launcher
-Comment=Manage and launch game modpacks
-Exec=ferrum-launcher
-Icon=io.github.waddon1.FerrumLauncher
-Categories=Game;Utility;
-Terminal=false
-StartupNotify=true

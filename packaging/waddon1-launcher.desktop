@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Ferrum Launcher
-Comment=Manage and launch Minecraft modpacks
-Exec=ferrum-launcher
-Icon=icon
-Categories=Game;Utility;
-Terminal=false
-StartupNotify=true
