@@ -1,6 +1,6 @@
 [package]
 name = "ferrum-launcher"
-version = "1.0.17"
+version = "1.0.18"
 edition = "2024"
 rust-version = "1.100"
 description = "Ferrum Launcher — a modular, game-neutral launcher and module host"
