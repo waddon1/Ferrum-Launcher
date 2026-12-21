@@ -3,11 +3,13 @@
 
 #[path = "../fme.rs"]
 mod fme;
+#[path = "../fme_resolver.rs"]
+mod fme_resolver;
 
 use std::{env, fs, process::ExitCode};
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\\n  fme install <ferrum-modpack.toml> <instance-directory>");
 }
 
 fn run() -> Result<(), String> {
@@ -38,6 +40,36 @@ fn run() -> Result<(), String> {
                     Err("manifest validation failed".into())
                 }
             }
+        }
+        [command, manifest_path, instance_path] if command == "install" => {
+            let manifest_bytes = fs::read(manifest_path)
+                .map_err(|error| format!("could not read {manifest_path}: {error}"))?;
+            let manifest_text = std::str::from_utf8(&manifest_bytes)
+                .map_err(|error| format!("manifest is not UTF-8: {error}"))?;
+            let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
+                issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                    .collect::<Vec<_>>().join("\\n")
+            })?;
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            let resolution = runtime.block_on(fme_resolver::resolve_manifest(&manifest))
+                .map_err(|error| error.to_string())?;
+            if !resolution.notices.is_empty() {
+                for notice in &resolution.notices {
+                    eprintln!("dependency notice: {} ({:?})", notice.kind, notice.project_id);
+                }
+                if resolution.notices.iter().any(|notice| notice.kind == "required_not_pinned") {
+                    return Err("required dependencies must be pinned in the manifest before installation".into());
+                }
+            }
+            println!("Downloading {} resolved mod files (up to 4 concurrently)...", resolution.artifacts.len());
+            let lock = runtime.block_on(fme_resolver::download_and_lock(
+                &manifest, &manifest_bytes, &resolution, std::path::Path::new(instance_path)
+            )).map_err(|error| error.to_string())?;
+            println!("FME installation completed");
+            println!("  Verified files: {}", lock.entries.len());
+            println!("  Lockfile: {}", std::path::Path::new(instance_path).join(fme::LOCK_FILE).display());
+            Ok(())
         }
         [group, command, manifest_path, lock_path]
             if group == "lock" && command == "validate" =>
