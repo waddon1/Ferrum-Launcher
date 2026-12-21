@@ -29,6 +29,19 @@ pub fn set_module_enabled(data_root: &Path, module_id: &str, enabled: bool) -> R
         .set_enabled(module_id, enabled)
 }
 
+/// Select the exact installed version that Ferrum should launch for a module.
+pub fn set_active_module_version(data_root: &Path, module_id: &str, version: &str) -> Result<()> {
+    if !valid_module_id(module_id) || !valid_version(version) {
+        bail!("invalid module identifier or version");
+    }
+    let report = discover_installed_modules(data_root)?;
+    if !report.modules.iter().any(|module| module.manifest.id == module_id && module.manifest.version == version) {
+        bail!("module '{module_id}' version '{version}' is not installed and valid");
+    }
+    crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)?
+        .set_active_version(module_id, version)
+}
+
 /// Remove one exact installed version. The caller must obtain explicit user
 /// confirmation before invoking this operation.
 pub fn remove_module_version(data_root: &Path, module_id: &str, version: &str) -> Result<()> {
