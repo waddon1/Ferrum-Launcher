@@ -758,6 +758,7 @@ impl App {
                 // A successful installation is enabled immediately. Activation is
                 // host-owned state and must be persisted before refreshing module UI.
                 crate::module_system::manager::set_module_enabled(&root, &module_id, true)?;
+                crate::module_system::manager::set_active_module_version(&root, &module_id, &release.version)?;
                 Ok::<_, anyhow::Error>(path.display().to_string())
             }).map_err(|error| format!("{error:#}"));
             events::emit(Event::ModuleInstalled(result));
