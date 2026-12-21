@@ -130,7 +130,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
             issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
                 .collect::<Vec<_>>().join("\\n")
         })?;
-        let issues = lock.validate_against(&manifest, manifest_bytes);
+        lock.manifest_sha256 = fme::sha256_hex(manifest_bytes);\n        let issues = lock.validate_against(&manifest, manifest_bytes);
         if !issues.is_empty() {
             return Err(format!("existing lockfile does not match the updated manifest: {}",
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
