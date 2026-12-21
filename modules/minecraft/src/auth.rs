@@ -156,8 +156,8 @@ pub async fn complete_login() -> Result<Value,String> {
         let response=client.post(TOKEN_URL)
             .form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device.as_str())])
             .send().await.map_err(|e|format!("Microsoft token request failed: {e}"))?;
-        let status=response.status();
-        let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response (HTTP {}): {e}",status.as_u16()))?;
+        let http_status=response.status();
+        let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response (HTTP {}): {e}",http_status.as_u16()))?;
 
         match body.error.as_deref() {
             Some("authorization_pending") => continue,
@@ -182,8 +182,8 @@ pub async fn complete_login() -> Result<Value,String> {
                 return Err(format!("Microsoft sign-in failed ({error}): {}",body.error_description.unwrap_or_default()));
             }
             None => {
-                if !status.is_success() {
-                    return Err(format!("Microsoft token request failed (HTTP {}).",status.as_u16()));
+                if !http_status.is_success() {
+                    return Err(format!("Microsoft token request failed (HTTP {}).",http_status.as_u16()));
                 }
                 let access=body.access_token.ok_or("Microsoft did not return an access token")?;
                 let refresh=body.refresh_token.ok_or("Microsoft did not return a refresh token")?;
