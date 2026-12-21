@@ -1,14 +1,33 @@
 # Ferrum Modular Architecture
 
-## Status
+## Status (reviewed 2026-12-21)
 
-This is the active implementation plan for the `modular-architecture` development
-branch. The game-neutral manifest, protocol types, process-host prototype, module
-catalogue browser, and version-scoped permission review are present. The first
-Minecraft-specific RPC contract is now defined and covered by serialization tests.
-A headless executable fixture, host-side permission enforcement, signed publisher
-verification, and actual Minecraft service extraction remain future milestones.
-The Linux, Linux-Vulkan, and Windows release branches remain unchanged.
+This document began as a design plan for the `modular-architecture` branch. The
+modular host has since been implemented on the active `Linux-Vulkan` Core branch,
+and the Minecraft module is developed separately on `module-repository`.
+
+Implemented in Core include the module manifest/catalogue and package lifecycle,
+the JSON-lines process protocol, generic module discovery and UI contributions,
+module-scoped navigation, persistent activation state, version-scoped permission
+approval, and host-side per-method permission enforcement. The Minecraft module is
+a separate Cargo package with its own manifest and executable; it is not compiled
+into Core as a feature-gated binary.
+
+The migration is not complete. Core still contains legacy Minecraft-specific GUI,
+CLI, event, settings and service code, and the first-party Minecraft adapter/DTO
+boundary has not been fully removed. The module's feature surface is also still
+experimental and must not be described as complete launcher parity. The detailed
+source ownership list and remaining blockers are in
+[CORE_EXTRACTION_TRACKER.md](CORE_EXTRACTION_TRACKER.md).
+
+Current release/development branches:
+- `Linux-Vulkan`: Ferrum Core Linux Vulkan application and release builds.
+- `module-repository`: Minecraft module and FME development, tests and package builds.
+- Windows porting is paused until the Linux AppImage and Flatpak release paths are stable.
+
+The current Core version is recorded in the root `Cargo.toml`; the Minecraft
+module version is recorded in `modules/minecraft/Cargo.toml` and
+`modules/minecraft/module.json`.
 
 ## Goals
 
