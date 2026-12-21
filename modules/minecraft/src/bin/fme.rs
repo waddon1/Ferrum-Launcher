@@ -489,7 +489,12 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(curseforge_search(&term))
         }
-        [provider, command, project] if provider == "curseforge" && command == "add" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(curseforge_add(project, None))\n        }\n        [provider, command, project, file] if provider == "curseforge" && command == "add" => {
+        [provider, command, project] if provider == "curseforge" && command == "add" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(curseforge_add(project, None))
+        }
+        [provider, command, project, file] if provider == "curseforge" && command == "add" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(curseforge_add(project, Some(file)))
