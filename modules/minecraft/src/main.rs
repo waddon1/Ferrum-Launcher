@@ -2963,10 +2963,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "minecraft.modpacks.install_curseforge" => {
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
-                let file_id = request.params.get("file_id").and_then(Value::as_str);
+                let selected_file = request.params.get("file_id").and_then(Value::as_str);
                 let name = request.params.get("instance_name").and_then(Value::as_str);
-                match (project_id, file_id, name) {
-                    (Some(project_id), Some(file_id), Some(name)) => {
+                match (project_id, selected_file, name) {
+                    (Some(project_id), Some(selected_file), Some(name)) => {
+                        let file_id = selected_file.rsplit_once('(')
+                            .map(|(_, id)| id.trim_end_matches(')').trim())
+                            .unwrap_or(selected_file);
                         let request_id = request.id;
                         let result = runtime.block_on(installer::install_curseforge_project(
                             &root, project_id, file_id, name,
@@ -3834,13 +3837,23 @@ async fn search_curseforge_modpacks(query: &str, api_key: &str) -> Result<Value,
         let project_id = project_id.to_string();
         let files = hit.get("latestFilesIndexes").and_then(Value::as_array).cloned().unwrap_or_default();
         let versions = files.iter()
-            .filter_map(|file| file.get("fileId").and_then(Value::as_u64).map(|id| id.to_string()))
+            .filter_map(|file| {
+                let id = file.get("fileId").and_then(Value::as_u64)?;
+                let name = file.get("filename").or_else(||file.get("fileName"))
+                    .and_then(Value::as_str).unwrap_or("Modpack release");
+                Some(format!("{name} ({id})"))
+            })
             .collect::<Vec<_>>();
         if versions.is_empty() { continue; }
         let default_version = files.iter()
             .find(|file| file.get("releaseType").and_then(Value::as_u64)==Some(1))
             .or_else(||files.first())
-            .and_then(|file|file.get("fileId")).and_then(Value::as_u64).map(|id|id.to_string());
+            .and_then(|file| {
+                let id = file.get("fileId").and_then(Value::as_u64)?;
+                let name = file.get("filename").or_else(||file.get("fileName"))
+                    .and_then(Value::as_str).unwrap_or("Modpack release");
+                Some(format!("{name} ({id})"))
+            });
         results.push(json!({
             "project_id":project_id,
             "title":hit.get("name").and_then(Value::as_str).unwrap_or(""),
