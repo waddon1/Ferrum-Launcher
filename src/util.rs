@@ -125,8 +125,26 @@ pub const MAX_DOWNLOAD: usize = 2 * 1024 * 1024 * 1024;
 /// Download into memory, refusing anything bigger than `max` bytes (checked while streaming, so a
 /// server that lies about, or omits, Content-Length cannot make us exhaust memory).
 pub async fn get_bytes_capped(url: &str, max: usize) -> Result<Vec<u8>> {
-    let mut resp = http()
-        .get(url)
+    get_bytes_capped_with_cache_policy(url, max, false).await
+}
+
+/// Fetch mutable repository metadata while bypassing intermediary HTTP caches.
+pub async fn get_bytes_capped_fresh(url: &str, max: usize) -> Result<Vec<u8>> {
+    get_bytes_capped_with_cache_policy(url, max, true).await
+}
+
+async fn get_bytes_capped_with_cache_policy(
+    url: &str,
+    max: usize,
+    bypass_cache: bool,
+) -> Result<Vec<u8>> {
+    let mut request = http().get(url);
+    if bypass_cache {
+        request = request
+            .header(reqwest::header::CACHE_CONTROL, "no-cache, no-store, max-age=0")
+            .header(reqwest::header::PRAGMA, "no-cache");
+    }
+    let mut resp = request
         .send()
         .await
         .with_context(|| format!("GET {url}"))?
