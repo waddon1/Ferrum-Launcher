@@ -156,8 +156,8 @@ fn render_nodes(
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
                 ui.horizontal(|ui| {
                     ui.label(label);
-                    let shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected") } else { &value };
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown.to_owned()).desired_width(260.0));
+                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
+                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
                     if ui.button("Browse…").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
