@@ -35,9 +35,19 @@ existing permission-checked RPC adapters.
 - Long-running operations expose progress and cancellable status without blocking the UI.
 - The legacy Studio remains available until every screen and workflow has parity.
 
-## Current implementation boundary
+## Current implementation boundary (reviewed 2026-12-21)
 
-The module already exposes project open/create/validate/refresh, metadata editing, mod inventory, Modrinth and CurseForge discovery/add/update/pinning, and direct URL update operations. Core validates and renders the module's declarative contribution, while the native Studio workspace currently supplies typed controls for discovery, exact version selection, adding and per-mod update review/application. The legacy Studio remains available during the remaining migration.
+The module source exposes project open/create/validate/refresh, metadata editing, mod
+inventory, Modrinth and CurseForge discovery/add/update/pinning, direct URL update
+operations, and Packwiz archive export. The FME engine separately exposes native
+manifest/provider/install and MRPack/CurseForge archive import/export operations.
+Core validates and renders the module's declarative contribution and provides typed,
+permission-checked adapters for the supported Studio controls.
+
+This is a transitional UI, not complete cutover. The legacy Core Studio remains in
+the application. The module-backed workspace still needs fuller project editing,
+inventory management, native FME workflow integration, export UX, progress/error
+handling and end-to-end parity testing.
 
 ## UI contribution contract milestone
 
