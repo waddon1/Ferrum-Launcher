@@ -394,6 +394,7 @@ pub async fn download_and_lock(
     use futures_util::{stream, StreamExt};
     use sha1::Sha1;
     use sha2::{Digest, Sha256, Sha512};
+    use md5::Md5;
     use std::{fs, io, path::{Component, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
     use tokio::io::AsyncWriteExt;
 
@@ -452,6 +453,7 @@ pub async fn download_and_lock(
                 let mut sha256 = Sha256::new();
                 let mut sha1 = Sha1::new();
                 let mut sha512 = Sha512::new();
+                let mut md5 = Md5::new();
                 let mut total = 0u64;
                 let mut body = response.bytes_stream();
                 while let Some(chunk) = body.next().await {
@@ -464,6 +466,7 @@ pub async fn download_and_lock(
                     sha256.update(&chunk);
                     sha1.update(&chunk);
                     sha512.update(&chunk);
+                    md5.update(&chunk);
                     output.write_all(&chunk).await
                         .map_err(|error| ResolveError(format!("could not write staged artifact: {error}")))?;
                 }
@@ -476,7 +479,8 @@ pub async fn download_and_lock(
                 let digest256 = sha256.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
                 let digest1 = sha1.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
                 let digest512 = sha512.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-                for (algorithm, actual) in [("sha1", digest1.as_str()), ("sha512", digest512.as_str()), ("sha256", digest256.as_str())] {
+                let digest_md5 = md5.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                for (algorithm, actual) in [("sha1", digest1.as_str()), ("sha512", digest512.as_str()), ("sha256", digest256.as_str()), ("md5", digest_md5.as_str())] {
                     if let Some(expected) = artifact.hashes.get(algorithm) {
                         if !actual.eq_ignore_ascii_case(expected) {
                             return Err(ResolveError(format!("{algorithm} verification failed for {}", artifact.filename)));
