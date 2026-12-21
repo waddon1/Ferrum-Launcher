@@ -1607,8 +1607,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             capabilities: vec![
                 "module.describe".into(),
                 "fme.project.create".into(),
-                "fme.provider.search",
-                "fme.provider.versions",
+                "fme.provider.search".into(),
+                "fme.provider.versions".into(),
                 "fme.project.inspect".into(),
                 "fme.mods.add".into(),
                 "fme.mods.remove".into(),
