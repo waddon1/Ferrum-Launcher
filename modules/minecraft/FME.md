@@ -71,10 +71,40 @@ The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs
 2. Provider-neutral resolver and initial Modrinth adapter (implemented for exact pinned versions).
 3. Concurrent staged downloads, provider-hash checks, SHA-256 calculation and native lock generation (implemented).
 4. Recursive required-dependency expansion for Modrinth and CurseForge (implemented; exact compatible provider versions are added to the native manifest before installation).
-5. MRPack and CurseForge archive importers that translate into the native model.
-6. Live client-instance synchronization with staging, rollback and preservation of unmanaged files.
-7. Server export, prioritising NeoForge.
-8. Optional Packwiz import/export compatibility.
-9. Expand the initial `fme` CLI with provider-specific add operations, provider-independent removal and update operations, import and server commands (in progress).
+5. Native MRPack and CurseForge modpack import into the FME manifest.
+6. Native MRPack and CurseForge modpack export from the FME manifest and lockfile.
+7. Live client-instance synchronization with staging, rollback and preservation of unmanaged files.
+8. Server export, prioritising NeoForge.
+9. Optional Packwiz import/export compatibility.
+10. Expand the initial `fme` CLI with provider-specific add operations, provider-independent removal and update operations, import and export commands.
+
+## Modpack archive interoperability requirements
+
+MRPack and CurseForge ZIP files are first-class interchange formats for FME. Neither format is an internal project format, and importing either format must never create a Packwiz project as an intermediate step.
+
+### MRPack import/export
+
+- Import `modrinth.index.json`, pack metadata, Minecraft version and supported loader version into the native manifest.
+- Preserve every Modrinth project/version identity and its distributable file path. Resolve and verify provider metadata before committing an import.
+- Translate MRPack file environment declarations into FME client/server/both side metadata.
+- Safely extract the `overrides/`, `client-overrides/` and `server-overrides/` trees into their corresponding FME pack content, rejecting traversal, duplicate paths, symlinks and archive bombs.
+- Export a valid format-version 1 MRPack index from locked provider artifacts, with SHA-1/SHA-512 hashes, download URLs, file sizes, environment restrictions and loader dependencies.
+- Include shared overrides under `overrides/`, client-only overrides under `client-overrides/`, and server-only overrides under `server-overrides/`. Do not include local-only files or credentials.
+
+### CurseForge import/export
+
+- Import CurseForge `manifest.json`, including name, version, author, Minecraft version, loader and exact project/file IDs.
+- Resolve each declared file ID through the CurseForge API and verify that it belongs to the declared project and matches the pack's Minecraft version and loader. A missing or unavailable file must be reported; never silently substitute a different version.
+- Translate CurseForge overrides into the FME pack content while applying the same archive path, symlink, duplicate-entry and expanded-size protections as MRPack.
+- Export a valid CurseForge manifest containing the exact project/file IDs from the FME lock, with the appropriate Minecraft and mod-loader metadata. Include overrides in the archive's `overrides/` directory.
+- Report dependencies that cannot be represented in the CurseForge manifest instead of silently dropping them. Never embed API keys or other credentials in exported archives.
+
+### Shared import/export guarantees
+
+- Import into a new FME project directory using staging and atomic publication; refuse to overwrite a non-empty destination.
+- Validate the complete imported manifest before publishing it. Preserve the source archive and existing projects on failure.
+- Exports must be reproducible from a validated manifest and matching lockfile. Verify managed artifacts before packaging.
+- Keep format adapters separate from the FME manifest, resolver and installer so future archive formats do not change the native data model.
+- Expose matching module RPC operations and CLI commands, then connect those operations to Modpack Studio. Packwiz conversion remains a separate explicit compatibility operation.
 
 The CLI provides help, version reporting, manifest validation, lockfile validation and installed-file verification. It also supports `fme install <manifest> <instance-directory>` for mixed Modrinth and CurseForge dependencies, `fme modrinth search <query>` and `fme curseforge search <query>` and `fme curseforge versions <project-id>` for provider-specific discovery/version browsing, and `fme curseforge add <project-id|name|slug> [file-id]` for adding the latest compatible release or an explicitly selected file, and `fme mods list` for listing the combined provider-neutral mod collection in the current project, plus `fme mods pin <project-id|path>` and `fme mods unpin <project-id|path>` for per-mod update control, with `fme mods update-policy` to inspect eligibility and `fme update check [--include-pinned]` and `fme update preview [--include-pinned]` to preview compatible Modrinth and CurseForge updates without modifying the manifest or installed files, plus `fme update apply <instance-directory> [--include-pinned]` to apply available updates to an existing, lock-verified installation. CurseForge operations use one shared credential provider: `CURSEFORGE_API_KEY` overrides the build-time `FERRUM_CURSEFORGE_API_KEY` default. Release builds can supply the latter through the build environment, so users do not need to configure a key. The credential is never written to manifests or lockfiles. Build-time embedding is only a convenience mechanism; keys in distributed binaries can be extracted, so Ferrum must use an authorised key with appropriate quotas and plan to migrate to a backend credential service if stronger protection is required. CurseForge CDN downloads attach `x-api-key` only to approved `forgecdn.net` and `curseforge.com` hosts; credentials are not sent to arbitrary artifact hosts. Pinned mods are excluded from automatic update operations; unpinning restores normal update eligibility. Pin state is stored in the native manifest, and pin/unpin refreshes the existing lockfile manifest digest without changing the locked artifact. The provider-first command namespace is the intended interface: `fme modrinth ...` and `fme curseforge ...`, while `fme mods ...` operates across providers. The install operation resolves exact pinned versions, refuses to proceed when required dependencies are not pinned, downloads up to four artifacts concurrently into a staging directory, checks expected sizes and provider SHA-1/SHA-512 hashes when supplied, calculates SHA-256, and writes the native lockfile. Existing destination files and existing lockfiles are not overwritten. If publishing fails, newly published files are removed. Progress is currently reported at operation level rather than as per-file byte progress. CurseForge project search, project-name/ID addition, latest compatible file selection, explicit file selection, exact file resolution, download URL lookup, dependency notices and update discovery are implemented. Required dependencies from both providers are recursively selected using the target Minecraft version and loader. Modrinth prefers compatible releases, then beta, then alpha; CurseForge prefers compatible release files and falls back to the newest compatible file when no release is listed. Exact selected provider version/file IDs are written into the manifest before installation, preserving reproducibility. Explicit manifest pins take precedence; conflicting exact requirements fail rather than silently changing versions. Update-in-place is implemented in the CLI using isolated verified downloads, managed-file backups, rollback on publication failure and lockfile regeneration; it refuses to replace unmanaged files. Update application through the module RPC and live UI progress events remain future work. CurseForge archive import/export remains future work. Direct-file provider resolution is also not implemented yet. The current module remains hosted by Ferrum and continues to expose its existing Minecraft capabilities while FME is built incrementally.
