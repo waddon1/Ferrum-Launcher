@@ -258,7 +258,11 @@ pub fn list_library()->Result<Value,String> {
         let path=entry.path();
         if path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("png")) && path.is_file() {
             if let Some(name)=path.file_stem().and_then(|n|n.to_str()) {
-                skins.push(json!({"name":name,"path":path.to_string_lossy()}));
+                let preview=std::fs::read(&path).ok().map(|bytes| {
+                    use base64::{engine::general_purpose::STANDARD,Engine as _};
+                    STANDARD.encode(bytes)
+                });
+                skins.push(json!({"name":name,"path":path.to_string_lossy(),"preview_png_base64":preview}));
             }
         }
     }
