@@ -2299,8 +2299,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "label": "Mods", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$item": "id" } } } },
                                     { "label": "Rename", "action": { "method": "minecraft.instances.rename", "params": { "instance_id": { "$item": "id" }, "new_name": { "$input": "instance-new-name" } } } },
                                     { "label": "Duplicate", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$item": "id" }, "new_name": { "$input": "instance-new-name" } } } }
-                                ] },                                { "type": "text_input", "id": "instance-new-name", "label": "New name for Rename or Duplicate", "placeholder": "Enter a new instance name" },
- "row_action_label": "Delete", "row_action": { "method": "minecraft.instances.remove", "params": { "instance_id": { "$item": "id" } } } },
+                                ] },
+                                { "type": "text_input", "id": "instance-new-name", "label": "New name for Rename or Duplicate", "placeholder": "Enter a new instance name" },
+
                                 { "type": "group", "id": "instance-settings", "label": "Instance settings", "children": [
                                     { "type": "text_input", "id": "selected-instance-id", "label": "Installed instance", "placeholder": "Enter the instance name shown above" },
                                     { "type": "action", "id": "load-instance-settings", "label": "Load settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "selected-instance-id" } } } },
