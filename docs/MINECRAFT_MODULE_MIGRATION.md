@@ -164,24 +164,27 @@ primitives, shared download/cache primitives, logging and diagnostics. Minecraft
 owns Minecraft account flows, Minecraft data formats, loaders, Java selection,
 modpack and Packwiz semantics, mods, skins, game launch and Minecraft-specific UI.
 
-## Current implementation status (2026-12-20)
+## Current implementation status (reviewed 2026-12-21)
 
-The first-party module executable and Core adapter currently support instance discovery,
-metadata-scaffold creation, renaming, and removal. Core routes these operations through
-the typed, permission-enforcing module host. Read operations require explicit
-`ReadModuleData` approval; mutations require explicit `WriteModuleData` approval
-for the exact module version. Integration coverage exercises the real module process
-and the Core adapters.
+This document is a migration checklist, not a claim that every listed legacy
+workflow has already moved. The Minecraft module is now a separate Cargo package
+(version 0.1.33) with its own executable and FME CLI. Its source exposes module
+operations for instance discovery, create/duplicate/rename/remove, settings,
+archive import/export, Modrinth and CurseForge modpack discovery/installation,
+Modpack Studio project and mod operations, account authentication, skin/cape
+management, and FME project/manifest/provider/install/import/export operations.
 
-Instance creation is not yet a full installation: it does not download Minecraft,
-install a loader, provision Java, or produce a launchable instance. The Library UI
-still uses the legacy implementation; this is intentional until service parity,
-data compatibility, and end-to-end tests are complete.
+Core has a generic module host, declarative UI contribution rendering, module
+navigation and per-method permission enforcement. However, the legacy Minecraft
+implementation still exists in Core and the module is not yet the sole owner of
+the full Minecraft user experience. In particular, full instance launch/runtime
+parity and complete migration of legacy UI/state/services must be verified before
+the legacy paths can be removed.
 
-Next extraction work should preserve the complete legacy instance metadata and
-settings format while adding configuration, safe archive import/export, and backup
-operations. After lifecycle parity, migrate version metadata, vanilla/loader
-installation, Java/runtime handling, and launch execution. Modrinth, Packwiz/Modpack
-Studio, Microsoft authentication, mod management, and Minecraft UI migration remain
-outstanding. Automatic branch CI is temporarily disabled; the workflow remains
-available for deliberate manual validation milestones.
+The module package and FME CLI have a separate CI workflow on
+`module-repository`. The module publishing workflow is manual and currently
+packages the module executable for Linux x86_64; its CI artifact also contains
+the `fme` CLI. See [modules/minecraft/README.md](../modules/minecraft/README.md)
+and [FME status](../modules/minecraft/FME.md) for current package and engine
+details. Update this checklist whenever an end-to-end workflow is verified, not
+merely when an RPC handler or UI control is added.
