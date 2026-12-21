@@ -86,6 +86,7 @@ pub enum UiNode {
     ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, #[serde(default)] downloads: Option<u64>, #[serde(default)] followers: Option<u64>, #[serde(default)] versions: Vec<String>, #[serde(default)] default_version: Option<String>, action: UiAction },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
+    FolderPicker { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
@@ -169,7 +170,7 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::TextInput { id, label, placeholder } => {
+            UiNode::TextInput { id, label, placeholder } | UiNode::FolderPicker { id, label, placeholder } => {
                 if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
                     return Err("invalid text input");
                 }
