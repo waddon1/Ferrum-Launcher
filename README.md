@@ -7,7 +7,7 @@ Ferrum is a Rust desktop platform for game-specific launchers and mod-management
 
 The first-party Minecraft module is the first module under active development. It includes the **Ferrum Modpack Engine (FME)**, a native modpack engine owned by the Minecraft module. Mass Effect Legendary Edition Multiplayer is planned as a later module; Fallout: New Vegas is also on the longer-term module roadmap.
 
-Core is designed to run without a game module installed. It does not own Minecraft-specific launch, account, instance or mod-management logic. FME is an internal Minecraft-module engine and CLI, not a separate Core module or user-facing Core destination.
+**Architecture target:** Core is designed to run without a game module installed and should not own Minecraft-specific launch, account, instance or mod-management logic. **Migration is still in progress:** legacy Minecraft services, CLI commands and UI paths remain in the Core source as transitional implementations while equivalent module workflows are completed and validated. The module is not yet the sole owner of the Minecraft experience. FME is an internal Minecraft-module engine and CLI, not a separate Core module or user-facing Core destination.
 
 ## Project status
 
