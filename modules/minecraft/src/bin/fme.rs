@@ -242,26 +242,49 @@ async fn curseforge_search(query: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn curseforge_add(project_id: &str, file_id: &str) -> Result<(), String> {
+async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), String> {
     let key = curseforge_key()?;
     let project: u64 = project_id.parse().map_err(|_| "CurseForge project ID must be numeric".to_string())?;
-    let file: u64 = file_id.parse().map_err(|_| "CurseForge file ID must be numeric".to_string())?;
-    if project == 0 || file == 0 { return Err("CurseForge project and file IDs must be positive".into()); }
+    if project == 0 { return Err("CurseForge project ID must be positive".into()); }
     let (mut manifest, _) = load_current_manifest()?;
     if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project_id) {
         return Err(format!("CurseForge project {project_id} is already in this pack"));
     }
     let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
         .https_only(true).build().map_err(|error| error.to_string())?;
-    let endpoint = format!("https://api.curseforge.com/v1/mods/{project}/files/{file}");
-    let response = client.get(&endpoint).header("x-api-key", key).send().await
-        .map_err(|error| format!("CurseForge file lookup failed: {error}"))?
-        .error_for_status().map_err(|error| format!("CurseForge file lookup failed: {error}"))?;
-    let envelope: CurseForgeEnvelope<CurseForgeUpdateFile> = response.json().await
-        .map_err(|error| format!("invalid CurseForge file response: {error}"))?;
-    let selected = envelope.data;
-    if selected.id != file || selected.mod_id != project {
-        return Err("CurseForge returned a different project or file".into());
+    let selected = if let Some(file_id) = file_id {
+        let file: u64 = file_id.parse().map_err(|_| "CurseForge file ID must be numeric".to_string())?;
+        if file == 0 { return Err("CurseForge file ID must be positive".into()); }
+        let endpoint = format!("https://api.curseforge.com/v1/mods/{project}/files/{file}");
+        let response = client.get(&endpoint).header("x-api-key", &key).send().await
+            .map_err(|error| format!("CurseForge file lookup failed: {error}"))?
+            .error_for_status().map_err(|error| format!("CurseForge file lookup failed: {error}"))?;
+        let envelope: CurseForgeEnvelope<CurseForgeUpdateFile> = response.json().await
+            .map_err(|error| format!("invalid CurseForge file response: {error}"))?;
+        envelope.data
+    } else {
+        let loader_type = match &manifest.minecraft.loader {
+            fme::Loader::Vanilla => 0,
+            fme::Loader::Forge => 1,
+            fme::Loader::Fabric => 4,
+            fme::Loader::Quilt => 5,
+            fme::Loader::NeoForge => 6,
+        };
+        let endpoint = format!("https://api.curseforge.com/v1/mods/{project}/files");
+        let mut request = client.get(&endpoint).header("x-api-key", &key)
+            .query(&[("gameVersion", manifest.minecraft.version.as_str()), ("pageSize", "50"), ("sortField", "2"), ("sortOrder", "desc")]);
+        if loader_type != 0 { request = request.query(&[("modLoaderType", loader_type.to_string())]); }
+        let response = request.send().await
+            .map_err(|error| format!("CurseForge compatible-file lookup failed: {error}"))?
+            .error_for_status().map_err(|error| format!("CurseForge compatible-file lookup failed: {error}"))?;
+        let envelope: CurseForgeEnvelope<Vec<CurseForgeUpdateFile>> = response.json().await
+            .map_err(|error| format!("invalid CurseForge file-list response: {error}"))?;
+        envelope.data.into_iter().find(|item| item.mod_id == project && item.release_type == 1)
+            .or_else(|| None)
+            .ok_or_else(|| format!("CurseForge project {project} has no compatible release in the first page; specify an exact file ID"))?
+    };
+    if selected.mod_id != project {
+        return Err("CurseForge returned a file belonging to a different project".into());
     }
     if !selected.game_versions.iter().any(|version| version == &manifest.minecraft.version) {
         return Err(format!("Selected file does not support Minecraft {}", manifest.minecraft.version));
@@ -447,7 +470,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge add <project-id> <file-id>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge add <project-id> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -466,10 +489,10 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(curseforge_search(&term))
         }
-        [provider, command, project, file] if provider == "curseforge" && command == "add" => {
+        [provider, command, project] if provider == "curseforge" && command == "add" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(curseforge_add(project, None))\n        }\n        [provider, command, project, file] if provider == "curseforge" && command == "add" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
-            runtime.block_on(curseforge_add(project, file))
+            runtime.block_on(curseforge_add(project, Some(file)))
         }
         [group, command] if group == "mods" && command == "list" => list_mods(),
         [command, subcommand] if command == "update" && (subcommand == "check" || subcommand == "preview") => {
