@@ -142,6 +142,7 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
             _ => ModSide::Both,
         };
         mods.push(ModDependency {
+            enabled: true,
             provider: Provider::Modrinth,
             project_id,
             version_id,
