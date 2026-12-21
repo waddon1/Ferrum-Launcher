@@ -1216,7 +1216,7 @@ impl App {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("FERRUM").size(12.0).color(DIM).strong());
+                ui.label(RichText::new("Ferrum").size(12.0).color(DIM).strong());
                 ui.label(RichText::new("Launcher").size(16.0).strong());
             });
         });
