@@ -1148,6 +1148,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.resolve.modrinth".into(),
                 "fme.install.modrinth".into(),
                 "fme.import.mrpack".into(),
+                "fme.import.curseforge".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
@@ -1247,6 +1248,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.import.curseforge" => {
+                let archive_path = request.params.get("archive_path").and_then(Value::as_str);
+                let project_path = request.params.get("project_path").and_then(Value::as_str);
+                match (archive_path, project_path) {
+                    (Some(archive_path), Some(project_path)) => {
+                        match runtime.block_on(fme_archive::import_curseforge(
+                            Path::new(archive_path), Path::new(project_path)
+                        )) {
+                            Ok(summary) => Outcome::Success(json!(summary)),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: "fme_curseforge_import_failed".into(),
+                                message,
+                            }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "archive_path and project_path must be strings".into(),
                     }),
                 }
             }
