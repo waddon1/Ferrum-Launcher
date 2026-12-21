@@ -398,7 +398,10 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
         (name.to_ascii_lowercase(), version.to_owned())
     } else { ("vanilla".to_owned(), String::new()) };
     let target_loader = loader(&loader_name)?;
-    let api_key = match configured_api_key {\n        Some(key) if !key.trim().is_empty() => key.trim().to_owned(),\n        _ => crate::fme_resolver::curseforge_api_key().map_err(|e| e.to_string())?,\n    };
+    let api_key = match configured_api_key {
+        Some(key) if !key.trim().is_empty() => key.trim().to_owned(),
+        _ => crate::fme_resolver::curseforge_api_key().map_err(|e| e.to_string())?,
+    };
     let client = reqwest::Client::builder().user_agent("Ferrum-Modpack-Engine/0.1").build()
         .map_err(|e| format!("could not create CurseForge client: {e}"))?;
     let mut mods = Vec::with_capacity(imported.files.len());
