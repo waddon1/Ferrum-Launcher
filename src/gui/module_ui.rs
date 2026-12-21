@@ -706,6 +706,19 @@ mod tests {
     }
 
     #[test]
+    fn selected_version_tokens_fill_provider_specific_fields() {
+        let mut params = serde_json::json!({
+            "version_number": {"$selected_version": true},
+            "file_id": {"$selected_version": true}
+        });
+        replace_selected_version_tokens(&mut params, "release-123");
+        assert_eq!(params, serde_json::json!({
+            "version_number": "release-123",
+            "file_id": "release-123"
+        }));
+    }
+
+    #[test]
     fn account_status_results_are_human_readable() {
         assert_eq!(format_status_value(r#"{"signed_in":true,"username":"Player"}"#), "Signed in as Player");
         assert_eq!(format_status_value(r#"{"signed_in":false}"#), "Not signed in");
