@@ -394,6 +394,21 @@ impl Manifest {
             if !paths.insert(dependency.path.to_ascii_lowercase()) {
                 issues.push(issue(format!("{prefix}.path"), "destination path is duplicated"));
             }
+            if dependency.provider == Provider::Direct {
+                if !dependency.direct_url.as_deref().is_some_and(|url|
+                    url.starts_with("https://") && url.len() <= 4096 && !url.chars().any(char::is_control))
+                {
+                    issues.push(issue(format!("{prefix}.direct_url"), "direct dependencies require a valid HTTPS download URL"));
+                }
+                if !dependency.direct_size.is_some_and(|size| (1..=2 * 1024 * 1024 * 1024).contains(&size)) {
+                    issues.push(issue(format!("{prefix}.direct_size"), "direct dependencies require a file size between 1 byte and 2 GiB"));
+                }
+                let valid_digest = |algorithm: &str, length: usize| dependency.direct_hashes.get(algorithm)
+                    .is_some_and(|value| value.len() == length && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
+                if !valid_digest("sha1", 40) && !valid_digest("sha512", 128) {
+                    issues.push(issue(format!("{prefix}.direct_hashes"), "direct dependencies require a valid SHA-1 or SHA-512 digest"));
+                }
+            }
             let key = format!("{:?}:{}:{}", dependency.provider, dependency.project_id, dependency.version_id);
             if !projects.insert(key) {
                 issues.push(issue(&prefix, "the same provider project/version is listed more than once"));
@@ -441,6 +456,26 @@ mod tests {
                 side: ModSide::Both, required: true, pinned: false,
             }],
         }
+    }
+
+    #[test]
+    fn direct_dependencies_require_https_size_and_integrity_metadata() {
+        let mut manifest = sample();
+        manifest.mods[0].provider = Provider::Direct;
+        manifest.mods[0].direct_url = Some("https://cdn.example.org/mod.jar".into());
+        manifest.mods[0].direct_size = Some(1024);
+        manifest.mods[0].direct_hashes.insert(
+            "sha1".into(), "0123456789012345678901234567890123456789".into()
+        );
+        assert!(manifest.validate().is_empty());
+
+        manifest.mods[0].direct_url = None;
+        manifest.mods[0].direct_size = Some(0);
+        manifest.mods[0].direct_hashes.clear();
+        let issues = manifest.validate();
+        assert!(issues.iter().any(|item| item.field == "mods[0].direct_url"));
+        assert!(issues.iter().any(|item| item.field == "mods[0].direct_size"));
+        assert!(issues.iter().any(|item| item.field == "mods[0].direct_hashes"));
     }
 
     #[test]
