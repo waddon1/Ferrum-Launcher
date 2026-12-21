@@ -24,12 +24,17 @@ jobs:
     name: Test Minecraft module and FME CLI (Linux x86_64)
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          # Contents-API commits can briefly leave the event SHA unavailable to
-          # the checkout fetch; pin this CI job to the intended development branch.
-          ref: module-repository
+      - name: Check out source (SHA-256 Git repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # This repository uses Git's SHA-256 object format. actions/checkout
+          # currently initialises SHA-1 repositories, which cannot fetch it.
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin refs/heads/module-repository
+          git checkout --detach FETCH_HEAD
 
       - name: Install native build dependencies
         run: |
