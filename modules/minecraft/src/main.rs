@@ -1904,7 +1904,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             Err(message) => Outcome::Error(ProtocolError { code:"fme_mod_policy_failed".into(), message }),
                         }
                     }
-                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, provider, project_id and at least one of pinned or required are required".into() }),
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, a dependency selection (or provider and project_id), and at least one of pinned or required are required".into() }),
                 }
             },
             "fme.manifest.validate" => {
