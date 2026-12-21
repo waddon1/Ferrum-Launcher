@@ -662,13 +662,22 @@ fn publish_archive(
     mod_count: usize,
 ) -> Result<ExportSummary, String> {
     if !destination.is_absolute() { return Err("archive destination must be an absolute path".into()); }
-    if destination.starts_with(project_path) { return Err("archive destination must be outside the FME project directory".into()); }
-    if destination.exists() { return Err("archive destination already exists; refusing to overwrite it".into()); }
+    match fs::symlink_metadata(destination) {
+        Ok(_) => return Err("archive destination already exists; refusing to overwrite it".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect archive destination: {error}")),
+    }
     let parent = destination.parent().ok_or("archive destination has no parent")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let parent_meta = fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
     if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
         return Err("archive destination parent must be a real directory".into());
+    }
+    let project_root = fs::canonicalize(project_path).map_err(|e| format!("could not resolve FME project path: {e}"))?;
+    let parent_root = fs::canonicalize(parent).map_err(|e| format!("could not resolve archive destination parent: {e}"))?;
+    let filename = destination.file_name().ok_or("archive destination has no filename")?;
+    if parent_root.join(filename).starts_with(&project_root) {
+        return Err("archive destination must be outside the FME project directory".into());
     }
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?.as_nanos();
