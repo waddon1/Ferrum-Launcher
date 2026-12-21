@@ -84,7 +84,7 @@ async fn check_updates(include_pinned: bool) -> Result<(), String> {
     let mut unsupported = 0usize;
     println!("Checking updates for {} eligible mod(s)...", targets.len());
     for dependency in targets {
-        match dependency.provider {
+        match &dependency.provider {
             fme::Provider::Modrinth => {
                 match modrinth_latest_compatible(&client, &dependency.project_id, &manifest.minecraft.version, loader).await? {
                     Some(latest) if latest.id != dependency.version_id => {
