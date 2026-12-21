@@ -2272,14 +2272,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "instances",
                             "title": "Instances",
                             "nodes": [
-                                { "type": "text", "id": "instances-intro", "text": "Your installed modpacks and game instances appear here. Install a modpack from Featured or create a clean instance." },
                                 { "type": "dialog", "id": "create-instance-dialog", "label": "Create Instance", "children": [
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": minecraft_versions, "default": latest_minecraft_release },
                                     { "type": "action", "id": "create-instance-submit", "label": "Create vanilla instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version" }, "loader": "vanilla" } } }
                                 ] },
-                                { "type": "action", "id": "refresh-instances", "label": "Refresh instances", "action": { "method": "minecraft.instances.list", "params": {} } },
-                                { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version", "pack_version"], "row_action_label": "Delete", "row_action": { "method": "minecraft.instances.remove", "params": { "instance_id": { "$item": "id" } } } },
+                                { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version", "pack_version"], "refresh_action": { "method": "minecraft.instances.list", "params": {} }, "row_action_label": "Delete", "row_action": { "method": "minecraft.instances.remove", "params": { "instance_id": { "$item": "id" } } } },
                                 { "type": "group", "id": "instance-settings", "label": "Instance settings", "children": [
                                     { "type": "text_input", "id": "selected-instance-id", "label": "Installed instance", "placeholder": "Enter the instance name shown above" },
                                     { "type": "action", "id": "load-instance-settings", "label": "Load settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "selected-instance-id" } } } },
