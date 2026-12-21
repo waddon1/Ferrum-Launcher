@@ -330,7 +330,7 @@ fn render_nodes(
                         .open(&mut open)
                         .show(ui.ctx(), |ui| {
                             ui.set_min_width(420.0);
-                            render_nodes(ui, children, module_id, status_values, inputs, selected);
+                            render_nodes(ui, children, module_id, status_values, inputs, selected, screen_changed);
                         });
                 }
                 ui.ctx().data_mut(|data| {
