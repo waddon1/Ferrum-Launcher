@@ -684,13 +684,29 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme import mrpack <archive.mrpack> <new-project-directory>\n  fme import curseforge <archive.zip> <new-project-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge versions <project-id>\n  fme curseforge add <project-id|name|slug> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update apply <instance-directory> [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme import mrpack <archive.mrpack> <new-project-directory>\n  fme import curseforge <archive.zip> <new-project-directory>\n  fme export mrpack <project-directory> <archive.mrpack>\n  fme export curseforge <project-directory> <archive.zip>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge versions <project-id>\n  fme curseforge add <project-id|name|slug> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update apply <instance-directory> [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [flag] if flag == "--help" || flag == "-h" => { usage(); Ok(()) }
+        [group, format, project, destination] if group == "export" && format == "mrpack" => {
+            let summary = fme_archive::export_mrpack(
+                std::path::Path::new(project), std::path::Path::new(destination)
+            )?;
+            println!("Exported {} ({} mods, {} override files) to {}",
+                summary.format, summary.mod_count, summary.override_files, summary.archive_path);
+            Ok(())
+        }
+        [group, format, project, destination] if group == "export" && format == "curseforge" => {
+            let summary = fme_archive::export_curseforge(
+                std::path::Path::new(project), std::path::Path::new(destination)
+            )?;
+            println!("Exported {} ({} mods, {} override files) to {}",
+                summary.format, summary.mod_count, summary.override_files, summary.archive_path);
+            Ok(())
+        }
         [group, format, archive, destination] if group == "import" && format == "mrpack" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
