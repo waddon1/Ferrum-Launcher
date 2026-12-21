@@ -274,9 +274,19 @@ pub fn import_as_packwiz(archive_path: &Path, project_path: &Path) -> Result<Mrp
     if !project_path.is_absolute() {
         return Err("Packwiz project destination must be an absolute path".into());
     }
-    if std::fs::symlink_metadata(project_path).is_ok() {
-        return Err("Packwiz project destination already exists".into());
-    }
+    let replace_empty_destination = match std::fs::symlink_metadata(project_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() =>
+            return Err("Packwiz project destination must be a real directory".into()),
+        Ok(_) => {
+            let mut entries = std::fs::read_dir(project_path).map_err(|e| e.to_string())?;
+            if entries.next().is_some() {
+                return Err("Packwiz project destination must be empty".into());
+            }
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(format!("could not inspect project destination: {error}")),
+    };
     let parent = project_path.parent().ok_or_else(|| "project destination has no parent directory".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|e| format!("could not create project parent directory: {e}"))?;
     let parent_meta = std::fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
@@ -303,7 +313,7 @@ pub fn import_as_packwiz(archive_path: &Path, project_path: &Path) -> Result<Mrp
             loader_version.as_deref().map(|version| (loader.as_str(), version)),
             None,
             manifest.summary.as_deref(),
-            Some(&manifest.version_id),
+            (manifest.version_id.len() <= 64).then_some(manifest.version_id.as_str()),
         ).map_err(|e| format!("could not apply imported pack metadata: {e:#}"))?;
 
         let file = fs::File::open(archive_path).map_err(|e| format!("could not reopen mrpack: {e}"))?;
@@ -393,6 +403,10 @@ pub fn import_as_packwiz(archive_path: &Path, project_path: &Path) -> Result<Mrp
     if let Err(error) = result {
         let _ = std::fs::remove_dir_all(&staging);
         return Err(error);
+    }
+    if replace_empty_destination {
+        std::fs::remove_dir(project_path)
+            .map_err(|e| { let _ = std::fs::remove_dir_all(&staging); format!("could not replace empty project destination: {e}") })?;
     }
     std::fs::rename(&staging, project_path)
         .map_err(|e| { let _ = std::fs::remove_dir_all(&staging); format!("could not publish imported Packwiz project: {e}") })?;
