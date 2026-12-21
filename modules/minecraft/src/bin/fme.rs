@@ -167,7 +167,10 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {\n            set_mod_pin(&identifier[0], command == "pin")\n        }
+        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
+            set_mod_pin(&identifier[0], command == "pin")
+        }
         [flag] if flag == "--version" || flag == "-V" => {
             println!("fme {}", env!("CARGO_PKG_VERSION"));
             Ok(())
