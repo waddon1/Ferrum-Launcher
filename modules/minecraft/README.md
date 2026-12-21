@@ -1,39 +1,46 @@
-# Minecraft module development package
+# Minecraft module
 
-This directory contains the independently buildable Minecraft module package and its installable Ferrum module manifest. The package owns its executable, Packwiz engine and Modrinth .mrpack validation code. It is intentionally marked as an experimental development build.
+The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned module process protocol.
 
-The module is a separate Cargo package. Build and test it with:
+Current package version: **0.1.33**.
+
+The package builds two binaries:
+
+- `ferrum-minecraft-module` — the executable installed and launched by Ferrum Core.
+- `fme` — the standalone Ferrum Modpack Engine command-line interface.
+
+FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains an optional compatibility format while the native FME engine is developed.
+
+## Build and test
+
+Run from the repository root:
 
 ```sh
-cargo test --manifest-path modules/minecraft/Cargo.toml
-cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
+cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The launcher Core does not compile this executable as one of its own feature-gated binaries.
+The module's CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact is named with the module version and contains both executables.
 
-## Publishing the proof of concept
+## Branches and workflows
 
-1. Run **Publish Minecraft module development package** from GitHub Actions on
-   the `modular-architecture` branch.
-2. Keep the initial version at `0.1.0` unless that release tag already exists.
-3. The workflow builds the Linux x86_64 module, packages the executable and
-   manifest, calculates SHA-256, and publishes immutable release assets.
-4. It then updates the temporary official catalogue on the
-   `module-repository` branch.
-5. In Ferrum, refresh the Modules catalogue, review the Minecraft module,
-   approve the requested permissions, install, and enable it.
+- `module-repository` is the active development branch for the Minecraft module and FME.
+- [Minecraft module and FME CI](../../.github/workflows/minecraft-module-ci.yml) runs on relevant pushes/PRs to that branch and can be started manually.
+- [Publish Minecraft module development package](../../.github/workflows/publish-minecraft-module.yml) is a manual workflow. Its version input must match `modules/minecraft/module.json`.
 
-This is a proof of concept, not a stable release. The module currently exposes
-only Linux x86_64. Windows and ARM64 packages are not published by this workflow.
+The publishing workflow builds and packages `ferrum-minecraft-module`, publishes the manifest and release metadata, and updates the temporary catalogue on `module-repository`. It currently targets Linux x86_64 only. It does **not** package the `fme` CLI binary as a separately installable release asset; use the CI artifact for the CLI during development.
 
-The workflow is manual and does not re-enable automatic builds. It also does not
-publish to a separate `Ferrum-Modules` repository; that repository does not yet
-exist, so the existing temporary catalogue branch remains authoritative.
+The module is experimental. A successful build is not proof that all Minecraft workflows are complete or that a real modpack has been installed and launched successfully.
 
-## Scope and security
+## Compatibility and permissions
 
-The module requests access only to module data, network access, and explicitly
-approved stored credentials. Permission approvals are scoped to the exact module
-version. SHA-256 verifies package integrity against the catalogue metadata; it
-does not authenticate the publisher. Catalogue signatures remain a separate
-security requirement before unattended updates are enabled.
+The module manifest declares its protocol compatibility, Core minimum version, supported target and required permissions. The current published target is Linux x86_64. Core reviews permissions and enforces them at the RPC boundary.
+
+Package SHA-256 metadata verifies the archive against the catalogue entry. It does not authenticate the catalogue publisher. See [Modular Architecture](../../docs/MODULAR_ARCHITECTURE.md), [Minecraft Module API](../../docs/MINECRAFT_MODULE_API.md), and [Core Extraction Tracker](../../docs/CORE_EXTRACTION_TRACKER.md).
+
+## Related documentation
+
+- [FME architecture, CLI and implementation status](FME.md)
+- [Minecraft module API](../../docs/MINECRAFT_MODULE_API.md)
+- [Modpack Studio migration status](../../docs/MINECRAFT_MODPACK_STUDIO_MIGRATION.md)
+- [Studio UI plan](../../docs/MINECRAFT_STUDIO_UI_PLAN.md)
