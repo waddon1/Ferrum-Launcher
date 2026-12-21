@@ -13,6 +13,11 @@
       "source": "https://github.com/waddon1/Ferrum-Launcher/tree/modular-architecture",
       "versions": [
         {
+          "version": "0.1.25",
+          "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.25/module-release.json",
+          "yanked": false
+        },
+        {
           "version": "0.1.24",
           "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.24/module-release.json",
           "yanked": false
