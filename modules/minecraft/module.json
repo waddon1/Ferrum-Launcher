@@ -2,8 +2,8 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.31",
-  "description": "First-party Minecraft module with instance management, Packwiz-backed mod inventories, Modpack Studio and dedicated server export.",
+  "version": "0.1.32",
+  "description": "First-party Minecraft module with instance management, Packwiz-backed mod inventories, Modpack Studio, MRPACK-to-Packwiz import and dedicated server export.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
@@ -452,6 +452,13 @@
         "read_module_data",
         "write_module_data",
         "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.import_mrpack",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
       ]
     }
   ]
