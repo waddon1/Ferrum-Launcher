@@ -72,7 +72,7 @@ async fn check_updates(include_pinned: bool) -> Result<(), String> {
         .https_only(true)
         .build()
         .map_err(|error| format!("could not create Modrinth client: {error}"))?;
-    let loader = match manifest.minecraft.loader {
+    let loader = match &manifest.minecraft.loader {
         fme::Loader::Vanilla => "vanilla",
         fme::Loader::NeoForge => "neoforge",
         fme::Loader::Fabric => "fabric",
@@ -278,7 +278,14 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [command, subcommand] if command == "update" && subcommand == "check" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(false))\n        }\n        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(true))\n        }
+        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [command, subcommand] if command == "update" && subcommand == "check" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(false))
+        }\n        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(true))
+        }
         [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
             set_mod_pin(&identifier[0], command == "pin")
