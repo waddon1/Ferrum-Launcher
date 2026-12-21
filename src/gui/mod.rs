@@ -1009,19 +1009,20 @@ impl App {
         std::thread::spawn(move || {
             let r = h.block_on(async move {
                 let root = crate::util::root();
-                let preferences = match crate::module_system::minecraft_client::get_preferences(&root).await? {
-                    Some(mut current) if !current.migration_complete => {
+                let preferences = match crate::module_system::minecraft_client::get_preferences(&root).await {
+                    Ok(Some(mut current)) if !current.migration_complete => {
                         current.memory_gb = legacy.memory_gb;
                         current.offline = legacy.offline;
                         current.offline_name = legacy.offline_name.clone();
                         current.sandbox = legacy.sandbox;
-                        match crate::module_system::minecraft_client::update_preferences(&root, &current).await? {
-                            Some(saved) => saved,
-                            None => legacy,
+                        match crate::module_system::minecraft_client::update_preferences(&root, &current).await {
+                            Ok(Some(saved)) => saved,
+                            // A denied or unavailable migration must not prevent a game launch.
+                            _ => legacy,
                         }
                     }
-                    Some(current) => current,
-                    None => legacy,
+                    Ok(Some(current)) => current,
+                    Ok(None) | Err(_) => legacy,
                 };
                 let opts = launch::Opts {
                     offline: preferences.offline,
