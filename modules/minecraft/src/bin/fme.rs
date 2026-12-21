@@ -9,7 +9,7 @@ mod fme_resolver;
 use std::{env, fs, process::ExitCode};
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\\n  fme install <ferrum-modpack.toml> <instance-directory>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>");
 }
 
 fn run() -> Result<(), String> {
@@ -48,7 +48,7 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("manifest is not UTF-8: {error}"))?;
             let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
-                    .collect::<Vec<_>>().join("\\n")
+                    .collect::<Vec<_>>().join("\n")
             })?;
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
