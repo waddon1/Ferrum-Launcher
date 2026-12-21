@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-linux-vulkan:
@@ -69,6 +69,31 @@ jobs:
 
       - name: Generate AppImage checksum
         run: sha256sum ferrum-launcher-modular-linux-vulkan-x86_64.AppImage > ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256
+
+      - name: Publish public rolling update channel
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ferrum-update"
+          cp ferrum-launcher-modular-linux-vulkan-x86_64.AppImage* "$RUNNER_TEMP/ferrum-update/"
+          cat > "$RUNNER_TEMP/ferrum-update/latest.json" <<EOF
+          {
+            "build_commit": "$BUILD_COMMIT",
+            "run_number": $BUILD_NUMBER,
+            "asset": "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage",
+            "checksum": "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256"
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan appimage-updates
+          git rm -rf . || true
+          cp -a "$RUNNER_TEMP/ferrum-update/." .
+          git add latest.json ferrum-launcher-modular-linux-vulkan-x86_64.AppImage*
+          git commit -m "Publish AppImage build $BUILD_NUMBER"
+          git push --force origin appimage-updates
+
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
