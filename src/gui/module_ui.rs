@@ -98,6 +98,23 @@ fn format_status_value(raw: &str) -> String {
     if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
         return message.to_owned();
     }
+    if value.get("engine").and_then(serde_json::Value::as_str) == Some("fme") {
+        let name = value.pointer("/pack/name").and_then(serde_json::Value::as_str).unwrap_or("FME project");
+        let minecraft = value.pointer("/minecraft/version").and_then(serde_json::Value::as_str).unwrap_or("unknown Minecraft version");
+        let loader = value.pointer("/minecraft/loader").and_then(serde_json::Value::as_str).unwrap_or("vanilla");
+        let count = value.get("mod_count").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let lock = match (value.get("lock_valid").and_then(serde_json::Value::as_bool), value.get("lock_present").and_then(serde_json::Value::as_bool)) {
+            (Some(true), _) => "verified lockfile",
+            (_, Some(true)) => "lockfile needs refreshing",
+            _ => "no lockfile yet",
+        };
+        return format!("Opened {name} · Minecraft {minecraft} · {loader} · {count} mods · {lock}.");
+    }
+    for (field, noun) in [("results", "results"), ("versions", "compatible versions"), ("mods", "mods")] {
+        if let Some(items) = value.get(field).and_then(serde_json::Value::as_array) {
+            return format!("Loaded {} {noun}.", items.len());
+        }
+    }
     if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
         let url = value.get("verification_uri").and_then(serde_json::Value::as_str).unwrap_or("https://www.microsoft.com/link");
         return format!("Open {url} and enter code {code}. Leave Ferrum open while sign-in completes.");
@@ -111,15 +128,8 @@ fn format_status_value(raw: &str) -> String {
     if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(false) {
         return "Not signed in".to_owned();
     }
-    if value.get("signed_out").and_then(serde_json::Value::as_bool) == Some(true) {
-        return "Signed out".to_owned();
-    }
-    if value.get("installed").and_then(serde_json::Value::as_bool) == Some(true) {
-        return "Installation completed successfully".to_owned();
-    }
     raw.to_owned()
 }
-
 fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { return; };
     let Some(url) = value.get("qr_url").and_then(serde_json::Value::as_str)
@@ -485,13 +495,19 @@ fn render_nodes(
                                             ui.strong(primary);
                                     for field in secondary_fields {
                                         if let Some(value) = item.get(field) {
-                                            let display = value.as_str().map(str::to_owned)
-                                                .unwrap_or_else(|| value.to_string());
+                                            let display = match value {
+                                                serde_json::Value::Bool(flag) if matches!(field.as_str(), "required" | "pinned" | "included") => if *flag { "Yes".to_owned() } else { "No".to_owned() },
+                                                _ => value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()),
+                                            };
                                             if !display.is_empty() && display != "null" {
+                                                let label = field.split('_').map(|part| {
+                                                    let mut chars = part.chars();
+                                                    chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+                                                }).collect::<Vec<_>>().join(" ");
                                                 ui.horizontal(|ui| {
-                                                    ui.weak(field.replace('_', " "));
+                                                    ui.weak(label);
                                                     if field == "project_url" && display.starts_with("https://") {
-                                                        ui.hyperlink_to("Open on Modrinth", display);
+                                                        ui.hyperlink_to("Open provider page", display);
                                                     } else {
                                                         ui.label(display);
                                                     }
