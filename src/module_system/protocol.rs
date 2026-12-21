@@ -82,6 +82,7 @@ pub struct UiScreen {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiNode {
     Text { id: String, text: String },
+    Link { id: String, label: String, url: String },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String> },
@@ -137,6 +138,14 @@ fn validate_ui_nodes(
         let (id, children) = match node {
             UiNode::Text { id, text } => {
                 if text.len() > 16_384 { return Err("UI text is too long"); }
+                (id, None)
+            }
+            UiNode::Link { id, label, url } => {
+                if label.trim().is_empty() || label.len() > 120 || url.len() > 2048
+                    || !(url.starts_with("https://") || url.starts_with("http://"))
+                    || url.chars().any(char::is_control) {
+                    return Err("invalid UI link");
+                }
                 (id, None)
             }
             UiNode::Action { id, label, action } => {
