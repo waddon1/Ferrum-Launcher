@@ -6,6 +6,7 @@ use tokio::fs;
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
+static DOWNLOAD_TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 
 
@@ -220,7 +221,7 @@ async fn download_mod_file(
     if response.content_length().is_some_and(|n| n != expected_size) {
         return Err(format!("file size mismatch for {}", path.display()));
     }
-    let temporary = path.with_extension(format!("download-{}", std::process::id()));
+    let temporary = path.with_extension(format!("download-{}-{}", std::process::id(), DOWNLOAD_TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut output = fs::File::create(&temporary).await.map_err(|e| e.to_string())?;
     let mut sha1_hasher = Sha1::new();
     let mut sha512_hasher = sha2::Sha512::new();
