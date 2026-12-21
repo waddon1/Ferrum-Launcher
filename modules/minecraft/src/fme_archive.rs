@@ -263,7 +263,7 @@ struct CurseForgePackManifest {
     author: String,
     minecraft: CurseForgeMinecraft,
     files: Vec<CurseForgePackFile>,
-    #[serde(default)]
+    #[serde(default = "default_overrides")]
     overrides: String,
 }
 #[derive(serde::Deserialize)]
@@ -288,6 +288,7 @@ struct CurseForgePackFile {
     required: bool,
 }
 fn default_required() -> bool { true }
+fn default_overrides() -> String { "overrides".into() }
 
 async fn resolve_curseforge_filename(
     client: &reqwest::Client,
@@ -380,6 +381,7 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Resu
         return Err("CurseForge manifest has invalid pack metadata".into());
     }
     if imported.files.len() > 50_000 { return Err("CurseForge manifest contains too many files".into()); }
+    safe_archive_path(&imported.overrides)?;
     let selected_loader = imported.minecraft.mod_loaders.iter().find(|item| item.primary)
         .or_else(|| imported.minecraft.mod_loaders.first());
     let (loader_name, loader_version) = if let Some(selected) = selected_loader {
