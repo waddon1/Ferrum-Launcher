@@ -88,12 +88,15 @@ pub enum UiNode {
     TextInput { id: String, label: String, placeholder: Option<String> },
     FolderPicker { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
-    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String>, #[serde(default)] refresh_action: Option<UiAction>, #[serde(default)] image_field: Option<String> },
+    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] row_actions: Vec<UiRowAction>, #[serde(default)] subtitle_field: Option<String>, #[serde(default)] badge_fields: Vec<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String>, #[serde(default)] refresh_action: Option<UiAction>, #[serde(default)] image_field: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Dialog { id: String, label: String, children: Vec<UiNode> },
     Status { id: String, key: String },
     AvatarPreview { id: String, key: String },
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiRowAction { pub label: String, pub action: UiAction }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiAction {
