@@ -11,6 +11,43 @@ FME is the native modpack engine for Ferrum Minecraft. It owns the internal proj
 - The launcher calls FME through the Minecraft module protocol. Provider resolution and installation remain in the Rust module, not in the UI.
 - Packwiz source files remain in the Minecraft host module only for explicit legacy project compatibility and conversion. The standalone `fme` CLI and native FME archive adapters compile without the Packwiz module.
 
+## Shared Rust library
+
+The Minecraft package now exposes a shared Rust library from
+`modules/minecraft/src/lib.rs`, named `ferrum_minecraft_module`. Both
+first-party FME front ends consume this library:
+
+- `src/main.rs` — the Ferrum-hosted Minecraft module process.
+- `src/bin/fme.rs` — the standalone `fme` command-line tool.
+
+The library currently exports the common native FME implementation modules:
+
+- `fme` — native manifest, lockfile, validation and managed-file integrity.
+- `fme_resolver` — Modrinth/CurseForge resolution and download/lock operations.
+- `fme_archive` — MRPack and CurseForge archive import/export.
+- `mrpack` — Modrinth pack metadata and format handling.
+
+This is an internal package-level reuse boundary, not yet Ferrum Core's FME
+Base. It ensures both executables compile against the same implementations
+instead of declaring those source files independently. The module host,
+Minecraft installation/runtime workflows, NeoForge server orchestration and
+CLI-specific command handling remain in their respective front ends or
+Minecraft-only modules. Update/install transaction orchestration is still
+duplicated and is the next consolidation target.
+
+### Boundary to Ferrum Core
+
+No FME implementation has been moved into Ferrum Core by this change. Core
+remains game-neutral and does not depend on the Minecraft package. The future
+Core FME Base should receive only proven generic services—such as safe path
+handling, integrity/receipt primitives and transactional file publication—via
+explicit module-facing APIs. Minecraft providers, loader compatibility,
+MRPack/CurseForge format adapters and Minecraft instance workflows remain in
+the Minecraft FME extension.
+
+The current extraction sequence is documented in
+[the FME Base audit](../../docs/FME_BASE_AUDIT.md).
+
 ## Native manifest
 
 The initial manifest filename is `ferrum-modpack.toml`. Schema version 1 is deliberately small and does not yet promise backwards compatibility.
