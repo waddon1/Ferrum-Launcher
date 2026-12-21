@@ -343,6 +343,12 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Resu
     if !project_path.is_absolute() {
         return Err("FME project destination must be an absolute path".into());
     }
+    let archive_meta = fs::symlink_metadata(archive_path)
+        .map_err(|e| format!("could not inspect CurseForge archive: {e}"))?;
+    if archive_meta.file_type().is_symlink() || !archive_meta.is_file()
+        || archive_meta.len() == 0 || archive_meta.len() > 2 * 1024 * 1024 * 1024 {
+        return Err("CurseForge archive must be a regular, non-empty file smaller than 2 GiB".into());
+    }
     let archive_file = fs::File::open(archive_path).map_err(|e| format!("could not open CurseForge archive: {e}"))?;
     let mut archive = ZipArchive::new(archive_file).map_err(|_| "selected CurseForge pack is not a valid ZIP archive".to_owned())?;
     if archive.len() == 0 || archive.len() > 50_000 {
