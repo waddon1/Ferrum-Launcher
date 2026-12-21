@@ -125,9 +125,12 @@ jobs:
               "versions": []
             }
             catalogue["modules"].append(module)
-          if any(item["version"] == version for item in module["versions"]):
-            raise SystemExit(f"Catalogue already contains Minecraft module version {version}")
-          module["versions"].insert(0, {"version": version, "release_metadata": release_url, "yanked": False})
+          existing = next((item for item in module["versions"] if item["version"] == version), None)
+          entry = {"version": version, "release_metadata": release_url, "yanked": False}
+          if existing is None:
+            module["versions"].append(entry)
+          else:
+            existing.update(entry)
           module["versions"].sort(key=lambda item: item["version"], reverse=True)
           pathlib.Path(path).write_text(json.dumps(catalogue, indent=2) + "\n")
           PY
@@ -135,8 +138,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add repository.json
-          git commit -m "Publish Minecraft module $MODULE_VERSION"
-          git push origin HEAD:module-repository
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Minecraft module $MODULE_VERSION"
+            git push origin HEAD:module-repository
+          else
+            echo "Catalogue already contains the correct release metadata; no commit needed."
+          fi
 
       - name: Upload build outputs for inspection
         uses: actions/upload-artifact@v4
