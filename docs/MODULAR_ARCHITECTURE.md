@@ -183,17 +183,19 @@ requires an explicit, tested compatibility plan.
 
 ## Branch and release policy
 
-All work in this document's scope stays on `modular-architecture` until reviewed.
-Do not merge this branch into `Linux`, `Linux-Vulkan`, or `Windows` until:
+The design work in this document is now implemented on separate active branches;
+do not follow the original `modular-architecture` branch instruction above.
+Keep Core and Minecraft module versioning/builds independent:
 
-- Existing Minecraft GUI and CLI workflows pass regression tests.
-- Linux OpenGL, Linux Vulkan, Flatpak, and Windows builds pass.
-- Module protocol and manifest tests pass.
-- Upgrade/migration tests confirm existing user data is preserved.
-- A module-free Ferrum Core startup is tested.
-- The module install/update/rollback lifecycle is tested with a local fixture.
+- Core changes and Linux Vulkan release builds belong on `Linux-Vulkan`.
+- Minecraft module and FME changes/builds belong on `module-repository`.
+- Core CI must not build the Minecraft module as part of the Core package.
+- Module CI must build the standalone module package and its binaries independently.
+- Do not resume Windows release work until Linux AppImage and Flatpak builds are stable.
 
-Platform-specific graphics dependencies and lockfiles must remain branch-specific.
+The module-free Core startup, real module installation/upgrade/rollback lifecycle,
+and full end-to-end Minecraft workflows remain validation requirements. A green
+compile/test workflow is not a substitute for testing those user journeys.
 
 
 ## Initial repository assessment
