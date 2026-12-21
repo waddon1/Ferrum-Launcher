@@ -38,6 +38,22 @@ The module manifest declares its protocol compatibility, Core minimum version, s
 
 Package SHA-256 metadata verifies the archive against the catalogue entry. It does not authenticate the catalogue publisher. See [Modular Architecture](../../docs/MODULAR_ARCHITECTURE.md), [Minecraft Module API](../../docs/MINECRAFT_MODULE_API.md), and [Core Extraction Tracker](../../docs/CORE_EXTRACTION_TRACKER.md).
 
+## Microsoft account authentication
+
+The module uses Microsoft's consumer-account device-code flow, followed by Xbox
+Live, XSTS and Minecraft Services token exchange. The OAuth application ID is
+public configuration, not a client secret.
+
+For release builds, set the GitHub Actions repository variable
+`FERRUM_MSA_CLIENT_ID` to an application registration owned by Ferrum's
+publisher. It must support personal Microsoft accounts and public client/device
+code flows, and Minecraft Services API access must be approved. The same variable
+can be supplied for local builds. Never substitute another launcher's application ID.
+
+Official references:
+- Microsoft device-code flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code
+- Minecraft application approval guidance: https://aka.ms/mce-reviewappid
+
 ## Related documentation
 
 - [FME architecture, CLI and implementation status](FME.md)
