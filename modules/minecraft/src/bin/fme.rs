@@ -1,14 +1,7 @@
 //! Initial FME command-line entry point.
 //! The CLI and Ferrum module use the same native FME manifest implementation.
 
-#[path = "../fme.rs"]
-mod fme;
-#[path = "../fme_resolver.rs"]
-mod fme_resolver;
-#[path = "../mrpack.rs"]
-mod mrpack;
-#[path = "../fme_archive.rs"]
-mod fme_archive;
+use ferrum_minecraft_module::{fme, fme_archive, fme_resolver, mrpack};
 
 use std::{env, fs, process::ExitCode};
 
