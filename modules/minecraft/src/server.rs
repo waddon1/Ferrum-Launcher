@@ -177,9 +177,25 @@ pub async fn build_packwiz_server(project: &Path, destination: &Path) -> Result<
         }
         std::fs::write(stage.join("eula.txt"), "eula=false\n")?;
         #[cfg(unix)]
-        std::fs::write(stage.join("start.sh"), "#!/usr/bin/env sh\ncd \"$(dirname \"$0\")\"\nexec java -Xms2G -Xmx4G -jar server.jar nogui\n")?;
+        {
+            let script = if loader == "neoforge" {
+                "#!/usr/bin/env sh\ncd \"$(dirname \"$0\")\"\nexec sh ./run.sh nogui\n"
+            } else {
+                "#!/usr/bin/env sh\ncd \"$(dirname \"$0\")\"\nexec java -Xms2G -Xmx4G -jar fabric-server-launch.jar nogui\n"
+            };
+            std::fs::write(stage.join("start.sh"), script)?;
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(stage.join("start.sh"), std::fs::Permissions::from_mode(0o755))?;
+        }
         #[cfg(windows)]
-        std::fs::write(stage.join("start.bat"), "@echo off\r\njava -Xms2G -Xmx4G -jar server.jar nogui\npause\r\n")?;
+        {
+            let script = if loader == "neoforge" {
+                "@echo off\r\ncall run.bat nogui\r\npause\r\n"
+            } else {
+                "@echo off\r\njava -Xms2G -Xmx4G -jar fabric-server-launch.jar nogui\r\npause\r\n"
+            };
+            std::fs::write(stage.join("start.bat"), script)?;
+        }
         let count = archive_directory(&stage, &destination)?;
         Ok(count)
     }.await;
