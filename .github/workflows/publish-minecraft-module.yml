@@ -38,6 +38,8 @@ jobs:
         run: cargo test --locked --manifest-path modules/minecraft/Cargo.toml
 
       - name: Build Minecraft module
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --locked --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
 
       - name: Assemble package and release metadata
