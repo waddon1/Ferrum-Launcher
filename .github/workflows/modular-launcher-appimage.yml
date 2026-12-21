@@ -1,6 +1,9 @@
 name: Build modular Ferrum Launcher AppImage
 
 on:
+  push:
+    branches:
+      - minecraft-preferences-module
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,7 @@ jobs:
       - name: Check out modular architecture
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: modular-architecture
+          ref: minecraft-preferences-module
 
       - name: Install native build dependencies
         run: |
