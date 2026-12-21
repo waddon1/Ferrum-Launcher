@@ -12,6 +12,126 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const MAX_VERSION_RESPONSE: usize = 2 * 1024 * 1024;
+const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
+
+#[derive(Deserialize)]
+struct CurseForgeEnvelope<T> { data: T }
+
+#[derive(Deserialize)]
+struct CurseForgeFile {
+    id: u64,
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(default, rename = "downloadUrl")]
+    download_url: Option<String>,
+    #[serde(default, rename = "fileLength")]
+    file_length: u64,
+    #[serde(default, rename = "gameVersions")]
+    game_versions: Vec<String>,
+    #[serde(default, rename = "modLoaderType")]
+    mod_loader_type: Option<u32>,
+    #[serde(default)]
+    hashes: Vec<CurseForgeHash>,
+}
+#[derive(Deserialize)]
+struct CurseForgeHash { value: String, algo: u32 }
+
+fn curseforge_loader_type(loader: &Loader) -> Option<u32> {
+    match loader {
+        Loader::Forge => Some(1),
+        Loader::Fabric => Some(4),
+        Loader::Quilt => Some(5),
+        Loader::NeoForge => Some(6),
+        Loader::Vanilla => None,
+    }
+}
+
+fn curseforge_api_key() -> Result<String, ResolveError> {
+    let key = std::env::var("CURSEFORGE_API_KEY")
+        .map_err(|_| ResolveError("CurseForge dependencies require CURSEFORGE_API_KEY to be set; obtain a key from the CurseForge developer console".into()))?;
+    let key = key.trim().to_string();
+    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+        return Err(ResolveError("CURSEFORGE_API_KEY is invalid".into()));
+    }
+    Ok(key)
+}
+
+async fn resolve_curseforge_file(
+    client: &Client,
+    api_key: &str,
+    manifest: &Manifest,
+    project_id: &str,
+    version_id: &str,
+    destination: &str,
+) -> Result<ResolvedArtifact, ResolveError> {
+    let project: u64 = project_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge project ID: {project_id}")))?;
+    let file: u64 = version_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge file ID: {version_id}")))?;
+    if project == 0 || file == 0 { return Err(ResolveError("CurseForge project and file IDs must be positive".into())); }
+    let endpoint = format!("{CURSEFORGE_API}/mods/{project}/files/{file}");
+    let response = client.get(&endpoint).header("x-api-key", api_key).send().await
+        .map_err(|error| ResolveError(format!("CurseForge file lookup failed for {project}/{file}: {error}")))?
+        .error_for_status()
+        .map_err(|error| ResolveError(format!("CurseForge file lookup failed for {project}/{file}: {error}")))?;
+    let envelope: CurseForgeEnvelope<CurseForgeFile> = response.json().await
+        .map_err(|error| ResolveError(format!("invalid CurseForge file response: {error}")))?;
+    let item = envelope.data;
+    if item.id != file || item.mod_id != project {
+        return Err(ResolveError("CurseForge returned a file belonging to a different project or file ID".into()));
+    }
+    if !item.game_versions.iter().any(|value| value == &manifest.minecraft.version) {
+        return Err(ResolveError(format!("CurseForge file {file} does not support Minecraft {}", manifest.minecraft.version)));
+    }
+    let expected_loader = curseforge_loader_type(&manifest.minecraft.loader);
+    if let Some(loader) = expected_loader {
+        if item.mod_loader_type.is_some_and(|actual| actual != loader) {
+            return Err(ResolveError(format!("CurseForge file {file} does not match the selected loader")));
+        }
+    }
+    let url = match item.download_url {
+        Some(url) => url,
+        None => {
+            let endpoint = format!("{CURSEFORGE_API}/mods/{project}/files/{file}/download-url");
+            let response = client.get(&endpoint).header("x-api-key", api_key).send().await
+                .map_err(|error| ResolveError(format!("CurseForge download URL lookup failed: {error}")))?
+                .error_for_status()
+                .map_err(|error| ResolveError(format!("CurseForge download URL lookup failed: {error}")))?;
+            let result: CurseForgeEnvelope<String> = response.json().await
+                .map_err(|error| ResolveError(format!("invalid CurseForge download URL response: {error}")))?;
+            result.data
+        }
+    };
+    validate_artifact_url(&url)?;
+    validate_filename(&item.file_name)?;
+    if item.file_length == 0 || item.file_length > 2 * 1024 * 1024 * 1024 {
+        return Err(ResolveError(format!("CurseForge file {} has an unsupported size", item.file_name)));
+    }
+    let mut hashes = BTreeMap::new();
+    for hash in item.hashes {
+        match hash.algo {
+            1 if hash.value.len() == 40 => { hashes.insert("sha1".into(), hash.value); }
+            2 if hash.value.len() == 32 => { hashes.insert("md5".into(), hash.value); }
+            _ => {}
+        }
+    }
+    if !hashes.contains_key("sha1") && !hashes.contains_key("md5") {
+        return Err(ResolveError(format!("CurseForge file {} has no supported integrity hash", item.file_name)));
+    }
+    Ok(ResolvedArtifact {
+        provider: Provider::CurseForge,
+        project_id: project_id.to_string(),
+        version_id: version_id.to_string(),
+        filename: item.file_name,
+        url,
+        destination: destination.to_string(),
+        size: item.file_length,
+        hashes,
+        sha256: None,
+        primary: true,
+    })
+}
+
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResolvedArtifact {
@@ -125,11 +245,16 @@ pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, Resolve
     let mut seen = BTreeSet::new();
 
     for dependency in &manifest.mods {
-        if dependency.provider != Provider::Modrinth {
-            return Err(ResolveError(format!(
-                "provider {:?} is not implemented by the current resolver; Modrinth is the first adapter",
-                dependency.provider
-            )));
+        if dependency.provider == Provider::CurseForge {
+            let key = curseforge_api_key()?;
+            artifacts.push(resolve_curseforge_file(
+                &client, &key, manifest, &dependency.project_id,
+                &dependency.version_id, &dependency.path,
+            ).await?);
+            continue;
+        }
+        if dependency.provider == Provider::Direct {
+            return Err(ResolveError("direct-file dependencies must be imported with explicit URL and integrity metadata; provider resolution is not available yet".into()));
         }
         if !seen.insert((dependency.project_id.clone(), dependency.version_id.clone())) {
             return Err(ResolveError("manifest contains a duplicate Modrinth dependency".into()));
