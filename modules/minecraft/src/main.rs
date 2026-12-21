@@ -1564,6 +1564,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-fme-import-curseforge", "label": "Import CurseForge ZIP", "action": { "method": "fme.import.curseforge", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-import-destination" } } } },
                                     { "type": "status", "id": "studio-fme-import-curseforge-status", "key": "studio-fme-import-curseforge" }
                                 ] },
+                                { "type": "group", "id": "studio-fme-export-group", "label": "Ferrum Modpack Engine — export archives", "children": [
+                                    { "type": "text", "id": "studio-fme-export-note", "text": "Exports are generated from the validated FME manifest and lockfile. All managed files must be installed and verified first. CurseForge export requires CurseForge IDs for every mod and cannot represent client/server-only entries." },
+                                    { "type": "text_input", "id": "studio-fme-export-destination", "label": "Archive destination", "placeholder": "/path/to/modpack.mrpack or .zip" },
+                                    { "type": "action", "id": "studio-fme-export-mrpack", "label": "Export Modrinth MRPack", "action": { "method": "fme.export.mrpack", "params": { "project_path": { "$input": "studio-fme-import-destination" }, "destination_path": { "$input": "studio-fme-export-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-export-mrpack-status", "key": "studio-fme-export-mrpack" },
+                                    { "type": "action", "id": "studio-fme-export-curseforge", "label": "Export CurseForge ZIP", "action": { "method": "fme.export.curseforge", "params": { "project_path": { "$input": "studio-fme-import-destination" }, "destination_path": { "$input": "studio-fme-export-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-export-curseforge-status", "key": "studio-fme-export-curseforge" }
+                                ] },
 
                                 { "type": "group", "id": "studio-project-group", "label": "Project", "children": [
                                     { "type": "folder_picker", "id": "studio-project-path", "label": "Project folder", "placeholder": "Choose a Packwiz project folder…" },
