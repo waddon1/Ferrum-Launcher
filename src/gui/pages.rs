@@ -1185,6 +1185,7 @@ impl App {
             }
         });
         if let Some((module_id, version, metadata_url)) = update_request {
+            self.tab = Tab::ModuleStore;
             self.preview_module_release(module_id, version, metadata_url);
         }
         if let Some((module_id, enabled)) = activation_change {
