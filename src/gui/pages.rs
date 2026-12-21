@@ -1222,7 +1222,7 @@ impl App {
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(RichText::new("ACTIVE MODULE").size(10.0).color(DIM).strong());
+        ui.label(RichText::new("MODULES").size(10.0).color(DIM).strong());
         let available_modules: Vec<String> = self.module_ui_registry.iter()
             .map(|(id, _)| id.to_owned()).collect();
         if self.active_module.as_ref().is_none_or(|id| !available_modules.contains(id)) {
@@ -1243,21 +1243,15 @@ impl App {
         } else {
             for module_id in &available_modules {
                 let selected = self.active_module.as_ref() == Some(module_id);
-                if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_id, 0).clicked() {
+                let module_label = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
+                    "Minecraft"
+                } else {
+                    module_id.as_str()
+                };
+                if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_label, 0).clicked() {
                     self.active_module = Some(module_id.clone());
                     self.active_module_screen = None;
                     self.tab = Tab::ActiveModule;
-                }
-                if selected && let Some(contribution) = self.module_ui_registry.get(module_id) {
-                    for screen in &contribution.screens {
-                        let screen_selected = self.tab == Tab::ActiveModule
-                            && self.active_module_screen.as_deref() == Some(screen.id.as_str());
-                        if ui.selectable_label(screen_selected, format!("   {}", screen.title)).clicked() {
-                            self.active_module = Some(module_id.clone());
-                            self.active_module_screen = Some(screen.id.clone());
-                            self.tab = Tab::ActiveModule;
-                        }
-                    }
                 }
             }
         }
@@ -1305,24 +1299,24 @@ impl App {
             ui.label(dim("Refresh the module list or enable an installed module."));
             return;
         };
-        let screen = self.active_module_screen.as_deref()
-            .and_then(|id| contribution.screens.iter().find(|screen| screen.id == id))
-            .or_else(|| contribution.screens.first());
-        let Some(screen) = screen.cloned() else {
+        if contribution.screens.is_empty() {
             page_header(ui, &module_id, "This module has not contributed any screens yet", |_| {});
             return;
+        }
+        let module_title = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
+            "Minecraft"
+        } else {
+            module_id.as_str()
         };
-        page_header(ui, &screen.title, &module_id, |_| {});
-        let selected_contribution = crate::module_system::protocol::UiContribution {
-            schema_version: contribution.schema_version,
-            module_id: contribution.module_id.clone(),
-            screens: vec![screen],
-        };
-        let actions = super::module_ui::render(ui, &selected_contribution, &self.module_ui_status);
+        page_header(ui, module_title, "Choose a module page from the dropdown", |_| {});
+        // The module owns its page list. Keep it in the content area rather than
+        // duplicating every page as a nested sidebar entry.
+        let actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
         if let Some((action_id, action)) = actions.into_iter().next() {
             self.module_status = format!("Running module action: {}", action.method);
             let root = crate::util::root();
             let handle = self.handle.clone();
+            let selected_contribution = contribution.clone();
             std::thread::spawn(move || {
                 let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
                     &root, &selected_contribution, &action
