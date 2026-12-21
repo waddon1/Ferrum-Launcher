@@ -1027,6 +1027,7 @@ impl App {
             ui.label(&self.module_status);
         }
 
+        }
         if show_store {
             return;
         }
