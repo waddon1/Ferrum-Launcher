@@ -1318,14 +1318,14 @@ impl App {
                         let total = progress.get("total_files").and_then(serde_json::Value::as_u64);
                         let received = progress.get("bytes_received").and_then(serde_json::Value::as_u64);
                         let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
-                        let mut status = stage.to_owned();
+                        let mut status = format!("Installing modpack: {stage}");
                         if let (Some(done), Some(all)) = (completed, total) {
-                            status.push_str(&format!(" — {done}/{all} files"));
+                            status.push_str(&format!("\\nFiles completed: {done} of {all}"));
                         }
                         if let (Some(done), Some(all)) = (received, bytes_total) {
-                            if all > 0 { status.push_str(&format!(" — {:.1}%", done as f64 * 100.0 / all as f64)); }
+                            if all > 0 { status.push_str(&format!("\\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
                         }
-                        if let Some(file) = file { status.push_str(&format!(" — {file}")); }
+                        if let Some(file) = file { status.push_str(&format!("\\nFile: {file}")); }
                         events::emit(Event::ModuleUiActionProgress(status));
                     }
                 )).map_err(|error| format!("{error:#}"));
@@ -1343,9 +1343,17 @@ impl App {
                         ui.add(egui::Spinner::new());
                         ui.strong("Installing modpack");
                     });
-                    ui.label("Downloading files, installing Minecraft and its mod loader, and preparing the instance.");
+                    let details = self.module_status.strip_prefix("Installing modpack:").unwrap_or(&self.module_status).trim();
+                    ui.label("Preparing the instance, downloading files, and installing the required Minecraft mod loader.");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(details).monospace());
+                    if let Some(line) = details.lines().find(|line| line.starts_with("Current file:")) {
+                        if let Some(value) = line.split_whitespace().last().and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()) {
+                            ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0)).text(format!("{value:.1}% of current file")));
+                        }
+                    }
                     ui.add_space(4.0);
-                    ui.label(dim("Installation is running in the background. Ferrum will report when it finishes or if it fails."));
+                    ui.label(dim("Installation continues in the background. This window updates as each stage progresses."));
                 });
         }
         if !self.module_status.is_empty() {
