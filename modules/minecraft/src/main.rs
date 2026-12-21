@@ -1238,6 +1238,15 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             continue;
         }
 
+        let game_directory = entry.path().join(".minecraft");
+        let fme_manifest = game_directory.join(fme::MANIFEST_FILE);
+        let fme_manifest_present = matches!(
+            fs::symlink_metadata(&game_directory),
+            Ok(game_meta) if !game_meta.file_type().is_symlink() && game_meta.is_dir()
+        ) && matches!(
+            fs::symlink_metadata(&fme_manifest),
+            Ok(manifest_meta) if !manifest_meta.file_type().is_symlink() && manifest_meta.is_file()
+        );
         instances.push(json!({
             "id": metadata.name,
             "name": metadata.name,
@@ -1250,8 +1259,8 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "project": metadata.project,
             "source_version": metadata.source_version,
             "icon_url": metadata.icon_url,
-            "modpack_engine": "fme",
-            "fme_manifest": entry.path().join(".minecraft").join(fme::MANIFEST_FILE).is_file()
+            "modpack_engine": if fme_manifest_present { "fme" } else { "legacy" },
+            "fme_manifest": fme_manifest_present
         }));
     }
 
