@@ -415,9 +415,7 @@ fn render_nodes(
                                                 let mut action = action.clone();
                                                 replace_item_tokens(&mut action.params, item);
                                                 if !selected_version.is_empty() {
-                                                    if let Some(params) = action.params.as_object_mut() {
-                                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
-                                                    }
+                                                    replace_selected_version_tokens(&mut action.params, &selected_version);
                                                 }
                                                 let item_id = item.get("slug").and_then(serde_json::Value::as_str)
                                                     .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
@@ -650,6 +648,21 @@ fn replace_item_tokens(value: &mut serde_json::Value, item: &serde_json::Value) 
         }
         serde_json::Value::Array(items) => {
             for child in items { replace_item_tokens(child, item); }
+        }
+        _ => {}
+    }
+}
+
+fn replace_selected_version_tokens(value: &mut serde_json::Value, selected_version: &str) {
+    match value {
+        serde_json::Value::Object(object) if object.len() == 1 && object.contains_key("$selected_version") => {
+            *value = serde_json::Value::String(selected_version.to_owned());
+        }
+        serde_json::Value::Object(object) => {
+            for child in object.values_mut() { replace_selected_version_tokens(child, selected_version); }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items { replace_selected_version_tokens(child, selected_version); }
         }
         _ => {}
     }
