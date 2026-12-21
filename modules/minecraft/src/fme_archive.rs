@@ -811,3 +811,36 @@ pub fn export_curseforge(project_path: &Path, destination: &Path) -> Result<Expo
     let bytes = serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?;
     publish_archive(project_path, destination, "curseforge", "manifest.json", &bytes, &lock, true, manifest.mods.len())
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_path_validation_rejects_traversal_and_platform_roots() {
+        for path in ["../outside", "/absolute", "C:/outside", "mods\\\\escape.jar", "mods//empty.jar", "mods/./file.jar"] {
+            assert!(safe_archive_path(path).is_err(), "accepted unsafe path: {path}");
+        }
+        for path in ["mods/example.jar", "config/options.txt", "client-overrides/config.json"] {
+            assert!(safe_archive_path(path).is_ok(), "rejected safe path: {path}");
+        }
+    }
+
+    #[test]
+    fn imported_pack_ids_are_normalized_for_fme() {
+        assert_eq!(safe_project_id("My Modpack 1.0"), "my-modpack-1-0");
+        assert_eq!(safe_project_id("..."), "...");
+        assert_eq!(safe_project_id("   "), "imported-modpack");
+    }
+
+    #[test]
+    fn supported_archive_loaders_map_to_native_fme_loaders() {
+        assert_eq!(loader("neoforge").unwrap(), Loader::NeoForge);
+        assert_eq!(loader("fabric").unwrap(), Loader::Fabric);
+        assert_eq!(loader("quilt").unwrap(), Loader::Quilt);
+        assert_eq!(loader("forge").unwrap(), Loader::Forge);
+        assert_eq!(loader("vanilla").unwrap(), Loader::Vanilla);
+        assert!(loader("unknown").is_err());
+    }
+}
