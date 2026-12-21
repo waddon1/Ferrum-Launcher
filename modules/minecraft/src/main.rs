@@ -1228,9 +1228,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
                                 { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
                                 { "type": "status", "id": "modrinth-search-status", "key": "search-modrinth-packs" },
-                                { "type": "dialog", "id": "modrinth-search-results-dialog", "label": "View Modrinth search results", "children": [
-                                    { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } }
-                                ] },
+                                { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
                             ]
@@ -2050,12 +2048,25 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
                 }
             }
         }
+        let project_versions = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version")).send().await {
+            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let versions = project_versions.as_array().into_iter().flatten()
+            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
+            .filter(|version| !version.is_empty())
+            .collect::<Vec<_>>();
+        let default_version = project_versions.as_array().into_iter().flatten()
+            .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
+            .and_then(|version| version.get("version_number")).and_then(Value::as_str).map(str::to_owned);
         results.push(json!({
             "slug": slug,
             "title": title,
             "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
             "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
             "icon_data": icon_data,
+            "versions": versions,
+            "default_version": default_version,
             "project_url": format!("https://modrinth.com/modpack/{slug}")
         }));
     }
