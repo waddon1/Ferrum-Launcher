@@ -1,0 +1,748 @@
+//! Provider-neutral FME resolution types and the first provider adapter.
+//!
+//! Resolution is deliberately separate from manifest parsing and installation.
+//! Provider metadata is treated as untrusted input; only HTTPS artifact URLs and
+//! safe filenames are returned. Artifact SHA-256 is computed after download,
+//! because Modrinth currently publishes SHA-1/SHA-512 rather than SHA-256.
+
+use crate::fme::{Loader, Manifest, Provider};
+use reqwest::{Client, Url};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+const MODRINTH_API: &str = "https://api.modrinth.com/v2";
+const MAX_VERSION_RESPONSE: usize = 2 * 1024 * 1024;
+const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
+
+#[derive(Deserialize)]
+struct CurseForgeEnvelope<T> { data: T }
+
+#[derive(Deserialize)]
+struct CurseForgeFile {
+    id: u64,
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(default, rename = "downloadUrl")]
+    download_url: Option<String>,
+    #[serde(default, rename = "fileLength")]
+    file_length: u64,
+    #[serde(default, rename = "gameVersions")]
+    game_versions: Vec<String>,
+    #[serde(default, rename = "modLoaderType")]
+    mod_loader_type: Option<u32>,
+    #[serde(default)]
+    hashes: Vec<CurseForgeHash>,
+    #[serde(default)]
+    dependencies: Vec<CurseForgeDependency>,
+    #[serde(default, rename = "releaseType")]
+    release_type: u32,
+}
+#[derive(Deserialize)]
+struct CurseForgeDependency {
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "relationType")]
+    relation_type: u32,
+}
+#[derive(Deserialize)]
+struct CurseForgeHash { value: String, algo: u32 }
+
+fn curseforge_loader_type(loader: &Loader) -> Option<u32> {
+    match loader {
+        Loader::Forge => Some(1),
+        Loader::Fabric => Some(4),
+        Loader::Quilt => Some(5),
+        Loader::NeoForge => Some(6),
+        Loader::Vanilla => None,
+    }
+}
+
+/// Resolve the developer-provided CurseForge credential. The environment override
+/// takes precedence; release builds may provide FERRUM_CURSEFORGE_API_KEY at
+/// compile time. This is convenience configuration, not secure secret storage:
+/// credentials embedded in distributed binaries can be extracted.
+pub fn curseforge_api_key() -> Result<String, ResolveError> {
+    let configured = std::env::var("CURSEFORGE_API_KEY").ok()
+        .or_else(|| option_env!("FERRUM_CURSEFORGE_API_KEY").map(str::to_owned))
+        .ok_or_else(|| ResolveError("CurseForge authentication is not configured in this FME build".into()))?;
+    let key = configured.trim().to_string();
+    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+        return Err(ResolveError("CurseForge credential is invalid".into()));
+    }
+    Ok(key)
+}
+
+async fn resolve_curseforge_file(
+    client: &Client,
+    api_key: &str,
+    manifest: &Manifest,
+    project_id: &str,
+    version_id: &str,
+    destination: &str,
+) -> Result<(ResolvedArtifact, Vec<CurseForgeDependency>), ResolveError> {
+    let project: u64 = project_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge project ID: {project_id}")))?;
+    let file: u64 = version_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge file ID: {version_id}")))?;
+    if project == 0 || file == 0 { return Err(ResolveError("CurseForge project and file IDs must be positive".into())); }
+    let endpoint = format!("{CURSEFORGE_API}/mods/{project}/files/{file}");
+    let response = client.get(&endpoint).header("x-api-key", api_key).send().await
+        .map_err(|error| ResolveError(format!("CurseForge file lookup failed for {project}/{file}: {error}")))?
+        .error_for_status()
+        .map_err(|error| ResolveError(format!("CurseForge file lookup failed for {project}/{file}: {error}")))?;
+    let envelope: CurseForgeEnvelope<CurseForgeFile> = response.json().await
+        .map_err(|error| ResolveError(format!("invalid CurseForge file response: {error}")))?;
+    let item = envelope.data;
+    if item.id != file || item.mod_id != project {
+        return Err(ResolveError("CurseForge returned a file belonging to a different project or file ID".into()));
+    }
+    if !item.game_versions.iter().any(|value| value == &manifest.minecraft.version) {
+        return Err(ResolveError(format!("CurseForge file {file} does not support Minecraft {}", manifest.minecraft.version)));
+    }
+    let expected_loader = curseforge_loader_type(&manifest.minecraft.loader);
+    if let Some(loader) = expected_loader {
+        if item.mod_loader_type.is_some_and(|actual| actual != loader) {
+            return Err(ResolveError(format!("CurseForge file {file} does not match the selected loader")));
+        }
+    }
+    let url = match item.download_url {
+        Some(url) => url,
+        None => {
+            let endpoint = format!("{CURSEFORGE_API}/mods/{project}/files/{file}/download-url");
+            let response = client.get(&endpoint).header("x-api-key", api_key).send().await
+                .map_err(|error| ResolveError(format!("CurseForge download URL lookup failed: {error}")))?
+                .error_for_status()
+                .map_err(|error| ResolveError(format!("CurseForge download URL lookup failed: {error}")))?;
+            let result: CurseForgeEnvelope<String> = response.json().await
+                .map_err(|error| ResolveError(format!("invalid CurseForge download URL response: {error}")))?;
+            result.data
+        }
+    };
+    validate_artifact_url(&url)?;
+    validate_filename(&item.file_name)?;
+    if item.file_length == 0 || item.file_length > 2 * 1024 * 1024 * 1024 {
+        return Err(ResolveError(format!("CurseForge file {} has an unsupported size", item.file_name)));
+    }
+    let mut hashes = BTreeMap::new();
+    for hash in item.hashes {
+        match hash.algo {
+            1 if hash.value.len() == 40 => { hashes.insert("sha1".into(), hash.value); }
+            2 if hash.value.len() == 32 => { hashes.insert("md5".into(), hash.value); }
+            _ => {}
+        }
+    }
+    if !hashes.contains_key("sha1") && !hashes.contains_key("md5") {
+        return Err(ResolveError(format!("CurseForge file {} has no supported integrity hash", item.file_name)));
+    }
+    let dependencies = item.dependencies;
+    let artifact = ResolvedArtifact {
+        provider: Provider::CurseForge,
+        project_id: project_id.to_string(),
+        version_id: version_id.to_string(),
+        filename: item.file_name,
+        url,
+        destination: destination.to_string(),
+        size: item.file_length,
+        hashes,
+        sha256: None,
+        primary: true,
+    };
+    Ok((artifact, dependencies))
+}
+
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResolvedArtifact {
+    pub provider: Provider,
+    pub project_id: String,
+    pub version_id: String,
+    pub filename: String,
+    pub url: String,
+    pub destination: String,
+    pub size: u64,
+    pub hashes: BTreeMap<String, String>,
+    /// Populated by the verified download stage, not by Modrinth metadata.
+    pub sha256: Option<String>,
+    pub primary: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DependencyNotice {
+    pub project_id: Option<String>,
+    pub version_id: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Resolution {
+    pub minecraft_version: String,
+    pub loader: String,
+    pub artifacts: Vec<ResolvedArtifact>,
+    pub notices: Vec<DependencyNotice>,
+}
+
+#[derive(Debug)]
+pub struct ResolveError(pub String);
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for ResolveError {}
+
+#[derive(Deserialize)]
+struct ModrinthVersion {
+    id: String,
+    project_id: String,
+    game_versions: Vec<String>,
+    loaders: Vec<String>,
+    files: Vec<ModrinthFile>,
+    #[serde(default)]
+    dependencies: Vec<ModrinthDependency>,
+}
+
+#[derive(Deserialize)]
+struct ModrinthFile {
+    hashes: BTreeMap<String, String>,
+    url: String,
+    filename: String,
+    size: u64,
+    #[serde(default)]
+    primary: bool,
+}
+
+#[derive(Deserialize)]
+struct ModrinthDependency {
+    project_id: Option<String>,
+    version_id: Option<String>,
+    dependency_type: String,
+}
+
+fn loader_id(loader: &Loader) -> &'static str {
+    match loader {
+        Loader::Vanilla => "vanilla",
+        Loader::NeoForge => "neoforge",
+        Loader::Fabric => "fabric",
+        Loader::Quilt => "quilt",
+        Loader::Forge => "forge",
+    }
+}
+
+fn validate_artifact_url(value: &str) -> Result<(), ResolveError> {
+    let url = Url::parse(value).map_err(|_| ResolveError("provider returned an invalid artifact URL".into()))?;
+    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(ResolveError("artifact URL must be HTTPS and contain no credentials".into()));
+    }
+    Ok(())
+}
+
+fn validate_filename(value: &str) -> Result<(), ResolveError> {
+    if value.is_empty() || value.len() > 255 || value == "." || value == ".."
+        || value.contains('/') || value.contains('\\')
+        || value.chars().any(char::is_control)
+    {
+        return Err(ResolveError("provider returned an unsafe artifact filename".into()));
+    }
+    Ok(())
+}
+
+/// Find the newest compatible CurseForge file for a required project dependency.
+async fn latest_curseforge_dependency_file(
+    client: &Client,
+    api_key: &str,
+    manifest: &Manifest,
+    project_id: u64,
+) -> Result<CurseForgeFile, ResolveError> {
+    if project_id == 0 {
+        return Err(ResolveError("CurseForge dependency returned an invalid project ID".into()));
+    }
+    let mut request = client.get(format!("{CURSEFORGE_API}/mods/{project_id}/files"))
+        .header("x-api-key", api_key)
+        .query(&[
+            ("gameVersion", manifest.minecraft.version.as_str()),
+            ("pageSize", "50"),
+            ("sortField", "2"),
+            ("sortOrder", "desc"),
+        ]);
+    if let Some(loader) = curseforge_loader_type(&manifest.minecraft.loader) {
+        request = request.query(&[("modLoaderType", loader.to_string())]);
+    }
+    let response = request.send().await
+        .map_err(|error| ResolveError(format!("CurseForge dependency lookup failed for project {project_id}: {error}")))?
+        .error_for_status()
+        .map_err(|error| ResolveError(format!("CurseForge dependency lookup failed for project {project_id}: {error}")))?;
+    let envelope: CurseForgeEnvelope<Vec<CurseForgeFile>> = response.json().await
+        .map_err(|error| ResolveError(format!("invalid CurseForge dependency file list: {error}")))?;
+    let compatible = envelope.data.into_iter().filter(|file| {
+        file.mod_id == project_id
+            && file.game_versions.iter().any(|version| version == &manifest.minecraft.version)
+            && curseforge_loader_type(&manifest.minecraft.loader)
+                .is_none_or(|loader| file.mod_loader_type == Some(loader))
+            && file.file_length > 0
+    }).collect::<Vec<_>>();
+    compatible.iter().find(|file| file.release_type == 1).cloned()
+        .or_else(|| compatible.into_iter().next())
+        .ok_or_else(|| ResolveError(format!(
+            "CurseForge required dependency {project_id} has no compatible file for Minecraft {} and the selected loader",
+            manifest.minecraft.version
+        )))
+}
+
+/// Expand required CurseForge dependencies into exact, reproducible manifest entries.
+/// Explicitly declared dependencies always win; implicit dependencies are pinned to
+/// the latest compatible release selected during this resolution.
+pub async fn resolve_manifest_with_dependencies(
+    manifest: &Manifest,
+) -> Result<(Manifest, Resolution), ResolveError> {
+    let key = curseforge_api_key()?;
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create CurseForge client: {error}")))?;
+    let mut expanded = manifest.clone();
+    let mut queue = expanded.mods.iter()
+        .filter(|item| item.provider == Provider::CurseForge)
+        .map(|item| (item.project_id.clone(), item.version_id.clone()))
+        .collect::<Vec<_>>();
+    let mut visited = BTreeSet::new();
+    while let Some((project_id, version_id)) = queue.pop() {
+        if !visited.insert(project_id.clone()) {
+            continue;
+        }
+        if visited.len() > 256 {
+            return Err(ResolveError("CurseForge dependency graph exceeds the 256-project safety limit".into()));
+        }
+        let (parent, dependencies) = resolve_curseforge_file(
+            &client, &key, &expanded, &project_id, &version_id,
+            &expanded.mods.iter().find(|item| item.provider == Provider::CurseForge
+                && item.project_id == project_id).map(|item| item.path.clone())
+                .unwrap_or_else(|| "mods/dependency.jar".into())
+        ).await?;
+        let _ = parent;
+        for dependency in dependencies.into_iter().filter(|item| item.relation_type == 3) {
+            let id = dependency.mod_id.to_string();
+            if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge && item.project_id == id) {
+                continue;
+            }
+            let file = latest_curseforge_dependency_file(&client, &key, &expanded, dependency.mod_id).await?;
+            validate_filename(&file.file_name)?;
+            let path = format!("mods/{}", file.file_name);
+            if expanded.mods.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+                return Err(ResolveError(format!(
+                    "required CurseForge dependency {} would collide with an existing destination: {path}", id
+                )));
+            }
+            expanded.mods.push(crate::fme::ModDependency {
+                provider: Provider::CurseForge,
+                project_id: id.clone(),
+                version_id: file.id.to_string(),
+                path,
+                side: crate::fme::ModSide::Both,
+                required: true,
+                pinned: false,
+            });
+            queue.push((id, file.id.to_string()));
+        }
+    }
+    let issues = expanded.validate();
+    if !issues.is_empty() {
+        return Err(ResolveError(issues.into_iter()
+            .map(|issue| format!("{}: {}", issue.field, issue.message))
+            .collect::<Vec<_>>().join("; ")));
+    }
+    let resolution = resolve_manifest(&expanded).await?;
+    Ok((expanded, resolution))
+}
+
+/// Resolve every explicitly pinned Modrinth dependency in an FME manifest.
+/// Required transitive dependencies are reported so the caller can add exact
+/// pins to the manifest before creating a reproducible lockfile.
+pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, ResolveError> {
+    let client = Client::builder()
+        .user_agent("Ferrum-Launcher/FME")
+        .https_only(true)
+        .build()
+        .map_err(|error| ResolveError(format!("could not create Modrinth client: {error}")))?;
+
+    let loader = loader_id(&manifest.minecraft.loader);
+    let mut artifacts = Vec::new();
+    let mut notices = Vec::new();
+    let mut seen = BTreeSet::new();
+
+    for dependency in &manifest.mods {
+        if dependency.provider == Provider::CurseForge {
+            let key = curseforge_api_key()?;
+            let (artifact, dependencies) = resolve_curseforge_file(
+                &client, &key, manifest, &dependency.project_id,
+                &dependency.version_id, &dependency.path,
+            ).await?;
+            artifacts.push(artifact);
+            for item in dependencies {
+                if item.relation_type == 3 {
+                    let already_pinned = manifest.mods.iter().any(|candidate| {
+                        candidate.provider == Provider::CurseForge
+                            && candidate.project_id == item.mod_id.to_string()
+                    });
+                    if !already_pinned {
+                        notices.push(DependencyNotice {
+                            project_id: Some(item.mod_id.to_string()),
+                            version_id: None,
+                            kind: "required_not_pinned".into(),
+                        });
+                    }
+                } else {
+                    notices.push(DependencyNotice {
+                        project_id: Some(item.mod_id.to_string()),
+                        version_id: None,
+                        kind: format!("curseforge_relation_{}", item.relation_type),
+                    });
+                }
+            }
+            continue;
+        }
+        if dependency.provider == Provider::Direct {
+            return Err(ResolveError("direct-file dependencies must be imported with explicit URL and integrity metadata; provider resolution is not available yet".into()));
+        }
+        if !seen.insert((dependency.project_id.clone(), dependency.version_id.clone())) {
+            return Err(ResolveError("manifest contains a duplicate Modrinth dependency".into()));
+        }
+
+        let endpoint = format!("{MODRINTH_API}/version/{}", dependency.version_id);
+        let response = client.get(&endpoint).send().await
+            .map_err(|error| ResolveError(format!("could not fetch Modrinth version {}: {error}", dependency.version_id)))?
+            .error_for_status()
+            .map_err(|error| ResolveError(format!("Modrinth version {} was not found or is unavailable: {error}", dependency.version_id)))?;
+
+        if response.content_length().is_some_and(|length| length > MAX_VERSION_RESPONSE as u64) {
+            return Err(ResolveError("Modrinth version metadata response is unexpectedly large".into()));
+        }
+        let bytes = response.bytes().await
+            .map_err(|error| ResolveError(format!("could not read Modrinth version metadata: {error}")))?;
+        if bytes.len() > MAX_VERSION_RESPONSE {
+            return Err(ResolveError("Modrinth version metadata response is unexpectedly large".into()));
+        }
+        let version: ModrinthVersion = serde_json::from_slice(&bytes)
+            .map_err(|error| ResolveError(format!("Modrinth returned invalid version metadata: {error}")))?;
+
+        if version.id != dependency.version_id || version.project_id != dependency.project_id {
+            return Err(ResolveError(format!(
+                "Modrinth version {} does not belong to project {}",
+                dependency.version_id, dependency.project_id
+            )));
+        }
+        if !version.game_versions.iter().any(|item| item == &manifest.minecraft.version) {
+            return Err(ResolveError(format!(
+                "Modrinth version {} does not support Minecraft {}",
+                version.id, manifest.minecraft.version
+            )));
+        }
+        if !version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader)) {
+            return Err(ResolveError(format!(
+                "Modrinth version {} does not support the {} loader",
+                version.id, loader
+            )));
+        }
+
+        let file = version.files.iter()
+            .find(|file| file.primary)
+            .or_else(|| version.files.first())
+            .ok_or_else(|| ResolveError(format!("Modrinth version {} contains no downloadable files", version.id)))?;
+        validate_filename(&file.filename)?;
+        validate_artifact_url(&file.url)?;
+        if file.size == 0 {
+            return Err(ResolveError(format!("Modrinth artifact {} has an invalid zero-byte size", file.filename)));
+        }
+        if !file.hashes.contains_key("sha1") && !file.hashes.contains_key("sha512") {
+            return Err(ResolveError(format!("Modrinth artifact {} has no supported integrity hash", file.filename)));
+        }
+
+        artifacts.push(ResolvedArtifact {
+            provider: Provider::Modrinth,
+            project_id: version.project_id,
+            version_id: version.id,
+            filename: file.filename.clone(),
+            url: file.url.clone(),
+            destination: dependency.path.clone(),
+            size: file.size,
+            hashes: file.hashes.clone(),
+            sha256: file.hashes.get("sha256").cloned(),
+            primary: file.primary,
+        });
+
+        for item in version.dependencies {
+            if item.dependency_type != "required" {
+                notices.push(DependencyNotice {
+                    project_id: item.project_id,
+                    version_id: item.version_id,
+                    kind: item.dependency_type,
+                });
+            } else {
+                let already_pinned = manifest.mods.iter().any(|candidate| {
+                    candidate.provider == Provider::Modrinth
+                        && item.project_id.as_deref() == Some(candidate.project_id.as_str())
+                        && item.version_id.as_deref() == Some(candidate.version_id.as_str())
+                });
+                if !already_pinned {
+                    notices.push(DependencyNotice {
+                        project_id: item.project_id,
+                        version_id: item.version_id,
+                        kind: "required_not_pinned".into(),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(Resolution {
+        minecraft_version: manifest.minecraft.version.clone(),
+        loader: loader.into(),
+        artifacts,
+        notices,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_loader_ids_for_modrinth() {
+        assert_eq!(loader_id(&Loader::NeoForge), "neoforge");
+        assert_eq!(loader_id(&Loader::Fabric), "fabric");
+        assert_eq!(loader_id(&Loader::Vanilla), "vanilla");
+    }
+
+    #[test]
+    fn rejects_non_https_artifact_urls() {
+        assert!(validate_artifact_url("http://cdn.example.org/mod.jar").is_err());
+        assert!(validate_artifact_url("https://cdn.example.org/mod.jar").is_ok());
+        assert!(validate_artifact_url("https://user:pass@cdn.example.org/mod.jar").is_err());
+    }
+
+    #[test]
+    fn rejects_path_like_filenames() {
+        assert!(validate_filename("../mod.jar").is_err());
+        assert!(validate_filename("folder/mod.jar").is_err());
+        assert!(validate_filename("mod.jar").is_ok());
+    }
+}
+
+
+/// Download resolved artifacts into an instance directory, verify their provider
+/// hashes and calculated SHA-256, then publish the files and native lockfile.
+/// Downloads are bounded to four concurrent transfers and are staged before any
+/// destination is modified.
+pub async fn download_and_lock(
+    manifest: &Manifest,
+    manifest_bytes: &[u8],
+    resolution: &Resolution,
+    instance_root: &std::path::Path,
+) -> Result<crate::fme::Lockfile, ResolveError> {
+    use futures_util::{stream, StreamExt};
+    use sha1::Sha1;
+    use sha2::{Digest, Sha256, Sha512};
+    use md5::Md5;
+    use std::{fs, io, path::{Component, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+    use tokio::io::AsyncWriteExt;
+
+    if resolution.minecraft_version != manifest.minecraft.version
+        || resolution.loader != loader_id(&manifest.minecraft.loader)
+    {
+        return Err(ResolveError("resolution target does not match the supplied manifest".into()));
+    }
+    let root_meta = fs::symlink_metadata(instance_root)
+        .map_err(|error| ResolveError(format!("could not inspect instance directory: {error}")))?;
+    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+        return Err(ResolveError("instance directory must be a real directory, not a symbolic link".into()));
+    }
+    if resolution.artifacts.len() != manifest.mods.len() {
+        return Err(ResolveError("resolved artifact count does not match manifest dependencies".into()));
+    }
+    for artifact in &resolution.artifacts {
+        let path = PathBuf::from(&artifact.destination);
+        if artifact.destination.is_empty() || path.is_absolute()
+            || path.components().any(|part| !matches!(part, Component::Normal(_)))
+            || artifact.destination.contains('\\') || artifact.destination.contains(':')
+        {
+            return Err(ResolveError(format!("unsafe artifact destination: {}", artifact.destination)));
+        }
+    }
+
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|error| ResolveError(error.to_string()))?.as_nanos();
+    let staging = instance_root.join(format!(".fme-staging-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging)
+        .map_err(|error| ResolveError(format!("could not create FME staging directory: {error}")))?;
+
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create download client: {error}")))?;
+
+    let curseforge_key = if resolution.artifacts.iter().any(|item| item.provider == Provider::CurseForge) {
+        Some(curseforge_api_key()?)
+    } else {
+        None
+    };
+    let downloads = stream::iter(resolution.artifacts.iter().cloned().enumerate().map(|(index, artifact)| {
+        let client = client.clone();
+        let curseforge_key = curseforge_key.clone();
+        let stage_path = staging.join(format!("{index}.artifact"));
+        async move {
+            let result = async {
+                validate_artifact_url(&artifact.url)?;
+                validate_filename(&artifact.filename)?;
+                if artifact.size == 0 || artifact.size > 2 * 1024 * 1024 * 1024 {
+                    return Err(ResolveError(format!("artifact {} has an unsupported size", artifact.filename)));
+                }
+                let mut request = client.get(&artifact.url);
+                if artifact.provider == Provider::CurseForge {
+                    let host = Url::parse(&artifact.url).ok().and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                        .ok_or_else(|| ResolveError("CurseForge returned an invalid download host".into()))?;
+                    if !(host == "forgecdn.net" || host.ends_with(".forgecdn.net")
+                        || host == "curseforge.com" || host.ends_with(".curseforge.com")) {
+                        return Err(ResolveError(format!("refusing to send the CurseForge credential to untrusted download host {host}")));
+                    }
+                    let key = curseforge_key.as_deref()
+                        .ok_or_else(|| ResolveError("CurseForge credential is unavailable".into()))?;
+                    request = request.header("x-api-key", key);
+                }
+                let response = request.send().await
+                    .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?
+                    .error_for_status()
+                    .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?;
+                if response.content_length().is_some_and(|length| length != artifact.size) {
+                    return Err(ResolveError(format!("server-reported size mismatch for {}", artifact.filename)));
+                }
+                let mut output = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&stage_path).await
+                    .map_err(|error| ResolveError(format!("could not create staged artifact: {error}")))?;
+                let mut sha256 = Sha256::new();
+                let mut sha1 = Sha1::new();
+                let mut sha512 = Sha512::new();
+                let mut md5 = Md5::new();
+                let mut total = 0u64;
+                let mut body = response.bytes_stream();
+                while let Some(chunk) = body.next().await {
+                    let chunk = chunk.map_err(|error| ResolveError(format!("download stream failed for {}: {error}", artifact.filename)))?;
+                    total = total.checked_add(chunk.len() as u64)
+                        .ok_or_else(|| ResolveError("download size overflow".into()))?;
+                    if total > artifact.size {
+                        return Err(ResolveError(format!("download exceeded expected size for {}", artifact.filename)));
+                    }
+                    sha256.update(&chunk);
+                    sha1.update(&chunk);
+                    sha512.update(&chunk);
+                    md5.update(&chunk);
+                    output.write_all(&chunk).await
+                        .map_err(|error| ResolveError(format!("could not write staged artifact: {error}")))?;
+                }
+                output.flush().await.map_err(|error| ResolveError(format!("could not flush staged artifact: {error}")))?;
+                output.sync_all().await.map_err(|error| ResolveError(format!("could not sync staged artifact: {error}")))?;
+                drop(output);
+                if total != artifact.size {
+                    return Err(ResolveError(format!("download size mismatch for {}: expected {}, received {}", artifact.filename, artifact.size, total)));
+                }
+                let digest256 = sha256.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                let digest1 = sha1.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                let digest512 = sha512.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                let digest_md5 = md5.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                for (algorithm, actual) in [("sha1", digest1.as_str()), ("sha512", digest512.as_str()), ("sha256", digest256.as_str()), ("md5", digest_md5.as_str())] {
+                    if let Some(expected) = artifact.hashes.get(algorithm) {
+                        if !actual.eq_ignore_ascii_case(expected) {
+                            return Err(ResolveError(format!("{algorithm} verification failed for {}", artifact.filename)));
+                        }
+                    }
+                }
+                Ok::<_, ResolveError>((index, artifact, digest256))
+            }.await;
+            (stage_path, result)
+        }
+    })).buffer_unordered(4).collect::<Vec<_>>().await;
+
+    let mut verified = Vec::with_capacity(downloads.len());
+    let mut first_error = None;
+    for (stage_path, result) in downloads {
+        match result {
+            Ok(item) => verified.push(item),
+            Err(error) => {
+                first_error.get_or_insert(error);
+                let _ = fs::remove_file(stage_path);
+            }
+        }
+    }
+    if let Some(error) = first_error {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    verified.sort_by_key(|item| item.0);
+
+    let mut lock_entries = Vec::with_capacity(verified.len());
+    let mut published = Vec::<PathBuf>::new();
+    let publish_result = (|| -> Result<(), ResolveError> {
+        for (index, artifact, digest256) in &verified {
+            let relative = PathBuf::from(&artifact.destination);
+            let mut parent = instance_root.to_path_buf();
+            let components = relative.components().collect::<Vec<_>>();
+            for component in &components[..components.len().saturating_sub(1)] {
+                parent.push(component.as_os_str());
+                match fs::symlink_metadata(&parent) {
+                    Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() =>
+                        return Err(ResolveError(format!("unsafe destination parent: {}", parent.display()))),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound =>
+                        fs::create_dir(&parent).map_err(|e| ResolveError(format!("could not create destination directory: {e}")))?,
+                    Err(error) => return Err(ResolveError(format!("could not inspect destination directory: {error}"))),
+                }
+            }
+            let destination = instance_root.join(&relative);
+            if fs::symlink_metadata(&destination).is_ok() {
+                return Err(ResolveError(format!("refusing to overwrite existing managed file: {}", artifact.destination)));
+            }
+            let staged = staging.join(format!("{index}.artifact"));
+            fs::rename(&staged, &destination)
+                .map_err(|error| ResolveError(format!("could not publish {}: {error}", artifact.destination)))?;
+            published.push(destination);
+            lock_entries.push(crate::fme::LockEntry {
+                provider: artifact.provider.clone(),
+                project_id: artifact.project_id.clone(),
+                version_id: artifact.version_id.clone(),
+                path: artifact.destination.clone(),
+                url: artifact.url.clone(),
+                sha256: digest256.clone(),
+                size: artifact.size,
+                filename: artifact.filename.clone(),
+            });
+        }
+        let lock = crate::fme::Lockfile::from_resolved(manifest, manifest_bytes, lock_entries.clone())
+            .map_err(|issues| ResolveError(issues.into_iter().map(|item| format!("{}: {}", item.field, item.message)).collect::<Vec<_>>().join("; ")))?;
+        let lock_path = instance_root.join(crate::fme::LOCK_FILE);
+        if fs::symlink_metadata(&lock_path).is_ok() {
+            return Err(ResolveError("refusing to overwrite an existing FME lockfile; remove it or use an update operation".into()));
+        }
+        let lock_temp = staging.join(crate::fme::LOCK_FILE);
+        fs::write(&lock_temp, lock.to_toml().map_err(|issues| ResolveError(issues.into_iter().map(|item| item.message).collect::<Vec<_>>().join("; ")))?)
+            .map_err(|error| ResolveError(format!("could not write staged lockfile: {error}")))?;
+        fs::rename(&lock_temp, &lock_path)
+            .map_err(|error| ResolveError(format!("could not publish FME lockfile: {error}")))?;
+        Ok(())
+    })();
+
+    if let Err(error) = publish_result {
+        for path in published.iter().rev() { let _ = fs::remove_file(path); }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    let lock = crate::fme::Lockfile::from_resolved(manifest, manifest_bytes, verified.into_iter().map(|(_, artifact, digest256)| {
+        crate::fme::LockEntry {
+            provider: artifact.provider,
+            project_id: artifact.project_id,
+            version_id: artifact.version_id,
+            path: artifact.destination,
+            url: artifact.url,
+            sha256: digest256,
+            size: artifact.size,
+            filename: artifact.filename,
+        }
+    }).collect()).map_err(|issues| ResolveError(issues.into_iter().map(|item| item.message).collect::<Vec<_>>().join("; ")))?;
+    let _ = fs::remove_dir_all(&staging);
+    Ok(lock)
+}
