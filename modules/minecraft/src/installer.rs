@@ -95,7 +95,7 @@ where F: FnMut(Value) {
         let imported_project = staging.canonicalize()
             .map_err(|e| format!("could not resolve instance staging directory: {e}"))?
             .join(".fme-import");
-        let import_summary = crate::fme_archive::import_mrpack(archive_path, &imported_project).await?;
+        let _import_summary = crate::fme_archive::import_mrpack(archive_path, &imported_project).await?;
         let imported_manifest_path = imported_project.join(crate::fme::MANIFEST_FILE);
         let imported_manifest_bytes = std::fs::read(&imported_manifest_path)
             .map_err(|e| format!("could not read imported FME manifest: {e}"))?;
@@ -148,7 +148,7 @@ where F: FnMut(Value) {
         fs::write(&metadata_path, serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
             .await.map_err(|e| format!("could not write instance metadata: {e}"))?;
         fs::rename(&staging, &target).await.map_err(|e| format!("could not publish modpack instance: {e}"))?;
-        Ok::<(String, usize, usize), String>((version_id, import_summary.mod_count, lock.entries.len()))
+        Ok::<(String, usize, usize), String>((version_id, expanded_manifest.mods.len(), lock.entries.len()))
     }.await;
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
     let (version_id, managed_mod_count, verified_file_count) = result?;
