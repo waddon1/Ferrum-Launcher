@@ -51,6 +51,27 @@ fn format_count(value: u64) -> String {
     else { value.to_string() }
 }
 
+fn dialog_result_signature(nodes: &[UiNode], status_values: &HashMap<String, String>) -> String {
+    let mut signature = String::new();
+    for node in nodes {
+        match node {
+            UiNode::Action { id, .. } => {
+                if let Some(result) = status_values.get(id) {
+                    signature.push_str(id);
+                    signature.push(':');
+                    signature.push_str(result);
+                    signature.push('|');
+                }
+            }
+            UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                signature.push_str(&dialog_result_signature(children, status_values));
+            }
+            _ => {}
+        }
+    }
+    signature
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -208,7 +229,15 @@ fn render_nodes(
             }
             UiNode::Dialog { id, label, children } => {
                 let state_id = egui::Id::new(("module-ui-dialog", module_id, id));
+                let result_state_id = egui::Id::new(("module-ui-dialog-result", module_id, id));
+                let result_signature = dialog_result_signature(children, status_values);
+                let previous_signature = ui.ctx().data(|data| data.get_temp::<String>(result_state_id)).unwrap_or_default();
                 let mut open = ui.ctx().data(|data| data.get_temp::<bool>(state_id)).unwrap_or(false);
+                // Keep search dialogs visible when a new action result arrives. Closing the
+                // dialog manually still works; it only reopens for a subsequent result.
+                if !result_signature.is_empty() && result_signature != previous_signature {
+                    open = true;
+                }
                 if ui.button(label).clicked() {
                     open = true;
                 }
@@ -223,7 +252,10 @@ fn render_nodes(
                             render_nodes(ui, children, module_id, status_values, inputs, selected);
                         });
                 }
-                ui.ctx().data_mut(|data| data.insert_temp(state_id, open));
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(state_id, open);
+                    data.insert_temp(result_state_id, result_signature);
+                });
             }
             UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field } => {
                 let Some(raw) = status_values.get(key) else {
