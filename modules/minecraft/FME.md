@@ -135,6 +135,6 @@ Packwiz is still compiled into the Minecraft host module and its legacy Modpack 
 
 Native FME server deployment is now available in Modpack Studio for NeoForge projects. It resolves both-side and server-side dependencies (including required provider dependencies), excludes client-only mods, installs the NeoForge server runtime, applies shared and server overrides, and writes `ferrum-server.lock` with SHA-256 verification. The generated directory starts with `eula=false`; the operator must review and accept Mojang's EULA before starting the server. Server update/reconciliation and additional loader support remain outstanding.
 
-## Verification status
+## Verification st## Verification status
 
-The latest source changes have not yet been compiled or tested in CI. Treat the integration as unverified until the Minecraft module and the `fme` binary both build and their tests pass on the supported platforms.
+The Minecraft module and `fme` CLI both passed the Linux x86_64 CI test-and-build workflow for version 0.1.33 (run 50821028290). This verifies the automated test suite and both binary builds on that runner; it does not replace real-world installation, update, client launch or server deployment testing.
