@@ -254,3 +254,201 @@ mod tests {
         assert!(validate_filename("mod.jar").is_ok());
     }
 }
+
+
+/// Download resolved artifacts into an instance directory, verify their provider
+/// hashes and calculated SHA-256, then publish the files and native lockfile.
+/// Downloads are bounded to four concurrent transfers and are staged before any
+/// destination is modified.
+pub async fn download_and_lock(
+    manifest: &Manifest,
+    manifest_bytes: &[u8],
+    resolution: &Resolution,
+    instance_root: &std::path::Path,
+) -> Result<crate::fme::Lockfile, ResolveError> {
+    use futures_util::{stream, StreamExt};
+    use sha1::Sha1;
+    use sha2::{Digest, Sha256, Sha512};
+    use std::{fs, io, path::{Component, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+    use tokio::io::AsyncWriteExt;
+
+    if resolution.minecraft_version != manifest.minecraft.version
+        || resolution.loader != loader_id(&manifest.minecraft.loader)
+    {
+        return Err(ResolveError("resolution target does not match the supplied manifest".into()));
+    }
+    let root_meta = fs::symlink_metadata(instance_root)
+        .map_err(|error| ResolveError(format!("could not inspect instance directory: {error}")))?;
+    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+        return Err(ResolveError("instance directory must be a real directory, not a symbolic link".into()));
+    }
+    if resolution.artifacts.len() != manifest.mods.len() {
+        return Err(ResolveError("resolved artifact count does not match manifest dependencies".into()));
+    }
+    for artifact in &resolution.artifacts {
+        let path = PathBuf::from(&artifact.destination);
+        if artifact.destination.is_empty() || path.is_absolute()
+            || path.components().any(|part| !matches!(part, Component::Normal(_)))
+            || artifact.destination.contains('\\') || artifact.destination.contains(':')
+        {
+            return Err(ResolveError(format!("unsafe artifact destination: {}", artifact.destination)));
+        }
+    }
+
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|error| ResolveError(error.to_string()))?.as_nanos();
+    let staging = instance_root.join(format!(".fme-staging-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging)
+        .map_err(|error| ResolveError(format!("could not create FME staging directory: {error}")))?;
+
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create download client: {error}")))?;
+
+    let downloads = stream::iter(resolution.artifacts.iter().cloned().enumerate().map(|(index, artifact)| {
+        let client = client.clone();
+        let stage_path = staging.join(format!("{index}.artifact"));
+        async move {
+            let result = async {
+                validate_artifact_url(&artifact.url)?;
+                validate_filename(&artifact.filename)?;
+                if artifact.size == 0 || artifact.size > 2 * 1024 * 1024 * 1024 {
+                    return Err(ResolveError(format!("artifact {} has an unsupported size", artifact.filename)));
+                }
+                let response = client.get(&artifact.url).send().await
+                    .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?
+                    .error_for_status()
+                    .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?;
+                if response.content_length().is_some_and(|length| length != artifact.size) {
+                    return Err(ResolveError(format!("server-reported size mismatch for {}", artifact.filename)));
+                }
+                let mut output = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&stage_path).await
+                    .map_err(|error| ResolveError(format!("could not create staged artifact: {error}")))?;
+                let mut sha256 = Sha256::new();
+                let mut sha1 = Sha1::new();
+                let mut sha512 = Sha512::new();
+                let mut total = 0u64;
+                let mut body = response.bytes_stream();
+                while let Some(chunk) = body.next().await {
+                    let chunk = chunk.map_err(|error| ResolveError(format!("download stream failed for {}: {error}", artifact.filename)))?;
+                    total = total.checked_add(chunk.len() as u64)
+                        .ok_or_else(|| ResolveError("download size overflow".into()))?;
+                    if total > artifact.size {
+                        return Err(ResolveError(format!("download exceeded expected size for {}", artifact.filename)));
+                    }
+                    sha256.update(&chunk);
+                    sha1.update(&chunk);
+                    sha512.update(&chunk);
+                    output.write_all(&chunk).await
+                        .map_err(|error| ResolveError(format!("could not write staged artifact: {error}")))?;
+                }
+                output.flush().await.map_err(|error| ResolveError(format!("could not flush staged artifact: {error}")))?;
+                output.sync_all().await.map_err(|error| ResolveError(format!("could not sync staged artifact: {error}")))?;
+                drop(output);
+                if total != artifact.size {
+                    return Err(ResolveError(format!("download size mismatch for {}: expected {}, received {}", artifact.filename, artifact.size, total)));
+                }
+                let digest256 = format!("{:x}", sha256.finalize());
+                let digest1 = format!("{:x}", sha1.finalize());
+                let digest512 = format!("{:x}", sha512.finalize());
+                for (algorithm, actual) in [("sha1", digest1.as_str()), ("sha512", digest512.as_str()), ("sha256", digest256.as_str())] {
+                    if let Some(expected) = artifact.hashes.get(algorithm) {
+                        if !actual.eq_ignore_ascii_case(expected) {
+                            return Err(ResolveError(format!("{algorithm} verification failed for {}", artifact.filename)));
+                        }
+                    }
+                }
+                Ok::<_, ResolveError>((index, artifact, digest256))
+            }.await;
+            (stage_path, result)
+        }
+    })).buffer_unordered(4).collect::<Vec<_>>().await;
+
+    let mut verified = Vec::with_capacity(downloads.len());
+    let mut first_error = None;
+    for (stage_path, result) in downloads {
+        match result {
+            Ok(item) => verified.push(item),
+            Err(error) => {
+                first_error.get_or_insert(error);
+                let _ = fs::remove_file(stage_path);
+            }
+        }
+    }
+    if let Some(error) = first_error {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    verified.sort_by_key(|item| item.0);
+
+    let mut lock_entries = Vec::with_capacity(verified.len());
+    let mut published = Vec::<PathBuf>::new();
+    let publish_result = (|| -> Result<(), ResolveError> {
+        for (index, artifact, digest256) in &verified {
+            let relative = PathBuf::from(&artifact.destination);
+            let mut parent = instance_root.to_path_buf();
+            let components = relative.components().collect::<Vec<_>>();
+            for component in &components[..components.len().saturating_sub(1)] {
+                parent.push(component.as_os_str());
+                match fs::symlink_metadata(&parent) {
+                    Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() =>
+                        return Err(ResolveError(format!("unsafe destination parent: {}", parent.display()))),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound =>
+                        fs::create_dir(&parent).map_err(|e| ResolveError(format!("could not create destination directory: {e}")))?,
+                    Err(error) => return Err(ResolveError(format!("could not inspect destination directory: {error}"))),
+                }
+            }
+            let destination = instance_root.join(&relative);
+            if fs::symlink_metadata(&destination).is_ok() {
+                return Err(ResolveError(format!("refusing to overwrite existing managed file: {}", artifact.destination)));
+            }
+            let staged = staging.join(format!("{index}.artifact"));
+            fs::rename(&staged, &destination)
+                .map_err(|error| ResolveError(format!("could not publish {}: {error}", artifact.destination)))?;
+            published.push(destination);
+            lock_entries.push(crate::fme::LockEntry {
+                provider: artifact.provider.clone(),
+                project_id: artifact.project_id.clone(),
+                version_id: artifact.version_id.clone(),
+                path: artifact.destination.clone(),
+                url: artifact.url.clone(),
+                sha256: digest256.clone(),
+                size: artifact.size,
+                filename: artifact.filename.clone(),
+            });
+        }
+        let lock = crate::fme::Lockfile::from_resolved(manifest, manifest_bytes, lock_entries.clone())
+            .map_err(|issues| ResolveError(issues.into_iter().map(|item| format!("{}: {}", item.field, item.message)).collect::<Vec<_>>().join("; ")))?;
+        let lock_path = instance_root.join(crate::fme::LOCK_FILE);
+        if fs::symlink_metadata(&lock_path).is_ok() {
+            return Err(ResolveError("refusing to overwrite an existing FME lockfile; remove it or use an update operation".into()));
+        }
+        let lock_temp = staging.join(crate::fme::LOCK_FILE);
+        fs::write(&lock_temp, lock.to_toml().map_err(|issues| ResolveError(issues.into_iter().map(|item| item.message).collect::<Vec<_>>().join("; ")))?)
+            .map_err(|error| ResolveError(format!("could not write staged lockfile: {error}")))?;
+        fs::rename(&lock_temp, &lock_path)
+            .map_err(|error| ResolveError(format!("could not publish FME lockfile: {error}")))?;
+        Ok(())
+    })();
+
+    if let Err(error) = publish_result {
+        for path in published.iter().rev() { let _ = fs::remove_file(path); }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    let lock = crate::fme::Lockfile::from_resolved(manifest, manifest_bytes, verified.into_iter().map(|(_, artifact, digest256)| {
+        crate::fme::LockEntry {
+            provider: artifact.provider,
+            project_id: artifact.project_id,
+            version_id: artifact.version_id,
+            path: artifact.destination,
+            url: artifact.url,
+            sha256: digest256,
+            size: artifact.size,
+            filename: artifact.filename,
+        }
+    }).collect()).map_err(|issues| ResolveError(issues.into_iter().map(|item| item.message).collect::<Vec<_>>().join("; ")))?;
+    let _ = fs::remove_dir_all(&staging);
+    Ok(lock)
+}
