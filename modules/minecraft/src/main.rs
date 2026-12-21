@@ -18,6 +18,7 @@ mod installer;
 mod loaders;
 mod mrpack;
 mod packwiz;
+mod packwiz_import;
 mod server;
 
 const ID: &str = "io.github.waddon1.minecraft";
@@ -1954,7 +1955,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let archive = request.params.get("archive_path").and_then(Value::as_str);
                 let project = request.params.get("project_path").and_then(Value::as_str);
                 match (archive, project) {
-                    (Some(archive), Some(project)) => match mrpack::import_as_packwiz(Path::new(archive), Path::new(project)) {
+                    (Some(archive), Some(project)) => match packwiz_import::import_as_packwiz(Path::new(archive), Path::new(project)) {
                         Ok(summary) => Outcome::Success(json!({
                             "name": summary.name,
                             "version": summary.version_id,
