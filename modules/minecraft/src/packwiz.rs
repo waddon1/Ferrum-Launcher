@@ -260,7 +260,7 @@ pub fn server_mod_inventory(root: &Path) -> Result<Vec<ServerModEntry>> {
 /// the Packwiz index cannot be refreshed, so failed edits do not silently lose data.
 pub fn remove_mod(root:&Path, relative_file:&str)->Result<()> {
     if !relative_file.starts_with("mods/") || relative_file.len()>512
-        || relative_file.contains('\\\\') || relative_file.contains(':')
+        || relative_file.contains('\\') || relative_file.contains(':')
         || Path::new(relative_file).components().any(|c| !matches!(c,std::path::Component::Normal(_))) {
         bail!("mod path must be a safe relative path under mods/");
     }
@@ -272,7 +272,14 @@ pub fn remove_mod(root:&Path, relative_file:&str)->Result<()> {
     let metadata=std::fs::symlink_metadata(&path)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() { bail!("mod entry must be a regular file"); }
     let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
-    let staged=root.join(format!(".ferrum-remove-{}-{nonce}.tmp",std::process::id()));
+    let ferrum=root.join(".ferrum");
+    match std::fs::symlink_metadata(&ferrum) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => bail!("Ferrum project metadata path is not a regular directory"),
+        Ok(_) => {},
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound => std::fs::create_dir(&ferrum)?,
+        Err(error) => return Err(error.into()),
+    }
+    let staged=ferrum.join(format!("remove-{}-{nonce}.tmp",std::process::id()));
     std::fs::rename(&path,&staged).context("staging mod removal")?;
     match refresh(root) {
         Ok(_) => { std::fs::remove_file(&staged).context("removing staged mod file")?; }
