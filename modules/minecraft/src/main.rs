@@ -2704,6 +2704,38 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 let manifest_text = std::str::from_utf8(&manifest_bytes).map_err(|_| "FME manifest is not UTF-8".to_owned())?;
                                 let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
                                     .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                                let existing_lock_path = project_path.join(fme::LOCK_FILE);
+                                match fs::symlink_metadata(&existing_lock_path) {
+                                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 16 * 1024 * 1024 => {
+                                        return Err("existing FME lockfile is not a safe regular file".into());
+                                    }
+                                    Ok(_) => {
+                                        let lock_text = fs::read_to_string(&existing_lock_path)
+                                            .map_err(|e| format!("could not read existing FME lockfile: {e}"))?;
+                                        let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
+                                            .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                                        let mut issues = lock.validate_against(&manifest, manifest_text.as_bytes());
+                                        if issues.is_empty() { issues.extend(lock.verify_files(project_path)); }
+                                        if !issues.is_empty() {
+                                            return Err(format!(
+                                                "existing FME installation does not match its manifest or verified files: {}",
+                                                issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+                                            ));
+                                        }
+                                        return Ok(json!({
+                                            "installed": true,
+                                            "already_installed": true,
+                                            "instance_id": id,
+                                            "engine": "fme",
+                                            "verified_file_count": lock.entries.len(),
+                                            "lockfile": lock_text,
+                                            "manifest": manifest_text,
+                                            "notices": []
+                                        }));
+                                    }
+                                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                                    Err(error) => return Err(format!("could not inspect existing FME lockfile: {error}")),
+                                }
                                 let api_key = auth::curseforge_api_key().ok();
                                 let (expanded_manifest, resolution) = runtime.block_on(
                                     fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, api_key.as_deref())
