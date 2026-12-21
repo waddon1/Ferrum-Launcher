@@ -45,6 +45,35 @@ pub fn render(
     }).collect()
 }
 
+fn format_status_value(raw: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return raw.to_owned();
+    };
+    if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
+        return message.to_owned();
+    }
+    if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
+        let url = value.get("verification_uri").and_then(serde_json::Value::as_str).unwrap_or("https://www.microsoft.com/link");
+        return format!("Open {url} and enter code {code}. Leave Ferrum open while sign-in completes.");
+    }
+    if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(true) {
+        return match value.get("username").and_then(serde_json::Value::as_str) {
+            Some(username) => format!("Signed in as {username}"),
+            None => "Signed in".to_owned(),
+        };
+    }
+    if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(false) {
+        return "Not signed in".to_owned();
+    }
+    if value.get("signed_out").and_then(serde_json::Value::as_bool) == Some(true) {
+        return "Signed out".to_owned();
+    }
+    if value.get("installed").and_then(serde_json::Value::as_bool) == Some(true) {
+        return "Installation completed successfully".to_owned();
+    }
+    raw.to_owned()
+}
+
 fn format_count(value: u64) -> String {
     if value >= 1_000_000 { format!("{:.1}M", value as f64 / 1_000_000.0) }
     else if value >= 1_000 { format!("{:.1}K", value as f64 / 1_000.0) }
@@ -367,9 +396,9 @@ fn render_nodes(
             UiNode::Status { key, .. } => {
                 let value = status_values
                     .get(key)
-                    .map(String::as_str)
-                    .unwrap_or("Not available");
-                ui.horizontal(|ui| {
+                    .map(|raw| format_status_value(raw))
+                    .unwrap_or_else(|| "Not available".to_owned());
+                ui.horizontal_wrapped(|ui| {
                     ui.weak(key.replace('_', " "));
                     ui.label(value);
                 });
@@ -608,6 +637,14 @@ mod tests {
         let inputs = HashMap::from([("new-name".to_string(), "My Instance".to_string()), ("loader".to_string(), "fabric".to_string())]);
         replace_input_tokens(&mut value, &inputs);
         assert_eq!(value, serde_json::json!({"name":"My Instance","nested":["fabric"]}));
+    }
+
+    #[test]
+    fn account_status_results_are_human_readable() {
+        assert_eq!(format_status_value(r#"{"signed_in":true,"username":"Player"}"#), "Signed in as Player");
+        assert_eq!(format_status_value(r#"{"signed_in":false}"#), "Not signed in");
+        assert_eq!(format_status_value(r#"{"user_code":"ABCD-EFGH","verification_uri":"https://www.microsoft.com/link"}"#), "Open https://www.microsoft.com/link and enter code ABCD-EFGH. Leave Ferrum open while sign-in completes.");
+        assert_eq!(format_status_value(r#"{"message":"Xbox Live rejected the sign-in."}"#), "Xbox Live rejected the sign-in.");
     }
 
     #[test]
