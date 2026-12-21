@@ -298,6 +298,40 @@ mod tests {
     }
 
     #[test]
+    fn external_link_node_round_trips_and_rejects_unsafe_urls() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "featured".into(),
+                title: "Featured".into(),
+                nodes: vec![UiNode::Link {
+                    id: "modrinth-pack".into(),
+                    label: "View on Modrinth".into(),
+                    url: "https://modrinth.com/modpack/example".into(),
+                }],
+            }],
+        };
+        contribution.validate("example.module").unwrap();
+        let encoded = serde_json::to_string(&contribution).unwrap();
+        let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, contribution);
+
+        let unsafe_link = UiContribution {
+            screens: vec![UiScreen {
+                nodes: vec![UiNode::Link {
+                    id: "unsafe-link".into(),
+                    label: "Unsafe".into(),
+                    url: "javascript:alert(1)".into(),
+                }],
+                ..contribution.screens[0].clone()
+            }],
+            ..contribution
+        };
+        assert!(unsafe_link.validate("example.module").is_err());
+    }
+
+    #[test]
     fn negotiates_compatible_minor_version() {
         let range = ProtocolRange {
             major: 1,
