@@ -188,7 +188,7 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         let mut seen = destinations.clone();
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|e| format!("could not read mrpack entry: {e}"))?;
-            let name = entry.name().to_owned();
+            let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
             let prefix = ["overrides/", "client-overrides/", "server-overrides/"]
                 .into_iter().find(|prefix| name.starts_with(prefix));
             let Some(prefix) = prefix else { continue };
@@ -359,7 +359,7 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
     let mut expanded = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().to_owned();
+        let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
         if !names.insert(name.to_ascii_lowercase()) {
             return Err(format!("CurseForge archive contains duplicate path: {name}"));
         }
@@ -476,7 +476,7 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
         let mut total = 0u64;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-            let name = entry.name().to_owned();
+            let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
             if !name.starts_with(&format!("{}/", imported.overrides)) || entry.is_dir() { continue; }
             safe_archive_path(&name)?;
             if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
