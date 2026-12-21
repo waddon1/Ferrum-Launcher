@@ -1,0 +1,220 @@
+//! Ferrum Modpack Engine (FME) core types.
+//!
+//! This module is intentionally independent of Packwiz. Provider adapters and
+//! archive importers translate external formats into these native structures.
+//! Keep this layer deterministic: network access and filesystem installation
+//! belong in separate services built on top of this model.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path};
+
+pub const MANIFEST_FILE: &str = "ferrum-modpack.toml";
+pub const MANIFEST_SCHEMA: u32 = 1;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Manifest {
+    pub schema: u32,
+    pub pack: PackMetadata,
+    pub minecraft: MinecraftTarget,
+    #[serde(default)]
+    pub mods: Vec<ModDependency>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PackMetadata {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub authors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MinecraftTarget {
+    pub version: String,
+    #[serde(default)]
+    pub loader: Loader,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Loader {
+    #[default]
+    Vanilla,
+    NeoForge,
+    Fabric,
+    Quilt,
+    Forge,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModDependency {
+    /// Stable provider identity: modrinth, curseforge, or direct.
+    pub provider: Provider,
+    /// Provider project ID, or a stable local identifier for direct files.
+    pub project_id: String,
+    /// Exact provider version/file ID. FME manifests are reproducible by default.
+    pub version_id: String,
+    /// Relative destination inside the instance, normally mods/<filename>.
+    pub path: String,
+    #[serde(default)]
+    pub side: ModSide,
+    #[serde(default)]
+    pub required: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Modrinth,
+    CurseForge,
+    Direct,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ModSide {
+    #[default]
+    Both,
+    Client,
+    Server,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidationIssue {
+    pub field: String,
+    pub message: String,
+}
+
+impl Manifest {
+    /// Parse and validate the native FME manifest.
+    pub fn parse(contents: &str) -> Result<Self, Vec<ValidationIssue>> {
+        let manifest: Self = toml::from_str(contents).map_err(|error| {
+            vec![ValidationIssue {
+                field: MANIFEST_FILE.into(),
+                message: format!("invalid TOML: {error}"),
+            }]
+        })?;
+        let issues = manifest.validate();
+        if issues.is_empty() { Ok(manifest) } else { Err(issues) }
+    }
+
+    /// Validate schema, identifiers, target and every managed destination.
+    pub fn validate(&self) -> Vec<ValidationIssue> {
+        let mut issues = Vec::new();
+        let mut paths = std::collections::BTreeSet::new();
+        let mut projects = std::collections::BTreeSet::new();
+
+        if self.schema != MANIFEST_SCHEMA {
+            issues.push(issue("schema", format!("unsupported schema {}; expected {}", self.schema, MANIFEST_SCHEMA)));
+        }
+        for (field, value) in [
+            ("pack.id", self.pack.id.as_str()),
+            ("pack.name", self.pack.name.as_str()),
+            ("pack.version", self.pack.version.as_str()),
+            ("minecraft.version", self.minecraft.version.as_str()),
+        ] {
+            if value.trim().is_empty() || value.chars().any(char::is_control) {
+                issues.push(issue(field, "must be non-empty and contain no control characters"));
+            }
+        }
+        if !valid_id(&self.pack.id) {
+            issues.push(issue("pack.id", "must contain only lowercase letters, numbers, dots, underscores or hyphens"));
+        }
+        if self.mods.len() > 50_000 {
+            issues.push(issue("mods", "contains more than 50,000 dependencies"));
+        }
+        for (index, dependency) in self.mods.iter().enumerate() {
+            let prefix = format!("mods[{index}]");
+            if dependency.project_id.trim().is_empty() || dependency.version_id.trim().is_empty() {
+                issues.push(issue(&prefix, "project_id and version_id are required"));
+            }
+            if !safe_relative_path(&dependency.path) {
+                issues.push(issue(format!("{prefix}.path"), "must be a safe relative path without traversal, roots or empty components"));
+            }
+            if !paths.insert(dependency.path.to_ascii_lowercase()) {
+                issues.push(issue(format!("{prefix}.path"), "destination path is duplicated"));
+            }
+            let key = format!("{:?}:{}:{}", dependency.provider, dependency.project_id, dependency.version_id);
+            if !projects.insert(key) {
+                issues.push(issue(&prefix, "the same provider project/version is listed more than once"));
+            }
+        }
+        issues
+    }
+}
+
+fn issue(field: impl Into<String>, message: impl Into<String>) -> ValidationIssue {
+    ValidationIssue { field: field.into(), message: message.into() }
+}
+
+fn valid_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128
+        && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn safe_relative_path(value: &str) -> bool {
+    if value.is_empty() || value.len() > 512 || value.contains('\\') || value.contains('\0') {
+        return false;
+    }
+    let path = Path::new(value);
+    path.is_relative()
+        && path.components().all(|component| matches!(component, Component::Normal(_)))
+        && path.components().count() > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Manifest {
+        Manifest {
+            schema: MANIFEST_SCHEMA,
+            pack: PackMetadata { id: "example-pack".into(), name: "Example Pack".into(), version: "1.0.0".into(), summary: None, authors: vec![] },
+            minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge },
+            mods: vec![ModDependency {
+                provider: Provider::Modrinth, project_id: "example-project".into(),
+                version_id: "example-version".into(), path: "mods/example.jar".into(),
+                side: ModSide::Both, required: true,
+            }],
+        }
+    }
+
+    #[test]
+    fn accepts_a_valid_native_manifest() {
+        assert!(sample().validate().is_empty());
+    }
+
+    #[test]
+    fn rejects_unsafe_and_duplicate_paths() {
+        let mut manifest = sample();
+        manifest.mods[0].path = "../outside.jar".into();
+        manifest.mods.push(ModDependency {
+            provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
+            path: "mods/EXAMPLE.jar".into(), side: ModSide::Server, required: false,
+        });
+        let issues = manifest.validate();
+        assert!(issues.iter().any(|item| item.field == "mods[0].path"));
+        assert!(issues.iter().any(|item| item.field == "mods[1].path"));
+    }
+
+    #[test]
+    fn parses_toml_and_checks_schema() {
+        let contents = r#"
+schema = 1
+
+[pack]
+id = "example-pack"
+name = "Example Pack"
+version = "1.0.0"
+
+[minecraft]
+version = "1.21.11"
+loader = "neoforge"
+"#;
+        let manifest = Manifest::parse(contents).expect("valid manifest");
+        assert_eq!(manifest.minecraft.loader, Loader::NeoForge);
+    }
+}
