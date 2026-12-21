@@ -967,13 +967,16 @@ pub async fn search_modrinth_projects(
     }
     let client = Client::builder().user_agent("Ferrum-Launcher/FME").https_only(true).build()
         .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
-    let facets = serde_json::json!([
-        ["project_type:mod"],
-        [format!("versions:{}", manifest.minecraft.version)]
-    ]);
+    let mut facets = vec![
+        vec!["project_type:mod".to_owned()],
+        vec![format!("versions:{}", manifest.minecraft.version)],
+    ];
+    if manifest.minecraft.loader != Loader::Vanilla {
+        facets.push(vec![format!("categories:{}", loader_id(&manifest.minecraft.loader))]);
+    }
     let response = client.get(format!("{MODRINTH_API}/search"))
         .query(&[("query", query), ("limit", &limit.clamp(1, 50).to_string())])
-        .query(&[("facets", facets.to_string())])
+        .query(&[("facets", serde_json::Value::Array(facets.into_iter().map(serde_json::Value::Array).collect()).to_string())])
         .send().await.map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?
         .error_for_status().map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?;
     let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read Modrinth search: {error}")))?;
