@@ -9,6 +9,10 @@ description = "First-party Minecraft module for Ferrum Launcher"
 name = "ferrum-minecraft-module"
 path = "src/main.rs"
 
+[[bin]]
+name = "fme"
+path = "src/bin/fme.rs"
+
 [dependencies]
 anyhow = "1"
 base64 = "0.23.1"
