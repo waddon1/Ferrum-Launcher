@@ -214,21 +214,26 @@ where
         return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
             .collect::<Vec<_>>().join("; "));
     }
+    // Preflight the lockfile before changing the manifest so an unsafe lock path
+    // cannot leave a half-applied edit.
+    let lock_path = project_path.join(fme::LOCK_FILE);
+    let lock_exists = match fs::symlink_metadata(&lock_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            return Err("FME lockfile must be a regular file before the manifest can be edited".into());
+        }
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(format!("could not inspect FME lockfile: {error}")),
+    };
     let updated = toml::to_string_pretty(&manifest)
         .map_err(|error| format!("could not serialize FME manifest: {error}"))?;
     write_fme_manifest_atomic(&manifest_path, updated.as_bytes())?;
 
     // A manifest edit invalidates the lock. Keep old files untouched as unmanaged
     // files until a future reconciliation operation can safely remove stale artifacts.
-    let lock_path = project_path.join(fme::LOCK_FILE);
-    match fs::symlink_metadata(&lock_path) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
-            return Err("FME lockfile is not a safe regular file; manifest was updated but lock invalidation needs manual attention".into());
-        }
-        Ok(_) => fs::remove_file(&lock_path)
-            .map_err(|error| format!("manifest updated but could not invalidate old lockfile: {error}"))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("manifest updated but could not inspect old lockfile: {error}")),
+    if lock_exists {
+        fs::remove_file(&lock_path)
+            .map_err(|error| format!("manifest updated but could not invalidate old lockfile: {error}"))?;
     }
     Ok(manifest)
 }
@@ -291,6 +296,10 @@ fn create_fme_project(
     if !issues.is_empty() {
         return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
             .collect::<Vec<_>>().join("; "));
+    }
+    let mut entries = fs::read_dir(project_path).map_err(|error| error.to_string())?;
+    if entries.next().is_some() {
+        return Err("new FME project destination must be empty".into());
     }
     let path = project_path.join(fme::MANIFEST_FILE);
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
@@ -2094,8 +2103,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-fme-unpin-mod", "label": "Unpin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "pinned": false } } },
                                     { "type": "action", "id": "studio-fme-mark-optional", "label": "Mark optional", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "required": false } } },
                                     { "type": "action", "id": "studio-fme-mark-required", "label": "Mark required", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "required": true } } },
-                                    { "type": "action", "id": "studio-fme-install-project", "label": "Resolve and install FME project", "action": { "method": "fme.install.project", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-install-project-status", "key": "studio-fme-install-project" }
+                                    { "type": "action", "id": "studio-fme-editor-install-project", "label": "Resolve and install FME project", "action": { "method": "fme.install.project", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
+                                    { "type": "status", "id": "studio-fme-editor-install-status", "key": "studio-fme-editor-install-project" }
                                 ] },
                                 { "type": "group", "id": "studio-fme-import-group", "label": "Ferrum Modpack Engine — import archives", "children": [
                                     { "type": "text", "id": "studio-fme-import-note", "text": "Import .mrpack and CurseForge modpack ZIP archives directly into native FME projects. This does not convert them to Packwiz. CurseForge imports require a configured API key." },
