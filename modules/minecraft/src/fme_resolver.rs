@@ -37,14 +37,14 @@ struct CurseForgeFile {
     #[serde(default)]
     dependencies: Vec<CurseForgeDependency>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CurseForgeDependency {
     #[serde(rename = "modId")]
     mod_id: u64,
     #[serde(rename = "relationType")]
     relation_type: u32,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CurseForgeHash { value: String, algo: u32 }
 
 fn curseforge_loader_type(loader: &Loader) -> Option<u32> {
