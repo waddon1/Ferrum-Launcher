@@ -89,6 +89,7 @@ pub enum UiNode {
     Select { id: String, label: String, options: Vec<String>, default: Option<String> },
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
+    Dialog { id: String, label: String, children: Vec<UiNode> },
     Status { id: String, key: String },
     AvatarPreview { id: String, key: String },
 }
@@ -187,7 +188,7 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::Group { id, children, .. } => (id, Some(children.as_slice())),
+            UiNode::Group { id, children, .. } | UiNode::Dialog { id, children, .. } => (id, Some(children.as_slice())),
             UiNode::AvatarPreview { id, key } => {
                 if key.trim().is_empty() || key.len() > 120 { return Err("invalid avatar preview data key"); }
                 (id, None)
