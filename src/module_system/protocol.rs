@@ -120,6 +120,10 @@ impl UiContribution {
             }
             validate_ui_nodes(&screen.nodes, &mut ids, 0)?;
         }
+        const MAX_UI_CONTRIBUTION_BYTES: usize = 4 * 1024 * 1024;
+        if serde_json::to_vec(self).map_or(true, |encoded| encoded.len() > MAX_UI_CONTRIBUTION_BYTES) {
+            return Err("UI contribution exceeds the 4 MiB size limit");
+        }
         Ok(())
     }
 }
@@ -172,7 +176,7 @@ fn validate_ui_nodes(
                 (id, None)
             }
             UiNode::Select { id, label, options, default, options_from, options_field } => {
-                if label.trim().is_empty() || label.len() > 120 || options.is_empty() || options.len() > 256
+                if label.trim().is_empty() || label.len() > 120 || options.is_empty()
                     || options.iter().any(|option| option.is_empty() || option.len() > 120)
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
                     || default.as_ref().is_some_and(|value| !options.contains(value))
@@ -274,8 +278,8 @@ mod tests {
     }
 
     #[test]
-    fn select_control_accepts_full_minecraft_release_list() {
-        let options = (0..100).map(|version| format!("1.{}.0", version)).collect::<Vec<_>>();
+    fn select_control_accepts_large_version_lists_without_arbitrary_count_limit() {
+        let options = (0..10_000).map(|version| format!("1.{}.0", version)).collect::<Vec<_>>();
         let contribution = UiContribution {
             schema_version: 1,
             module_id: "example.module".into(),
