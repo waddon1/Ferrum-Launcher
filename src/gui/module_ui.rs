@@ -552,10 +552,10 @@ fn render_nodes(
                                                 if !selected_version.is_empty() {
                                                     replace_selected_version_tokens(&mut action.params, &selected_version);
                                                 }
-                                                let item_id = item.get("slug").and_then(serde_json::Value::as_str)
-                                                    .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
-                                                    .unwrap_or("entry");
-                                                selected.push((format!("{id}-{item_id}"), action));
+                                                // Keep a stable result key for this list. A companion DataList can
+                                                // display the action response (for example, project versions)
+                                                // without asking the user to copy IDs into another field.
+                                                selected.push((id.clone(), action));
                                             }
                                         }
                                         });
