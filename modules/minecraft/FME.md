@@ -96,7 +96,7 @@ Exports require a valid manifest, a matching lockfile and all managed files pres
 - The instance mod-management UI now inspects the native manifest and offers FME resolve/install against the real game directory.
 - Older instances are given a native manifest when first opened through the FME instance manager. Existing mods remain unmanaged until they are explicitly added through FME.
 
-The current instance integration is a foundation, not yet a complete live mod manager. Instance-level provider search/add, remove, pin/unpin and update-in-place actions still need to be connected to FME. Modpack Studio currently accepts exact provider IDs for adding a mod; in-app provider search and version selection still need native FME adapters. Re-running installation over an existing managed installation verifies the existing lock rather than replacing it; use the CLI update workflow only where its manifest/lock requirements are met.
+The instance manager now supports native FME inspection, Modrinth/CurseForge search filtered to the instance Minecraft version and loader, compatible version listing, adding selected versions, removal, pin/unpin and required/optional policies. After changing dependencies, use the install/update action to reconcile managed files against the previous verified lock.
 
 ## CLI
 
@@ -129,9 +129,9 @@ CurseForge CLI operations use `CURSEFORGE_API_KEY` or the configured build-time 
 
 ## Remaining migration work
 
-Packwiz is still compiled into the Minecraft host module and its legacy Modpack Studio RPCs remain available. They are explicitly labelled as legacy compatibility in the UI. The native FME editor now supports basic project and dependency management, but native provider search/version selection, update-in-place reconciliation, and native FME server export have not yet replaced the corresponding legacy workflows.
+Packwiz is still compiled into the Minecraft host module and its legacy Modpack Studio RPCs remain available for explicit compatibility and conversion. Native FME now owns instance provider search/version selection, dependency add/remove and policy controls, plus verified update-in-place reconciliation. Remaining migration work includes native FME server export and server installation (NeoForge first), fuller end-to-end client instance testing, and eventually removing legacy Packwiz UI paths once compatibility requirements are met.
 
-The next FME work should complete provider-first mod add/remove/optional management in Modpack Studio and in instances, connect pin and update operations to the UI, add safe update-in-place for installed instances, and replace the Packwiz server-export pipeline with a native FME server export that prioritises NeoForge.
+The next implementation priority is server-side FME deployment: install the selected loader server runtime, resolve server-compatible dependencies, apply server overrides, and verify the resulting server directory with an FME lockfile.
 
 ## Verification status
 
