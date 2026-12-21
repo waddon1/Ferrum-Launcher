@@ -3,11 +3,30 @@ use serde_json::{json,Value};
 use std::path::Path;
 
 pub async fn profile()->Result<Value,String> {
+    use base64::{engine::general_purpose::STANDARD,Engine as _};
     let token=crate::auth::session_token().await?;
-    let response=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?
-        .get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(token).send().await.map_err(|e|format!("Minecraft profile request failed: {e}"))?;
-    let status=response.status();let body:Value=response.json().await.unwrap_or(Value::Null);
+    let client=reqwest::Client::builder().https_only(true).build().map_err(|e|e.to_string())?;
+    let response=client.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(token).send().await
+        .map_err(|e|format!("Minecraft profile request failed: {e}"))?;
+    let status=response.status();
+    let mut body:Value=response.json().await.unwrap_or(Value::Null);
     if !status.is_success(){return Err(format!("Minecraft profile request failed (HTTP {}): {}",status.as_u16(),body));}
+    if let Some(capes)=body.get_mut("capes").and_then(Value::as_array_mut) {
+        for cape in capes.iter_mut().take(12) {
+            let Some(raw_url)=cape.get("url").and_then(Value::as_str) else { continue; };
+            let url=secure_texture_url(raw_url)?;
+            let response=client.get(url).send().await.map_err(|e|format!("Could not download cape preview: {e}"))?
+                .error_for_status().map_err(|e|format!("Cape preview request failed: {e}"))?;
+            if response.content_length().is_some_and(|size|size>1024*1024) { continue; }
+            let bytes=response.bytes().await.map_err(|e|format!("Could not read cape preview: {e}"))?;
+            if bytes.len()>1024*1024 { continue; }
+            let Ok(preview)=image::load_from_memory(&bytes) else { continue; };
+            if preview.width()>128||preview.height()>128||preview.width()<32||preview.height()<16 { continue; }
+            if let Some(object)=cape.as_object_mut() {
+                object.insert("preview_png_base64".into(),Value::String(STANDARD.encode(bytes)));
+            }
+        }
+    }
     Ok(body)
 }
 
