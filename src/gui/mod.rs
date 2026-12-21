@@ -36,7 +36,8 @@ enum Tab {
     Browse,
     Studio,
     Account,
-    Modules,
+    InstalledModules,
+    ModuleStore,
     ActiveModule,
 }
 
@@ -217,7 +218,7 @@ impl App {
             _rt: rt,
             rx,
             logo,
-            tab: Tab::Modules,
+            tab: Tab::InstalledModules,
             active_module: None,
             active_module_screen: None,
             featured: vec![],
@@ -1282,11 +1283,17 @@ impl eframe::App for App {
                 Tab::Browse => self.browse_tab(ui),
                 Tab::Account => self.account_tab(ui),
                 Tab::Studio => self.packwiz_tab(ui),
-                Tab::Modules => {
+                Tab::InstalledModules => {
                     egui::ScrollArea::vertical()
-                        .id_salt("modules-page-scroll")
+                        .id_salt("installed-modules-page-scroll")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| self.modules_tab(ui));
+                        .show(ui, |ui| self.modules_tab(ui, false));
+                },
+                Tab::ModuleStore => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("module-store-page-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.modules_tab(ui, true));
                 },
                 Tab::ActiveModule => {
                     egui::ScrollArea::vertical()
@@ -1333,7 +1340,7 @@ impl eframe::App for App {
                 });
             if let Some((id, version, metadata_url)) = review {
                 self.module_update_popup = false;
-                self.tab = Tab::Modules;
+                self.tab = Tab::InstalledModules;
                 self.preview_module_release(id, version, metadata_url);
             } else if later || !open {
                 self.module_update_popup = false;
