@@ -482,7 +482,7 @@ path = "mods/sodium.jar"
         manifest.mods[0].path = "../outside.jar".into();
         manifest.mods.push(ModDependency {
             provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
-            path: "mods/EXAMPLE.jar".into(), side: ModSide::Server, required: false, pinned: false,
+            path: "../outside.jar".into(), side: ModSide::Server, required: false, pinned: false,
         });
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].path"));
