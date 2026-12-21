@@ -946,6 +946,26 @@ fn update_instance_settings(root: &Path, name: &str, settings: &Value) -> Result
     Ok(json!({ "instance_id": name, "settings": settings }))
 }
 
+fn instance_packwiz_path(root:&Path, instance_id:&str)->Result<PathBuf,String> {
+    if !valid_instance_name(instance_id) || instance_id.chars().any(|c|matches!(c,':'|'<'|'>'|'"'|'|'|'?'|'*')) {
+        return Err("invalid instance_id".into());
+    }
+    let directory=root.join("instances").join(instance_id);
+    let metadata_path=directory.join("instance.json");
+    let dir_meta=fs::symlink_metadata(&directory).map_err(|e|if e.kind()==io::ErrorKind::NotFound{"instance does not exist".to_owned()}else{e.to_string()})?;
+    if dir_meta.file_type().is_symlink()||!dir_meta.is_dir(){return Err("instance directory is not a regular directory".into())}
+    let meta=fs::symlink_metadata(&metadata_path).map_err(|e|e.to_string())?;
+    if meta.file_type().is_symlink()||!meta.is_file()||meta.len()>MAX_INSTANCE_METADATA{return Err("instance metadata is invalid".into())}
+    let value:Value=serde_json::from_slice(&fs::read(&metadata_path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if value.get("name").and_then(Value::as_str)!=Some(instance_id){return Err("instance metadata identity does not match its directory".into())}
+    let relative=value.get("packwiz_project").and_then(Value::as_str).unwrap_or("packwiz");
+    if relative!="packwiz"{return Err("instance Packwiz project path is not supported".into())}
+    let project=directory.join(relative);
+    let project_meta=fs::symlink_metadata(&project).map_err(|e|if e.kind()==io::ErrorKind::NotFound{"this instance does not have a Packwiz mod project yet".to_owned()}else{e.to_string()})?;
+    if project_meta.file_type().is_symlink()||!project_meta.is_dir(){return Err("instance Packwiz project is not a regular directory".into())}
+    Ok(project)
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -1141,6 +1161,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.refresh".into(),
                 "minecraft.studio.project.update_metadata".into(),
                 "minecraft.studio.mods.list".into(),
+                "minecraft.instances.mods.list".into(),
+                "minecraft.instances.mods.remove".into(),
+                "minecraft.instances.mods.search_modrinth".into(),
+                "minecraft.instances.mods.add_modrinth".into(),
                 "minecraft.studio.modrinth.search".into(),
                 "minecraft.studio.modrinth.versions".into(),
                 "minecraft.studio.modrinth.check_updates".into(),
@@ -2071,6 +2095,53 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }),
                 }
             }
+            "minecraft.instances.mods.list" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(id) => match instance_packwiz_path(&root,id).and_then(|path|packwiz::list_mods(&path).map_err(|e|format!("{e:#}"))) {
+                        Ok(mods) => Outcome::Success(json!({"mods":mods})),
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_mod_list_failed".into(),message }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"instance_id is required".into() }),
+                }
+            },
+            "minecraft.instances.mods.remove" => {
+                let id=request.params.get("instance_id").and_then(Value::as_str);
+                let file=request.params.get("file").and_then(Value::as_str);
+                match (id,file) {
+                    (Some(id),Some(file)) => match instance_packwiz_path(&root,id).and_then(|path|packwiz::remove_mod(&path,file).map_err(|e|format!("{e:#}"))) {
+                        Ok(()) => Outcome::Success(json!({"removed":file,"message":"Mod removed from the instance Packwiz project. Game-directory synchronisation is not yet enabled."})),
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_mod_remove_failed".into(),message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"instance_id and file are required".into() }),
+                }
+            },
+            "minecraft.instances.mods.search_modrinth" => {
+                let id=request.params.get("instance_id").and_then(Value::as_str);
+                let query=request.params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit=request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match id.and_then(|id|instance_packwiz_path(&root,id).ok()) {
+                    Some(path) => match runtime.block_on(packwiz::search_modrinth_mods(&path,query,limit)) {
+                        Ok(results)=>Outcome::Success(json!({"results":results})),
+                        Err(error)=>Outcome::Error(ProtocolError {code:"instance_mod_search_failed".into(),message:format!("{error:#}")}),
+                    },
+                    None=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"instance_id must identify an instance with a Packwiz project".into()}),
+                }
+            },
+            "minecraft.instances.mods.add_modrinth" => {
+                let id=request.params.get("instance_id").and_then(Value::as_str);
+                let project=request.params.get("project_id").and_then(Value::as_str);
+                let version=request.params.get("version_id").and_then(Value::as_str);
+                match (id,project) {
+                    (Some(id),Some(project))=>match instance_packwiz_path(&root,id) {
+                        Ok(path)=>match runtime.block_on(packwiz::add_modrinth_project(&path,project,version)) {
+                            Ok(message)=>Outcome::Success(json!({"message":message,"note":"Added to the Packwiz project. Game-directory synchronisation is not yet enabled."})),
+                            Err(error)=>Outcome::Error(ProtocolError {code:"instance_mod_add_failed".into(),message:format!("{error:#}")}),
+                        },
+                        Err(message)=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message}),
+                    },
+                    _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"instance_id and project_id are required".into()}),
+                }
+            },
             "minecraft.instances.list" => match list_instances(&root) {
                 Ok(result) => Outcome::Success(result),
                 Err(message) => Outcome::Error(ProtocolError {
