@@ -70,7 +70,7 @@ where F: FnMut(Value) {
         return Err("CurseForge project and file IDs must be numeric".into());
     }
     let instance_name = normalize_modpack_instance_name(instance_name, project_id)?;
-    let api_key = crate::fme_resolver::curseforge_api_key().map_err(|error| error.to_string())?;
+    let api_key = crate::auth::curseforge_api_key()?;
     let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").https_only(true)
         .build().map_err(|error| error.to_string())?;
     let metadata_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}");
