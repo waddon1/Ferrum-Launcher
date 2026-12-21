@@ -642,6 +642,10 @@ fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result
     if !destination.is_absolute() || destination == source || destination.starts_with(&source) {
         return Err("archive destination must be an absolute path outside the instance".into());
     }
+    if !destination.file_name().and_then(|name| name.to_str())
+        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".tar.zst")) {
+        return Err("instance exports must use the .tar.zst file extension".into());
+    }
     let mut entries = 0usize;
     let mut bytes = 0u64;
     ensure_archive_tree_safe(&source, &mut entries, &mut bytes)?;
@@ -675,6 +679,10 @@ fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Va
     }
     let archive_path = PathBuf::from(archive_path);
     if !archive_path.is_absolute() { return Err("archive source must be an absolute path".into()); }
+    if !archive_path.file_name().and_then(|name| name.to_str())
+        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".tar.zst")) {
+        return Err("instance imports must be a .tar.zst archive".into());
+    }
     let archive_info = fs::symlink_metadata(&archive_path).map_err(|e| format!("could not inspect archive: {e}"))?;
     if archive_info.file_type().is_symlink() || !archive_info.is_file() || archive_info.len() > MAX_ARCHIVE_COMPRESSED_BYTES {
         return Err("archive source must be a regular file no larger than 50 GiB".into());
@@ -1296,7 +1304,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "get-instance-settings", "label": "Load instance settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "manage-instance-id" } } } }
                                 ] },
                                 { "type": "group", "id": "instance-archive-group", "label": "Import and export", "children": [
-                                    { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.zip" },
+                                    { "type": "text", "id": "instance-archive-help", "text": "Full instance backups use .tar.zst and include worlds, mods, resource packs, shaderpacks, configs and other instance files. Close Minecraft before exporting to avoid capturing files while they are changing." },
+                                    { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.tar.zst" },
                                     { "type": "text_input", "id": "import-instance-name", "label": "Imported instance name", "placeholder": "Name for imported instance" },
                                     { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
                                     { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
