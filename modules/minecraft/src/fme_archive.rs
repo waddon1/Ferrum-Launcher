@@ -524,3 +524,273 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Resu
         project_path: project_path.to_string_lossy().into_owned(),
     })
 }
+
+
+#[derive(Serialize)]
+pub struct ExportSummary {
+    pub format: &'static str,
+    pub archive_path: String,
+    pub mod_count: usize,
+    pub override_files: usize,
+}
+
+fn hash_artifact(path: &Path) -> Result<(String, String), String> {
+    use sha1::Sha1;
+    use sha2::{Digest, Sha512};
+    let mut file = fs::File::open(path).map_err(|e| format!("could not open managed artifact {}: {e}", path.display()))?;
+    let mut sha1 = Sha1::new();
+    let mut sha512 = Sha512::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = std::io::Read::read(&mut file, &mut buffer).map_err(|e| e.to_string())?;
+        if count == 0 { break; }
+        sha1.update(&buffer[..count]);
+        sha512.update(&buffer[..count]);
+    }
+    let one = sha1.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    let five_twelve = sha512.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok((one, five_twelve))
+}
+
+fn export_context(project_path: &Path) -> Result<(Manifest, String, crate::fme::Lockfile), String> {
+    let manifest_path = project_path.join(MANIFEST_FILE);
+    let lock_path = project_path.join(crate::fme::LOCK_FILE);
+    let manifest_bytes = fs::read(&manifest_path)
+        .map_err(|e| format!("could not read {}: {e}", manifest_path.display()))?;
+    let manifest_text = String::from_utf8(manifest_bytes.clone())
+        .map_err(|_| "FME manifest is not valid UTF-8".to_owned())?;
+    let manifest = Manifest::parse(&manifest_text)
+        .map_err(|issues| issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+    let lock_text = fs::read_to_string(&lock_path)
+        .map_err(|e| format!("could not read {}: {e}", lock_path.display()))?;
+    let lock = crate::fme::Lockfile::parse(&lock_text)
+        .map_err(|issues| issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+    let issues = lock.validate_against(&manifest, &manifest_bytes);
+    if !issues.is_empty() {
+        return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "));
+    }
+    let issues = lock.verify_files(project_path);
+    if !issues.is_empty() {
+        return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "));
+    }
+    Ok((manifest, manifest_text, lock))
+}
+
+fn archive_managed_paths(lock: &crate::fme::Lockfile) -> HashSet<String> {
+    lock.entries.iter().map(|entry| entry.path.to_ascii_lowercase()).collect()
+}
+
+fn add_project_overrides(
+    project: &Path,
+    zip: &mut zip::ZipWriter<fs::File>,
+    options: zip::write::SimpleFileOptions,
+    managed: &HashSet<String>,
+    curseforge: bool,
+) -> Result<usize, String> {
+    fn walk(
+        project: &Path,
+        directory: &Path,
+        zip: &mut zip::ZipWriter<fs::File>,
+        options: zip::write::SimpleFileOptions,
+        managed: &HashSet<String>,
+        curseforge: bool,
+        count: &mut usize,
+        total: &mut u64,
+    ) -> Result<(), String> {
+        for item in fs::read_dir(directory).map_err(|e| e.to_string())? {
+            let item = item.map_err(|e| e.to_string())?;
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().into_owned();
+            let relative = path.strip_prefix(project).map_err(|e| e.to_string())?;
+            let relative = relative.components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>().join("/");
+            if relative == MANIFEST_FILE || relative == crate::fme::LOCK_FILE
+                || relative == ".git" || relative.starts_with(".git/")
+                || relative == ".ferrum" || relative.starts_with(".ferrum/") {
+                continue;
+            }
+            let kind = item.file_type().map_err(|e| e.to_string())?;
+            if kind.is_symlink() {
+                return Err(format!("project contains a symbolic link: {relative}"));
+            }
+            if kind.is_dir() {
+                if name == ".git" || name == ".ferrum" { continue; }
+                walk(project, &path, zip, options, managed, curseforge, count, total)?;
+                continue;
+            }
+            if !kind.is_file() { continue; }
+            if managed.contains(&relative.to_ascii_lowercase()) { continue; }
+            let archive_name = if relative.starts_with("client-overrides/") || relative.starts_with("server-overrides/") {
+                if curseforge {
+                    return Err(format!("CurseForge export cannot represent side-specific override path: {relative}"));
+                }
+                relative.clone()
+            } else {
+                format!("overrides/{relative}")
+            };
+            safe_archive_path(&archive_name)?;
+            let size = item.metadata().map_err(|e| e.to_string())?.len();
+            *total = total.checked_add(size).ok_or("override size overflow")?;
+            if *total > MAX_EXPANDED_BYTES { return Err("override content exceeds the 10 GiB export limit".into()); }
+            *count += 1;
+            if *count > 50_000 { return Err("project contains more than 50,000 override files".into()); }
+            zip.start_file(archive_name, options).map_err(|e| format!("could not add override to archive: {e}"))?;
+            let mut input = fs::File::open(&path).map_err(|e| e.to_string())?;
+            let copied = std::io::copy(&mut input, zip).map_err(|e| e.to_string())?;
+            if copied != size { return Err(format!("project file changed while exporting: {relative}")); }
+        }
+        Ok(())
+    }
+    let mut count = 0usize;
+    let mut total = 0u64;
+    walk(project, project, zip, options, managed, curseforge, &mut count, &mut total)?;
+    Ok(count)
+}
+
+fn publish_archive(
+    project_path: &Path,
+    destination: &Path,
+    format: &str,
+    index_name: &str,
+    index_bytes: &[u8],
+    lock: &crate::fme::Lockfile,
+    curseforge: bool,
+    mod_count: usize,
+) -> Result<ExportSummary, String> {
+    if !destination.is_absolute() { return Err("archive destination must be an absolute path".into()); }
+    if destination.starts_with(project_path) { return Err("archive destination must be outside the FME project directory".into()); }
+    if destination.exists() { return Err("archive destination already exists; refusing to overwrite it".into()); }
+    let parent = destination.parent().ok_or("archive destination has no parent")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let parent_meta = fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        return Err("archive destination parent must be a real directory".into());
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?.as_nanos();
+    let temporary = parent.join(format!(".fme-{format}-export-{}-{nonce}.tmp", std::process::id()));
+    let result = (|| -> Result<usize, String> {
+        let file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+            .map_err(|e| format!("could not create export staging archive: {e}"))?;
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file(index_name, options).map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut zip, index_bytes).map_err(|e| e.to_string())?;
+        let overrides = add_project_overrides(
+            project_path, &mut zip, options, &archive_managed_paths(lock), curseforge
+        )?;
+        zip.finish().map_err(|e| format!("could not finish export archive: {e}"))?;
+        Ok(overrides)
+    })();
+    let override_files = match result {
+        Ok(count) => count,
+        Err(error) => { let _ = fs::remove_file(&temporary); return Err(error); }
+    };
+    if let Err(error) = fs::rename(&temporary, destination) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("could not publish export archive: {error}"));
+    }
+    Ok(ExportSummary {
+        format,
+        archive_path: destination.to_string_lossy().into_owned(),
+        mod_count,
+        override_files,
+    })
+}
+
+/// Export a validated FME project as a Modrinth .mrpack archive.
+pub fn export_mrpack(project_path: &Path, destination: &Path) -> Result<ExportSummary, String> {
+    let (manifest, _, lock) = export_context(project_path)?;
+    let mut files = Vec::with_capacity(lock.entries.len());
+    for dependency in &manifest.mods {
+        let entry = lock.entries.iter().find(|entry| {
+            entry.provider == dependency.provider
+                && entry.project_id == dependency.project_id
+                && entry.version_id == dependency.version_id
+        }).ok_or_else(|| format!("lockfile is missing {}", dependency.project_id))?;
+        let (sha1, sha512) = hash_artifact(&project_path.join(&entry.path))?;
+        let supported = if dependency.required { "required" } else { "optional" };
+        let (client, server) = match dependency.side {
+            ModSide::Both => (supported, supported),
+            ModSide::Client => (supported, "unsupported"),
+            ModSide::Server => ("unsupported", supported),
+        };
+        files.push(serde_json::json!({
+            "path": dependency.path,
+            "hashes": { "sha1": sha1, "sha512": sha512 },
+            "env": { "client": client, "server": server },
+            "downloads": [entry.url],
+            "fileSize": entry.size
+        }));
+    }
+    let mut dependencies = serde_json::Map::new();
+    dependencies.insert("minecraft".into(), Value::String(manifest.minecraft.version.clone()));
+    let loader_key = match manifest.minecraft.loader {
+        Loader::Vanilla => None,
+        Loader::Fabric => Some("fabric-loader"),
+        Loader::Quilt => Some("quilt-loader"),
+        Loader::Forge => Some("forge"),
+        Loader::NeoForge => Some("neoforge"),
+    };
+    if let Some(key) = loader_key {
+        let version = manifest.minecraft.loader_version.as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or("FME manifest is missing the exact mod loader version required for MRPack export")?;
+        dependencies.insert(key.into(), Value::String(version.to_owned()));
+    }
+    let index = serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": manifest.pack.version,
+        "name": manifest.pack.name,
+        "summary": manifest.pack.summary,
+        "files": files,
+        "dependencies": dependencies
+    });
+    let bytes = serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?;
+    publish_archive(project_path, destination, "mrpack", "modrinth.index.json", &bytes, &lock, false, manifest.mods.len())
+}
+
+/// Export a validated FME project as a CurseForge modpack ZIP.
+pub fn export_curseforge(project_path: &Path, destination: &Path) -> Result<ExportSummary, String> {
+    let (manifest, _, lock) = export_context(project_path)?;
+    if manifest.mods.iter().any(|dependency| dependency.provider != Provider::CurseForge) {
+        return Err("CurseForge export requires every managed mod to have a CurseForge project/file identity".into());
+    }
+    if manifest.mods.iter().any(|dependency| dependency.side != ModSide::Both) {
+        return Err("CurseForge manifest cannot preserve client-only/server-only mod restrictions; use MRPack export".into());
+    }
+    let mut files = Vec::with_capacity(manifest.mods.len());
+    for dependency in &manifest.mods {
+        let project_id = dependency.project_id.parse::<u64>()
+            .map_err(|_| format!("invalid CurseForge project ID: {}", dependency.project_id))?;
+        let file_id = dependency.version_id.parse::<u64>()
+            .map_err(|_| format!("invalid CurseForge file ID: {}", dependency.version_id))?;
+        files.push(serde_json::json!({
+            "projectID": project_id,
+            "fileID": file_id,
+            "required": dependency.required
+        }));
+    }
+    let mod_loaders = match manifest.minecraft.loader {
+        Loader::Vanilla => Vec::<Value>::new(),
+        Loader::Fabric => vec![serde_json::json!({"id": format!("fabric-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing Fabric loader version")?), "primary": true})],
+        Loader::Quilt => vec![serde_json::json!({"id": format!("quilt-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing Quilt loader version")?), "primary": true})],
+        Loader::Forge => vec![serde_json::json!({"id": format!("forge-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing Forge loader version")?), "primary": true})],
+        Loader::NeoForge => vec![serde_json::json!({"id": format!("neoforge-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing NeoForge loader version")?), "primary": true})],
+    };
+    let index = serde_json::json!({
+        "manifestType": "minecraftModpack",
+        "manifestVersion": 1,
+        "name": manifest.pack.name,
+        "version": manifest.pack.version,
+        "author": manifest.pack.authors.join(", "),
+        "files": files,
+        "minecraft": { "version": manifest.minecraft.version, "modLoaders": mod_loaders },
+        "overrides": "overrides"
+    });
+    let bytes = serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?;
+    publish_archive(project_path, destination, "curseforge", "manifest.json", &bytes, &lock, true, manifest.mods.len())
+}
