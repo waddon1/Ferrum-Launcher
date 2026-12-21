@@ -1664,12 +1664,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let slug = request.params.get("project_slug").and_then(Value::as_str);
                 let name = request.params.get("instance_name").and_then(Value::as_str);
                 match (slug, name) {
-                    (Some(slug), Some(name)) => match runtime.block_on(installer::install_modrinth_project(&root, slug, name)) {
-                        Ok(result) => Outcome::Success(result),
-                        Err(message) => Outcome::Error(ProtocolError {
-                            code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
-                            message,
-                        }),
+                    (Some(slug), Some(name)) => {
+                        let request_id = request.id;
+                        let result = runtime.block_on(installer::install_modrinth_project(
+                            &root, slug, name,
+                            &|progress| {
+                                let message = json!({
+                                    "type":"progress", "protocol":PROTOCOL, "id":request_id, "progress":progress
+                                });
+                                let _ = write_line(&mut output, &message);
+                            }
+                        ));
+                        match result {
+                            Ok(result) => Outcome::Success(result),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
+                                message,
+                            }),
+                        }
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_slug and instance_name must be strings".into() }),
                 }
