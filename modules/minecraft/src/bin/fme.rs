@@ -591,14 +591,24 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not read {manifest_path}: {error}"))?;
             let manifest_text = std::str::from_utf8(&manifest_bytes)
                 .map_err(|error| format!("manifest is not UTF-8: {error}"))?;
-            let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
+            let mut manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
                     .collect::<Vec<_>>().join("\n")
             })?;
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
-            let resolution = runtime.block_on(fme_resolver::resolve_manifest(&manifest))
-                .map_err(|error| error.to_string())?;
+            let (expanded_manifest, resolution) = runtime.block_on(
+                fme_resolver::resolve_manifest_with_dependencies(&manifest)
+            ).map_err(|error| error.to_string())?;
+            if expanded_manifest != manifest {
+                manifest = expanded_manifest;
+                let updated = toml::to_string_pretty(&manifest)
+                    .map_err(|error| format!("could not serialize expanded manifest: {error}"))?;
+                write_atomic(std::path::Path::new(manifest_path), updated.as_bytes())?;
+                println!("Added required CurseForge dependencies to {}.", manifest_path);
+            }
+            let manifest_bytes = fs::read(manifest_path)
+                .map_err(|error| format!("could not reread {manifest_path}: {error}"))?;
             if !resolution.notices.is_empty() {
                 for notice in &resolution.notices {
                     eprintln!("dependency notice: {} ({:?})", notice.kind, notice.project_id);
