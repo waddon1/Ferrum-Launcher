@@ -81,9 +81,15 @@ pub fn find_installed_module(
             bail!("module '{module_id}' is not installed");
         }
         1 => Ok(matching.into_iter().next().expect("one matching module")),
-        count => bail!(
-            "module '{module_id}' has {count} installed versions; select an exact version before invoking it"
-        ),
+        _ => {
+            let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)?;
+            if let Some(version) = lifecycle.active_version(module_id)? {
+                return matching.into_iter().find(|module| module.manifest.version == version)
+                    .ok_or_else(|| anyhow::anyhow!("selected version {version} of module '{module_id}' is not installed"));
+            }
+            matching.into_iter().max_by(|a, b| compare_versions(&a.manifest.version, &b.manifest.version))
+                .ok_or_else(|| anyhow::anyhow!("module '{module_id}' has no valid installed versions"))
+        }
     }
 }
 
@@ -181,6 +187,22 @@ mod ui_action_tests {
 }
 
 
+fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    let parts = |value: &str| -> Vec<u64> {
+        value.split(['-', '+']).next().unwrap_or(value)
+            .split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect()
+    };
+    let a = parts(left);
+    let b = parts(right);
+    for index in 0..a.len().max(b.len()) {
+        match a.get(index).copied().unwrap_or(0).cmp(&b.get(index).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
 /// Result of refreshing the generic module UI registry. Invalid or unavailable
 /// modules are reported individually so one module cannot hide other screens.
 #[derive(Clone, Debug, Default)]
@@ -204,11 +226,20 @@ pub async fn discover_ui_contributions(
     for issue in discovery.issues {
         report.issues.push(format!("{}: {}", issue.path.display(), issue.message));
     }
-    // Count versions from the original scan. Re-scanning the module directory
-    // once per module both wastes I/O and can observe inconsistent inventories.
-    let mut version_counts = std::collections::HashMap::<String, usize>::new();
+    // Choose one exact installed version per module. An explicit user selection
+    // wins; otherwise the newest installed version is the safe default.
+    let mut selected_versions = std::collections::HashMap::<String, String>::new();
     for module in &discovery.modules {
-        *version_counts.entry(module.manifest.id.clone()).or_default() += 1;
+        let id = &module.manifest.id;
+        let chosen = match lifecycle.active_version(id)? {
+            Some(version) => version.to_owned(),
+            None => module.manifest.version.clone(),
+        };
+        selected_versions.entry(id.clone()).and_modify(|current| {
+            if lifecycle.active_version(id).ok().flatten().is_none()
+                && compare_versions(&chosen, current) == std::cmp::Ordering::Greater
+            { *current = chosen.clone(); }
+        }).or_insert(chosen);
     }
     for module in discovery.modules {
         let id = module.manifest.id.clone();
@@ -216,12 +247,7 @@ pub async fn discover_ui_contributions(
             report.disabled += 1;
             continue;
         }
-        // Multiple installed versions must not be selected implicitly.
-        let matches = version_counts.get(&id).copied().unwrap_or_default();
-        if matches != 1 {
-            report.issues.push(format!(
-                "{id}: {matches} installed versions; choose one version before loading its UI"
-            ));
+        if selected_versions.get(&id).is_some_and(|version| version != &module.manifest.version) {
             continue;
         }
         match request::<UiContribution>(data_root, &id, "module.ui.describe", Value::Null).await {
