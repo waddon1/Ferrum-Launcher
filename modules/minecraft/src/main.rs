@@ -1344,6 +1344,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.export.curseforge".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
+                "minecraft.instances.fme.inspect".into(),
+                "minecraft.instances.fme.install".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
                 "minecraft.account.launch_session".into(),
@@ -1794,7 +1796,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "modpack-studio",
                             "title": "Modpack Studio",
                             "nodes": [
-                                { "type": "text", "id": "studio-intro", "text": "Build and maintain Packwiz modpacks. Open a project to manage its metadata, mods, updates and exports." },
+                                { "type": "text", "id": "studio-intro", "text": "Build and maintain native Ferrum Modpack Engine projects. FME manifests and lockfiles are the source of truth; Packwiz support is retained only for opening and converting legacy projects." },
                                 { "type": "group", "id": "studio-fme-import-group", "label": "Ferrum Modpack Engine — import archives", "children": [
                                     { "type": "text", "id": "studio-fme-import-note", "text": "Import .mrpack and CurseForge modpack ZIP archives directly into native FME projects. This does not convert them to Packwiz. CurseForge imports require a configured API key." },
                                     { "type": "text_input", "id": "studio-fme-import-archive", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack or .zip" },
@@ -1815,7 +1817,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "studio-fme-export-curseforge-status", "key": "studio-fme-export-curseforge" }
                                 ] },
 
-                                { "type": "group", "id": "studio-project-group", "label": "Project", "children": [
+                                { "type": "group", "id": "studio-project-group", "label": "Legacy Packwiz compatibility", "children": [
                                     { "type": "folder_picker", "id": "studio-project-path", "label": "Project folder", "placeholder": "Choose a Packwiz project folder…" },
                                     { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "text", "id": "studio-create-heading", "text": "Create a new Packwiz project" },
@@ -1831,20 +1833,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "studio-import-mrpack-result", "key": "studio-import-mrpack" }
                                 ] },
 
-                                { "type": "group", "id": "studio-maintenance-group", "label": "Project maintenance", "children": [
+                                { "type": "group", "id": "studio-maintenance-group", "label": "Legacy Packwiz project maintenance", "children": [
                                     { "type": "action", "id": "studio-refresh-project", "label": "Refresh Packwiz index", "action": { "method": "minecraft.studio.project.refresh", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "action", "id": "studio-validate-project", "label": "Validate project", "action": { "method": "minecraft.studio.project.validate", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "action", "id": "studio-list-mods", "label": "Reload installed mods", "action": { "method": "minecraft.studio.mods.list", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "data_list", "id": "studio-installed-mods", "key": "studio-list-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["version", "filename", "source"] }
                                 ] },
 
-                                { "type": "group", "id": "studio-modrinth-group", "label": "Modrinth", "children": [
+                                { "type": "group", "id": "studio-modrinth-group", "label": "Legacy Packwiz — Modrinth", "children": [
                                     { "type": "text_input", "id": "studio-modrinth-query", "label": "Find mods", "placeholder": "Search Modrinth…" },
                                     { "type": "action", "id": "studio-modrinth-search", "label": "Search Modrinth", "action": { "method": "minecraft.studio.modrinth.search", "params": { "project_path": { "$input": "studio-project-path" }, "query": { "$input": "studio-modrinth-query" }, "limit": 20 } } },
                                     { "type": "data_list", "id": "studio-modrinth-results", "key": "studio-modrinth-search", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "project_id", "downloads"], "row_action_label": "Add to pack", "row_action": { "method": "minecraft.studio.modrinth.add", "params": { "project_path": { "$input": "studio-project-path" }, "project_id": { "$item": "project_id" } } } }
                                 ] },
 
-                                { "type": "group", "id": "studio-curseforge-group", "label": "CurseForge", "children": [
+                                { "type": "group", "id": "studio-curseforge-group", "label": "Legacy Packwiz — CurseForge", "children": [
                                     { "type": "text_input", "id": "studio-curseforge-query", "label": "Find mods", "placeholder": "Search CurseForge…" },
                                     { "type": "action", "id": "studio-curseforge-search", "label": "Search CurseForge", "action": { "method": "minecraft.studio.curseforge.search", "params": { "project_path": { "$input": "studio-project-path" }, "query": { "$input": "studio-curseforge-query" }, "limit": 20 } } },
                                     { "type": "data_list", "id": "studio-curseforge-results", "key": "studio-curseforge-search", "collection": "projects", "primary_field": "name", "secondary_fields": ["summary", "project_id", "downloads"], "row_action_label": "Load versions", "row_action": { "method": "minecraft.studio.curseforge.versions", "params": { "project_path": { "$input": "studio-project-path" }, "project_id": { "$item": "project_id" } } } },
@@ -2622,6 +2624,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "fme.install.modrinth",
                     "fme.lock.validate",
                     "fme.lock.verify_files",
+                    "fme.install.project",
+                    "fme.import.mrpack",
+                    "fme.import.curseforge",
+                    "fme.export.mrpack",
+                    "fme.export.curseforge",
+                    "minecraft.instances.fme.inspect",
+                    "minecraft.instances.fme.install",
                     "minecraft.instances.list",
                     "minecraft.instances.remove",
                     "minecraft.instances.rename",
