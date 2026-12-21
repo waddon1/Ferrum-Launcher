@@ -1222,7 +1222,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
                                     { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } },
                                     { "type": "status", "id": "instance-create-status", "key": "create-instance" }
-                                ] }
+                                ] },
                                 { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
                                 { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
                                 { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["slug", "description", "downloads", "project_url"], "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } },
