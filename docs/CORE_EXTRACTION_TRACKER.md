@@ -140,13 +140,36 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 - Permission tests now use a neutral example module and method namespace rather
   than Minecraft-specific method names.
 
-## Current extraction status (2026-12-20)
+## Current extraction status (reviewed 2026-12-21)
 
-The standalone package extraction is committed on `modular-architecture` in
-`c94898977708cf27d4a46eb21756c377cd537e0b8c80f005dbd23f2aa148d9f1`, with its
-publishing/check workflow updates in
-`b6a68d90ba9a398520c17e807a372690da17b0beaa47fee37e7131edc0fd2540`.
-No CI build has yet verified these changes. Automatic builds remain paused.
+The modular host and first-party module have progressed beyond the original
+`modular-architecture` prototype. Core's current implementation includes the
+generic module process client, manifest/catalogue lifecycle, declarative UI
+contributions, module-scoped navigation, activation state and per-method
+permission enforcement. The Minecraft module is a separate Cargo package on
+`module-repository`, currently version 0.1.33, with its own executable and FME CLI.
+
+The Minecraft module source now contains operations for instance discovery and
+management, settings, archive import/export, Modrinth and CurseForge modpack
+search/installation, Modpack Studio project/mod operations, account authentication,
+skin/cape management, and FME manifest/provider/install/import/export workflows.
+The module CI workflow has passed its Linux x86_64 tests and built both module
+binaries for 0.1.33 (workflow run 50821028290).
+
+This does not mean Minecraft has been fully extracted. The legacy Minecraft
+services, state, event types, CLI commands and UI paths remain in Core as
+transitional implementations. The module-backed workflows still require
+end-to-end validation, and Core must not be treated as a finished game-neutral
+host until the remaining source ownership violations below are removed.
+
+Development and release branches are independent:
+- `Linux-Vulkan`: Ferrum Core.
+- `module-repository`: Minecraft module and FME.
+
+The module publishing workflow currently packages the module executable for
+Linux x86_64; the CI artifact additionally contains the `fme` CLI. Neither CI
+success nor an RPC handler alone proves a complete user workflow. Update this
+tracker after tested ownership migrations and real end-to-end validation.
 
 ## Current blocking violations
 
