@@ -133,6 +133,7 @@ pub async fn dispatch_ui_action(
 fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
     nodes.iter().any(|node| match node {
         UiNode::Action { action, .. } => action == requested,
+        UiNode::DataList { row_action: Some(action), .. } => action == requested,
         UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => contains_action(children, requested),
         _ => false,
     })
