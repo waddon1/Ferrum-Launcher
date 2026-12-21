@@ -298,9 +298,9 @@ pub struct ModDependency {
     #[serde(default)]
     pub direct_url: Option<String>,
     #[serde(default)]
-    pub direct_size: Option<u64>,
+    pub expected_size: Option<u64>,
     #[serde(default)]
-    pub direct_hashes: std::collections::BTreeMap<String, String>,
+    pub expected_hashes: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub side: ModSide,
     #[serde(default)]
@@ -400,13 +400,13 @@ impl Manifest {
                 {
                     issues.push(issue(format!("{prefix}.direct_url"), "direct dependencies require a valid HTTPS download URL"));
                 }
-                if !dependency.direct_size.is_some_and(|size| (1..=2 * 1024 * 1024 * 1024).contains(&size)) {
-                    issues.push(issue(format!("{prefix}.direct_size"), "direct dependencies require a file size between 1 byte and 2 GiB"));
+                if !dependency.expected_size.is_some_and(|size| (1..=2 * 1024 * 1024 * 1024).contains(&size)) {
+                    issues.push(issue(format!("{prefix}.expected_size"), "direct dependencies require a file size between 1 byte and 2 GiB"));
                 }
-                let valid_digest = |algorithm: &str, length: usize| dependency.direct_hashes.get(algorithm)
+                let valid_digest = |algorithm: &str, length: usize| dependency.expected_hashes.get(algorithm)
                     .is_some_and(|value| value.len() == length && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
                 if !valid_digest("sha1", 40) && !valid_digest("sha512", 128) {
-                    issues.push(issue(format!("{prefix}.direct_hashes"), "direct dependencies require a valid SHA-1 or SHA-512 digest"));
+                    issues.push(issue(format!("{prefix}.expected_hashes"), "direct dependencies require a valid SHA-1 or SHA-512 digest"));
                 }
             }
             let key = format!("{:?}:{}:{}", dependency.provider, dependency.project_id, dependency.version_id);
@@ -452,7 +452,7 @@ mod tests {
             minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge, loader_version: None },
             mods: vec![ModDependency {
                 enabled: true, provider: Provider::Modrinth, project_id: "example-project".into(),
-                version_id: "example-version".into(), path: "mods/example.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(),
+                version_id: "example-version".into(), path: "mods/example.jar".into(), direct_url: None, expected_size: None, expected_hashes: Default::default(),
                 side: ModSide::Both, required: true, pinned: false,
             }],
         }
@@ -463,19 +463,19 @@ mod tests {
         let mut manifest = sample();
         manifest.mods[0].provider = Provider::Direct;
         manifest.mods[0].direct_url = Some("https://cdn.example.org/mod.jar".into());
-        manifest.mods[0].direct_size = Some(1024);
-        manifest.mods[0].direct_hashes.insert(
+        manifest.mods[0].expected_size = Some(1024);
+        manifest.mods[0].expected_hashes.insert(
             "sha1".into(), "0123456789012345678901234567890123456789".into()
         );
         assert!(manifest.validate().is_empty());
 
         manifest.mods[0].direct_url = None;
-        manifest.mods[0].direct_size = Some(0);
-        manifest.mods[0].direct_hashes.clear();
+        manifest.mods[0].expected_size = Some(0);
+        manifest.mods[0].expected_hashes.clear();
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].direct_url"));
-        assert!(issues.iter().any(|item| item.field == "mods[0].direct_size"));
-        assert!(issues.iter().any(|item| item.field == "mods[0].direct_hashes"));
+        assert!(issues.iter().any(|item| item.field == "mods[0].expected_size"));
+        assert!(issues.iter().any(|item| item.field == "mods[0].expected_hashes"));
     }
 
     #[test]
@@ -507,7 +507,7 @@ path = "mods/sodium.jar"
             enabled: true, provider: Provider::CurseForge,
             project_id: "another-project".into(),
             version_id: "another-version".into(),
-            path: "mods/another.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(),
+            path: "mods/another.jar".into(), direct_url: None, expected_size: None, expected_hashes: Default::default(),
             side: ModSide::Both,
             required: true,
             pinned: true,
@@ -538,7 +538,7 @@ path = "mods/sodium.jar"
         manifest.mods[0].path = "../outside.jar".into();
         manifest.mods.push(ModDependency {
             enabled: true, provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
-            path: "../outside.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(), side: ModSide::Server, required: false, pinned: false,
+            path: "../outside.jar".into(), direct_url: None, expected_size: None, expected_hashes: Default::default(), side: ModSide::Server, required: false, pinned: false,
         });
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].path"));
