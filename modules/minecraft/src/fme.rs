@@ -441,6 +441,18 @@ fn safe_relative_path(value: &str) -> bool {
         && path.components().count() > 0
 }
 
+/// Classify a managed Minecraft asset from its canonical game-directory path.
+/// Only files under mods/ are loader-specific mods; resourcepacks/ and
+/// shaderpacks/ are independent client assets and must never enter mod resolution.
+pub fn asset_type_for_path(path: &str) -> &'static str {
+    match path.split('/').next() {
+        Some("mods") => "mod",
+        Some("resourcepacks") => "resource_pack",
+        Some("shaderpacks") => "shader_pack",
+        _ => "other",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -626,6 +638,15 @@ path = "mods/sodium.jar"
         };
         assert!(lock.validate_against(&manifest, bytes).is_empty());
         assert!(!lock.validate_against(&manifest, b"changed").is_empty());
+    }
+
+    #[test]
+    fn classifies_mods_resource_packs_shaderpacks_and_other_assets() {
+        assert_eq!(asset_type_for_path("mods/example.jar"), "mod");
+        assert_eq!(asset_type_for_path("resourcepacks/example.zip"), "resource_pack");
+        assert_eq!(asset_type_for_path("resourcepacks/Example/pack.mcmeta"), "resource_pack");
+        assert_eq!(asset_type_for_path("shaderpacks/example.zip"), "shader_pack");
+        assert_eq!(asset_type_for_path("config/options.txt"), "other");
     }
 
     #[test]
