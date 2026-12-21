@@ -9,7 +9,7 @@ FME is the native modpack engine for Ferrum Minecraft. It owns the internal proj
 - MRPack and CurseForge ZIP are import/export formats only. Neither is an internal project format.
 - Native instance manifests and lockfiles live in the instance's actual game directory (`.minecraft/`). Managed mod files therefore resolve to paths such as `.minecraft/mods/example.jar`.
 - The launcher calls FME through the Minecraft module protocol. Provider resolution and installation remain in the Rust module, not in the UI.
-- Packwiz source files remain in the module for explicit legacy project compatibility and conversion. Native FME instance creation, inspection and installation do not require Packwiz.
+- Packwiz source files remain in the Minecraft host module only for explicit legacy project compatibility and conversion. The standalone `fme` CLI and native FME archive adapters compile without the Packwiz module.
 
 ## Native manifest
 
