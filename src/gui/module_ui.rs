@@ -456,7 +456,7 @@ fn render_nodes(
                     data.insert_temp(result_state_id, result_signature);
                 });
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field, refresh_action, image_field } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, row_actions, subtitle_field, badge_fields, versions_field, default_version_field, refresh_action, image_field } => {
                 if screen_changed {
                     if let Some(action) = refresh_action {
                         selected.push((key.clone(), action.clone()));
@@ -511,6 +511,26 @@ fn render_nodes(
                                         }
                                         ui.vertical(|ui| {
                                             ui.strong(primary);
+                                            if let Some(field) = subtitle_field {
+                                                if let Some(value) = item.get(field).and_then(serde_json::Value::as_str) {
+                                                    if !value.is_empty() { ui.weak(value); }
+                                                }
+                                            }
+                                            for field in badge_fields {
+                                                if let Some(value) = item.get(field) {
+                                                    let display = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                                                    if !display.is_empty() && display != "null" {
+                                                        let label = match field.as_str() {
+                                                            "minecraft_version" => format!("Minecraft {display}"),
+                                                            "loader_version" if display != "vanilla" => display,
+                                                            "loader" => match display.as_str() { "neoforge" => "NeoForge".into(), "fabric" => "Fabric".into(), "quilt" => "Quilt".into(), "forge" => "Forge".into(), _ => display.clone() },
+                                                            _ => display.clone(),
+                                                        };
+                                                        ui.label(egui::RichText::new(label).small().color(egui::Color32::WHITE)
+                                                            .background_color(egui::Color32::from_rgb(65, 112, 130)));
+                                                    }
+                                                }
+                                            }
                                     for field in secondary_fields {
                                         if let Some(value) = item.get(field) {
                                             let display = match value {
@@ -559,20 +579,27 @@ fn render_nodes(
                                                 }
                                             }
                                         }
-                                        if let Some(action) = row_action {
-                                            let label = row_action_label.as_deref().unwrap_or("Install");
-                                            if ui.button(label).clicked() {
-                                                let mut action = action.clone();
-                                                replace_item_tokens(&mut action.params, item);
-                                                if !selected_version.is_empty() {
-                                                    replace_selected_version_tokens(&mut action.params, &selected_version);
+                                        ui.add_space(5.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            for row in row_actions {
+                                                if ui.button(&row.label).clicked() {
+                                                    let mut action = row.action.clone();
+                                                    replace_item_tokens(&mut action.params, item);
+                                                    selected.push((format!("{id}-{}", row.label), action));
                                                 }
-                                                // Keep a stable result key for this list. A companion DataList can
-                                                // display the action response (for example, project versions)
-                                                // without asking the user to copy IDs into another field.
-                                                selected.push((id.clone(), action));
                                             }
-                                        }
+                                            if let Some(action) = row_action {
+                                                let label = row_action_label.as_deref().unwrap_or("Install");
+                                                if ui.button(label).clicked() {
+                                                    let mut action = action.clone();
+                                                    replace_item_tokens(&mut action.params, item);
+                                                    if !selected_version.is_empty() {
+                                                        replace_selected_version_tokens(&mut action.params, &selected_version);
+                                                    }
+                                                    selected.push((id.clone(), action));
+                                                }
+                                            }
+                                        });
                                         });
                                     });
                                 });
