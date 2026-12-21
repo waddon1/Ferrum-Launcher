@@ -17,7 +17,7 @@ const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
 #[derive(Deserialize)]
 struct CurseForgeEnvelope<T> { data: T }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct CurseForgeFile {
     id: u64,
     #[serde(rename = "modId")]
@@ -243,6 +243,109 @@ fn validate_filename(value: &str) -> Result<(), ResolveError> {
         return Err(ResolveError("provider returned an unsafe artifact filename".into()));
     }
     Ok(())
+}
+
+/// Find the newest compatible CurseForge file for a required project dependency.
+async fn latest_curseforge_dependency_file(
+    client: &Client,
+    api_key: &str,
+    manifest: &Manifest,
+    project_id: u64,
+) -> Result<CurseForgeFile, ResolveError> {
+    if project_id == 0 {
+        return Err(ResolveError("CurseForge dependency returned an invalid project ID".into()));
+    }
+    let mut request = client.get(format!("{CURSEFORGE_API}/mods/{project_id}/files"))
+        .header("x-api-key", api_key)
+        .query(&[("gameVersion", manifest.minecraft.version.as_str()),
+            ("pageSize", "50"), ("sortField", "2"), ("sortOrder", "desc")]);
+    if let Some(loader) = curseforge_loader_type(&manifest.minecraft.loader) {
+        request = request.query(&[("modLoaderType", loader.to_string())]);
+    }
+    let response = request.send().await
+        .map_err(|error| ResolveError(format!("CurseForge dependency lookup failed for project {project_id}: {error}")))?
+        .error_for_status()
+        .map_err(|error| ResolveError(format!("CurseForge dependency lookup failed for project {project_id}: {error}")))?;
+    let envelope: CurseForgeEnvelope<Vec<CurseForgeFile>> = response.json().await
+        .map_err(|error| ResolveError(format!("invalid CurseForge dependency file list: {error}")))?;
+    let compatible = envelope.data.into_iter().filter(|file| {
+        file.mod_id == project_id
+            && file.game_versions.iter().any(|version| version == &manifest.minecraft.version)
+            && curseforge_loader_type(&manifest.minecraft.loader)
+                .map_or(true, |loader| file.mod_loader_type == Some(loader))
+            && file.file_length > 0
+    }).collect::<Vec<_>>();
+    if let Some(release) = compatible.iter().find(|file| file.release_type == 1) {
+        return Ok(release.clone());
+    }
+    compatible.into_iter().next().ok_or_else(|| ResolveError(format!(
+        "CurseForge required dependency {project_id} has no compatible file for Minecraft {} and the selected loader",
+        manifest.minecraft.version
+    )))
+}
+
+/// Recursively add required CurseForge dependencies as exact provider file pins.
+/// Existing manifest entries take precedence over automatically selected versions.
+pub async fn resolve_manifest_with_dependencies(
+    manifest: &Manifest,
+) -> Result<(Manifest, Resolution), ResolveError> {
+    let has_curseforge = manifest.mods.iter().any(|item| item.provider == Provider::CurseForge);
+    if !has_curseforge {
+        return Ok((manifest.clone(), resolve_manifest(manifest).await?));
+    }
+    let key = curseforge_api_key()?;
+    let client = Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build()
+        .map_err(|error| ResolveError(format!("could not create CurseForge client: {error}")))?;
+    let mut expanded = manifest.clone();
+    let mut queue = expanded.mods.iter()
+        .filter(|item| item.provider == Provider::CurseForge)
+        .map(|item| (item.project_id.clone(), item.version_id.clone()))
+        .collect::<Vec<_>>();
+    let mut visited = BTreeSet::new();
+    while let Some((project_id, version_id)) = queue.pop() {
+        if !visited.insert(project_id.clone()) { continue; }
+        if visited.len() > 256 {
+            return Err(ResolveError("CurseForge dependency graph exceeds the 256-project safety limit".into()));
+        }
+        let destination = expanded.mods.iter()
+            .find(|item| item.provider == Provider::CurseForge && item.project_id == project_id)
+            .map(|item| item.path.clone())
+            .ok_or_else(|| ResolveError("internal dependency graph inconsistency".into()))?;
+        let (_, dependencies) = resolve_curseforge_file(
+            &client, &key, &expanded, &project_id, &version_id, &destination
+        ).await?;
+        for dependency in dependencies.into_iter().filter(|item| item.relation_type == 3) {
+            let id = dependency.mod_id.to_string();
+            if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge && item.project_id == id) {
+                continue;
+            }
+            let file = latest_curseforge_dependency_file(&client, &key, &expanded, dependency.mod_id).await?;
+            validate_filename(&file.file_name)?;
+            let path = format!("mods/{}", file.file_name);
+            if expanded.mods.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+                return Err(ResolveError(format!("required CurseForge dependency {id} would collide with destination {path}")));
+            }
+            expanded.mods.push(crate::fme::ModDependency {
+                provider: Provider::CurseForge,
+                project_id: id.clone(),
+                version_id: file.id.to_string(),
+                path,
+                side: crate::fme::ModSide::Both,
+                required: true,
+                pinned: false,
+            });
+            queue.push((id, file.id.to_string()));
+        }
+    }
+    let issues = expanded.validate();
+    if !issues.is_empty() {
+        return Err(ResolveError(issues.into_iter()
+            .map(|issue| format!("{}: {}", issue.field, issue.message))
+            .collect::<Vec<_>>().join("; ")));
+    }
+    let resolution = resolve_manifest(&expanded).await?;
+    Ok((expanded, resolution))
 }
 
 /// Resolve every explicitly pinned Modrinth dependency in an FME manifest.
