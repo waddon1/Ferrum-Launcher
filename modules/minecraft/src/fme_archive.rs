@@ -712,7 +712,7 @@ pub fn export_mrpack(project_path: &Path, destination: &Path) -> Result<ExportSu
         }).ok_or_else(|| format!("lockfile is missing {}", dependency.project_id))?;
         let (sha1, sha512) = hash_artifact(&project_path.join(&entry.path))?;
         let supported = if dependency.required { "required" } else { "optional" };
-        let (client, server) = match dependency.side {
+        let (client, server) = match &dependency.side {
             ModSide::Both => (supported, supported),
             ModSide::Client => (supported, "unsupported"),
             ModSide::Server => ("unsupported", supported),
@@ -727,7 +727,7 @@ pub fn export_mrpack(project_path: &Path, destination: &Path) -> Result<ExportSu
     }
     let mut dependencies = serde_json::Map::new();
     dependencies.insert("minecraft".into(), Value::String(manifest.minecraft.version.clone()));
-    let loader_key = match manifest.minecraft.loader {
+    let loader_key = match &manifest.minecraft.loader {
         Loader::Vanilla => None,
         Loader::Fabric => Some("fabric-loader"),
         Loader::Quilt => Some("quilt-loader"),
@@ -774,7 +774,7 @@ pub fn export_curseforge(project_path: &Path, destination: &Path) -> Result<Expo
             "required": dependency.required
         }));
     }
-    let mod_loaders = match manifest.minecraft.loader {
+    let mod_loaders = match &manifest.minecraft.loader {
         Loader::Vanilla => Vec::<Value>::new(),
         Loader::Fabric => vec![serde_json::json!({"id": format!("fabric-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing Fabric loader version")?), "primary": true})],
         Loader::Quilt => vec![serde_json::json!({"id": format!("quilt-{}", manifest.minecraft.loader_version.as_deref().ok_or("missing Quilt loader version")?), "primary": true})],
