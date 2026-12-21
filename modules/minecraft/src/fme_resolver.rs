@@ -393,7 +393,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
     if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge) {
         let key = curseforge_key(configured_api_key)?;
         let mut queue = expanded.mods.iter()
-            .filter(|item| item.provider == Provider::CurseForge)
+            .filter(|item| item.enabled && item.provider == Provider::CurseForge)
             .map(|item| (item.project_id.clone(), item.version_id.clone()))
             .collect::<Vec<_>>();
         let mut visited = BTreeSet::new();
@@ -431,7 +431,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
     }
 
     let mut queue = expanded.mods.iter()
-        .filter(|item| item.provider == Provider::Modrinth)
+        .filter(|item| item.enabled && item.provider == Provider::Modrinth)
         .map(|item| (item.project_id.clone(), item.version_id.clone()))
         .collect::<Vec<_>>();
     let mut visited = BTreeSet::new();
@@ -526,7 +526,7 @@ pub async fn resolve_manifest_with_key(
     let mut notices = Vec::new();
     let mut seen = BTreeSet::new();
 
-    for dependency in &manifest.mods {
+    for dependency in manifest.mods.iter().filter(|dependency| dependency.enabled) {
         if dependency.provider == Provider::CurseForge {
             let key = curseforge_key(configured_api_key)?;
             let (artifact, dependencies) = resolve_curseforge_file(
