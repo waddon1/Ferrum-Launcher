@@ -770,27 +770,36 @@ impl App {
         });
     }
 
-    pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui, show_store: bool) {
         let mut refresh_catalogue = false;
-        page_header(ui, "Modules", "Discover and manage independently installed game modules", |ui| {
-            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
-                refresh_catalogue = true;
-            }
-            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for module updates")).clicked() {
-                refresh_catalogue = true;
-            }
-            if ui.button("Refresh installed").clicked() {
-                self.refresh_module_inventory();
+        let title = if show_store { "Module Store" } else { "Installed Modules" };
+        let description = if show_store {
+            "Discover, review and install game modules from the official catalogue"
+        } else {
+            "Manage installed modules, permissions, activation and updates"
+        };
+        page_header(ui, title, description, |ui| {
+            if show_store {
+                if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
+                    refresh_catalogue = true;
+                }
+            } else {
+                if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for updates")).clicked() {
+                    refresh_catalogue = true;
+                }
+                if ui.button("Refresh installed").clicked() {
+                    self.refresh_module_inventory();
+                }
             }
         });
         if refresh_catalogue {
             self.refresh_module_catalogue();
         }
-        if self.module_ui_report.is_none() && !self.module_ui_loading {
+        if !show_store && self.module_ui_report.is_none() && !self.module_ui_loading {
             self.refresh_module_ui();
         }
-        ui.label(dim("Modules extend Ferrum with support for individual games. The host remains usable without any modules installed."));
-        ui.add_space(10.0);
+        if show_store {
+            ui.add_space(10.0);
 
         if self.module_catalogue_loading {
             ui.horizontal(|ui| {
@@ -1018,6 +1027,10 @@ impl App {
             ui.label(&self.module_status);
         }
 
+        if show_store {
+            return;
+        }
+
         if let Some((module_id, version)) = self.module_remove_confirm.clone() {
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -1218,11 +1231,11 @@ impl App {
             ui.label(dim("No module interfaces loaded"));
             if let Some(report) = &self.module_ui_report {
                 if !report.issues.is_empty() {
-                    ui.colored_label(WARN, format!("{} module load issue(s) — open Modules for details.", report.issues.len()));
+                    ui.colored_label(WARN, format!("{} module load issue(s) — open Installed Modules for details.", report.issues.len()));
                 } else if report.disabled > 0 {
                     ui.label(RichText::new(format!("{} module(s) are installed but disabled.", report.disabled)).color(DIM));
                 } else {
-                    ui.label(dim("Install a module from Modules, then refresh its interface."));
+                    ui.label(dim("Install a module from Module Store, then refresh its interface."));
                 }
             }
         } else {
@@ -1242,9 +1255,15 @@ impl App {
         }
         ui.add_space(12.0);
         ui.separator();
-        if nav_item(ui, self.tab == Tab::Modules, "Modules", 0).clicked() {
-            self.tab = Tab::Modules;
+        if nav_item(ui, self.tab == Tab::InstalledModules, "Installed Modules", 0).clicked() {
+            self.tab = Tab::InstalledModules;
             if self.module_report.is_none() { self.refresh_module_inventory(); }
+            if self.module_catalogue.is_none() && !self.module_catalogue_loading {
+                self.refresh_module_catalogue();
+            }
+        }
+        if nav_item(ui, self.tab == Tab::ModuleStore, "Module Store", 0).clicked() {
+            self.tab = Tab::ModuleStore;
             if self.module_catalogue.is_none() && !self.module_catalogue_loading {
                 self.refresh_module_catalogue();
             }
@@ -1276,7 +1295,7 @@ impl App {
 
     pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
         let Some(module_id) = self.active_module.clone() else {
-            page_header(ui, "No active module", "Install and enable a module from the Modules page", |_| {});
+            page_header(ui, "No active module", "Install and enable a module from Module Store", |_| {});
             return;
         };
         let Some(contribution) = self.module_ui_registry.get(&module_id).cloned() else {
