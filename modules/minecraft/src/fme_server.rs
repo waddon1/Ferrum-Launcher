@@ -5,8 +5,9 @@
 //! artifact has passed its provider checksum and the generated server lock verifies.
 
 use anyhow::{bail, Context, Result};
-use sha1::{Digest as Sha1Digest, Sha1};
-use sha2::{Digest as Sha2Digest, Sha256, Sha512};
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha512};
 use std::{collections::BTreeSet, fs, path::{Component, Path, PathBuf}, process::Stdio};
 use tokio::process::Command;
 
@@ -30,6 +31,7 @@ fn verify_provider_hashes(artifact: &crate::fme_resolver::ResolvedArtifact, byte
     for (algorithm, expected) in &artifact.hashes {
         let actual = match algorithm.to_ascii_lowercase().as_str() {
             "sha1" => Sha1::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
+            "md5" => Md5::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "sha512" => Sha512::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(),
             other => bail!("unsupported provider checksum algorithm '{other}'"),
         };
