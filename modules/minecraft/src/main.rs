@@ -2007,7 +2007,8 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
             "project_url": format!("https://modrinth.com/modpack/{slug}")
         }))
     }).collect();
-    Ok(json!({"results": results, "count": results.len()}))
+    let count = results.len();
+    Ok(json!({"results": results, "count": count}))
 }
 
 async fn featured_modpack_nodes() -> Vec<Value> {
