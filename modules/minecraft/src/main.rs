@@ -3591,7 +3591,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     _ => return Err("client instances accept only both or client dependencies".into()),
                                 };
                                 manifest.mods.push(fme::ModDependency {
-                                    provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
+                                    enabled:true, provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
                                     path:destination.trim().to_owned(), side, required, pinned:false
                                 });
                                 Ok(())
