@@ -189,6 +189,118 @@ fn write_fme_manifest_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn mutate_fme_project<F>(project_path: &Path, mutate: F) -> Result<fme::Manifest, String>
+where
+    F: FnOnce(&mut fme::Manifest) -> Result<(), String>,
+{
+    let metadata = fs::symlink_metadata(project_path)
+        .map_err(|error| format!("could not inspect FME project directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("FME project path must be a real directory".into());
+    }
+    let manifest_path = project_path.join(fme::MANIFEST_FILE);
+    let manifest_meta = fs::symlink_metadata(&manifest_path)
+        .map_err(|error| format!("could not inspect FME manifest: {error}"))?;
+    if manifest_meta.file_type().is_symlink() || !manifest_meta.is_file() || manifest_meta.len() > 1024 * 1024 {
+        return Err("FME manifest must be a regular file no larger than 1 MiB".into());
+    }
+    let bytes = fs::read(&manifest_path).map_err(|error| error.to_string())?;
+    let contents = std::str::from_utf8(&bytes).map_err(|_| "FME manifest is not UTF-8".to_owned())?;
+    let mut manifest = fme::Manifest::parse(contents).map_err(|issues| issues.into_iter()
+        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+    mutate(&mut manifest)?;
+    let issues = manifest.validate();
+    if !issues.is_empty() {
+        return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
+            .collect::<Vec<_>>().join("; "));
+    }
+    let updated = toml::to_string_pretty(&manifest)
+        .map_err(|error| format!("could not serialize FME manifest: {error}"))?;
+    write_fme_manifest_atomic(&manifest_path, updated.as_bytes())?;
+
+    // A manifest edit invalidates the lock. Keep old files untouched as unmanaged
+    // files until a future reconciliation operation can safely remove stale artifacts.
+    let lock_path = project_path.join(fme::LOCK_FILE);
+    match fs::symlink_metadata(&lock_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            return Err("FME lockfile is not a safe regular file; manifest was updated but lock invalidation needs manual attention".into());
+        }
+        Ok(_) => fs::remove_file(&lock_path)
+            .map_err(|error| format!("manifest updated but could not invalidate old lockfile: {error}"))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("manifest updated but could not inspect old lockfile: {error}")),
+    }
+    Ok(manifest)
+}
+
+fn create_fme_project(
+    project_path: &Path,
+    name: &str,
+    minecraft_version: &str,
+    loader_name: &str,
+    loader_version: Option<&str>,
+    author: Option<&str>,
+) -> Result<fme::Manifest, String> {
+    if name.trim().is_empty() || minecraft_version.trim().is_empty() {
+        return Err("project name and Minecraft version are required".into());
+    }
+    fs::create_dir_all(project_path).map_err(|error| format!("could not create FME project directory: {error}"))?;
+    let metadata = fs::symlink_metadata(project_path).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("FME project path must be a real directory".into());
+    }
+    let loader = match loader_name.to_ascii_lowercase().as_str() {
+        "vanilla" => fme::Loader::Vanilla,
+        "neoforge" => fme::Loader::NeoForge,
+        "fabric" => fme::Loader::Fabric,
+        "forge" => fme::Loader::Forge,
+        "quilt" => fme::Loader::Quilt,
+        _ => return Err(format!("unsupported FME loader: {loader_name}")),
+    };
+    let mut id = String::new();
+    let mut separator = false;
+    for character in name.chars().flat_map(char::to_lowercase) {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            id.push(character);
+            separator = false;
+        } else if !separator && !id.is_empty() {
+            id.push('-');
+            separator = true;
+        }
+        if id.len() >= 96 { break; }
+    }
+    while id.ends_with('-') { id.pop(); }
+    if id.is_empty() { id = "ferrum-pack".into(); }
+    let manifest = fme::Manifest {
+        schema: fme::MANIFEST_SCHEMA,
+        pack: fme::PackMetadata {
+            id,
+            name: name.trim().to_owned(),
+            version: "1.0.0".into(),
+            summary: None,
+            authors: author.filter(|value| !value.trim().is_empty()).map(|value| vec![value.trim().to_owned()]).unwrap_or_default(),
+        },
+        minecraft: fme::MinecraftTarget {
+            version: minecraft_version.trim().to_owned(),
+            loader,
+            loader_version: loader_version.map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned),
+        },
+        mods: Vec::new(),
+    };
+    let issues = manifest.validate();
+    if !issues.is_empty() {
+        return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
+            .collect::<Vec<_>>().join("; "));
+    }
+    let path = project_path.join(fme::MANIFEST_FILE);
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&path)
+        .map_err(|error| format!("could not create FME manifest (destination may already be a project): {error}"))?;
+    let contents = toml::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+    file.write_all(contents.as_bytes()).and_then(|_| file.sync_all())
+        .map_err(|error| format!("could not write FME manifest: {error}"))?;
+    Ok(manifest)
+}
+
 fn default_root() -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("WADDON1_LAUNCHER_DIR")
         .filter(|value| !value.is_empty())
@@ -1344,6 +1456,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             protocol: PROTOCOL,
             capabilities: vec![
                 "module.describe".into(),
+                "fme.project.create".into(),
+                "fme.project.inspect".into(),
+                "fme.mods.add".into(),
+                "fme.mods.remove".into(),
+                "fme.mods.set_policy".into(),
                 "fme.manifest.validate".into(),
                 "fme.resolve.modrinth".into(),
                 "fme.install.modrinth".into(),
@@ -1427,6 +1544,151 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "fme.project.create" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let name = request.params.get("name").and_then(Value::as_str);
+                let minecraft = request.params.get("minecraft_version").and_then(Value::as_str);
+                let loader = request.params.get("loader").and_then(Value::as_str).unwrap_or("neoforge");
+                let loader_version = request.params.get("loader_version").and_then(Value::as_str);
+                let author = request.params.get("author").and_then(Value::as_str);
+                match (path, name, minecraft) {
+                    (Some(path), Some(name), Some(minecraft)) => match create_fme_project(
+                        Path::new(path), name, minecraft, loader, loader_version, author
+                    ) {
+                        Ok(manifest) => Outcome::Success(json!({"created":true,"engine":"fme","manifest":manifest,"manifest_file":fme::MANIFEST_FILE})),
+                        Err(message) => Outcome::Error(ProtocolError { code:"fme_project_create_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, name and minecraft_version are required".into() }),
+                }
+            },
+            "fme.project.inspect" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => {
+                        let root = Path::new(path);
+                        let result = (|| -> Result<Value, String> {
+                            let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+                            if meta.file_type().is_symlink() || !meta.is_dir() { return Err("FME project path must be a real directory".into()); }
+                            let manifest_path = root.join(fme::MANIFEST_FILE);
+                            let bytes = fs::read(&manifest_path).map_err(|e| format!("could not read FME manifest: {e}"))?;
+                            let contents = std::str::from_utf8(&bytes).map_err(|_| "FME manifest is not UTF-8".to_owned())?;
+                            let manifest = fme::Manifest::parse(contents).map_err(|issues| issues.into_iter()
+                                .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                            let lock_path = root.join(fme::LOCK_FILE);
+                            let lock_valid = match fs::symlink_metadata(&lock_path) {
+                                Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 16 * 1024 * 1024 => false,
+                                Ok(_) => fs::read_to_string(&lock_path).ok().and_then(|text| fme::Lockfile::parse(&text).ok())
+                                    .is_some_and(|lock| lock.validate_against(&manifest, &bytes).is_empty() && lock.verify_files(root).is_empty()),
+                                Err(_) => false,
+                            };
+                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":manifest.mods,"mod_count":manifest.mods.len(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
+                        })();
+                        match result {
+                            Ok(value) => Outcome::Success(value),
+                            Err(message) => Outcome::Error(ProtocolError { code:"fme_project_inspect_failed".into(), message }),
+                        }
+                    }
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path is required".into() }),
+                }
+            },
+            "fme.mods.add" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
+                let destination = request.params.get("path").and_then(Value::as_str);
+                let side = request.params.get("side").and_then(Value::as_str).unwrap_or("both");
+                let required = request.params.get("required").and_then(Value::as_bool).unwrap_or(true);
+                match (path, provider, project_id, version_id, destination) {
+                    (Some(path), Some(provider), Some(project_id), Some(version_id), Some(destination)) => {
+                        let result = mutate_fme_project(Path::new(path), |manifest| {
+                            let provider = match provider {
+                                "modrinth" => fme::Provider::Modrinth,
+                                "curseforge" => fme::Provider::CurseForge,
+                                "direct" => fme::Provider::Direct,
+                                _ => return Err("provider must be modrinth, curseforge or direct".into()),
+                            };
+                            let side = match side {
+                                "both" => fme::ModSide::Both,
+                                "client" => fme::ModSide::Client,
+                                "server" => fme::ModSide::Server,
+                                _ => return Err("side must be both, client or server".into()),
+                            };
+                            manifest.mods.push(fme::ModDependency {
+                                provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
+                                path:destination.trim().to_owned(), side, required, pinned:false
+                            });
+                            Ok(())
+                        });
+                        match result {
+                            Ok(manifest) => Outcome::Success(json!({"added":true,"engine":"fme","mod_count":manifest.mods.len(),"mods":manifest.mods})),
+                            Err(message) => Outcome::Error(ProtocolError { code:"fme_mod_add_failed".into(), message }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, provider, project_id, version_id and path are required".into() }),
+                }
+            },
+            "fme.mods.remove" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                match (path, provider, project_id) {
+                    (Some(path), Some(provider), Some(project_id)) => {
+                        let result = mutate_fme_project(Path::new(path), |manifest| {
+                            let before = manifest.mods.len();
+                            manifest.mods.retain(|dependency| {
+                                let provider_matches = match (&dependency.provider, provider) {
+                                    (fme::Provider::Modrinth,"modrinth") => true,
+                                    (fme::Provider::CurseForge,"curseforge") => true,
+                                    (fme::Provider::Direct,"direct") => true,
+                                    _ => false,
+                                };
+                                !(provider_matches && dependency.project_id == project_id)
+                            });
+                            if before == manifest.mods.len() { return Err("no matching managed mod was found".into()); }
+                            Ok(())
+                        });
+                        match result {
+                            Ok(manifest) => Outcome::Success(json!({"removed":true,"mod_count":manifest.mods.len(),"mods":manifest.mods,"note":"The old artifact is now unmanaged and was left on disk. Reinstall or clean it up separately."})),
+                            Err(message) => Outcome::Error(ProtocolError { code:"fme_mod_remove_failed".into(), message }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, provider and project_id are required".into() }),
+                }
+            },
+            "fme.mods.set_policy" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let pinned = request.params.get("pinned").and_then(Value::as_bool);
+                let required = request.params.get("required").and_then(Value::as_bool);
+                match (path, provider, project_id) {
+                    (Some(path), Some(provider), Some(project_id)) if pinned.is_some() || required.is_some() => {
+                        let result = mutate_fme_project(Path::new(path), |manifest| {
+                            let mut found = false;
+                            for dependency in &mut manifest.mods {
+                                let matches = match (&dependency.provider, provider) {
+                                    (fme::Provider::Modrinth,"modrinth") => true,
+                                    (fme::Provider::CurseForge,"curseforge") => true,
+                                    (fme::Provider::Direct,"direct") => true,
+                                    _ => false,
+                                } && dependency.project_id == project_id;
+                                if matches {
+                                    found = true;
+                                    if let Some(value) = pinned { dependency.pinned = value; }
+                                    if let Some(value) = required { dependency.required = value; }
+                                }
+                            }
+                            if !found { return Err("no matching managed mod was found".into()); }
+                            Ok(())
+                        });
+                        match result {
+                            Ok(manifest) => Outcome::Success(json!({"updated":true,"mods":manifest.mods,"note":"Manifest changed; the previous lockfile was invalidated. Resolve and install the project again."})),
+                            Err(message) => Outcome::Error(ProtocolError { code:"fme_mod_policy_failed".into(), message }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path, provider, project_id and at least one of pinned or required are required".into() }),
+                }
+            },
             "fme.manifest.validate" => {
                 match request.params.get("contents").and_then(Value::as_str) {
                     Some(contents) => match fme::Manifest::parse(contents) {
@@ -2625,6 +2887,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "version": VERSION,
                 "game_ids": ["minecraft"],
                 "capabilities": [
+                    "fme.project.create",
+                    "fme.project.inspect",
+                    "fme.mods.add",
+                    "fme.mods.remove",
+                    "fme.mods.set_policy",
                     "fme.manifest.validate",
                     "fme.resolve.modrinth",
                     "fme.install.modrinth",
