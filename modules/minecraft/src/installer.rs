@@ -71,15 +71,17 @@ where F: FnMut(Value) {
     fs::create_dir_all(&staging).await.map_err(|e| format!("could not create staging directory: {e}"))?;
     let result = async {
         let game_dir = staging.join(".minecraft");
-        progress(serde_json::json!({"stage":"Installing Minecraft runtime"}));
+        progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
         crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft).await?;
-        progress(serde_json::json!({"stage":"Installing mod loader"}));
+        progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":1,"total_files":1}));
+        progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":0,"total_files":1}));
         let version_id = crate::loaders::install_loader(
             &game_dir,
             &loader,
             loader_version.as_deref(),
             &manifest.dependencies.minecraft,
         ).await?;
+        progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":1,"total_files":1}));
         let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.0").build().map_err(|e| e.to_string())?;
         let jobs = manifest.files.iter().filter(|file| {
             !file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported")
@@ -162,14 +164,14 @@ where F: FnMut(Value) {
         let actual = sha1_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
         if !actual.eq_ignore_ascii_case(expected) {
             let _ = fs::remove_file(&temporary).await;
-            return Err(format!("SHA-1 verification failed for {}", path.display()));
+            return Err(format!("SHA-1 verification failed for {} (expected {}, received {}, {} bytes)", path.display(), expected, actual, received));
         }
     }
     if let Some(expected) = expected_sha512 {
         let actual = sha512_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
         if !actual.eq_ignore_ascii_case(expected) {
             let _ = fs::remove_file(&temporary).await;
-            return Err(format!("SHA-512 verification failed for {}", path.display()));
+            return Err(format!("SHA-512 verification failed for {} (expected {}, received {}, {} bytes)", path.display(), expected, actual, received));
         }
     }
     fs::rename(&temporary, path).await.map_err(|e| format!("could not publish mod file: {e}"))?;
