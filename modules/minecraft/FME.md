@@ -130,9 +130,9 @@ CurseForge CLI operations use `CURSEFORGE_API_KEY` or the configured build-time 
 
 ## Remaining migration work
 
-Packwiz is still compiled into the Minecraft host module and its legacy Modpack Studio RPCs remain available for explicit compatibility and conversion. Native FME now owns instance provider search/version selection, dependency add/remove and policy controls, plus verified update-in-place reconciliation. Remaining migration work includes native FME server export and server installation (NeoForge first), fuller end-to-end client instance testing, and eventually removing legacy Packwiz UI paths once compatibility requirements are met.
+Packwiz is still compiled into the Minecraft host module and its legacy Modpack Studio RPCs remain available for explicit compatibility and conversion. Native FME now owns instance provider search/version selection, dependency add/remove and policy controls, plus verified update-in-place reconciliation. Remaining migration work includes fuller end-to-end client and server testing, server update/reconciliation, broader loader support, and eventually removing legacy Packwiz UI paths once compatibility requirements are met.
 
-The next implementation priority is server-side FME deployment: install the selected loader server runtime, resolve server-compatible dependencies, apply server overrides, and verify the resulting server directory with an FME lockfile.
+Native FME server deployment is now available in Modpack Studio for NeoForge projects. It resolves both-side and server-side dependencies (including required provider dependencies), excludes client-only mods, installs the NeoForge server runtime, applies shared and server overrides, and writes `ferrum-server.lock` with SHA-256 verification. The generated directory starts with `eula=false`; the operator must review and accept Mojang's EULA before starting the server. Server update/reconciliation and additional loader support remain outstanding.
 
 ## Verification status
 
