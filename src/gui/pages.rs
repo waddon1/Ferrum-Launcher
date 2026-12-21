@@ -1158,7 +1158,7 @@ impl App {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new("Module interface loading issue").color(WARN).strong());
-                        ui.label(&issue);
+                        ui.label(issue.as_str());
                     });
                     ui.add_space(6.0);
                 }
