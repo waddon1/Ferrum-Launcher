@@ -101,6 +101,8 @@ implemented. Do not advertise portable export as a usable UI feature yet.
    - [x] Create `modules/minecraft/Cargo.toml` as an independently buildable package with its own dependency graph and executable.
    - [x] Move the module executable, its Packwiz engine and its .mrpack validator into the module package; remove the old feature-gated Core binary and duplicate module-side source files.
    - [x] Update the manual module publishing workflow and architecture checks to build/test the standalone package.
+   - [x] Add `modules/minecraft/src/lib.rs` as the shared Minecraft FME library and make both the hosted module process and standalone `fme` CLI consume it; this removes duplicate source-module declarations without introducing a Core dependency.
+   - [ ] Consolidate module RPC and CLI update/install orchestration behind shared, tested library operations before extracting generic filesystem and transaction services.
    - [ ] Run the updated manual architecture checks and module package build; this extraction has not yet been compiled or tested in CI.
    - Keep the existing data root and file formats readable; do not relocate or
      delete user data during extraction.
@@ -147,14 +149,16 @@ The modular host and first-party module have progressed beyond the original
 generic module process client, manifest/catalogue lifecycle, declarative UI
 contributions, module-scoped navigation, activation state and per-method
 permission enforcement. The Minecraft module is a separate Cargo package on
-`module-repository`, currently version 0.1.33, with its own executable and FME CLI.
+`module-repository`, currently version 0.1.33, with its own executable, shared
+FME Rust library and FME CLI.
 
 The Minecraft module source now contains operations for instance discovery and
 management, settings, archive import/export, Modrinth and CurseForge modpack
 search/installation, Modpack Studio project/mod operations, account authentication,
 skin/cape management, and FME manifest/provider/install/import/export workflows.
-The module CI workflow has passed its Linux x86_64 tests and built both module
-binaries for 0.1.33 (workflow run 50821028290).
+The earlier 0.1.33 module CI workflow passed its Linux x86_64 tests and built
+both binaries. The shared-library refactor has since triggered new CI runs;
+those runs must pass before the refactor is considered build-verified.
 
 This does not mean Minecraft has been fully extracted. The legacy Minecraft
 services, state, event types, CLI commands and UI paths remain in Core as
@@ -205,7 +209,11 @@ instance management, and Modrinth/CurseForge modpack installation. These are
 implementation capabilities, not a claim that every platform combination or
 real-world game launch has been validated.
 
-FME now provides native manifests and lockfiles, Modrinth/CurseForge provider
+The hosted module process and standalone CLI now consume the same package
+library for FME manifests/lockfiles, provider resolution, archive operations and
+MRPack handling. This is shared code inside the Minecraft package, not an
+addition to Ferrum Core. FME now provides native manifests and lockfiles,
+Modrinth/CurseForge provider
 resolution, verified staged downloads, update preview/application, mod pinning,
 MRPack and CurseForge archive import/export, client instance integration, and a
 NeoForge server deployment path. Server update/reconciliation, additional loader
