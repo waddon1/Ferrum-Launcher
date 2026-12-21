@@ -3766,57 +3766,28 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
         return Err("Search query is invalid or too long".into());
     }
     if query.is_empty() { return Ok(json!({"results": [], "count": 0})); }
-    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0")
+    let client = reqwest::Client::builder()
+        .user_agent("Ferrum-Launcher/1.0")
+        .timeout(std::time::Duration::from_secs(12))
         .build().map_err(|error| error.to_string())?;
     let response = client.get("https://api.modrinth.com/v2/search")
         .query(&[("query", query), ("facets", r#"[["project_type:modpack"]]"#), ("limit", "20")])
-        .send().await.map_err(|error| format!("Could not contact Modrinth: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!("Modrinth returned HTTP {}", response.status()));
-    }
+        .send().await.map_err(|error| format!("Could not contact Modrinth: {error}"))?
+        .error_for_status().map_err(|error| format!("Modrinth search failed: {error}"))?;
     let body: Value = response.json().await.map_err(|error| format!("Invalid Modrinth response: {error}"))?;
-    let hits = body.get("hits").and_then(Value::as_array).ok_or("Modrinth response did not contain search results")?;
-    let mut results: Vec<Value> = Vec::new();
-    for hit in hits {
-        let Some(slug) = hit.get("slug").and_then(Value::as_str) else { continue; };
-        let Some(title) = hit.get("title").and_then(Value::as_str) else { continue; };
-        let mut icon_data = None;
-        if let Some(icon_url) = hit.get("icon_url").and_then(Value::as_str)
-            .filter(|url| url.starts_with("https://")) {
-            if let Ok(response) = client.get(icon_url).send().await {
-                if response.status().is_success() {
-                    if let Ok(bytes) = response.bytes().await {
-                        // Keep the complete newline-delimited RPC response below the host's 1 MiB limit.
-                        if !bytes.is_empty() && bytes.len() <= 24 * 1024 {
-                            use base64::Engine as _;
-                            icon_data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-                        }
-                    }
-                }
-            }
-        }
-        let project_versions = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version")).send().await {
-            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
-            _ => Value::Null,
-        };
-        let versions = project_versions.as_array().into_iter().flatten()
-            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
-            .filter(|version| !version.is_empty())
-            .collect::<Vec<_>>();
-        let default_version = project_versions.as_array().into_iter().flatten()
-            .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
-            .and_then(|version| version.get("version_number")).and_then(Value::as_str).map(str::to_owned);
-        results.push(json!({
+    let hits = body.get("hits").and_then(Value::as_array)
+        .ok_or("Modrinth response did not contain search results")?;
+    let results = hits.iter().filter_map(|hit| {
+        let slug = hit.get("slug").and_then(Value::as_str)?;
+        let title = hit.get("title").and_then(Value::as_str)?;
+        Some(json!({
             "slug": slug,
             "title": title,
             "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
             "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
-            "icon_data": icon_data,
-            "versions": versions,
-            "default_version": default_version,
             "project_url": format!("https://modrinth.com/modpack/{slug}")
-        }));
-    }
+        }))
+    }).collect::<Vec<_>>();
     let count = results.len();
     Ok(json!({"results": results, "count": count}))
 }
