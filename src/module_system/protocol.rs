@@ -172,7 +172,7 @@ fn validate_ui_nodes(
                 (id, None)
             }
             UiNode::Select { id, label, options, default, options_from, options_field } => {
-                if label.trim().is_empty() || label.len() > 120 || options.is_empty() || options.len() > 64
+                if label.trim().is_empty() || label.len() > 120 || options.is_empty() || options.len() > 256
                     || options.iter().any(|option| option.is_empty() || option.len() > 120)
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
                     || default.as_ref().is_some_and(|value| !options.contains(value))
@@ -271,6 +271,28 @@ mod tests {
         let encoded = serde_json::to_string(&contribution).unwrap();
         let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, contribution);
+    }
+
+    #[test]
+    fn select_control_accepts_full_minecraft_release_list() {
+        let options = (0..100).map(|version| format!("1.{}.0", version)).collect::<Vec<_>>();
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "instances".into(),
+                title: "Instances".into(),
+                nodes: vec![UiNode::Select {
+                    id: "minecraft-version".into(),
+                    label: "Minecraft version".into(),
+                    default: options.first().cloned(),
+                    options,
+                    options_from: None,
+                    options_field: None,
+                }],
+            }],
+        };
+        contribution.validate("example.module").unwrap();
     }
 
     #[test]
