@@ -1135,6 +1135,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.open".into(),
                 "minecraft.studio.project.create".into(),
                 "minecraft.studio.project.validate".into(),
+                "minecraft.studio.server.inspect".into(),
                 "minecraft.studio.project.refresh".into(),
                 "minecraft.studio.project.update_metadata".into(),
                 "minecraft.studio.mods.list".into(),
@@ -1277,6 +1278,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "group", "id": "studio-updates-group", "label": "Mod updates", "children": [
                                     { "type": "action", "id": "studio-check-updates", "label": "Check Modrinth updates", "action": { "method": "minecraft.studio.modrinth.check_updates", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "action", "id": "studio-check-curseforge-updates", "label": "Check CurseForge updates", "action": { "method": "minecraft.studio.curseforge.check_updates", "params": { "project_path": { "$input": "studio-project-path" } } } }
+                                ] },
+
+                                { "type": "group", "id": "studio-server-group", "label": "Server preparation", "children": [
+                                    { "type": "text", "id": "studio-server-info", "text": "Review Packwiz side metadata before generating a dedicated server. Only mods explicitly marked server or both are eligible; unknown local mods are excluded." },
+                                    { "type": "action", "id": "studio-server-inspect", "label": "Inspect server-side mods", "action": { "method": "minecraft.studio.server.inspect", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                    { "type": "data_list", "id": "studio-server-mods", "key": "studio-server-inspect", "collection": "mods", "primary_field": "name", "secondary_fields": ["side", "reason"] }
                                 ] },
 
                                 { "type": "group", "id": "studio-export-group", "label": "Export modpack", "children": [
@@ -1458,6 +1465,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     },
                     _=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into()}),
+                }
+            },
+            "minecraft.studio.server.inspect" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::server_mod_inventory(Path::new(path)) {
+                        Ok(mods) => {
+                            let included = mods.iter().filter(|item| item.included).count();
+                            let excluded = mods.len().saturating_sub(included);
+                            Outcome::Success(json!({
+                                "mods": mods,
+                                "included_count": included,
+                                "excluded_count": excluded,
+                                "message": format!("{included} mods are eligible for the server; {excluded} are excluded or need manual review.")
+                            }))
+                        },
+                        Err(error) => Outcome::Error(ProtocolError { code:"server_inventory_failed".into(), message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path must be a string".into() }),
                 }
             },
             "minecraft.studio.project.validate" => {
