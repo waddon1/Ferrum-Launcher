@@ -2,10 +2,10 @@
 <component type="desktop-application">
   <id>io.github.waddon1.FerrumLauncher</id>
   <name>Ferrum Launcher</name>
-  <summary>Manage Minecraft modpacks</summary>
+  <summary>A modular game launcher</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <description>
-    <p>Find, install, manage and launch Minecraft modpacks from Modrinth, with support for Packwiz projects and CurseForge mod sources.</p>
+    <p>Ferrum Launcher is a modular desktop application for installing and managing game modules. The first-party Minecraft module provides Minecraft instance, mod and modpack management, with support for Modrinth, CurseForge and FME.</p>
   </description>
   <launchable type="desktop-id">io.github.waddon1.FerrumLauncher.desktop</launchable>
   <provides>
