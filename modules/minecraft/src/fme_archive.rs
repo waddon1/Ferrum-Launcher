@@ -420,6 +420,7 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
             return Err(format!("multiple CurseForge files resolve to the same destination: {path}"));
         }
         mods.push(ModDependency {
+            enabled: true,
             provider: Provider::CurseForge,
             project_id: item.project_id.to_string(),
             version_id: item.file_id.to_string(),
