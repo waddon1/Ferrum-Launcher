@@ -1,15 +1,24 @@
 # Minecraft Module RPC Contract
 
-## Status
+## Status (reviewed 2026-12-21)
 
-This is the first versioned application-level contract for Ferrum's first-party
-Minecraft module. It is carried by the existing JSON-lines process protocol. It
-defines the public boundary only; it does not claim that the operations have already
-been moved out of the legacy launcher.
+This document describes the JSON-lines process protocol used by Ferrum Core and
+the separately built Minecraft module. Core now has a generic module client and
+host-side authorization path; the Minecraft-specific DTOs and adapter remain a
+transitional first-party integration and are still extraction work.
 
-Rust DTOs and stable method identifiers live in `src/module_system/minecraft.rs`.
-Changes to this contract must be additive within a protocol minor version. Breaking
-changes require a protocol major-version change and compatibility review.
+The Minecraft module manifest currently declares protocol major 1, minor 0 and a
+minimum Core version of 1.0.25. The development package is version 0.1.33 and
+currently targets Linux x86_64. The module advertises capabilities for instance
+management, Modrinth/CurseForge discovery and installation, account/skin features,
+Modpack Studio operations and FME. The presence of a capability in source is not
+a guarantee that the corresponding end-to-end UI workflow is complete.
+
+The host must authorize each RPC against the installed module manifest's
+`rpc_permissions` and the user's approval for that exact module version. Keep
+this document aligned with both `modules/minecraft/module.json` and the method
+handlers in `modules/minecraft/src/main.rs`; do not treat this initial method
+list as an exhaustive list of every current RPC.
 
 ## Boundary rules
 
@@ -29,32 +38,34 @@ changes require a protocol major-version change and compatibility review.
   store, rejects unknown methods, verifies the method's required permissions are
   declared, and requires explicit approval for that exact module version.
 
-## Initial RPC surface
+## Manifest-declared RPC surface
 
-| Method | Purpose | Permission boundary |
+The installed `modules/minecraft/module.json` is the source of truth for the exact
+method-to-permission mapping. The current manifest declares these method groups:
+
+| Group | Methods | Permission scope |
 | --- | --- | --- |
-| `module.describe` | Return module identity, supported game IDs and capabilities | None |
-| `minecraft.instances.list` | List safe instance summaries | Read module data |
-| `minecraft.instances.remove` | Remove one selected instance after confirmation | Write module data |
-| `minecraft.instances.rename` | Rename one selected instance and update its metadata | Write module data |
-| `minecraft.instances.create` | Create a new instance metadata scaffold | Write module data |
-| `minecraft.instances.settings.get` | Read persistent launch settings for one instance | Read module data |
-| `minecraft.instances.settings.update` | Update persistent launch settings for one instance | Write module data |
-| `minecraft.instances.duplicate` | Copy a complete instance tree under a new name | Write module data |
-| `minecraft.instances.export` | Write a selected instance to a tar.gz archive | Read and write module data |
-| `minecraft.instances.import` | Import a tar.gz archive as a new instance | Read and write module data |\n| `minecraft.modpacks.inspect` | Validate and preview a selected Modrinth `.mrpack` archive | Read module data |
-| `minecraft.modpacks.search` | Search supported modpack sources | Network access |
-| `minecraft.modpacks.install` | Install a selected modpack/version | Network access; write module data |
-| `minecraft.instances.check_updates` | Check selected/all instances for updates | Network access; read module data |
-| `minecraft.instances.update` | Update one selected instance | Network access; read/write module data |
-| `minecraft.instances.launch` | Launch one selected instance | Read module data; launch game process |
-| `minecraft.accounts.status` | Return signed-in status and non-secret account name | None |
+| Module UI | `module.ui.describe`, `minecraft.studio.ui.describe` | None |
+| Instance discovery and settings | `minecraft.instances.list`, `minecraft.instances.settings.get`, `minecraft.instances.settings.update` | Read/write module data |
+| Instance lifecycle | `minecraft.instances.create`, `duplicate`, `remove`, `rename`, `export`, `import` | Read/write module data; creation also uses network access |
+| Modpack discovery and installation | `minecraft.modpacks.inspect`, `search_modrinth`, `search_curseforge`, `install`, `install_modrinth`, `install_curseforge` | Network access; writes for installs; stored credentials for CurseForge |
+| Modpack Studio project | `minecraft.studio.project.open`, `create`, `refresh`, `validate`, `update_metadata`, `minecraft.studio.server.inspect`, `minecraft.studio.server.export`, `minecraft.studio.export.packwiz_archive` | Read/write module data; network access where required |
+| Studio mod management | Modrinth and CurseForge search, version listing, add, update check/apply and pin operations; `minecraft.studio.mods.list`; direct-URL update application | Read/write module data and network access; stored credentials for CurseForge |
+| Loader and game metadata | `minecraft.loaders.available_versions`, `minecraft.versions.available` | Network access |
+| Account | `minecraft.account.status`, `begin_login`, `complete_login`, `logout`, `launch_session` | Read/write module data, network access and stored credentials as declared per method |
+| Skin and cape | Profile, upload, reset, set/remove cape, preview assets, skin-library list/import | Read/write module data, network access and stored credentials as declared per method |
+| Preferences and credentials | CurseForge credential save/remove; preferences get/update | Read/write module data and stored credentials as declared per method |
+| Instance mods | List, remove, Modrinth search and add | Read/write module data and network access |
 
-Permission labels are coarse declarations at this stage. The host now enforces
-method-to-permission mappings and exact-version consent before RPC dispatch. Before
-any mutating operation is enabled, Core must additionally map permissions to
-canonical data roots and constrain module filesystem/process access. This dispatch
-check is not an operating-system sandbox.
+Method names in abbreviated groups above are scoped to their group prefix in
+`module.json`. Always consult that manifest for exact spelling and required
+permissions before adding or changing a host adapter.
+
+The module source also advertises FME-specific engine capabilities. FME CLI and
+engine implementation status is documented separately in
+[modules/minecraft/FME.md](../modules/minecraft/FME.md); do not infer that an FME
+RPC is installable through Core unless it is declared in the installed manifest's
+`rpc_permissions` and routed through the authorized host client.
 
 ## Request and response shapes
 
@@ -102,40 +113,41 @@ and must not present a long-running operation as cancellable when it is not.
 
 ## Host-side Minecraft client
 
-`src/module_system/minecraft_client.rs` provides host adapters for Modrinth archive inspection, instance listing,
-creation, renaming, removal, and launch settings. Each discovers the installed first-party module, checks its declared
-platform target, loads exact-version permission approvals, starts the module through
-`ModuleProcess`, dispatches through the permission-enforcing typed RPC method, and
-terminates the process after the response.
+`src/module_system/minecraft_client.rs` is the transitional typed adapter for
+first-party Minecraft RPC. The generic module client handles process discovery,
+protocol transport and manifest-enforced authorization; the Minecraft adapter
+provides domain-specific request/response types for the host UI.
 
-Listing and settings reads return no module result when the module is absent or
-`ReadModuleData` has not been approved. Creation, renaming, removal, and settings
-updates return no module result when the module is absent or `WriteModuleData` has
-not been approved. Callers can retain their legacy paths without silently granting
-permission. Invalid installed metadata, unsupported
-platforms, permission-store errors, and process failures are surfaced as errors.
+The Core UI now includes module management, module-contributed navigation and
+Minecraft module workspaces. Supported controls dispatch through the host's
+permission-checked module path. The legacy Minecraft UI and service paths remain
+in Core as migration fallbacks, so the adapter is not yet the sole implementation
+path for all Minecraft workflows.
 
-This adapter is not yet wired into the Library UI. The UI continues to use the
-legacy `Instance::list` path until the module package, consent experience, and
-end-to-end regression coverage are ready.
+Permission approval is scoped to the exact module ID/version and each RPC is
+checked against the manifest's declared method permissions. This is host-side
+authorization, not an operating-system sandbox or proof that every filesystem
+operation is confined to a canonical module data root.
 
-## Migration order
+## Migration order and remaining work
 
-1. Add and test the contract DTOs without changing existing application behaviour.
-2. Implement a headless fixture that answers `module.describe` and instance-list
-   requests through the real process host.
-3. Move read-only instance listing behind the contract.
-4. Add permission-gated host adapters for instance creation, renaming, removal, duplication, archive import/export and launch settings. (Implemented.)
-5. Implement safe instance archive import/export and duplication.
-6. Implement real Minecraft/version/loader installation, Java/runtime handling and launch execution.
-7. Move modpack, Packwiz, authentication, launch and mod-management services.
-8. Move Minecraft UI pages after service parity is demonstrated.
+1. The generic module protocol, process client, catalogue/lifecycle, UI contribution
+   renderer and permission enforcement are implemented in Core.
+2. The Minecraft module is independently buildable and publishes a manifest with
+   method-level permission declarations.
+3. Module-backed instance lifecycle/settings, modpack install paths, account/skin
+   operations and Studio/FME capabilities are present in the module source.
+4. Complete parity testing for instance install/launch/runtime management and
+   remaining game workflows.
+5. Move the remaining legacy Minecraft UI, services, state, events and CLI out of
+   Core; remove transitional adapters only after equivalent module-owned workflows
+   and data migration tests pass.
+6. Validate install, upgrade, disable, uninstall and rollback on supported targets.
 
-The first real module now implements permission-gated Modrinth archive inspection, instance listing, creation, renaming, removal, duplication, archive import/export and launch-settings access. Core-side adapters are available but are not yet wired into the Library UI. Creation currently creates the compatible instance metadata scaffold; downloading Minecraft/loader files and creating a launchable installation remain later migration work.
-
-The first real module must preserve the existing data root, instance layout,
-authentication integration, and all existing Minecraft features. This contract is
-not a justification to remove or rewrite legacy functionality.
+The module is not yet the sole owner of the Minecraft experience. Core must preserve
+the existing data root, instance layout and account data during migration. This
+contract is not a justification to remove or rewrite legacy functionality before
+parity and migration tests are complete.
 
 
 ## Modrinth .mrpack support (in progress)
