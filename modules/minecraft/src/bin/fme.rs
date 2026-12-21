@@ -7,7 +7,7 @@ mod fme;
 use std::{env, fs, process::ExitCode};
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>");
 }
 
 fn run() -> Result<(), String> {
@@ -37,6 +37,37 @@ fn run() -> Result<(), String> {
                     }
                     Err("manifest validation failed".into())
                 }
+            }
+        }
+        [group, command, manifest_path, lock_path]
+            if group == "lock" && command == "validate" =>
+        {
+            let manifest_bytes = fs::read(manifest_path)
+                .map_err(|error| format!("could not read {manifest_path}: {error}"))?;
+            let manifest_text = std::str::from_utf8(&manifest_bytes)
+                .map_err(|error| format!("manifest is not UTF-8: {error}"))?;
+            let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
+                issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                    .collect::<Vec<_>>().join("\\n")
+            })?;
+            let lock_text = fs::read_to_string(lock_path)
+                .map_err(|error| format!("could not read {lock_path}: {error}"))?;
+            let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| {
+                issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                    .collect::<Vec<_>>().join("\\n")
+            })?;
+            let issues = lock.validate_against(&manifest, &manifest_bytes);
+            if issues.is_empty() {
+                println!("Valid FME lockfile");
+                println!("  Pack: {} ({})", manifest.pack.name, manifest.pack.id);
+                println!("  Locked files: {}", lock.entries.len());
+                println!("  Manifest SHA-256: {}", lock.manifest_sha256);
+                Ok(())
+            } else {
+                for issue in issues {
+                    eprintln!("{}: {}", issue.field, issue.message);
+                }
+                Err("lockfile validation failed".into())
             }
         }
         _ => {
