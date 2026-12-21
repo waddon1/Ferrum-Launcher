@@ -16,6 +16,8 @@ where F: FnMut(Value) {
     if project_slug.is_empty() || project_slug.len() > 100 || !project_slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err("invalid Modrinth project slug".into());
     }
+    // Modrinth titles are display names, not safe instance directory names.
+    let instance_name = normalize_modpack_instance_name(instance_name, project_slug)?;
     let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").build().map_err(|e| e.to_string())?;
     let project: Value = client.get(format!("https://api.modrinth.com/v2/project/{project_slug}")).send().await
         .map_err(|e| format!("could not fetch Modrinth project: {e}"))?.error_for_status()
@@ -57,6 +59,38 @@ where F: FnMut(Value) {
     progress(serde_json::json!({"stage":"Downloading modpack archive","current_file":file.get("filename").and_then(Value::as_str).unwrap_or("modpack.mrpack"),"completed_files":0,"total_files":1,"bytes_received":0,"bytes_total":size}));
     download_mod_file(&client, url, &archive, sha1, sha512, size).await?;
     install_modrinth_pack(root, &archive, instance_name, progress).await
+}
+
+fn normalize_modpack_instance_name(title: &str, slug: &str) -> Result<String, String> {
+    let mut normalized = String::with_capacity(title.len().min(100));
+    let mut pending_separator = false;
+    for character in title.trim().chars() {
+        if character.is_control() || matches!(character, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
+            pending_separator = true;
+            continue;
+        }
+        if pending_separator && !normalized.is_empty() {
+            normalized.push('-');
+        }
+        pending_separator = false;
+        normalized.push(character);
+        if normalized.len() >= 96 {
+            break;
+        }
+    }
+    let normalized = normalized.trim().trim_end_matches(['.', ' ']).to_owned();
+    let mut normalized = if normalized.is_empty() { slug.to_owned() } else { normalized };
+    let reserved = normalized.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if matches!(reserved.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9") {
+        normalized.insert_str(0, "Modpack-");
+    }
+    if normalized.len() > 100 {
+        normalized.truncate(100);
+    }
+    if normalized.is_empty() || normalized == "." || normalized == ".." {
+        return Err("could not derive a safe instance name from the modpack title".into());
+    }
+    Ok(normalized)
 }
 
 pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &mut F) -> Result<Value, String>
@@ -553,4 +587,16 @@ async fn download_verified(client: &reqwest::Client, url: &str, path: &Path, exp
         return Err(format!("could not publish downloaded file: {error}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod instance_name_tests {
+    use super::normalize_modpack_instance_name;
+
+    #[test]
+    fn modpack_titles_are_normalized_for_instance_directories() {
+        assert_eq!(normalize_modpack_instance_name("Example: Pack / Reloaded", "example-pack").unwrap(), "Example-Pack-Reloaded");
+        assert_eq!(normalize_modpack_instance_name("  ", "example-pack").unwrap(), "example-pack");
+        assert_eq!(normalize_modpack_instance_name("CON", "example-pack").unwrap(), "Modpack-CON");
+    }
 }
