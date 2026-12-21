@@ -1241,7 +1241,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "text", "id": "studio-intro", "text": "Create and manage Packwiz modpacks. Open a project folder or create a new one, add mods from Modrinth or CurseForge, inspect installed mods, manage updates, validate and export your pack." },
 
                                 { "type": "text", "id": "studio-project-heading", "text": "Packwiz project" },
-                                { "type": "text_input", "id": "studio-project-path", "label": "Project folder", "placeholder": "/home/user/Modpacks/MyPack" },
+                                { "type": "folder_picker", "id": "studio-project-path", "label": "Project folder", "placeholder": "Choose an existing Packwiz project folder…" },
                                 { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                 { "type": "text_input", "id": "studio-new-name", "label": "New modpack name", "placeholder": "My Modpack" },
                                 { "type": "text_input", "id": "studio-new-author", "label": "Author", "placeholder": "Author name" },
