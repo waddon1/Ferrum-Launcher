@@ -515,6 +515,7 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
         return Err(format!("destination already exists in manifest: {path}"));
     }
     manifest.mods.push(fme::ModDependency {
+        enabled: true,
         provider: fme::Provider::CurseForge,
         project_id: project.to_string(),
         version_id: selected.id.to_string(),
