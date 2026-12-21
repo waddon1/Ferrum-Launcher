@@ -29,7 +29,6 @@ struct GithubAsset {
     browser_download_url: String,
 }
 #[derive(Deserialize)]
-#[derive(Deserialize)]
 struct ActionsManifest { build_commit: String, run_number: u64, asset: String, checksum: String }
 
 fn asset_name() -> &'static str {
@@ -146,6 +145,12 @@ async fn check_actions_build(client: &reqwest::Client) -> Result<Option<ReleaseI
     let manifest: ActionsManifest = client.get(ACTIONS_MANIFEST).send().await?
         .error_for_status()?.json().await.context("Invalid GitHub Actions update manifest")?;
     let current_commit = option_env!("FERRUM_BUILD_COMMIT").unwrap_or("");
+    if manifest.build_commit.len() != 40 && manifest.build_commit.len() != 64 {
+        bail!("The GitHub Actions update manifest has an invalid commit identifier");
+    }
+    if !manifest.build_commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("The GitHub Actions update manifest has an invalid commit identifier");
+    }
     if !current_commit.is_empty() && manifest.build_commit == current_commit { return Ok(None); }
     let expected_asset = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage";
     let expected_checksum = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256";
