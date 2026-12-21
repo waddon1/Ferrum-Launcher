@@ -3130,8 +3130,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let id = request.params.get("instance_id").and_then(Value::as_str);
                 let provider = request.params.get("provider").and_then(Value::as_str);
                 let project_id = request.params.get("project_id").and_then(Value::as_str);
-                let pinned = request.params.get("pinned").and_then(Value::as_bool);
-                let required = request.params.get("required").and_then(Value::as_bool);
+                let pinned = request.params.get("pinned").and_then(|value| value.as_bool().or_else(|| value.as_str().and_then(|text| match text { "pinned" | "true" => Some(true), "unpin" | "false" => Some(false), _ => None })));
+                let required = request.params.get("required").and_then(|value| value.as_bool().or_else(|| value.as_str().and_then(|text| match text { "required" | "true" => Some(true), "optional" | "false" => Some(false), _ => None })));
                 match (id, provider, project_id) {
                     (Some(id), Some(provider), Some(project_id)) if pinned.is_some() || required.is_some() => match instance_fme_path(&root, id) {
                         Ok(project_path) => {
