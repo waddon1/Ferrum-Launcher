@@ -39,6 +39,13 @@ mod operations and Packwiz archive export. It also has an MRPack-to-Packwiz impo
 Those are legacy Packwiz workflows; they do not establish Packwiz-to-FME import or
 FME-to-Packwiz export.
 
+Packwiz folder and ZIP import are now wired into the FME Import area. The importer
+validates the Packwiz index and its file hashes, converts supported Modrinth and
+CurseForge metafiles into native FME dependencies, copies indexed non-mod files as
+overrides, and reports custom sources and unmanaged local mod files. Folder import
+uses a folder picker; ZIP import accepts a path to an archive. The reverse FME-to-Packwiz
+conversion is not implemented yet.
+
 Before removing the existing Packwiz management UI and handlers, implement and test
 actual conversion in both directions:
 
@@ -98,10 +105,11 @@ backend is not yet complete.
 
 Implement incrementally:
 
-1. Implement and test Packwiz-to-FME conversion.
+1. Complete CI and fixture validation for the Packwiz folder and ZIP import now wired
+   into the FME Import area; expand coverage for CurseForge metadata and unsupported
+   custom sources.
 2. Implement and test FME-to-Packwiz conversion, including archive generation.
-3. Add conversion actions to the FME Import & Export area and test supported-data
-   preservation and explicit handling of unsupported fields.
+3. Test supported-data preservation and explicit handling of unsupported fields.
 4. Split project setup, mod management and updates into focused screens.
 5. Remove the standalone Packwiz management UI only after conversion workflows are
    verified; retain backend compatibility code until there is no remaining consumer.
