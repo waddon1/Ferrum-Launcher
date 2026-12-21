@@ -112,6 +112,9 @@ fn format_status_value(raw: &str) -> String {
     }
     for (field, noun) in [("results", "results"), ("versions", "compatible versions"), ("mods", "mods")] {
         if let Some(items) = value.get(field).and_then(serde_json::Value::as_array) {
+            let noun = if items.len() == 1 {
+                match field { "results" => "result", "versions" => "compatible version", "mods" => "mod", _ => noun }
+            } else { noun };
             return format!("Loaded {} {noun}.", items.len());
         }
     }
@@ -874,7 +877,7 @@ mod tests {
         let inspected = r#"{"engine":"fme","pack":{"name":"Example Pack"},"minecraft":{"version":"1.21.4","loader":"fabric"},"mod_count":12,"lock_valid":true,"lock_present":true,"mods":[]}"#;
         assert_eq!(format_status_value(inspected), "Opened Example Pack · Minecraft 1.21.4 · fabric · 12 mods · verified lockfile.");
         assert_eq!(format_status_value(r#"{"results":[{},{}]}"#), "Loaded 2 results.");
-        assert_eq!(format_status_value(r#"{"versions":[{}]}"#), "Loaded 1 compatible versions.");
+        assert_eq!(format_status_value(r#"{"versions":[{}]}"#), "Loaded 1 compatible version.");
     }
 
     #[test]
