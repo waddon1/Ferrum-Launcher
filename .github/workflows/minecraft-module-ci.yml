@@ -26,6 +26,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Contents-API commits can briefly leave the event SHA unavailable to
+          # the checkout fetch; pin this CI job to the intended development branch.
+          ref: module-repository
 
       - name: Install native build dependencies
         run: |
