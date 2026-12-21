@@ -10,7 +10,7 @@
       "name": "Minecraft",
       "description": "Minecraft module with Packwiz modpack management and MRPACK import.",
       "homepage": "https://github.com/waddon1/Ferrum-Launcher",
-      "source": "https://github.com/waddon1/Ferrum-Launcher/tree/modular-architecture",
+      "source": "https://github.com/waddon1/Ferrum-Launcher/tree/Linux-Vulkan",
       "versions": [
         {
           "version": "0.1.36",
