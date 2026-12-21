@@ -181,7 +181,11 @@ fn render_nodes(
                                             if !display.is_empty() && display != "null" {
                                                 ui.horizontal(|ui| {
                                                     ui.weak(field.replace('_', " "));
-                                                    ui.label(display);
+                                                    if field == "project_url" && display.starts_with("https://") {
+                                                        ui.hyperlink_to("Open on Modrinth", display);
+                                                    } else {
+                                                        ui.label(display);
+                                                    }
                                                 });
                                             }
                                         }
