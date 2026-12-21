@@ -256,6 +256,34 @@ pub fn server_mod_inventory(root: &Path) -> Result<Vec<ServerModEntry>> {
     Ok(output)
 }
 
+/// Remove one indexed mod entry. The file is staged out of the way and restored if
+/// the Packwiz index cannot be refreshed, so failed edits do not silently lose data.
+pub fn remove_mod(root:&Path, relative_file:&str)->Result<()> {
+    if !relative_file.starts_with("mods/") || relative_file.len()>512
+        || relative_file.contains('\\\\') || relative_file.contains(':')
+        || Path::new(relative_file).components().any(|c| !matches!(c,std::path::Component::Normal(_))) {
+        bail!("mod path must be a safe relative path under mods/");
+    }
+    let current=index(root,&open(root)?)?;
+    if !current.files.iter().any(|entry|entry.file==relative_file) {
+        bail!("mod entry is not present in the Packwiz index");
+    }
+    let path=join(root,relative_file)?;
+    let metadata=std::fs::symlink_metadata(&path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() { bail!("mod entry must be a regular file"); }
+    let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let staged=root.join(format!(".ferrum-remove-{}-{nonce}.tmp",std::process::id()));
+    std::fs::rename(&path,&staged).context("staging mod removal")?;
+    match refresh(root) {
+        Ok(_) => { std::fs::remove_file(&staged).context("removing staged mod file")?; }
+        Err(error) => {
+            let _=std::fs::rename(&staged,&path);
+            return Err(error).context("refreshing Packwiz index after mod removal");
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(root:&Path)->Result<usize>{
  let p=open(root)?;let i=index(root,&p)?;
  for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if !hash(f.hash_format.as_deref().unwrap_or(&i.hash_format),&b)?.eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
