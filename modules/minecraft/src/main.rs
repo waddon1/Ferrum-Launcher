@@ -1121,6 +1121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
                 "minecraft.instances.create".into(),
+                "minecraft.versions.available".into(),
                 "minecraft.loaders.available_versions".into(),
                 "minecraft.instances.settings.get".into(),
                 "minecraft.instances.settings.update".into(),
@@ -1214,7 +1215,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "dialog", "id": "create-instance-dialog", "label": "Create instance", "children": [
                                     { "type": "text", "id": "create-instance-note", "text": "Create a vanilla or modded Minecraft instance. Choose a Minecraft version and, optionally, a mod loader." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
-                                    { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": ["1.21.11", "1.21.10", "1.21.9", "1.21.8", "1.21.7", "1.21.6", "1.21.5", "1.21.4", "1.20.6", "1.20.4", "1.19.4"], "default": "1.21.11" },
+                                    { "type": "action", "id": "load-minecraft-versions", "label": "Load Minecraft versions", "action": { "method": "minecraft.versions.available", "params": {} } },
+                                    { "type": "status", "id": "minecraft-version-status", "key": "load-minecraft-versions" },
+                                    { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": ["Loading available releases…"], "default": "Loading available releases…", "options_from": "load-minecraft-versions", "options_field": "versions" },
                                     { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
                                     { "type": "action", "id": "find-loader-versions", "label": "Load compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
                                     { "type": "select", "id": "new-instance-loader-version", "label": "Compatible loader version", "options": ["Load compatible versions first"], "default": "Load compatible versions first", "options_from": "find-loader-versions", "options_field": "versions" },
@@ -1678,8 +1681,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match (slug, name) {
                     (Some(slug), Some(name)) => {
                         let request_id = request.id;
+                        let selected_version = request.params.get("version_number").and_then(Value::as_str);
                         let result = runtime.block_on(installer::install_modrinth_project(
-                            &root, slug, name,
+                            &root, slug, name, selected_version,
                             &mut |progress| {
                                 let message = json!({
                                     "type":"progress", "protocol":PROTOCOL, "id":request_id, "progress":progress
@@ -1840,6 +1844,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.skin.reset" => match runtime.block_on(skin::reset()) {
                 Ok(result)=>Outcome::Success(result),
                 Err(message)=>Outcome::Error(ProtocolError {code:"skin_error".into(),message}),
+            },
+            "minecraft.versions.available" => {
+                match runtime.block_on(available_minecraft_versions()) {
+                    Ok(versions) => Outcome::Success(json!({"versions":versions,"count":versions.len()})),
+                    Err(message) => Outcome::Error(ProtocolError { code:"version_lookup_failed".into(), message }),
+                }
             },
             "minecraft.loaders.available_versions" => {
                 let loader = request.params.get("loader").and_then(Value::as_str);
@@ -2053,6 +2063,24 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
     Ok(json!({"results": results, "count": count}))
 }
 
+async fn available_minecraft_versions() -> Result<Vec<String>, String> {
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").build()
+        .map_err(|e| format!("could not create Minecraft version client: {e}"))?;
+    let manifest: Value = client.get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").send().await
+        .map_err(|e| format!("could not fetch Minecraft version manifest: {e}"))?
+        .error_for_status().map_err(|e| format!("Minecraft version manifest request failed: {e}"))?
+        .json().await.map_err(|e| format!("invalid Minecraft version manifest: {e}"))?;
+    let versions = manifest.get("versions").and_then(Value::as_array)
+        .ok_or_else(|| "Minecraft version manifest contains no versions".to_owned())?;
+    let releases = versions.iter()
+        .filter(|version| version.get("type").and_then(Value::as_str) == Some("release"))
+        .filter_map(|version| version.get("id").and_then(Value::as_str).map(str::to_owned))
+        .take(100)
+        .collect::<Vec<_>>();
+    if releases.is_empty() { return Err("Minecraft version manifest contains no release versions".into()); }
+    Ok(releases)
+}
+
 async fn featured_modpack_nodes() -> Vec<Value> {
     use base64::Engine as _;
     const PACKS: [(&str, &str, &str); 4] = [
@@ -2085,11 +2113,24 @@ async fn featured_modpack_nodes() -> Vec<Value> {
                 }
             }
         }
+        let project_versions = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version")).send().await {
+            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let mut versions = project_versions.as_array().into_iter().flatten()
+            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
+            .filter(|version| !version.is_empty())
+            .collect::<Vec<_>>();
+        versions.dedup();
+        let default_version = project_versions.as_array().into_iter().flatten()
+            .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
+            .and_then(|version| version.get("version_number")).and_then(Value::as_str).map(str::to_owned);
         nodes.push(json!({
             "type":"modpack_card","id":format!("featured-{}",slug.replace('-', "_")),
             "title":title,"description":description,"icon_data":icon_data,
             "downloads":project.get("downloads").and_then(Value::as_u64),
             "followers":project.get("followers").and_then(Value::as_u64),
+            "versions":versions,"default_version":default_version,
             "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title}}
         }));
     }
