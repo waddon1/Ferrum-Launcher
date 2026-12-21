@@ -1441,7 +1441,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "mod_count": summary.distributable_files,
                             "override_files": summary.override_files,
                             "project_path": project,
-                            "message": "Imported MRPACK as an editable Packwiz project. Mod files remain source-linked and will download when the pack is installed or exported."
+                            "message": "Imported MRPACK as an editable Packwiz project. Mod files remain source-linked and will download when a Packwiz client installs the project."
                         })),
                         Err(message) => Outcome::Error(ProtocolError { code: "mrpack_import_failed".into(), message }),
                     },
