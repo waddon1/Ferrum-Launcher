@@ -422,7 +422,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                 }
                 expanded.mods.push(crate::fme::ModDependency {
                     enabled: true, provider: Provider::CurseForge, project_id: id.clone(),
-                    version_id: file.id.to_string(), path,
+                    version_id: file.id.to_string(), path, direct_url: None, direct_size: None, direct_hashes: Default::default(),
                     side: crate::fme::ModSide::Both, required: true, pinned: false,
                 });
                 queue.push((id, file.id.to_string()));
@@ -487,7 +487,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
             }
             expanded.mods.push(crate::fme::ModDependency {
                 enabled: true, provider: Provider::Modrinth, project_id: id.clone(),
-                version_id: selected.id.clone(), path,
+                version_id: selected.id.clone(), path, direct_url: None, direct_size: None, direct_hashes: Default::default(),
                 side: crate::fme::ModSide::Both, required: true, pinned: false,
             });
             queue.push((id, selected.id));
