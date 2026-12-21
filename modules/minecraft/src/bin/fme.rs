@@ -106,7 +106,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
         let choices = matches.iter().map(|index| {
             let item = &manifest.mods[*index];
             format!("{:?}: {} ({})", item.provider, item.project_id, item.path)
-        }).collect::<Vec<_>>().join("\\n  ");
+        }).collect::<Vec<_>>().join("\n  ");
         return Err(format!("'{identifier}' matches multiple mods; use a project ID or path:\\n  {choices}"));
     }
     let item = &mut manifest.mods[matches[0]];
@@ -128,15 +128,15 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
             .map_err(|error| format!("could not read {}: {error}", lock_path.display()))?;
         let mut lock = fme::Lockfile::parse(&lock_text).map_err(|issues| {
             issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
-                .collect::<Vec<_>>().join("\\n")
+                .collect::<Vec<_>>().join("\n")
         })?;
-        lock.manifest_sha256 = fme::sha256_hex(manifest_bytes);\n        let issues = lock.validate_against(&manifest, manifest_bytes);
+        lock.manifest_sha256 = fme::sha256_hex(manifest_bytes);
+        let issues = lock.validate_against(&manifest, manifest_bytes);
         if !issues.is_empty() {
             return Err(format!("existing lockfile does not match the updated manifest: {}",
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
                     .collect::<Vec<_>>().join("; ")));
         }
-        lock.manifest_sha256 = fme::sha256_hex(manifest_bytes);
         updated_lock = Some(lock.to_toml().map_err(|issues| {
             issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
                 .collect::<Vec<_>>().join("\\n")
