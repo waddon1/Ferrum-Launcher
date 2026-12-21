@@ -34,13 +34,13 @@ jobs:
       - name: Generate the standalone module lockfile
         run: cargo generate-lockfile --manifest-path modules/minecraft/Cargo.toml
 
-      - name: Run Minecraft module and Packwiz tests
-        run: cargo test --locked --manifest-path modules/minecraft/Cargo.toml
+      - name: Run Minecraft module and FME tests
+        run: cargo test --locked --manifest-path modules/minecraft/Cargo.toml --all-targets
 
-      - name: Build Minecraft module
+      - name: Build Minecraft module and FME CLI
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
-        run: cargo build --locked --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+        run: cargo build --locked --release --manifest-path modules/minecraft/Cargo.toml --bins
 
       - name: Assemble package and release metadata
         id: package
@@ -58,6 +58,7 @@ jobs:
           STAGE="$RUNNER_TEMP/minecraft-module"
           mkdir -p "$STAGE/bin"
           install -m 0755 target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
+          install -m 0755 target/release/fme "$STAGE/bin/fme"
           python3 - "$STAGE/module.json" "$MODULE_VERSION" <<'PY'
           import json, pathlib, sys
           manifest = json.loads(pathlib.Path("modules/minecraft/module.json").read_text())
@@ -108,7 +109,7 @@ jobs:
               "$RUNNER_TEMP/module-release.json" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Minecraft module $TAG (development)" \
-              --notes "Experimental development package for Ferrum Launcher. This build is incomplete and intended for proof-of-concept installation and testing. Linux x86_64 only."
+              --notes "Experimental development package for Ferrum Launcher, including the Minecraft module and standalone FME CLI. Linux x86_64 only."
           fi
 
       - name: Update temporary official module catalogue
