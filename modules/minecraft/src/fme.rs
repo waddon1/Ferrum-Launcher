@@ -36,6 +36,30 @@ pub struct LockEntry {
 }
 
 impl Lockfile {
+    /// Construct a lockfile from provider-resolved artifacts.
+    /// The resolver supplies exact file metadata; FME owns validation and serialization.
+    pub fn from_resolved(
+        manifest: &Manifest,
+        manifest_bytes: &[u8],
+        entries: Vec<LockEntry>,
+    ) -> Result<Self, Vec<ValidationIssue>> {
+        let lock = Self {
+            schema: LOCK_SCHEMA,
+            manifest_sha256: sha256_hex(manifest_bytes),
+            entries,
+        };
+        let issues = lock.validate_against(manifest, manifest_bytes);
+        if issues.is_empty() { Ok(lock) } else { Err(issues) }
+    }
+
+    pub fn to_toml(&self) -> Result<String, Vec<ValidationIssue>> {
+        let issues = self.validate_structure();
+        if !issues.is_empty() { return Err(issues); }
+        toml::to_string_pretty(self).map_err(|error| vec![issue(
+            LOCK_FILE, format!("could not serialize lockfile: {error}")
+        )])
+    }
+
     pub fn parse(contents: &str) -> Result<Self, Vec<ValidationIssue>> {
         let lock: Self = toml::from_str(contents).map_err(|error| vec![issue(
             LOCK_FILE, format!("invalid TOML: {error}")
@@ -417,6 +441,22 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn creates_and_roundtrips_a_native_lockfile() {
+        let manifest = sample();
+        let bytes = b"manifest bytes";
+        let lock = Lockfile::from_resolved(&manifest, bytes, vec![LockEntry {
+            provider: Provider::Modrinth, project_id: "example-project".into(),
+            version_id: "example-version".into(), path: "mods/example.jar".into(),
+            url: "https://cdn.example.org/example.jar".into(),
+            sha256: "c".repeat(64), size: 42, filename: "example.jar".into(),
+        }]).expect("resolved lockfile");
+        let serialized = lock.to_toml().expect("serialize lockfile");
+        let parsed = Lockfile::parse(&serialized).expect("parse lockfile");
+        assert_eq!(parsed, lock);
+        assert!(parsed.validate_against(&manifest, bytes).is_empty());
+    }
 
     #[test]
     fn lockfile_requires_https_and_valid_hashes() {
