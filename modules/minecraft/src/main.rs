@@ -1626,6 +1626,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.fme.inspect".into(),
                 "minecraft.instances.fme.provider.search".into(),
                 "minecraft.instances.fme.provider.versions".into(),
+                "minecraft.instances.fme.update".into(),
                 "minecraft.instances.fme.mods.add".into(),
                 "minecraft.instances.fme.mods.remove".into(),
                 "minecraft.instances.fme.mods.set_policy".into(),
@@ -2309,6 +2310,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "select", "id": "instance-fme-policy-required", "label": "Dependency policy", "options": ["required", "optional"], "default": "required" },
                                     { "type": "action", "id": "instance-fme-policy-apply", "label": "Apply dependency policy", "action": { "method": "minecraft.instances.fme.mods.set_policy", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$input": "instance-fme-policy-provider" }, "project_id": { "$input": "instance-fme-policy-project-id" }, "pinned": { "$input": "instance-fme-policy-pinned" }, "required": { "$input": "instance-fme-policy-required" } } } },
                                     { "type": "status", "id": "instance-fme-policy-status", "key": "instance-fme-policy-apply" },
+                                    { "type": "action", "id": "instance-fme-update-check", "label": "Check and prepare unpinned mod updates", "action": { "method": "minecraft.instances.fme.update", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
+                                    { "type": "status", "id": "instance-fme-update-check-status", "key": "instance-fme-update-check" },
                                     { "type": "action", "id": "instance-fme-install", "label": "Install / update and reconcile FME mods", "action": { "method": "minecraft.instances.fme.install", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
                                     { "type": "status", "id": "instance-fme-install-status", "key": "instance-fme-install" }
                                 ] },
@@ -3370,6 +3373,95 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match result {
                     Ok(versions) => Outcome::Success(json!({"instance_id":id,"provider":provider,"project_id":project_id,"versions":versions})),
                     Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_provider_versions_failed".into(), message }),
+                }
+            },
+            "minecraft.instances.fme.update" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let result = (|| -> Result<Value, String> {
+                    let id = id.ok_or_else(|| "instance_id is required".to_owned())?;
+                    let project_path = instance_fme_path(&root, id)?;
+                    let manifest_path = project_path.join(fme::MANIFEST_FILE);
+                    let manifest_bytes = fs::read(&manifest_path).map_err(|error| error.to_string())?;
+                    let manifest_text = std::str::from_utf8(&manifest_bytes).map_err(|_| "instance FME manifest is not UTF-8".to_owned())?;
+                    let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
+                        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                    let lock_path = project_path.join(fme::LOCK_FILE);
+                    let lock_text = fs::read_to_string(&lock_path)
+                        .map_err(|error| format!("cannot check updates until the instance has a valid FME installation: {error}"))?;
+                    let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
+                        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                    let mut lock_issues = lock.validate_against(&manifest, &manifest_bytes);
+                    if lock_issues.is_empty() { lock_issues.extend(lock.verify_files(&project_path)); }
+                    if !lock_issues.is_empty() {
+                        return Err(format!("refusing update check because the installed FME state is not verified: {}",
+                            lock_issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")));
+                    }
+
+                    let needs_curseforge = manifest.mods.iter().any(|dependency|
+                        !dependency.pinned && dependency.provider == fme::Provider::CurseForge);
+                    let curseforge_key = if needs_curseforge {
+                        Some(auth::curseforge_api_key().map_err(|error| format!("CurseForge API key is required: {error}"))?)
+                    } else { None };
+                    let mut changes = Vec::<(fme::Provider, String, String, String)>::new();
+                    for dependency in manifest.mods.iter().filter(|dependency| !dependency.pinned) {
+                        let versions = match dependency.provider {
+                            fme::Provider::Modrinth => runtime.block_on(fme_resolver::list_modrinth_project_versions(
+                                &dependency.project_id, &manifest, 100
+                            )).map_err(|error| error.to_string())?,
+                            fme::Provider::CurseForge => runtime.block_on(fme_resolver::list_curseforge_project_versions(
+                                &dependency.project_id, &manifest, curseforge_key.as_deref().unwrap_or(""), 100
+                            )).map_err(|error| error.to_string())?,
+                            fme::Provider::Direct => continue,
+                        };
+                        let selected = match dependency.provider {
+                            fme::Provider::Modrinth => versions.iter()
+                                .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
+                                .or_else(|| versions.iter().find(|version| version.get("version_type").and_then(Value::as_str) == Some("beta")))
+                                .or_else(|| versions.first()),
+                            fme::Provider::CurseForge => versions.iter()
+                                .find(|version| version.get("release_type").and_then(Value::as_u64) == Some(1))
+                                .or_else(|| versions.iter().find(|version| version.get("release_type").and_then(Value::as_u64) == Some(2))),
+                            fme::Provider::Direct => None,
+                        };
+                        if let Some(version) = selected {
+                            let version_id = version.get("version_id").and_then(Value::as_str).unwrap_or("");
+                            let install_path = version.get("install_path").and_then(Value::as_str).unwrap_or("");
+                            if !version_id.is_empty() && !install_path.is_empty()
+                                && (version_id != dependency.version_id || install_path != dependency.path) {
+                                changes.push((dependency.provider.clone(), dependency.project_id.clone(),
+                                    version_id.to_owned(), install_path.to_owned()));
+                            }
+                        }
+                    }
+                    if changes.is_empty() {
+                        return Ok(json!({"instance_id":id,"updates_available":0,"changes":[],"pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.pinned).count(),"message":"No compatible updates are available for unpinned provider-managed dependencies."}));
+                    }
+                    let changed = changes.clone();
+                    let updated = mutate_fme_project(&project_path, |current| {
+                        for (provider, project_id, version_id, install_path) in &changed {
+                            if let Some(dependency) = current.mods.iter_mut().find(|item|
+                                item.provider == *provider && item.project_id == *project_id) {
+                                if !dependency.pinned {
+                                    dependency.version_id = version_id.clone();
+                                    dependency.path = install_path.clone();
+                                }
+                            }
+                        }
+                        Ok(())
+                    })?;
+                    let change_rows = changes.iter().map(|(provider, project_id, version_id, path)| json!({
+                        "provider":provider,"project_id":project_id,"version_id":version_id,"path":path
+                    })).collect::<Vec<_>>();
+                    Ok(json!({
+                        "instance_id":id,"updates_available":change_rows.len(),"changes":change_rows,
+                        "pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.pinned).count(),
+                        "mod_count":updated.mods.len(),
+                        "message":"Update versions have been written to the FME manifest. Run Install / update and reconcile FME mods to download, verify and safely publish them."
+                    }))
+                })();
+                match result {
+                    Ok(value) => Outcome::Success(value),
+                    Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_update_failed".into(), message }),
                 }
             },
             "minecraft.instances.fme.mods.add" => {
