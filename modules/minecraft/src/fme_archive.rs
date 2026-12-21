@@ -746,15 +746,17 @@ pub fn export_mrpack(project_path: &Path, destination: &Path) -> Result<ExportSu
             .ok_or("FME manifest is missing the exact mod loader version required for MRPack export")?;
         dependencies.insert(key.into(), Value::String(version.to_owned()));
     }
-    let index = serde_json::json!({
+    let mut index = serde_json::json!({
         "formatVersion": 1,
         "game": "minecraft",
         "versionId": manifest.pack.version,
         "name": manifest.pack.name,
-        "summary": manifest.pack.summary,
         "files": files,
         "dependencies": dependencies
     });
+    if let Some(summary) = manifest.pack.summary.as_deref() {
+        index["summary"] = Value::String(summary.to_owned());
+    }
     let bytes = serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?;
     publish_archive(project_path, destination, "mrpack", "modrinth.index.json", &bytes, &lock, false, manifest.mods.len())
 }
