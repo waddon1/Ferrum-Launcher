@@ -83,7 +83,7 @@ pub struct UiScreen {
 pub enum UiNode {
     Text { id: String, text: String },
     Link { id: String, label: String, url: String },
-    ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, action: UiAction },
+    ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, #[serde(default)] downloads: Option<u64>, #[serde(default)] followers: Option<u64>, action: UiAction },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
