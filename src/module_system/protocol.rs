@@ -182,7 +182,7 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, .. } => {
                 if key.trim().is_empty() || key.len() > 120 || !valid_ui_id(collection)
                     || !valid_ui_id(primary_field) || secondary_fields.len() > 12
                     || secondary_fields.iter().any(|field| !valid_ui_id(field))
