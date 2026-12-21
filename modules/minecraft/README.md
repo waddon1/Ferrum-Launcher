@@ -9,7 +9,9 @@ The package builds two binaries:
 - `ferrum-minecraft-module` — the executable installed and launched by Ferrum Core.
 - `fme` — the standalone Ferrum Modpack Engine command-line interface.
 
-FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains an optional compatibility format while the native FME engine is developed.
+FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. The module package now exposes a shared Rust library consumed by both the hosted module process and the standalone CLI; this is an internal Minecraft-package boundary, not yet Ferrum Core's FME Base. Packwiz remains an optional compatibility format while the native FME engine is developed.
+
+See [FME architecture](FME.md) for the shared-library boundary and the planned separation between Minecraft FME and a future game-neutral Core FME Base.
 
 ## Build and test
 
