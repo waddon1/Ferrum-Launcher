@@ -65,7 +65,7 @@ fn normalize_modpack_instance_name(title: &str, slug: &str) -> Result<String, St
     let mut normalized = String::with_capacity(title.len().min(100));
     let mut pending_separator = false;
     for character in title.trim().chars() {
-        if character.is_control() || matches!(character, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
+        if character.is_control() || character.is_whitespace() || matches!(character, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
             pending_separator = true;
             continue;
         }
