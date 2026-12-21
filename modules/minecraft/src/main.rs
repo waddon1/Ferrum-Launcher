@@ -1117,6 +1117,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.remove_cape".into(),
                 "minecraft.skin.preview_assets".into(),
                 "minecraft.instances.list".into(),
+                "minecraft.modpacks.search_modrinth".into(),
                 "minecraft.instances.remove".into(),
                 "minecraft.instances.rename".into(),
                 "minecraft.instances.create".into(),
@@ -1209,46 +1210,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "instances",
                             "title": "Instances",
                             "nodes": [
-                                { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
-                                { "type": "group", "id": "create-instance-group", "label": "Install Minecraft instance", "children": [
-                                    { "type": "text", "id": "create-instance-note", "text": "Installs a vanilla or modded Minecraft instance. Choose a loader and discover compatible versions before installation." },
+                                { "type": "text", "id": "instances-intro", "text": "Find Modrinth modpacks and manage the packs installed in Ferrum." },
+                                { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
+                                { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
+                                { "type": "status", "id": "modrinth-pack-search-status", "key": "search-modrinth-packs" },
+                                { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["slug", "description", "downloads", "project_url"] },
+                                { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
+                                { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
+                                { "type": "dialog", "id": "create-instance-dialog", "label": "Create instance", "children": [
+                                    { "type": "text", "id": "create-instance-note", "text": "Create a vanilla or modded Minecraft instance. Choose a Minecraft version and, optionally, a mod loader." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
                                     { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
                                     { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
                                     { "type": "text_input", "id": "new-instance-loader-version", "label": "Loader version (required except Vanilla)", "placeholder": "e.g. 0.16.10" },
                                     { "type": "action", "id": "find-loader-versions", "label": "Find compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
-                                    { "type": "action", "id": "create-instance", "label": "Install instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } }
-                                ] },
-                                { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
-                                    { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance, including its declared Fabric, Quilt, Forge or NeoForge loader." },
-                                    { "type": "text_input", "id": "modrinth-pack-path", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack" },
-                                    { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
-                                    { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
-                                ] },
-                                { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
-                                { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
-                                    { "type": "text_input", "id": "manage-instance-id", "label": "Instance name / ID", "placeholder": "Enter the exact instance folder name" },
-                                    { "type": "text_input", "id": "manage-instance-new-name", "label": "New instance name", "placeholder": "New name or duplicate destination" },
-                                    { "type": "action", "id": "rename-instance", "label": "Rename instance", "action": { "method": "minecraft.instances.rename", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
-                                    { "type": "action", "id": "duplicate-instance", "label": "Duplicate instance", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
-                                    { "type": "action", "id": "get-instance-settings", "label": "Load instance settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "manage-instance-id" } } } }
-                                ] },
-                                { "type": "group", "id": "instance-archive-group", "label": "Import and export", "children": [
-                                    { "type": "text", "id": "instance-archive-help", "text": "Full instance backups use .tar.zst and include worlds, mods, resource packs, shaderpacks, configs and other instance files. Close Minecraft before exporting to avoid capturing files while they are changing." },
-                                    { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.tar.zst" },
-                                    { "type": "text_input", "id": "import-instance-name", "label": "Imported instance name", "placeholder": "Name for imported instance" },
-                                    { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
-                                    { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
-                                ] },
-                                { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
-                                { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
-                                { "type": "status", "id": "instance-create-status", "key": "create-instance" },
-                                { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
-                                { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
-                                { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
-                                { "type": "status", "id": "instance-export-status", "key": "export-instance" },
-                                { "type": "status", "id": "instance-import-status", "key": "import-instance" }
+                                    { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
+                                    { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } },
+                                    { "type": "status", "id": "instance-create-status", "key": "create-instance" }
+                                ] }
                             ]
                         },
                         {
@@ -1975,6 +1955,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     message,
                 }),
             },
+            "minecraft.modpacks.search_modrinth" => {
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("").trim();
+                match runtime.block_on(search_modrinth_modpacks(query)) {
+                    Ok(result) => Outcome::Success(result),
+                    Err(message) => Outcome::Error(ProtocolError { code: "modrinth_search_failed".into(), message }),
+                }
+            },
             _ => Outcome::Error(ProtocolError {
                 code: "unsupported_method".into(),
                 message: "The Minecraft module does not implement this method yet".into(),
@@ -1993,6 +1980,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+
+async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
+    if query.len() > 200 || query.chars().any(char::is_control) {
+        return Err("Search query is invalid or too long".into());
+    }
+    if query.is_empty() { return Ok(json!({"results": [], "count": 0})); }
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0")
+        .build().map_err(|error| error.to_string())?;
+    let response = client.get("https://api.modrinth.com/v2/search")
+        .query(&[("query", query), ("facets", r#"[["project_type:modpack"]]"#), ("limit", "20")])
+        .send().await.map_err(|error| format!("Could not contact Modrinth: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("Modrinth returned HTTP {}", response.status()));
+    }
+    let body: Value = response.json().await.map_err(|error| format!("Invalid Modrinth response: {error}"))?;
+    let hits = body.get("hits").and_then(Value::as_array).ok_or("Modrinth response did not contain search results")?;
+    let results: Vec<Value> = hits.iter().filter_map(|hit| {
+        let slug = hit.get("slug")?.as_str()?;
+        let title = hit.get("title")?.as_str()?;
+        Some(json!({
+            "slug": slug,
+            "title": title,
+            "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
+            "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+            "project_url": format!("https://modrinth.com/modpack/{slug}")
+        }))
+    }).collect();
+    Ok(json!({"results": results, "count": results.len()}))
+}
 
 async fn featured_modpack_nodes() -> Vec<Value> {
     use base64::Engine as _;
