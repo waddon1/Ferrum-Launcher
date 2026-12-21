@@ -1544,6 +1544,10 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
         fme::asset_type_for_path(&dependency.path) == "mod")
         .map(|dependency| managed_asset_value(dependency, Some(instance_id))).collect::<Vec<_>>();
     let resource_packs = scan_resource_packs(&game_dir, &manifest)?;
+    let managed_resource_packs = manifest.mods.iter()
+        .filter(|dependency| fme::asset_type_for_path(&dependency.path) == "resource_pack")
+        .map(|dependency| managed_asset_value(dependency, Some(instance_id)))
+        .collect::<Vec<_>>();
     let resource_pack_count = resource_packs.len();
     let shader_packs = manifest.mods.iter()
         .filter(|dependency| fme::asset_type_for_path(&dependency.path) == "shader_pack")
@@ -1562,6 +1566,7 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
         "mod_count": mod_count,
         "dependency_count": manifest.mods.len(),
         "resource_packs": resource_packs,
+        "managed_resource_packs": managed_resource_packs,
         "resource_pack_count": resource_pack_count,
         "shader_packs": shader_packs,
         "shader_pack_count": shader_packs.len(),
@@ -1888,10 +1893,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             let mods = manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "mod").map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
                             let mod_count = mods.len();
                             let resource_packs = scan_resource_packs(root, &manifest)?;
+                            let managed_resource_packs = manifest.mods.iter().filter(|dependency|
+                                fme::asset_type_for_path(&dependency.path) == "resource_pack")
+                                .map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
                             let resource_pack_count = resource_packs.len();
                             let shader_packs = manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "shader_pack").map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
                             let shader_pack_count = shader_packs.len();
-                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":mods,"managed_files":dependencies,"mod_count":mod_count,"dependency_count":manifest.mods.len(),"resource_packs":resource_packs,"resource_pack_count":resource_pack_count,"shader_packs":shader_packs,"shader_pack_count":shader_pack_count,"dependency_options":manifest.mods.iter().map(|dependency| { let provider = match &dependency.provider { fme::Provider::Modrinth => "modrinth", fme::Provider::CurseForge => "curseforge", fme::Provider::Direct => "direct" }; format!("{provider}:{}", dependency.project_id) }).collect::<Vec<_>>(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
+                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":mods,"managed_files":dependencies,"mod_count":mod_count,"dependency_count":manifest.mods.len(),"resource_packs":resource_packs,"managed_resource_packs":managed_resource_packs,"resource_pack_count":resource_pack_count,"shader_packs":shader_packs,"shader_pack_count":shader_pack_count,"dependency_options":manifest.mods.iter().map(|dependency| { let provider = match &dependency.provider { fme::Provider::Modrinth => "modrinth", fme::Provider::CurseForge => "curseforge", fme::Provider::Direct => "direct" }; format!("{provider}:{}", dependency.project_id) }).collect::<Vec<_>>(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
                         })();
                         match result {
                             Ok(value) => Outcome::Success(value),
@@ -2460,6 +2468,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text", "id": "resource-packs-help", "text": "Resource packs are detected from the instance resourcepacks folder, including ZIP packs and folders containing pack.mcmeta. FME-managed packs are identified separately." },
                                     { "type": "action", "id": "resource-packs-refresh", "label": "Refresh resource packs", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$input": "selected-instance-id" } } } },
                                     { "type": "data_list", "id": "resource-packs-inventory", "key": "resource-packs-refresh", "collection": "resource_packs", "primary_field": "name", "secondary_fields": ["path", "provider", "managed", "enabled", "installed"] },
+                                    { "type": "data_list", "id": "resource-packs-managed", "key": "resource-packs-refresh", "collection": "managed_resource_packs", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "enabled", "required"], "row_actions": [ { "label": "Enable / Disable", "action": { "method": "minecraft.instances.fme.mods.set_enabled", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } }, { "label": "Remove", "action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } } ] },
                                     { "type": "status", "id": "resource-packs-refresh-status", "key": "resource-packs-refresh" }
                                 ] },
 
