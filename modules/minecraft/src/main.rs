@@ -513,7 +513,7 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     let result = async {
         let game_dir = staging.join(".minecraft");
         let base_version_id = if loader == "vanilla" { version_id } else { minecraft_version };
-        installer::install_vanilla(&game_dir, minecraft_version, base_version_id).await?;
+        installer::install_vanilla(&game_dir, minecraft_version, base_version_id, &mut |_| {}).await?;
         let installed_version_id = if loader == "vanilla" {
             version_id.to_owned()
         } else {
