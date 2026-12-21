@@ -61,6 +61,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - A standalone `fme` CLI for manifest/lock validation, install, provider search, CurseForge add, mod listing and pinning, update discovery/application, and archive import/export.
 - New Minecraft instances are created with a valid empty FME manifest in `.minecraft/ferrum-modpack.toml`.
 - Featured Modrinth modpack installation imports the MRPack directly into FME, resolves exact provider versions, installs and verifies managed files, and writes the FME lockfile. It no longer creates a Packwiz project.
+- Featured also searches the CurseForge modpack catalog, offers the latest indexed file versions, downloads the selected ZIP using the securely stored CurseForge API credential, imports its manifest and overrides into FME, installs the matching Minecraft loader, resolves and verifies the pack's files, and publishes the completed instance atomically.
 - Client instance installation excludes server-only MRPack dependencies and applies shared/client overrides to the game directory.
 - Older instances without an FME manifest are migrated lazily when their FME instance manager is opened; existing unmanaged mods are not silently adopted into the manifest.
 - Repeated instance install requests verify an existing valid lockfile and installed files rather than attempting to overwrite them.
