@@ -1237,8 +1237,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "modpack-studio",
                             "title": "Modpack Studio",
                             "nodes": [
-                                { "type": "text", "id": "studio-intro", "text": "Create and manage Packwiz modpacks, browse mods, review updates and export modpack archives." },
-                                { "type": "status", "id": "studio-status", "key": "studio_status" }
+                                { "type": "text", "id": "studio-intro", "text": "Create and manage Packwiz modpacks. Open a project folder or create a new one, add mods from Modrinth or CurseForge, inspect installed mods, manage updates, validate and export your pack." },
+
+                                { "type": "text", "id": "studio-project-heading", "text": "Packwiz project" },
+                                { "type": "text_input", "id": "studio-project-path", "label": "Project folder", "placeholder": "/home/user/Modpacks/MyPack" },
+                                { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "text_input", "id": "studio-new-name", "label": "New modpack name", "placeholder": "My Modpack" },
+                                { "type": "text_input", "id": "studio-new-author", "label": "Author", "placeholder": "Author name" },
+                                { "type": "text_input", "id": "studio-new-minecraft", "label": "Minecraft version", "placeholder": "1.21.11" },
+                                { "type": "select", "id": "studio-new-loader", "label": "Mod loader", "options": ["fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
+                                { "type": "text_input", "id": "studio-new-loader-version", "label": "Loader version", "placeholder": "Compatible loader version" },
+                                { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-project-path" }, "name": { "$input": "studio-new-name" }, "author": { "$input": "studio-new-author" }, "minecraft_version": { "$input": "studio-new-minecraft" }, "loader": { "$input": "studio-new-loader" }, "loader_version": { "$input": "studio-new-loader-version" } } } },
+                                { "type": "status", "id": "studio-project-status", "key": "studio-open-project" },
+                                { "type": "status", "id": "studio-create-status", "key": "studio-create-project" },
+
+                                { "type": "text", "id": "studio-tools-heading", "text": "Project tools" },
+                                { "type": "action", "id": "studio-refresh-project", "label": "Refresh Packwiz index", "action": { "method": "minecraft.studio.project.refresh", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "action", "id": "studio-validate-project", "label": "Validate project", "action": { "method": "minecraft.studio.project.validate", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "action", "id": "studio-list-mods", "label": "Refresh installed mods", "action": { "method": "minecraft.studio.mods.list", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "status", "id": "studio-refresh-status", "key": "studio-refresh-project" },
+                                { "type": "status", "id": "studio-validation-status", "key": "studio-validate-project" },
+                                { "type": "data_list", "id": "studio-installed-mods", "key": "studio-list-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["version", "filename", "source"] },
+
+                                { "type": "text", "id": "studio-modrinth-heading", "text": "Add mods from Modrinth" },
+                                { "type": "text_input", "id": "studio-modrinth-query", "label": "Search mods", "placeholder": "Search Modrinth mods" },
+                                { "type": "action", "id": "studio-modrinth-search", "label": "Search Modrinth", "action": { "method": "minecraft.studio.modrinth.search", "params": { "project_path": { "$input": "studio-project-path" }, "query": { "$input": "studio-modrinth-query" }, "limit": 20 } } },
+                                { "type": "data_list", "id": "studio-modrinth-results", "key": "studio-modrinth-search", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "project_id", "downloads"], "row_action_label": "Add to pack", "row_action": { "method": "minecraft.studio.modrinth.add", "params": { "project_path": { "$input": "studio-project-path" }, "project_id": { "$item": "project_id" } } } },
+                                { "type": "status", "id": "studio-modrinth-status", "key": "studio-modrinth-search" },
+
+                                { "type": "text", "id": "studio-curseforge-heading", "text": "Add mods from CurseForge" },
+                                { "type": "text_input", "id": "studio-curseforge-query", "label": "Search mods", "placeholder": "Search CurseForge mods" },
+                                { "type": "action", "id": "studio-curseforge-search", "label": "Search CurseForge", "action": { "method": "minecraft.studio.curseforge.search", "params": { "project_path": { "$input": "studio-project-path" }, "query": { "$input": "studio-curseforge-query" }, "limit": 20 } } },
+                                { "type": "data_list", "id": "studio-curseforge-results", "key": "studio-curseforge-search", "collection": "projects", "primary_field": "name", "secondary_fields": ["summary", "project_id", "downloads"], "row_action_label": "Add to pack", "row_action": { "method": "minecraft.studio.curseforge.versions", "params": { "project_path": { "$input": "studio-project-path" }, "project_id": { "$item": "project_id" } } } },
+                                { "type": "status", "id": "studio-curseforge-status", "key": "studio-curseforge-search" },
+
+                                { "type": "text", "id": "studio-updates-heading", "text": "Updates" },
+                                { "type": "action", "id": "studio-check-updates", "label": "Check Modrinth updates", "action": { "method": "minecraft.studio.modrinth.check_updates", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "action", "id": "studio-check-curseforge-updates", "label": "Check CurseForge updates", "action": { "method": "minecraft.studio.curseforge.check_updates", "params": { "project_path": { "$input": "studio-project-path" } } } },
+                                { "type": "status", "id": "studio-updates-status", "key": "studio-check-updates" },
+                                { "type": "status", "id": "studio-curseforge-updates-status", "key": "studio-check-curseforge-updates" },
+
+                                { "type": "text", "id": "studio-export-heading", "text": "Export" },
+                                { "type": "text_input", "id": "studio-export-path", "label": "Archive destination", "placeholder": "/home/user/Modpacks/MyPack.zip" },
+                                { "type": "action", "id": "studio-export-packwiz", "label": "Export Packwiz archive", "action": { "method": "minecraft.studio.export.packwiz_archive", "params": { "project_path": { "$input": "studio-project-path" }, "destination_path": { "$input": "studio-export-path" } } } },
+                                { "type": "status", "id": "studio-export-status", "key": "studio-export-packwiz" }
                             ]
                         },
                         {
