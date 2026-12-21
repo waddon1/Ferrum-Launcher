@@ -241,6 +241,11 @@ pub async fn discover_ui_contributions(
             { *current = chosen.clone(); }
         }).or_insert(chosen);
     }
+    for (id, version) in &selected_versions {
+        if !discovery.modules.iter().any(|module| &module.manifest.id == id && &module.manifest.version == version) {
+            report.issues.push(format!("{id}: selected version {version} is not installed; install it or select an installed version."));
+        }
+    }
     for module in discovery.modules {
         let id = module.manifest.id.clone();
         if !lifecycle.is_enabled(&id)? {
