@@ -1847,7 +1847,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             };
                             manifest.mods.push(fme::ModDependency {
                                 enabled:true, provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
-                                path:destination.trim().to_owned(), direct_url:None, direct_size:None, direct_hashes:Default::default(), side, required, pinned:false
+                                path:destination.trim().to_owned(), direct_url:None, expected_size:None, expected_hashes:Default::default(), side, required, pinned:false
                             });
                             Ok(())
                         });
@@ -3603,7 +3603,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 };
                                 manifest.mods.push(fme::ModDependency {
                                     enabled:true, provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
-                                    path:destination.trim().to_owned(), direct_url:None, direct_size:None, direct_hashes:Default::default(), side, required, pinned:false
+                                    path:destination.trim().to_owned(), direct_url:None, expected_size:None, expected_hashes:Default::default(), side, required, pinned:false
                                 });
                                 Ok(())
                             });
