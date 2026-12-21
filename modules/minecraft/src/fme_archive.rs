@@ -12,8 +12,8 @@ use serde_json::Value;
 use std::{
     collections::HashSet,
     fs,
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    io::Write,
+    path::Path,
 };
 use zip::ZipArchive;
 
@@ -246,6 +246,265 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         version: mrpack.version_id,
         minecraft_version: mrpack.dependencies.minecraft,
         loader: loader_name,
+        mod_count: manifest.mods.len(),
+        override_files,
+        project_path: project_path.to_string_lossy().into_owned(),
+    })
+}
+
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CurseForgePackManifest {
+    manifest_type: String,
+    manifest_version: u32,
+    name: String,
+    version: String,
+    author: String,
+    minecraft: CurseForgeMinecraft,
+    files: Vec<CurseForgePackFile>,
+    #[serde(default)]
+    overrides: String,
+}
+#[derive(serde::Deserialize)]
+struct CurseForgeMinecraft {
+    version: String,
+    #[serde(default, rename = "modLoaders")]
+    mod_loaders: Vec<CurseForgePackLoader>,
+}
+#[derive(serde::Deserialize)]
+struct CurseForgePackLoader {
+    id: String,
+    #[serde(default)]
+    primary: bool,
+}
+#[derive(serde::Deserialize)]
+struct CurseForgePackFile {
+    #[serde(rename = "projectID")]
+    project_id: u64,
+    #[serde(rename = "fileID")]
+    file_id: u64,
+    #[serde(default = "default_required")]
+    required: bool,
+}
+fn default_required() -> bool { true }
+
+async fn resolve_curseforge_filename(
+    client: &reqwest::Client,
+    api_key: &str,
+    project_id: u64,
+    file_id: u64,
+    minecraft_version: &str,
+    loader_type: &Loader,
+) -> Result<String, String> {
+    let url = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}");
+    let response = client.get(url).header("x-api-key", api_key).send().await
+        .map_err(|e| format!("CurseForge file lookup failed for {project_id}/{file_id}: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("CurseForge file {file_id} is unavailable: {e}"))?;
+    let value: Value = response.json().await
+        .map_err(|e| format!("CurseForge returned invalid file metadata: {e}"))?;
+    let data = value.get("data").ok_or("CurseForge response is missing file data")?;
+    let actual_project = data.get("modId").and_then(Value::as_u64);
+    let actual_file = data.get("id").and_then(Value::as_u64);
+    if actual_project != Some(project_id) || actual_file != Some(file_id) {
+        return Err(format!("CurseForge returned a mismatched file for {project_id}/{file_id}"));
+    }
+    let versions = data.get("gameVersions").and_then(Value::as_array)
+        .ok_or_else(|| format!("CurseForge file {file_id} has no game version metadata"))?;
+    if !versions.iter().any(|item| item.as_str() == Some(minecraft_version)) {
+        return Err(format!("CurseForge file {file_id} is not compatible with Minecraft {minecraft_version}"));
+    }
+    let expected_loader = match loader_type {
+        Loader::Forge => Some(1), Loader::Fabric => Some(4), Loader::Quilt => Some(5),
+        Loader::NeoForge => Some(6), Loader::Vanilla => None,
+    };
+    if let Some(expected) = expected_loader {
+        let actual = data.get("modLoaderType").and_then(Value::as_u64);
+        if actual.is_some_and(|value| value != expected) {
+            return Err(format!("CurseForge file {file_id} does not match the selected mod loader"));
+        }
+    }
+    let filename = data.get("fileName").and_then(Value::as_str)
+        .ok_or_else(|| format!("CurseForge file {file_id} has no filename"))?;
+    if filename.is_empty() || filename.len() > 255 || filename == "." || filename == ".."
+        || filename.contains('/') || filename.contains('\\')
+        || filename.chars().any(char::is_control) {
+        return Err(format!("CurseForge returned an unsafe filename for file {file_id}"));
+    }
+    Ok(filename.to_owned())
+}
+
+/// Import a CurseForge modpack ZIP as a native FME project directory.
+pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Result<ImportSummary, String> {
+    if !project_path.is_absolute() {
+        return Err("FME project destination must be an absolute path".into());
+    }
+    let archive_file = fs::File::open(archive_path).map_err(|e| format!("could not open CurseForge archive: {e}"))?;
+    let mut archive = ZipArchive::new(archive_file).map_err(|_| "selected CurseForge pack is not a valid ZIP archive".to_owned())?;
+    if archive.len() == 0 || archive.len() > 50_000 {
+        return Err("CurseForge archive entry count is invalid or exceeds 50,000".into());
+    }
+    let mut manifest_bytes = None;
+    let mut names = HashSet::new();
+    let mut expanded = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let name = entry.name().to_owned();
+        if !names.insert(name.to_ascii_lowercase()) {
+            return Err(format!("CurseForge archive contains duplicate path: {name}"));
+        }
+        if entry.is_dir() { continue; }
+        safe_archive_path(&name)?;
+        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
+            return Err(format!("CurseForge archive contains a symbolic link: {name}"));
+        }
+        expanded = expanded.checked_add(entry.size()).ok_or("archive expanded size overflow")?;
+        if expanded > MAX_EXPANDED_BYTES { return Err("CurseForge archive exceeds the 10 GiB expanded size limit".into()); }
+        if name == "manifest.json" {
+            if entry.size() > 1024 * 1024 { return Err("CurseForge manifest exceeds 1 MiB".into()); }
+            let mut bytes = Vec::with_capacity(entry.size() as usize);
+            std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| e.to_string())?;
+            manifest_bytes = Some(bytes);
+        }
+    }
+    let bytes = manifest_bytes.ok_or("CurseForge archive is missing manifest.json")?;
+    let imported: CurseForgePackManifest = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("CurseForge manifest is invalid: {e}"))?;
+    if imported.manifest_type != "minecraftModpack" || imported.manifest_version != 1 {
+        return Err("unsupported CurseForge modpack manifest type or version".into());
+    }
+    if imported.name.trim().is_empty() || imported.name.len() > 256
+        || imported.version.trim().is_empty() || imported.version.len() > 128
+        || imported.minecraft.version.trim().is_empty() {
+        return Err("CurseForge manifest has invalid pack metadata".into());
+    }
+    if imported.files.len() > 50_000 { return Err("CurseForge manifest contains too many files".into()); }
+    let selected_loader = imported.minecraft.mod_loaders.iter().find(|item| item.primary)
+        .or_else(|| imported.minecraft.mod_loaders.first());
+    let (loader_name, loader_version) = if let Some(selected) = selected_loader {
+        let (name, version) = selected.id.split_once('-')
+            .ok_or_else(|| format!("invalid CurseForge mod loader identifier: {}", selected.id))?;
+        (name.to_ascii_lowercase(), version.to_owned())
+    } else { ("vanilla".to_owned(), String::new()) };
+    let target_loader = loader(&loader_name)?;
+    let api_key = crate::fme_resolver::curseforge_api_key().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent("Ferrum-Modpack-Engine/0.1").build()
+        .map_err(|e| format!("could not create CurseForge client: {e}"))?;
+    let mut mods = Vec::with_capacity(imported.files.len());
+    let mut destinations = HashSet::new();
+    for item in &imported.files {
+        if item.project_id == 0 || item.file_id == 0 {
+            return Err("CurseForge manifest contains an invalid project or file ID".into());
+        }
+        let filename = resolve_curseforge_filename(
+            &client, &api_key, item.project_id, item.file_id,
+            &imported.minecraft.version, &target_loader,
+        ).await?;
+        let path = format!("mods/{filename}");
+        if !destinations.insert(path.to_ascii_lowercase()) {
+            return Err(format!("multiple CurseForge files resolve to the same destination: {path}"));
+        }
+        mods.push(ModDependency {
+            provider: Provider::CurseForge,
+            project_id: item.project_id.to_string(),
+            version_id: item.file_id.to_string(),
+            path,
+            side: ModSide::Both,
+            required: item.required,
+            pinned: false,
+        });
+    }
+    let manifest = Manifest {
+        schema: MANIFEST_SCHEMA,
+        pack: PackMetadata {
+            id: safe_project_id(&imported.name),
+            name: imported.name.clone(),
+            version: imported.version.clone(),
+            summary: None,
+            authors: if imported.author.trim().is_empty() { Vec::new() } else { vec![imported.author.clone()] },
+        },
+        minecraft: crate::fme::MinecraftTarget { version: imported.minecraft.version.clone(), loader: target_loader },
+        mods,
+    };
+    let issues = manifest.validate();
+    if !issues.is_empty() {
+        return Err(issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("\\n"));
+    }
+    let manifest_text = toml::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+
+    match fs::symlink_metadata(project_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
+            return Err("FME project destination must be a real directory".into()),
+        Ok(_) if fs::read_dir(project_path).map_err(|e| e.to_string())?.next().is_some() =>
+            return Err("FME project destination must be empty".into()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect FME destination: {error}")),
+    }
+    let parent = project_path.parent().ok_or("FME project destination has no parent")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let parent_meta = fs::symlink_metadata(parent).map_err(|e| e.to_string())?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        return Err("FME project parent must be a real directory".into());
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let staging = parent.join(format!(".fme-curseforge-import-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<usize, String> {
+        let mut archive = ZipArchive::new(fs::File::open(archive_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let mut seen = destinations.clone();
+        let mut count = 0usize;
+        let mut total = 0u64;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+            let name = entry.name().to_owned();
+            if !name.starts_with(&format!("{}/", imported.overrides)) || entry.is_dir() { continue; }
+            safe_archive_path(&name)?;
+            if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) {
+                return Err(format!("CurseForge override symlink is not permitted: {name}"));
+            }
+            let relative = &name[imported.overrides.len() + 1..];
+            safe_archive_path(relative)?;
+            if !seen.insert(relative.to_ascii_lowercase()) {
+                return Err(format!("CurseForge override collides with a managed file: {relative}"));
+            }
+            total = total.checked_add(entry.size()).ok_or("override size overflow")?;
+            if total > MAX_EXPANDED_BYTES { return Err("CurseForge overrides exceed 10 GiB".into()); }
+            let target = staging.join(relative);
+            fs::create_dir_all(target.parent().ok_or("override path has no parent")?).map_err(|e| e.to_string())?;
+            let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| e.to_string())?;
+            let copied = std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
+            if copied != entry.size() { return Err(format!("override size mismatch: {relative}")); }
+            output.sync_all().map_err(|e| e.to_string())?;
+            count += 1;
+        }
+        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(staging.join(MANIFEST_FILE)).map_err(|e| e.to_string())?;
+        output.write_all(manifest_text.as_bytes()).and_then(|_| output.sync_all()).map_err(|e| e.to_string())?;
+        Ok(count)
+    })();
+    let override_files = match result {
+        Ok(count) => count,
+        Err(error) => { let _ = fs::remove_dir_all(&staging); return Err(error); }
+    };
+    if project_path.exists() {
+        if fs::read_dir(project_path).map_err(|e| e.to_string())?.next().is_some() {
+            let _ = fs::remove_dir_all(&staging);
+            return Err("FME destination became non-empty during import".into());
+        }
+        fs::remove_dir(project_path).map_err(|e| e.to_string())?;
+    }
+    if let Err(error) = fs::rename(&staging, project_path) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("could not publish FME project: {error}"));
+    }
+    Ok(ImportSummary {
+        format: "curseforge",
+        name: imported.name,
+        version: imported.version,
+        minecraft_version: imported.minecraft.version,
+        loader: if loader_version.is_empty() { loader_name } else { format!("{loader_name} {loader_version}") },
         mod_count: manifest.mods.len(),
         override_files,
         project_path: project_path.to_string_lossy().into_owned(),
