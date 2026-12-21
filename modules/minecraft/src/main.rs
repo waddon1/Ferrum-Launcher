@@ -3324,7 +3324,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
                                     .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
                                 let existing_lock_path = project_path.join(fme::LOCK_FILE);
-                                match fs::symlink_metadata(&existing_lock_path) {
+                                let previous_lock = match fs::symlink_metadata(&existing_lock_path) {
                                     Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 16 * 1024 * 1024 => {
                                         return Err("existing FME lockfile is not a safe regular file".into());
                                     }
@@ -3333,28 +3333,48 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             .map_err(|e| format!("could not read existing FME lockfile: {e}"))?;
                                         let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
                                             .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
-                                        let mut issues = lock.validate_against(&manifest, manifest_text.as_bytes());
-                                        if issues.is_empty() { issues.extend(lock.verify_files(project_path)); }
-                                        if !issues.is_empty() {
+                                        let mut current_issues = lock.validate_against(&manifest, manifest_text.as_bytes());
+                                        if current_issues.is_empty() { current_issues.extend(lock.verify_files(project_path)); }
+                                        if current_issues.is_empty() {
+                                            return Ok(json!({
+                                                "installed": true,
+                                                "already_installed": true,
+                                                "instance_id": id,
+                                                "engine": "fme",
+                                                "verified_file_count": lock.entries.len(),
+                                                "lockfile": lock_text,
+                                                "manifest": manifest_text,
+                                                "notices": []
+                                            }));
+                                        }
+                                        let previous_path = project_path.join(".ferrum-modpack.previous.toml");
+                                        let previous_meta = fs::symlink_metadata(&previous_path)
+                                            .map_err(|_| format!(
+                                                "existing FME installation is out of date or damaged and has no preserved previous manifest; refusing unsafe reconciliation: {}",
+                                                current_issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+                                            ))?;
+                                        if previous_meta.file_type().is_symlink() || !previous_meta.is_file() || previous_meta.len() > 1024 * 1024 {
+                                            return Err("previous FME manifest snapshot is not a safe regular file".into());
+                                        }
+                                        let previous_bytes = fs::read(&previous_path)
+                                            .map_err(|error| format!("could not read previous FME manifest snapshot: {error}"))?;
+                                        let previous_text = std::str::from_utf8(&previous_bytes)
+                                            .map_err(|_| "previous FME manifest snapshot is not UTF-8".to_owned())?;
+                                        let previous_manifest = fme::Manifest::parse(previous_text).map_err(|issues| issues.into_iter()
+                                            .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                                        let mut previous_issues = lock.validate_against(&previous_manifest, &previous_bytes);
+                                        if previous_issues.is_empty() { previous_issues.extend(lock.verify_files(project_path)); }
+                                        if !previous_issues.is_empty() {
                                             return Err(format!(
-                                                "existing FME installation does not match its manifest or verified files: {}",
-                                                issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+                                                "previous FME installation cannot be safely reconciled because its lock or files failed verification: {}",
+                                                previous_issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
                                             ));
                                         }
-                                        return Ok(json!({
-                                            "installed": true,
-                                            "already_installed": true,
-                                            "instance_id": id,
-                                            "engine": "fme",
-                                            "verified_file_count": lock.entries.len(),
-                                            "lockfile": lock_text,
-                                            "manifest": manifest_text,
-                                            "notices": []
-                                        }));
+                                        Some(lock)
                                     }
-                                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
                                     Err(error) => return Err(format!("could not inspect existing FME lockfile: {error}")),
-                                }
+                                };
                                 let api_key = auth::curseforge_api_key().ok();
                                 let (expanded_manifest, resolution) = runtime.block_on(
                                     fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, api_key.as_deref())
@@ -3365,9 +3385,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     write_fme_manifest_atomic(&manifest_path, expanded_text.as_bytes())?;
                                 }
                                 let resolved_bytes = fs::read(&manifest_path).map_err(|e| e.to_string())?;
-                                let lock = runtime.block_on(fme_resolver::download_and_lock(
-                                    &expanded_manifest, &resolved_bytes, &resolution, &project_path
-                                )).map_err(|e| e.to_string())?;
+                                let lock = if let Some(previous_lock) = previous_lock {
+                                    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                                        .map_err(|error| error.to_string())?.as_nanos();
+                                    let staging_path = project_path.join(format!(".fme-update-stage-{}-{nonce}", std::process::id()));
+                                    fs::create_dir(&staging_path)
+                                        .map_err(|error| format!("could not create FME update staging directory: {error}"))?;
+                                    let staged_lock = runtime.block_on(fme_resolver::download_and_lock(
+                                        &expanded_manifest, &resolved_bytes, &resolution, &staging_path
+                                    )).map_err(|error| {
+                                        let _ = fs::remove_dir_all(&staging_path);
+                                        error.to_string()
+                                    })?;
+                                    if let Err(error) = publish_fme_reconciliation(&project_path, &staging_path, &previous_lock, &staged_lock) {
+                                        let _ = fs::remove_dir_all(&staging_path);
+                                        return Err(error);
+                                    }
+                                    let _ = fs::remove_dir_all(&staging_path);
+                                    staged_lock
+                                } else {
+                                    runtime.block_on(fme_resolver::download_and_lock(
+                                        &expanded_manifest, &resolved_bytes, &resolution, &project_path
+                                    )).map_err(|e| e.to_string())?
+                                };
                                 Ok(json!({
                                     "installed": true,
                                     "instance_id": id,
