@@ -1,58 +1,74 @@
-# Minecraft Modpack Studio module UI plan
+# Minecraft Modpack Studio UI plan
 
-## Ownership
+## Goal
 
-Modpack Studio remains a Minecraft-module feature. Ferrum Core supplies the application
-window, navigation host, module lifecycle and permission prompts; the Minecraft module
-owns Studio screens, view state, project workflows and game-specific presentation.
+Make Modpack Studio a focused workspace for creating and maintaining Minecraft
+modpacks. This is a UI cleanup, not an FME architecture project. Keep the existing
+module RPC methods and permission model; improve how the workflows are presented.
 
-The current module executable is a JSON-lines RPC process, not a GUI process. Do not
-embed an egui window directly in that process or make the module depend on Ferrum Core's
-private GUI types. The UI migration therefore needs a versioned, declarative module UI
-contribution contract rendered by the Core host, with all operations routed through the
-existing permission-checked RPC adapters.
+## Workspace structure
 
-## Screen sequence
+Use a small number of clear screens rather than one long page of unrelated controls:
 
-1. **Project workspace** — open/create recent Packwiz projects; show project metadata,
-   validation state, refresh and export actions.
-2. **Mod inventory** — list installed mods, source, version, file presence and pin state;
-   support remove, pin/unpin and details.
-3. **Mod discovery** — search Modrinth and CurseForge, browse compatible versions, select
-   an exact version and review required dependencies before adding.
-4. **Updates** — present per-mod proposals with current/available versions; require an
-   explicit per-mod approval before applying.
-5. **Export** — choose Packwiz archive, CurseForge ZIP or Modrinth `.mrpack`; show
-   format-specific warnings and destination selection.
+1. **Project** — create or open a project, show its name, format and selected folder,
+   and display validation/lock status. FME is the native format; Packwiz is clearly
+   labelled as legacy compatibility.
+2. **Mods** — show the active project's mod inventory first. Keep discovery/search,
+   version selection and adding mods together. Make remove, pin/unpin and required/
+   optional policies available from the selected mod rather than asking users to
+   re-enter provider IDs.
+3. **Updates** — show available changes as a reviewable list. Checking is separate
+   from applying; applying requires an explicit user action.
+4. **Import & Export** — group archive import and export by format, show the selected
+   project and destination, and surface format-specific limitations before execution.
+5. **Packwiz compatibility** — keep existing Packwiz workflows available, but visually
+   separate them from native FME project management.
 
-## Interaction and safety rules
+Keep the number of screens modest. Do not add nested navigation or new framework
+abstractions just for presentation.
 
-- UI commands carry request IDs and invoke stable Minecraft RPC methods only.
-- The Core host obtains filesystem paths from user-selected locations and enforces
-  declared permissions before forwarding project operations.
-- API credentials remain host-managed and are never returned to the UI.
-- Network and write actions require explicit module permission approval.
-- Long-running operations expose progress and cancellable status without blocking the UI.
-- The legacy Studio remains available until every screen and workflow has parity.
+## Visual and interaction standards
 
-## Current implementation boundary (reviewed 2026-12-21)
+- Put the active project identity and folder near the top of the workspace.
+- Make Create and Open the primary project actions; avoid repeating project path
+  inputs throughout the page.
+- Use consistent section headings, spacing and compact status labels.
+- Present mods as readable rows/cards with name, provider, version and install path;
+  avoid exposing raw JSON or making users copy IDs between fields.
+- Put related controls together and use descriptive action labels.
+- Use clear empty, loading, success and error states. Keep technical details in logs
+  while showing actionable messages in the workspace.
+- Ensure long lists scroll within the content area and controls wrap at narrow window
+  widths.
+- Keep destructive actions visually distinct and require confirmation where data can
+  be lost.
+- Preserve existing Packwiz functionality while improving the FME workflow.
 
-The module source exposes project open/create/validate/refresh, metadata editing, mod
-inventory, Modrinth and CurseForge discovery/add/update/pinning, direct URL update
-operations, and Packwiz archive export. The FME engine separately exposes native
-manifest/provider/install and MRPack/CurseForge archive import/export operations.
-Core validates and renders the module's declarative contribution and provides typed,
-permission-checked adapters for the supported Studio controls.
+## Implementation constraints
 
-This is a transitional UI, not complete cutover. The legacy Core Studio remains in
-the application. The module-backed workspace still needs fuller project editing,
-inventory management, native FME workflow integration, export UX, progress/error
-handling and end-to-end parity testing.
+- Reuse the current schema-v1 declarative module UI contribution and typed RPC methods.
+- Keep module operations behind Core's existing permission-checked adapters.
+- Do not add a new UI toolkit, generic form framework, or new FME/Core abstraction.
+- Keep project folder selection explicit and persistent for the active workspace.
+- Do not claim a project is active until open/inspect succeeds.
+- Preserve the current FME manifest/lockfile behaviour; UI polish must not imply that
+  manifest edits automatically reconcile installed files.
 
-## UI contribution contract milestone
+## Current state and next steps
 
-Ferrum Core's game-neutral protocol now defines schema-v1 declarative contributions: screens, text, action, group and status nodes. Contributions are validated for module identity, schema version, unique safe identifiers, bounded element counts, bounded nesting and action metadata before rendering. UI actions remain ordinary module RPC calls and MUST pass through the host's existing permission enforcement. The Minecraft module publishes its contribution and the Core host renders the supported text/status/group/action node types. Action execution remains host-owned and must route through typed, permission-checked adapters.
+The current contribution places most FME controls into one large screen, followed by
+several Packwiz groups. It exposes low-level fields such as provider project IDs and
+exact version IDs, which makes routine management unnecessarily manual.
 
-## First Studio UI publication
+Implement the cleanup incrementally:
 
-The Minecraft module now advertises `minecraft.studio.ui.describe` and returns a schema-v1 contribution with Project Workspace and Mod Inventory screens. The host client exposes a permission-checked adapter for retrieving it. The contribution currently supplies static navigation/context; project selection and workflow controls are hosted in the Core Studio workspace and call the module through typed adapters. Full module-owned view state, richer inventory editing and exports remain outstanding.
+1. Separate project setup/opening from day-to-day mod management and archive operations.
+2. Make the selected project the shared context for subsequent actions.
+3. Render the mod inventory as the main workspace content and expose per-item actions.
+4. Keep provider search and version selection in a compact add-mod flow.
+5. Group update and import/export workflows into their own focused sections.
+6. Run module UI validation and CI after each structural change, then verify the result
+   in the launcher at normal and narrow window sizes.
+
+This plan is intentionally limited to the Studio UI. Core extraction and provider
+architecture work remain out of scope.
