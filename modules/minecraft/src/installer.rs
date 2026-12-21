@@ -131,11 +131,30 @@ where F: FnMut(Value) {
         }
         progress(serde_json::json!({"stage":"Extracting modpack overrides","completed_files":completed_files,"total_files":total_files}));
         extract_overrides(archive_path, &game_dir)?;
+
+        // Each imported modpack gets a Packwiz project as its canonical mod inventory.
+        // Game-directory mods remain untouched until Packwiz sync is transactional.
+        let packwiz_project = staging.join("packwiz");
+        crate::packwiz::create(
+            &packwiz_project,
+            &manifest.name,
+            &manifest.dependencies.minecraft,
+            Some((&loader, loader_version.as_deref().unwrap_or("latest"))),
+            None,
+        ).map_err(|e| format!("could not initialise Packwiz project for instance: {e:#}"))?;
+        let source_mods = game_dir.join("mods");
+        if fs::try_exists(&source_mods).await.unwrap_or(false) {
+            copy_directory_tree(&source_mods, &packwiz_project.join("mods"))
+                .map_err(|e| format!("could not import installed mods into Packwiz: {e}"))?;
+        }
+        crate::packwiz::refresh(&packwiz_project)
+            .map_err(|e| format!("could not index imported Packwiz mods: {e:#}"))?;
+
         let metadata = serde_json::json!({
             "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
             "mc_version": manifest.dependencies.minecraft, "loader": loader, "loader_version": loader_version,
             "version_id": version_id, "game_directory": ".minecraft",
-            "project": null, "source_version": null, "icon_url": null,
+            "project": null, "source_version": null, "icon_url": null, "packwiz_project": "packwiz",
             "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
             "pack_files": []
         });
@@ -148,6 +167,28 @@ where F: FnMut(Value) {
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
     let version_id = result?;
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
+}
+
+fn copy_directory_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    use std::fs;
+    let metadata = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("mod directory must be a real directory".into());
+    }
+    fs::create_dir_all(destination).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        let target = destination.join(entry.file_name());
+        if kind.is_symlink() {
+            return Err("mod directory contains a symbolic link".into());
+        } else if kind.is_dir() {
+            copy_directory_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 async fn cached_file_matches(
