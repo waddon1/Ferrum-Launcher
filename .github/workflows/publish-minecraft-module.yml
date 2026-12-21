@@ -92,13 +92,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.package.outputs.tag }}
         run: |
-          gh release create "$TAG" \
-            "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
-            "$RUNNER_TEMP/module.json" \
-            "$RUNNER_TEMP/module-release.json" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Minecraft module $TAG (development)" \
-            --notes "Experimental development package for Ferrum Launcher. This build is incomplete and intended for proof-of-concept installation and testing. Linux x86_64 only."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; replacing its build assets."
+            gh release upload "$TAG" \
+              "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
+              "$RUNNER_TEMP/module.json" \
+              "$RUNNER_TEMP/module-release.json" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" \
+              "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
+              "$RUNNER_TEMP/module.json" \
+              "$RUNNER_TEMP/module-release.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Minecraft module $TAG (development)" \
+              --notes "Experimental development package for Ferrum Launcher. This build is incomplete and intended for proof-of-concept installation and testing. Linux x86_64 only."
+          fi
 
       - name: Update temporary official module catalogue
         env:
