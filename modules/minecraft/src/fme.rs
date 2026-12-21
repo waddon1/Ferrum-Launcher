@@ -203,7 +203,7 @@ impl Lockfile {
         if self.manifest_sha256 != actual_digest {
             issues.push(issue("manifest_sha256", "does not match the supplied manifest file"));
         }
-        let expected = manifest.mods.iter().map(|dependency| (
+        let expected = manifest.mods.iter().filter(|dependency| dependency.enabled).map(|dependency| (
             format!("{:?}:{}:{}", dependency.provider, dependency.project_id, dependency.version_id),
             dependency.path.as_str()
         )).collect::<std::collections::BTreeMap<_, _>>();
@@ -283,6 +283,9 @@ pub enum Loader {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModDependency {
+    /// Whether FME should resolve and install this dependency.
+    #[serde(default = "default_mod_enabled")]
+    pub enabled: bool,
     /// Stable provider identity: modrinth, curseforge, or direct.
     pub provider: Provider,
     /// Provider project ID, or a stable local identifier for direct files.
@@ -323,11 +326,13 @@ pub struct ValidationIssue {
     pub message: String,
 }
 
+fn default_mod_enabled() -> bool { true }
+
 impl Manifest {
     /// Return dependencies eligible for an automatic update.
     /// Pinned entries are omitted unless the caller explicitly requests an override.
     pub fn update_targets(&self, include_pinned: bool) -> Vec<&ModDependency> {
-        self.mods.iter().filter(|dependency| include_pinned || !dependency.pinned).collect()
+        self.mods.iter().filter(|dependency| dependency.enabled && (include_pinned || !dependency.pinned)).collect()
     }
 
     /// Parse and validate the native FME manifest.
@@ -424,7 +429,7 @@ mod tests {
             pack: PackMetadata { id: "example-pack".into(), name: "Example Pack".into(), version: "1.0.0".into(), summary: None, authors: vec![] },
             minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge, loader_version: None },
             mods: vec![ModDependency {
-                provider: Provider::Modrinth, project_id: "example-project".into(),
+                enabled: true, provider: Provider::Modrinth, project_id: "example-project".into(),
                 version_id: "example-version".into(), path: "mods/example.jar".into(),
                 side: ModSide::Both, required: true, pinned: false,
             }],
@@ -456,7 +461,7 @@ path = "mods/sodium.jar"
     fn automatic_updates_exclude_pinned_mods_unless_overridden() {
         let mut manifest = sample();
         manifest.mods.push(ModDependency {
-            provider: Provider::CurseForge,
+            enabled: true, provider: Provider::CurseForge,
             project_id: "another-project".into(),
             version_id: "another-version".into(),
             path: "mods/another.jar".into(),
@@ -481,7 +486,7 @@ path = "mods/sodium.jar"
         let mut manifest = sample();
         manifest.mods[0].path = "../outside.jar".into();
         manifest.mods.push(ModDependency {
-            provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
+            enabled: true, provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
             path: "../outside.jar".into(), side: ModSide::Server, required: false, pinned: false,
         });
         let issues = manifest.validate();
