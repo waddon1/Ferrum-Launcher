@@ -288,6 +288,21 @@ async fn latest_curseforge_dependency_file(
     )))
 }
 
+fn preferred_modrinth_version_index(
+    versions: &[ModrinthVersion],
+    manifest: &Manifest,
+    project_id: Option<&str>,
+) -> Option<usize> {
+    let compatible = |version: &ModrinthVersion| {
+        project_id.map_or(true, |id| version.project_id == id)
+            && version.game_versions.iter().any(|item| item == &manifest.minecraft.version)
+            && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
+    };
+    versions.iter().position(|item| compatible(item) && item.version_type == "release")
+        .or_else(|| versions.iter().position(|item| compatible(item) && item.version_type == "beta"))
+        .or_else(|| versions.iter().position(compatible))
+}
+
 /// Fetch a compatible Modrinth version. An explicit version ID is always honoured;
 /// project-only dependencies select the newest compatible release, then beta/alpha.
 async fn modrinth_dependency_version(
@@ -324,15 +339,7 @@ async fn modrinth_dependency_version(
         serde_json::from_slice::<Vec<ModrinthVersion>>(&bytes)
             .map_err(|error| ResolveError(format!("invalid Modrinth dependency versions: {error}")))?
     };
-    let compatible = |version: &ModrinthVersion| {
-        project_id.map_or(true, |id| version.project_id == id)
-            && version.game_versions.iter().any(|item| item == &manifest.minecraft.version)
-            && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
-    };
-    let preferred = versions.iter().position(|item| compatible(item) && item.version_type == "release")
-        .or_else(|| versions.iter().position(|item| compatible(item) && item.version_type == "beta"))
-        .or_else(|| versions.iter().position(compatible));
-    if let Some(index) = preferred {
+    if let Some(index) = preferred_modrinth_version_index(&versions, manifest, project_id) {
         return Ok(versions.remove(index));
     }
     Err(ResolveError(format!(
@@ -616,6 +623,40 @@ pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, Resolve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modrinth_dependency_selection_prefers_compatible_release() {
+        let manifest = crate::fme::Manifest {
+            schema: crate::fme::MANIFEST_SCHEMA,
+            pack: crate::fme::PackMetadata { id: "test".into(), name: "Test".into(), version: "1".into(), summary: None, authors: vec![] },
+            minecraft: crate::fme::MinecraftTarget { version: "1.21.1".into(), loader: Loader::Fabric },
+            mods: vec![],
+        };
+        let make = |id: &str, kind: &str| ModrinthVersion {
+            id: id.into(), project_id: "dependency".into(),
+            game_versions: vec!["1.21.1".into()], loaders: vec!["fabric".into()],
+            files: vec![], dependencies: vec![], version_type: kind.into(),
+        };
+        let versions = vec![make("alpha", "alpha"), make("beta", "beta"), make("release", "release")];
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency")), Some(2));
+    }
+
+    #[test]
+    fn modrinth_dependency_selection_falls_back_to_beta_then_alpha() {
+        let manifest = crate::fme::Manifest {
+            schema: crate::fme::MANIFEST_SCHEMA,
+            pack: crate::fme::PackMetadata { id: "test".into(), name: "Test".into(), version: "1".into(), summary: None, authors: vec![] },
+            minecraft: crate::fme::MinecraftTarget { version: "1.21.1".into(), loader: Loader::Fabric },
+            mods: vec![],
+        };
+        let make = |id: &str, kind: &str, game: &str| ModrinthVersion {
+            id: id.into(), project_id: "dependency".into(),
+            game_versions: vec![game.into()], loaders: vec!["fabric".into()],
+            files: vec![], dependencies: vec![], version_type: kind.into(),
+        };
+        let versions = vec![make("wrong-game", "release", "1.20.1"), make("alpha", "alpha", "1.21.1"), make("beta", "beta", "1.21.1")];
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency")), Some(2));
+    }
 
     #[test]
     fn maps_loader_ids_for_modrinth() {
