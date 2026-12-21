@@ -676,7 +676,7 @@ mod tests {
         };
         let versions = vec![make("archived", "archived"), make("alpha", "alpha")];
         assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(1));
-        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), true), Some(1));
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), true), Some(0));
     }
 
     #[test]
