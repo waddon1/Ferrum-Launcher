@@ -3,7 +3,7 @@
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
   "version": "0.1.30",
-  "description": "First-party Minecraft module for Ferrum Launcher. Includes instance and modpack management, Microsoft account authentication, skin and cape management, and player preview.",
+  "description": "First-party Minecraft module for Ferrum Launcher, including instance and modpack management, Modpack Studio, and Packwiz-based dedicated server ZIP export.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
