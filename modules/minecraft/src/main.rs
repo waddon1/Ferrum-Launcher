@@ -2461,34 +2461,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "action", "id": "microsoft-sign-out", "label": "Sign out", "action": { "method": "minecraft.account.logout", "params": {} } },
                                 { "type": "status", "id": "account-status-result", "key": "account-status" },
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
-                                { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
-                                    { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                { "type": "group", "id": "skin-preview-section", "label": "Current appearance", "children": [
+                                    { "type": "action", "id": "skin-preview-assets", "label": "Refresh skin preview", "action": { "method": "minecraft.skin.preview_assets", "params": {} } },
+                                    { "type": "avatar_preview", "id": "rotating-player-preview", "key": "skin-preview-assets" },
+                                    { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
+                                    { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
+                                ] },
+                                { "type": "group", "id": "skin-library-section", "label": "Skin library", "children": [
+                                    { "type": "text", "id": "skin-library-help", "text": "Import skins by image URL or Minecraft username, then select a preview to upload it." },
                                     { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
                                     { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
                                     { "type": "action", "id": "skin-library-import-url", "label": "Import skin from URL", "action": { "method": "minecraft.skin.library.import_url", "params": { "url": { "$input": "skin-library-url" }, "name": { "$input": "skin-library-url-name" } } } },
                                     { "type": "text_input", "id": "skin-library-username", "label": "Minecraft username", "placeholder": "Player name" },
                                     { "type": "action", "id": "skin-library-import-username", "label": "Import skin by username", "action": { "method": "minecraft.skin.library.import_username", "params": { "username": { "$input": "skin-library-username" } } } },
-                                    { "type": "action", "id": "skin-library-list", "label": "Refresh local skin library", "action": { "method": "minecraft.skin.library.list", "params": {} } },
-                                    { "type": "data_list", "id": "skin-library-items", "key": "skin-library-list", "collection": "skins", "primary_field": "name", "secondary_fields": ["path"] },
+                                    { "type": "data_list", "id": "skin-library-items", "key": "skin-library-list", "collection": "skins", "primary_field": "name", "secondary_fields": [], "image_field": "preview_png_base64", "refresh_action": { "method": "minecraft.skin.library.list", "params": {} }, "row_action_label": "Use this skin", "row_action": { "method": "minecraft.skin.upload", "params": { "path": { "$item": "path" }, "model": "CLASSIC" } } },
                                     { "type": "status", "id": "skin-library-url-result", "key": "skin-library-import-url" },
-                                    { "type": "status", "id": "skin-library-username-result", "key": "skin-library-import-username" },
+                                    { "type": "status", "id": "skin-library-username-result", "key": "skin-library-import-username" }
+                                ] },
+                                { "type": "group", "id": "skin-upload-section", "label": "Upload a skin file", "children": [
                                     { "type": "text_input", "id": "skin-file-path", "label": "PNG skin file path", "placeholder": "/path/to/skin.png" },
                                     { "type": "select", "id": "skin-model", "label": "Player model", "options": ["CLASSIC", "SLIM"], "default": "CLASSIC" },
                                     { "type": "action", "id": "skin-upload", "label": "Upload skin", "action": { "method": "minecraft.skin.upload", "params": { "path": { "$input": "skin-file-path" }, "model": { "$input": "skin-model" } } } },
-                                    { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } },
-                                    { "type": "text", "id": "cape-instructions", "text": "Available capes are listed in your profile. Copy a cape ID below to equip it, or remove the active cape." },
-                                    { "type": "action", "id": "cape-profile", "label": "Refresh profile and cape list", "action": { "method": "minecraft.skin.profile", "params": {} } },
-                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "id", "secondary_fields": ["alias", "state"] },
-                                    { "type": "text_input", "id": "cape-id", "label": "Cape ID", "placeholder": "Paste an ID from the cape list" },
-                                    { "type": "action", "id": "cape-equip", "label": "Equip selected cape", "action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$input": "cape-id" } } } },
+                                    { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } }
+                                ] },
+                                { "type": "group", "id": "cape-wardrobe-section", "label": "Cape wardrobe", "children": [
+                                    { "type": "text", "id": "cape-instructions", "text": "Your available capes appear below with previews. Select Equip on the cape you want to wear." },
+                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "alias", "secondary_fields": ["state"], "image_field": "preview_png_base64", "refresh_action": { "method": "minecraft.skin.profile", "params": {} }, "row_action_label": "Equip cape", "row_action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$item": "id" } } } },
                                     { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
-                                    { "type": "action", "id": "skin-preview-assets", "label": "Load rotating 3D preview", "action": { "method": "minecraft.skin.preview_assets", "params": {} } },
-                                    { "type": "status", "id": "cape-equip-result", "key": "cape-equip" },
-                                    { "type": "status", "id": "cape-remove-result", "key": "cape-remove" },
-                                    { "type": "avatar_preview", "id": "rotating-player-preview", "key": "skin-preview-assets" },
-                                    { "type": "status", "id": "skin-profile-result", "key": "skin-profile" },
-                                    { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
-                                    { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
+                                    { "type": "status", "id": "cape-equip-result", "key": "cape-list" },
+                                    { "type": "status", "id": "cape-remove-result", "key": "cape-remove" }
                                 ] }
                             ]
                         }
