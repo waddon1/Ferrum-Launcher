@@ -59,6 +59,7 @@ version_id = "example-version"
 path = "mods/example-mod.jar"
 side = "both"
 required = true
+pinned = false
 ```
 
 The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs, SHA-256 hashes, file sizes and destinations. It is tied to the exact manifest bytes, so editing the manifest requires re-resolving and regenerating the lock.
