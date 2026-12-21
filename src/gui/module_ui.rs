@@ -266,7 +266,7 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
-            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, default_version, action } => {
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action } => {
                 ui.group(|ui| {
                     ui.horizontal_top(|ui| {
                         if let Some(encoded) = icon_data {
@@ -299,6 +299,20 @@ fn render_nodes(
                             if let Some(downloads) = downloads { stats.push(format!("{} downloads", format_count(*downloads))); }
                             if let Some(followers) = followers { stats.push(format!("{} followers", format_count(*followers))); }
                             if !stats.is_empty() { ui.small(stats.join("  ·  ")); }
+                            if !badges.is_empty() {
+                                ui.horizontal_wrapped(|ui| {
+                                    for (index, badge) in badges.iter().enumerate() {
+                                        let fill = match index {
+                                            0 => egui::Color32::from_rgb(75, 78, 88),
+                                            1 => egui::Color32::from_rgb(178, 75, 83),
+                                            2 => egui::Color32::from_rgb(65, 119, 143),
+                                            _ => egui::Color32::from_rgb(169, 76, 91),
+                                        };
+                                        ui.label(egui::RichText::new(badge).small().color(egui::Color32::WHITE)
+                                            .background_color(fill));
+                                    }
+                                });
+                            }
                             let mut selected_version = if versions.is_empty() {
                                 String::new()
                             } else {
@@ -315,8 +329,9 @@ fn render_nodes(
                                     egui::ComboBox::from_id_salt(version_state)
                                         .selected_text(&selected_version)
                                         .show_ui(ui, |ui| {
-                                            for version in versions {
-                                                ui.selectable_value(&mut selected_version, version.clone(), version);
+                                            for (index, version) in versions.iter().enumerate() {
+                                                let label = version_labels.get(index).unwrap_or(version);
+                                                ui.selectable_value(&mut selected_version, version.clone(), label);
                                             }
                                         });
                                 });
