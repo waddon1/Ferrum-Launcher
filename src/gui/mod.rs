@@ -737,7 +737,12 @@ impl App {
                             self.module_status = format!("Module action completed: {action_id}");
                         }
                         Err(error) => {
-                            self.module_status = format!("Module action failed: {error}");
+                            self.module_status = if error.to_ascii_lowercase().contains("permission")
+                                && error.to_ascii_lowercase().contains("not been approved") {
+                                "Permission approval required: open Modules, review the Minecraft module's permissions, approve WriteModuleData, then retry the installation.".into()
+                            } else {
+                                format!("Module action failed: {error}")
+                            };
                             self.push_log(format!("Module UI action error: {error}"));
                         }
                     }
