@@ -1842,6 +1842,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             let manifest = fme::Manifest::parse(original_text).map_err(|issues|
                                 issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
                             )?;
+                            let lock_path = root.join(fme::LOCK_FILE);
+                            match fs::symlink_metadata(&lock_path) {
+                                Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 16 * 1024 * 1024 => {
+                                    return Err("existing FME lockfile is not a safe regular file".into());
+                                }
+                                Ok(_) => {
+                                    let lock_text = fs::read_to_string(&lock_path).map_err(|e| e.to_string())?;
+                                    let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
+                                        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                                    let mut issues = lock.validate_against(&manifest, &original_bytes);
+                                    if issues.is_empty() { issues.extend(lock.verify_files(root)); }
+                                    if !issues.is_empty() {
+                                        return Err(format!("existing FME lockfile is invalid: {}", issues.into_iter()
+                                            .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")));
+                                    }
+                                    return Ok(json!({
+                                        "installed":true,
+                                        "already_installed":true,
+                                        "verified_file_count":lock.entries.len(),
+                                        "lockfile":lock_text,
+                                        "manifest":original_text,
+                                        "notices":[]
+                                    }));
+                                }
+                                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                                Err(error) => return Err(format!("could not inspect FME lockfile: {error}")),
+                            }
                             let api_key = auth::curseforge_api_key().ok();
                             let (expanded_manifest, resolution) = runtime.block_on(
                                 fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, api_key.as_deref())
