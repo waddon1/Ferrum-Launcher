@@ -126,6 +126,24 @@ fn dialog_result_signature(nodes: &[UiNode], status_values: &HashMap<String, Str
     signature
 }
 
+fn dialog_has_signed_in_result(nodes: &[UiNode], status_values: &HashMap<String, String>) -> bool {
+    for node in nodes {
+        match node {
+            UiNode::Status { key, .. } => {
+                if status_values.get(key)
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                    .and_then(|value| value.get("signed_in").and_then(serde_json::Value::as_bool))
+                    == Some(true) { return true; }
+            }
+            UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                if dialog_has_signed_in_result(children, status_values) { return true; }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -294,6 +312,9 @@ fn render_nodes(
                 }
                 if ui.button(label).clicked() {
                     open = true;
+                }
+                if dialog_has_signed_in_result(children, status_values) {
+                    open = false;
                 }
                 if open {
                     egui::Window::new(label)
