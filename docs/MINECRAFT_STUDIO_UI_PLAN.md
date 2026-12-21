@@ -103,8 +103,8 @@ Updates, and Import & Export. The Project screen owns the active folder picker; 
 restores saved module inputs across screens so actions on Mods and Import & Export
 reuse that selected folder without repeating the path field. The Mods screen automatically refreshes the FME inventory when opened, supports
 removing dependencies from their rows, and chains provider search → compatible
-versions → add-to-project without manual project/version ID copying. Dependency
-policy controls remain available as an advanced provider/project-ID operation. The standalone Packwiz editor, discovery, update and server
+versions → add-to-project without manual project/version ID copying. Dependency policy controls use a dropdown populated from the inspected project, so
+pinning and required/optional changes no longer require manual ID entry. The standalone Packwiz editor, discovery, update and server
 preparation controls have been removed from the visible Studio UI; their backend
 handlers remain available for compatibility while conversion is completed.
 
@@ -123,8 +123,8 @@ Implement incrementally:
 4. Implement FME update checking and reviewable update proposals before adding actions
    to the Updates screen.
 5. Implement and test FME-to-Packwiz export, then add it to Import & Export.
-6. Refine dependency policy controls so pin/required changes can be made directly
-   from an inventory row instead of entering provider/project IDs manually.
+6. Improve inventory row presentation with provider-friendly names and compact status
+   indicators, then verify the complete flow at narrow window sizes.
 7. Run module validation and CI after each structural change, then verify the result
    in the launcher at normal and narrow window sizes.
 
