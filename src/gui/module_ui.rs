@@ -385,7 +385,7 @@ fn render_nodes(
             UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field, refresh_action, image_field } => {
                 if screen_changed {
                     if let Some(action) = refresh_action {
-                        selected.push(("refresh-instances".to_owned(), action.clone()));
+                        selected.push((key.clone(), action.clone()));
                     }
                 }
                 let Some(raw) = status_values.get(key) else {
