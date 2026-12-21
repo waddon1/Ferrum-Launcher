@@ -8,10 +8,15 @@
     {
       "id": "io.github.waddon1.minecraft",
       "name": "Minecraft",
-      "description": "Minecraft module for Ferrum Launcher with instances, modpack installation, account and skin management.",
+      "description": "Minecraft module with Packwiz modpack management and MRPACK import.",
       "homepage": "https://github.com/waddon1/Ferrum-Launcher",
       "source": "https://github.com/waddon1/Ferrum-Launcher/tree/modular-architecture",
       "versions": [
+        {
+          "version": "0.1.32",
+          "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.32/module-release.json",
+          "yanked": false
+        },
         {
           "version": "0.1.31",
           "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.31/module-release.json",
