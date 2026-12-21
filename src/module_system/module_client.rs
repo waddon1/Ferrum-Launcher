@@ -130,6 +130,44 @@ pub async fn dispatch_ui_action(
     request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
 }
 
+/// Dispatch a declared UI action while forwarding module progress notifications.
+pub async fn dispatch_ui_action_with_progress<F>(
+    data_root: &Path, contribution: &UiContribution, action: &UiAction, on_progress: F,
+) -> Result<Value>
+where F: FnMut(Value) {
+    contribution.validate(&contribution.module_id)
+        .map_err(|error| anyhow::anyhow!("invalid module UI contribution: {error}"))?;
+    if !contains_action(
+        &contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(),
+        action,
+    ) { bail!("requested UI action was not declared by the module contribution"); }
+
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing module access")?;
+    if !lifecycle.is_enabled(&contribution.module_id)? {
+        bail!("module '{}' is disabled in Ferrum; enable it in the Modules screen before invoking it", contribution.module_id);
+    }
+    let module = find_installed_module(data_root, &contribution.module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing module access")?;
+    let args = vec!["--data-root".to_owned(), data_root.to_string_lossy().into_owned()];
+    let mut process = ModuleProcess::start(
+        &module.executable, &args, &module.manifest, env!("CARGO_PKG_VERSION")
+    ).await?;
+    let result = process.request_authorized_with_progress(
+        &module.manifest, &permissions, &action.method, action.params.clone(), on_progress
+    ).await;
+    let termination = process.terminate().await;
+    let response = result?;
+    termination.context("module did not terminate cleanly")?;
+    match response {
+        crate::module_system::protocol::ResponseOutcome::Success(value) => Ok(value),
+        crate::module_system::protocol::ResponseOutcome::Error(error) =>
+            bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
+    }
+}
+
 fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
     nodes.iter().any(|node| match node {
         UiNode::Action { action, .. } | UiNode::ModpackCard { action, .. } =>
