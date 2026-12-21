@@ -64,16 +64,16 @@ fn loader(name: &str) -> Result<Loader, String> {
 }
 
 async fn resolve_modrinth_hash(
-    client: &reqwest::Client,
-    hash: &str,
-    algorithm: &str,
-    expected_path: &str,
-) -> Result<(String, String), String> {
+    client: &reqwest::Client, hash: &str, algorithm: &str, expected_path: &str,
+) -> Result<Option<(String, String)>, String> {
     let url = format!("{MODRINTH_API}/version_file/{hash}");
     let response = client.get(url).query(&[("algorithm", algorithm)]).send().await
-        .map_err(|e| format!("Modrinth hash lookup failed for {expected_path}: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Modrinth could not identify {expected_path} by its {algorithm} hash: {e}"))?;
+        .map_err(|e| format!("Modrinth hash lookup failed for {expected_path}: {e}"))?;
+    // A 404 means the artifact is not indexed by Modrinth (common for third-party
+    // files in otherwise valid MRpacks). Keep it as a verified direct dependency.
+    if response.status() == reqwest::StatusCode::NOT_FOUND { return Ok(None); }
+    let response = response.error_for_status()
+        .map_err(|e| format!("Modrinth hash lookup failed for {expected_path}: {e}"))?;
     let value: Value = response.json().await
         .map_err(|e| format!("Modrinth returned invalid hash lookup data for {expected_path}: {e}"))?;
     let project_id = value.get("project_id").and_then(Value::as_str)
@@ -82,17 +82,11 @@ async fn resolve_modrinth_hash(
         .ok_or_else(|| format!("Modrinth did not return a version ID for {expected_path}"))?;
     let files = value.get("files").and_then(Value::as_array)
         .ok_or_else(|| format!("Modrinth did not return file metadata for {expected_path}"))?;
-    let matches = files.iter().any(|file| {
-        let filename_matches = file.get("filename").and_then(Value::as_str)
-            .is_some_and(|filename| Path::new(filename).file_name() == Path::new(expected_path).file_name());
-        let hash_matches = file.get("hashes").and_then(|hashes| hashes.get(algorithm))
-            .and_then(Value::as_str).is_some_and(|actual| actual.eq_ignore_ascii_case(hash));
-        filename_matches && hash_matches
-    });
-    if !matches {
-        return Err(format!("Modrinth hash lookup did not match the requested file {expected_path}"));
-    }
-    Ok((project_id.to_owned(), version_id.to_owned()))
+    let hash_matches = files.iter().any(|file| file.get("hashes")
+        .and_then(|hashes| hashes.get(algorithm)).and_then(Value::as_str)
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(hash)));
+    if !hash_matches { return Ok(None); }
+    Ok(Some((project_id.to_owned(), version_id.to_owned())))
 }
 
 /// Import a Modrinth .mrpack as a native FME project directory.
@@ -135,18 +129,34 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         } else {
             return Err(format!("no supported hash for {}", item.path));
         };
-        let (project_id, version_id) = resolve_modrinth_hash(&client, hash, algorithm, &item.path).await?;
+        let resolved = resolve_modrinth_hash(&client, hash, algorithm, &item.path).await?;
         let side = match item.env.as_ref() {
             Some(env) if env.client.as_deref() == Some("unsupported") => ModSide::Server,
             Some(env) if env.server.as_deref() == Some("unsupported") => ModSide::Client,
             _ => ModSide::Both,
         };
+        let (provider, project_id, version_id, direct_url, direct_size, direct_hashes) =
+            if let Some((project_id, version_id)) = resolved {
+                (Provider::Modrinth, project_id, version_id, None, None, Default::default())
+            } else {
+                let url = item.downloads.first().ok_or_else(|| format!("unidentified mod {} has no download URL", item.path))?;
+                let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid direct download URL for {}: {e}", item.path))?;
+                if parsed.scheme() != "https" || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
+                    return Err(format!("direct download URL for {} must be HTTPS without credentials", item.path));
+                }
+                let mut hashes = std::collections::BTreeMap::new();
+                if let Some(value) = item.hashes.sha1.as_ref() { hashes.insert("sha1".to_owned(), value.clone()); }
+                if let Some(value) = item.hashes.sha512.as_ref() { hashes.insert("sha512".to_owned(), value.clone()); }
+                let identity = format!("{}-{}", algorithm, hash);
+                (Provider::Direct, format!("mrpack-{}", &identity), identity, Some(url.clone()), Some(item.file_size), hashes)
+            };
         mods.push(ModDependency {
             enabled: true,
-            provider: Provider::Modrinth,
+            provider,
             project_id,
             version_id,
             path: item.path.clone(),
+            direct_url, direct_size, direct_hashes,
             side,
             required: !item.env.as_ref().is_some_and(|env|
                 env.client.as_deref() == Some("optional") || env.server.as_deref() == Some("optional")),
