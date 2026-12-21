@@ -187,9 +187,9 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, .. } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, image_field, .. } => {
                 if key.trim().is_empty() || key.len() > 120 || !valid_ui_id(collection)
-                    || !valid_ui_id(primary_field) || secondary_fields.len() > 12
+                    || !valid_ui_id(primary_field) || image_field.as_ref().is_some_and(|field| !valid_ui_id(field)) || secondary_fields.len() > 12
                     || secondary_fields.iter().any(|field| !valid_ui_id(field))
                     || row_action.as_ref().is_some_and(|action| action.method.trim().is_empty() || action.method.len() > 160)
                     || row_action_label.as_ref().is_some_and(|label| label.trim().is_empty() || label.len() > 120) {
