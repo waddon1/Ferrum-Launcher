@@ -728,6 +728,9 @@ impl App {
                         }
                     }
                 }
+                Event::ModuleUiActionProgress(status) => {
+                    self.module_status = status;
+                }
                 Event::ModuleUiAction(result) => {
                     match result {
                         Ok((action_id, value)) => {
