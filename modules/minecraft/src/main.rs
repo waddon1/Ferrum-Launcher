@@ -17,6 +17,7 @@ mod skin;
 mod installer;
 mod loaders;
 mod packwiz;
+mod packwiz_fme;
 mod packwiz_import;
 mod server;
 
@@ -1618,6 +1619,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.install.modrinth".into(),
                 "fme.install.project".into(),
                 "fme.import.mrpack".into(),
+                "fme.import.packwiz".into(),
                 "fme.import.curseforge".into(),
                 "fme.export.mrpack".into(),
                 "fme.export.curseforge".into(),
@@ -1950,6 +1952,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(message) => Outcome::Error(ProtocolError { code: "fme_curseforge_export_failed".into(), message }),
                     },
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_path and destination_path must be strings".into() }),
+                }
+            }
+            "fme.import.packwiz" => {
+                let source_path = request.params.get("source_path").and_then(Value::as_str);
+                let project_path = request.params.get("project_path").and_then(Value::as_str);
+                match (source_path, project_path) {
+                    (Some(source), Some(project)) => match packwiz_fme::import(Path::new(source), Path::new(project)) {
+                        Ok(summary) => Outcome::Success(json!(summary)),
+                        Err(message) => Outcome::Error(ProtocolError { code: "fme_packwiz_import_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "source_path and project_path must be strings".into() }),
                 }
             }
             "fme.import.curseforge" => {
@@ -2341,7 +2354,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "studio-fme-editor-install-status", "key": "studio-fme-editor-install-project" }
                                 ] },
                                 { "type": "group", "id": "studio-fme-import-group", "label": "Ferrum Modpack Engine — import archives", "children": [
-                                    { "type": "text", "id": "studio-fme-import-note", "text": "Import .mrpack and CurseForge modpack ZIP archives directly into native FME projects. This does not convert them to Packwiz. CurseForge imports require a configured API key." },
+                                    { "type": "text", "id": "studio-fme-import-note", "text": "Import Packwiz project folders or ZIP archives, Modrinth .mrpack files and CurseForge ZIP archives directly into native FME projects. Packwiz imports convert supported Modrinth and CurseForge metafiles and copy indexed overrides. Unsupported custom sources are reported." },
+                                    { "type": "folder_picker", "id": "studio-fme-packwiz-folder", "label": "Packwiz project folder", "placeholder": "Choose a folder containing pack.toml…" },
+                                    { "type": "action", "id": "studio-fme-import-packwiz-folder", "label": "Import Packwiz folder", "action": { "method": "fme.import.packwiz", "params": { "source_path": { "$input": "studio-fme-packwiz-folder" }, "project_path": { "$input": "studio-fme-project-path" } } } },
+                                    { "type": "status", "id": "studio-fme-import-packwiz-folder-status", "key": "studio-fme-import-packwiz-folder" },
+                                    { "type": "text_input", "id": "studio-fme-packwiz-zip", "label": "Packwiz ZIP archive path", "placeholder": "/path/to/packwiz-project.zip" },
+                                    { "type": "action", "id": "studio-fme-import-packwiz-zip", "label": "Import Packwiz ZIP", "action": { "method": "fme.import.packwiz", "params": { "source_path": { "$input": "studio-fme-packwiz-zip" }, "project_path": { "$input": "studio-fme-project-path" } } } },
+                                    { "type": "status", "id": "studio-fme-import-packwiz-zip-status", "key": "studio-fme-import-packwiz-zip" },
                                     { "type": "text_input", "id": "studio-fme-import-archive", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack or .zip" },
                                     { "type": "action", "id": "studio-fme-import-mrpack", "label": "Import Modrinth MRPack", "action": { "method": "fme.import.mrpack", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-project-path" } } } },
                                     { "type": "status", "id": "studio-fme-import-mrpack-status", "key": "studio-fme-import-mrpack" },
