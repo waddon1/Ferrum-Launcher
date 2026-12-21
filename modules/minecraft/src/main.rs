@@ -2506,7 +2506,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-fme-create-project", "label": "Create native FME project", "action": { "method": "fme.project.create", "params": { "project_path": { "$input": "studio-fme-project-path" }, "name": { "$input": "studio-fme-project-name" }, "author": { "$input": "studio-fme-project-author" }, "minecraft_version": { "$input": "studio-fme-project-minecraft" }, "loader": { "$input": "studio-fme-project-loader" }, "loader_version": { "$input": "studio-fme-project-loader-version" } } } },
                                     { "type": "status", "id": "studio-fme-create-status", "key": "studio-fme-create-project" },
                                     { "type": "action", "id": "studio-fme-inspect-project", "label": "Open / inspect selected project", "action": { "method": "fme.project.inspect", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-inspect-status", "key": "studio-fme-inspect-project" }
+                                    { "type": "status", "id": "studio-fme-inspect-status", "key": "studio-fme-inspect-project" },
+                                    { "type": "data_list", "id": "studio-fme-resource-packs", "key": "studio-fme-inspect-project", "collection": "resource_packs", "primary_field": "name", "secondary_fields": ["path", "provider", "managed", "installed"] }
                                 ] }
                             ]
                         },
