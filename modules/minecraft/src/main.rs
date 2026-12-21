@@ -3865,59 +3865,14 @@ async fn available_minecraft_versions() -> Result<Vec<String>, String> {
 }
 
 async fn featured_modpack_nodes() -> Vec<Value> {
-    use base64::Engine as _;
-    const PACKS: [(&str, &str, &str); 4] = [
-        ("technical-electrical", "Technical Electrical", "A technology and magic sandbox modpack for relaxed solo or multiplayer play."),
-        ("quantum-freedom", "Quantum Freedom 3", "A sandbox-style Quilt and Fabric modpack, continuing the Technical Electrical series."),
-        ("waddon1sperformancemodpack", "Waddon1's Performance Modpack", "A Fabric pack focused on vanilla gameplay, performance improvements and client-side quality of life."),
-        ("waddon1-and-rhysmcs-cobblemon-pack", "Waddon1 and RhysMC's Cobblemon Pack", "A collaborative Fabric Cobblemon pack with a relaxed multiplayer focus and performance and quality-of-life features."),
-    ];
-    let client = match reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").build() {
-        Ok(client) => client,
-        Err(_) => return Vec::new(),
-    };
-    let mut nodes = vec![json!({"type":"text","id":"featured-intro","text":"Search both modpack providers from one place. Choose a provider, review its results and install a pack into your Instances library."}), json!({"type":"text_input","id":"featured-modpack-query","label":"Search modpacks","placeholder":"Search for a Minecraft modpack…"}), json!({"type":"action","id":"featured-modpack-search-modrinth","label":"Search Modrinth","action":{"method":"minecraft.modpacks.search_modrinth","params":{"query":{"$input":"featured-modpack-query"}}}}), json!({"type":"action","id":"featured-modpack-search-curseforge","label":"Search CurseForge","action":{"method":"minecraft.modpacks.search_curseforge","params":{"query":{"$input":"featured-modpack-query"}}}}), json!({"type":"data_list","id":"featured-modpack-search-results","key":"featured-modpack-search-modrinth","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"versions_field":"versions","default_version_field":"default_version","row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":{"$item":"slug"},"instance_name":{"$item":"title"},"version_number":{"$selected_version":true}}}}), json!({"type":"data_list","id":"featured-curseforge-search-results","key":"featured-modpack-search-curseforge","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"versions_field":"versions","default_version_field":"default_version","row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_curseforge","params":{"project_id":{"$item":"project_id"},"instance_name":{"$item":"title"},"file_id":{"$selected_version":true}}}})];
-    for (slug, fallback_title, fallback_description) in PACKS {
-        let project = match client.get(format!("https://api.modrinth.com/v2/project/{slug}")).send().await {
-            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
-            _ => Value::Null,
-        };
-        let title = project.get("title").and_then(Value::as_str).unwrap_or(fallback_title);
-        let description = project.get("description").and_then(Value::as_str).unwrap_or(fallback_description);
-        let mut icon_data = None;
-        if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str).filter(|url| url.starts_with("https://")) {
-            if let Ok(response) = client.get(icon_url).send().await {
-                if response.status().is_success() {
-                    if let Ok(bytes) = response.bytes().await {
-                        if !bytes.is_empty() && bytes.len() <= 128 * 1024 {
-                            icon_data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-                        }
-                    }
-                }
-            }
-        }
-        let project_versions = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version")).send().await {
-            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
-            _ => Value::Null,
-        };
-        let mut versions = project_versions.as_array().into_iter().flatten()
-            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
-            .filter(|version| !version.is_empty())
-            .collect::<Vec<_>>();
-        versions.dedup();
-        let default_version = project_versions.as_array().into_iter().flatten()
-            .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
-            .and_then(|version| version.get("version_number")).and_then(Value::as_str).map(str::to_owned);
-        nodes.push(json!({
-            "type":"modpack_card","id":format!("featured-{}",slug.replace('-', "_")),
-            "title":title,"description":description,"icon_data":icon_data,
-            "downloads":project.get("downloads").and_then(Value::as_u64),
-            "followers":project.get("followers").and_then(Value::as_u64),
-            "versions":versions,"default_version":default_version,
-            "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title,"version_number":{"$selected_version":true}}}
-        }));
-    }
-    nodes
+    vec![
+        json!({"type":"text","id":"featured-intro","text":"Search Minecraft modpacks from Modrinth or CurseForge using one search field. Select a provider, then install a release into your Instances library."}),
+        json!({"type":"text_input","id":"featured-modpack-query","label":"Search modpacks","placeholder":"Search for a Minecraft modpack…"}),
+        json!({"type":"action","id":"featured-modpack-search-modrinth","label":"Search Modrinth","action":{"method":"minecraft.modpacks.search_modrinth","params":{"query":{"$input":"featured-modpack-query"}}}}),
+        json!({"type":"action","id":"featured-modpack-search-curseforge","label":"Search CurseForge","action":{"method":"minecraft.modpacks.search_curseforge","params":{"query":{"$input":"featured-modpack-query"}}}}),
+        json!({"type":"data_list","id":"featured-modpack-search-results","key":"featured-modpack-search-modrinth","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":{"$item":"slug"},"instance_name":{"$item":"title"}}}}),
+        json!({"type":"data_list","id":"featured-curseforge-search-results","key":"featured-modpack-search-curseforge","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"versions_field":"versions","default_version_field":"default_version","row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_curseforge","params":{"project_id":{"$item":"project_id"},"instance_name":{"$item":"title"},"file_id":{"$selected_version":true}}}})
+    ]
 }
 
 fn main() {
