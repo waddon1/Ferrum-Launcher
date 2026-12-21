@@ -191,6 +191,116 @@ async fn check_updates(include_pinned: bool) -> Result<(), String> {
     Ok(())
 }
 
+
+#[derive(serde::Deserialize)]
+struct CurseForgeSearchResponse {
+    data: Vec<CurseForgeSearchHit>,
+    #[serde(default)]
+    pagination: Option<CurseForgePagination>,
+}
+#[derive(serde::Deserialize)]
+struct CurseForgePagination {
+    #[serde(default, rename = "totalCount")]
+    total_count: u64,
+}
+#[derive(serde::Deserialize)]
+struct CurseForgeSearchHit {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default, rename = "downloadCount")]
+    downloads: u64,
+}
+
+fn curseforge_key() -> Result<String, String> {
+    let key = env::var("CURSEFORGE_API_KEY")
+        .map_err(|_| "Set CURSEFORGE_API_KEY before using CurseForge commands.".to_string())?;
+    let key = key.trim().to_string();
+    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+        return Err("CURSEFORGE_API_KEY is invalid".into());
+    }
+    Ok(key)
+}
+
+async fn curseforge_search(query: &str) -> Result<(), String> {
+    let key = curseforge_key()?;
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build().map_err(|error| error.to_string())?;
+    let response = client.get("https://api.curseforge.com/v1/mods/search")
+        .header("x-api-key", key)
+        .query(&[("gameId", "432"), ("classId", "6"), ("searchFilter", query), ("pageSize", "20")])
+        .send().await.map_err(|error| format!("CurseForge search failed: {error}"))?
+        .error_for_status().map_err(|error| format!("CurseForge search failed: {error}"))?;
+    let result: CurseForgeSearchResponse = response.json().await
+        .map_err(|error| format!("invalid CurseForge search response: {error}"))?;
+    println!("CurseForge results: {} total", result.pagination.map(|p| p.total_count).unwrap_or(result.data.len() as u64));
+    for hit in result.data {
+        println!("{} (project ID: {})", hit.name, hit.id);
+        println!("  Downloads: {} | {}", hit.downloads, hit.summary);
+    }
+    Ok(())
+}
+
+async fn curseforge_add(project_id: &str, file_id: &str) -> Result<(), String> {
+    let key = curseforge_key()?;
+    let project: u64 = project_id.parse().map_err(|_| "CurseForge project ID must be numeric".to_string())?;
+    let file: u64 = file_id.parse().map_err(|_| "CurseForge file ID must be numeric".to_string())?;
+    if project == 0 || file == 0 { return Err("CurseForge project and file IDs must be positive".into()); }
+    let (mut manifest, _) = load_current_manifest()?;
+    if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project_id) {
+        return Err(format!("CurseForge project {project_id} is already in this pack"));
+    }
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build().map_err(|error| error.to_string())?;
+    let endpoint = format!("https://api.curseforge.com/v1/mods/{project}/files/{file}");
+    let response = client.get(&endpoint).header("x-api-key", key).send().await
+        .map_err(|error| format!("CurseForge file lookup failed: {error}"))?
+        .error_for_status().map_err(|error| format!("CurseForge file lookup failed: {error}"))?;
+    let envelope: CurseForgeEnvelope<CurseForgeUpdateFile> = response.json().await
+        .map_err(|error| format!("invalid CurseForge file response: {error}"))?;
+    let selected = envelope.data;
+    if selected.id != file || selected.mod_id != project {
+        return Err("CurseForge returned a different project or file".into());
+    }
+    if !selected.game_versions.iter().any(|version| version == &manifest.minecraft.version) {
+        return Err(format!("Selected file does not support Minecraft {}", manifest.minecraft.version));
+    }
+    let loader_type = match manifest.minecraft.loader {
+        fme::Loader::Vanilla => None,
+        fme::Loader::Forge => Some(1),
+        fme::Loader::Fabric => Some(4),
+        fme::Loader::Quilt => Some(5),
+        fme::Loader::NeoForge => Some(6),
+    };
+    if loader_type.is_some_and(|expected| selected.mod_loader_type.is_some_and(|actual| actual != expected)) {
+        return Err("Selected CurseForge file does not match the pack loader".into());
+    }
+    if selected.file_name.is_empty() || selected.file_name.len() > 255
+        || selected.file_name.contains('/') || selected.file_name.contains('\\')
+        || selected.file_name.chars().any(char::is_control) {
+        return Err("CurseForge returned an unsafe filename".into());
+    }
+    let path = format!("mods/{}", selected.file_name);
+    if manifest.mods.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+        return Err(format!("destination already exists in manifest: {path}"));
+    }
+    manifest.mods.push(fme::ModDependency {
+        provider: fme::Provider::CurseForge,
+        project_id: project.to_string(),
+        version_id: file.to_string(),
+        path,
+        side: fme::ModSide::Both,
+        required: true,
+        pinned: false,
+    });
+    let contents = toml::to_string_pretty(&manifest)
+        .map_err(|error| format!("could not serialize FME manifest: {error}"))?;
+    write_atomic(std::path::Path::new(fme::MANIFEST_FILE), contents.as_bytes())?;
+    println!("Added CurseForge project {project} file {file} to {}.", manifest.pack.name);
+    Ok(())
+}
+
 async fn modrinth_search(query: &str) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .user_agent("Ferrum-Launcher/FME")
@@ -337,7 +447,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge add <project-id> <file-id>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -349,6 +459,17 @@ fn run() -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
+        }
+        [provider, command, query @ ..] if provider == "curseforge" && command == "search" && !query.is_empty() => {
+            let term = query.join(" ");
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(curseforge_search(&term))
+        }
+        [provider, command, project, file] if provider == "curseforge" && command == "add" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(curseforge_add(project, file))
         }
         [group, command] if group == "mods" && command == "list" => list_mods(),
         [command, subcommand] if command == "update" && (subcommand == "check" || subcommand == "preview") => {
