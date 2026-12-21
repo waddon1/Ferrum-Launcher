@@ -146,7 +146,18 @@ where F: FnMut(Value) {
     }.await;
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
     let version_id = result?;
-    Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
+    Ok(serde_json::json!({
+        "instance":instance_name,
+        "modpack":manifest.name,
+        "minecraft_version":manifest.dependencies.minecraft,
+        "loader":loader,
+        "loader_version":loader_version,
+        "version_id":version_id,
+        "modpack_engine":"fme",
+        "managed_mod_count":import_summary.mod_count,
+        "verified_file_count":lock.entries.len(),
+        "installed":true
+    }))
 }
 
 fn copy_fme_instance_overrides(source: &Path, game_dir: &Path) -> Result<(), String> {
