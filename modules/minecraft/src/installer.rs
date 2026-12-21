@@ -50,7 +50,7 @@ where F: FnMut(Value) {
     install_modrinth_pack(root, &archive, instance_name, progress).await
 }
 
-pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &F) -> Result<Value, String>
+pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &mut F) -> Result<Value, String>
 where F: FnMut(Value) {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
@@ -114,10 +114,10 @@ where F: FnMut(Value) {
 
 async fn download_mod_file<F>(
     client: &reqwest::Client, url: &str, path: &Path, expected_sha1: Option<&str>,
-    expected_sha512: Option<&str>, expected_size: u64, progress: &F,
+    expected_sha512: Option<&str>, expected_size: u64, progress: &mut F,
     completed_files: u64, total_files: u64,
 ) -> Result<(), String>
-where F: Fn(Value) {
+where F: FnMut(Value) {
     use tokio::io::AsyncWriteExt;
     if !url.starts_with("https://") { return Err("Modrinth file URLs must use HTTPS".into()); }
     if expected_size == 0 || expected_size > MAX_DOWNLOAD as u64 {
