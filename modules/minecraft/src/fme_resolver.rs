@@ -649,7 +649,7 @@ mod tests {
         let manifest = crate::fme::Manifest {
             schema: crate::fme::MANIFEST_SCHEMA,
             pack: crate::fme::PackMetadata { id: "test".into(), name: "Test".into(), version: "1".into(), summary: None, authors: vec![] },
-            minecraft: crate::fme::MinecraftTarget { version: "1.21.1".into(), loader: Loader::Fabric },
+            minecraft: crate::fme::MinecraftTarget { version: "1.21.1".into(), loader: Loader::Fabric, loader_version: None },
             mods: vec![],
         };
         let make = |id: &str, kind: &str, game: &str| ModrinthVersion {
