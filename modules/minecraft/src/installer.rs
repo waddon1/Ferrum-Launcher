@@ -114,13 +114,15 @@ where F: FnMut(Value) {
             }
         })).buffer_unordered(8);
         let mut completed_files = 0u64;
+        let mut completed_bytes = 0u64;
         while let Some(result) = downloads.next().await {
             let (file_name, file_size) = result?;
             completed_files += 1;
+            completed_bytes = completed_bytes.saturating_add(file_size);
             progress(serde_json::json!({
                 "stage":"Downloading modpack files", "current_file":file_name,
                 "completed_files":completed_files, "total_files":total_files,
-                "bytes_received":file_size, "bytes_total":jobs_total_bytes
+                "bytes_received":completed_bytes, "bytes_total":jobs_total_bytes
             }));
         }
         progress(serde_json::json!({"stage":"Extracting modpack overrides","completed_files":completed_files,"total_files":total_files}));
