@@ -11,6 +11,7 @@ use std::{
 
 mod auth;
 mod fme;
+mod fme_resolver;
 mod skin;
 mod installer;
 mod loaders;
