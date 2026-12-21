@@ -1248,7 +1248,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "studio-new-name", "label": "Modpack name", "placeholder": "My Modpack" },
                                     { "type": "text_input", "id": "studio-new-author", "label": "Author", "placeholder": "Author name" },
                                     { "type": "text_input", "id": "studio-new-minecraft", "label": "Minecraft version", "placeholder": "1.21.11" },
-                                    { "type": "select", "id": "studio-new-loader", "label": "Mod loader", "options": ["fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
+                                    { "type": "select", "id": "studio-new-loader", "label": "Mod loader", "options": ["neoforge", "fabric", "forge", "quilt"], "default": "neoforge" },
                                     { "type": "text_input", "id": "studio-new-loader-version", "label": "Loader version", "placeholder": "Compatible loader version" },
                                     { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-project-path" }, "name": { "$input": "studio-new-name" }, "author": { "$input": "studio-new-author" }, "minecraft_version": { "$input": "studio-new-minecraft" }, "loader": { "$input": "studio-new-loader" }, "loader_version": { "$input": "studio-new-loader-version" } } } }
                                 ] },
@@ -1368,10 +1368,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Some(path) => match packwiz::open(Path::new(path)) {
                         Ok(pack) => {
                             let (loader, loader_version) = [
-                                ("fabric", pack.versions.fabric),
-                                ("quilt", pack.versions.quilt),
-                                ("forge", pack.versions.forge),
                                 ("neoforge", pack.versions.neoforge),
+                                ("fabric", pack.versions.fabric),
+                                ("forge", pack.versions.forge),
+                                ("quilt", pack.versions.quilt),
                                 ("liteloader", pack.versions.liteloader),
                             ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
                             let count = packwiz::validate(Path::new(path)).unwrap_or(0);
@@ -1401,10 +1401,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(()) => match packwiz::open(Path::new(path)) {
                             Ok(pack) => {
                                 let (loader, loader_version) = [
-                                    ("fabric", pack.versions.fabric),
-                                    ("quilt", pack.versions.quilt),
-                                    ("forge", pack.versions.forge),
                                     ("neoforge", pack.versions.neoforge),
+                                    ("fabric", pack.versions.fabric),
+                                    ("forge", pack.versions.forge),
+                                    ("quilt", pack.versions.quilt),
                                     ("liteloader", pack.versions.liteloader),
                                 ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
                                 Outcome::Success(json!({
