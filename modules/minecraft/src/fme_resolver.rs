@@ -34,6 +34,15 @@ struct CurseForgeFile {
     mod_loader_type: Option<u32>,
     #[serde(default)]
     hashes: Vec<CurseForgeHash>,
+    #[serde(default)]
+    dependencies: Vec<CurseForgeDependency>,
+}
+#[derive(Deserialize)]
+struct CurseForgeDependency {
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "relationType")]
+    relation_type: u32,
 }
 #[derive(Deserialize)]
 struct CurseForgeHash { value: String, algo: u32 }
@@ -65,7 +74,7 @@ async fn resolve_curseforge_file(
     project_id: &str,
     version_id: &str,
     destination: &str,
-) -> Result<ResolvedArtifact, ResolveError> {
+) -> Result<(ResolvedArtifact, Vec<CurseForgeDependency>), ResolveError> {
     let project: u64 = project_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge project ID: {project_id}")))?;
     let file: u64 = version_id.parse().map_err(|_| ResolveError(format!("invalid CurseForge file ID: {version_id}")))?;
     if project == 0 || file == 0 { return Err(ResolveError("CurseForge project and file IDs must be positive".into())); }
@@ -118,7 +127,8 @@ async fn resolve_curseforge_file(
     if !hashes.contains_key("sha1") && !hashes.contains_key("md5") {
         return Err(ResolveError(format!("CurseForge file {} has no supported integrity hash", item.file_name)));
     }
-    Ok(ResolvedArtifact {
+    let dependencies = item.dependencies;
+    let artifact = ResolvedArtifact {
         provider: Provider::CurseForge,
         project_id: project_id.to_string(),
         version_id: version_id.to_string(),
@@ -129,7 +139,8 @@ async fn resolve_curseforge_file(
         hashes,
         sha256: None,
         primary: true,
-    })
+    };
+    Ok((artifact, dependencies))
 }
 
 
@@ -247,10 +258,32 @@ pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, Resolve
     for dependency in &manifest.mods {
         if dependency.provider == Provider::CurseForge {
             let key = curseforge_api_key()?;
-            artifacts.push(resolve_curseforge_file(
+            let (artifact, dependencies) = resolve_curseforge_file(
                 &client, &key, manifest, &dependency.project_id,
                 &dependency.version_id, &dependency.path,
-            ).await?);
+            ).await?;
+            artifacts.push(artifact);
+            for item in dependencies {
+                if item.relation_type == 3 {
+                    let already_pinned = manifest.mods.iter().any(|candidate| {
+                        candidate.provider == Provider::CurseForge
+                            && candidate.project_id == item.mod_id.to_string()
+                    });
+                    if !already_pinned {
+                        notices.push(DependencyNotice {
+                            project_id: Some(item.mod_id.to_string()),
+                            version_id: None,
+                            kind: "required_not_pinned".into(),
+                        });
+                    }
+                } else {
+                    notices.push(DependencyNotice {
+                        project_id: Some(item.mod_id.to_string()),
+                        version_id: None,
+                        kind: format!("curseforge_relation_{}", item.relation_type),
+                    });
+                }
+            }
             continue;
         }
         if dependency.provider == Provider::Direct {
