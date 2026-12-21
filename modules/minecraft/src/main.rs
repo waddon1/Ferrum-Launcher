@@ -1098,6 +1098,88 @@ fn instance_packwiz_path(root:&Path, instance_id:&str)->Result<PathBuf,String> {
     Ok(project)
 }
 
+fn instance_fme_path(root: &Path, instance_id: &str) -> Result<PathBuf, String> {
+    let (_, metadata) = read_instance_metadata(root, instance_id)?;
+    let directory = root.join("instances").join(instance_id);
+    let game_directory = metadata.get("game_directory").and_then(Value::as_str).unwrap_or(".minecraft");
+    if game_directory != ".minecraft" {
+        return Err("instance has an unsupported game directory layout".into());
+    }
+    let game_dir = directory.join(game_directory);
+    let game_meta = fs::symlink_metadata(&game_dir)
+        .map_err(|error| format!("could not inspect instance game directory: {error}"))?;
+    if game_meta.file_type().is_symlink() || !game_meta.is_dir() {
+        return Err("instance game directory must be a real directory".into());
+    }
+    let manifest_path = game_dir.join(fme::MANIFEST_FILE);
+    match fs::symlink_metadata(&manifest_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_INSTANCE_METADATA => {
+            return Err("instance FME manifest must be a regular file no larger than 1 MiB".into());
+        }
+        Ok(_) => {
+            let bytes = fs::read(&manifest_path).map_err(|error| error.to_string())?;
+            let contents = std::str::from_utf8(&bytes).map_err(|_| "instance FME manifest is not UTF-8".to_owned())?;
+            fme::Manifest::parse(contents).map_err(|issues| issues.into_iter()
+                .map(|issue| format!("{}: {}", issue.field, issue.message))
+                .collect::<Vec<_>>().join("; "))?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let minecraft_version = metadata.get("mc_version").and_then(Value::as_str)
+                .ok_or("instance Minecraft version is missing")?;
+            let loader = metadata.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+            let loader_version = metadata.get("loader_version").and_then(Value::as_str);
+            initialise_instance_fme_project(&game_dir, instance_id, minecraft_version, loader, loader_version)?;
+        }
+        Err(error) => return Err(format!("could not inspect instance FME manifest: {error}")),
+    }
+    Ok(game_dir)
+}
+
+fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String> {
+    let game_dir = instance_fme_path(root, instance_id)?;
+    let manifest_path = game_dir.join(fme::MANIFEST_FILE);
+    let manifest_bytes = fs::read(&manifest_path).map_err(|error| error.to_string())?;
+    let manifest_text = std::str::from_utf8(&manifest_bytes)
+        .map_err(|_| "instance FME manifest is not UTF-8".to_owned())?;
+    let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
+        .map(|issue| format!("{}: {}", issue.field, issue.message))
+        .collect::<Vec<_>>().join("; "))?;
+    let lock_path = game_dir.join(fme::LOCK_FILE);
+    let lock = match fs::symlink_metadata(&lock_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 16 * 1024 * 1024 => {
+            return Err("instance FME lockfile must be a regular file no larger than 16 MiB".into());
+        }
+        Ok(_) => {
+            let contents = fs::read_to_string(&lock_path).map_err(|error| error.to_string())?;
+            let lock = fme::Lockfile::parse(&contents).map_err(|issues| issues.into_iter()
+                .map(|issue| format!("{}: {}", issue.field, issue.message))
+                .collect::<Vec<_>>().join("; "))?;
+            let mut issues = lock.validate_against(&manifest, manifest_text.as_bytes());
+            if issues.is_empty() { issues.extend(lock.verify_files(&game_dir)); }
+            Some((lock.entries.len(), issues))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("could not inspect instance FME lockfile: {error}")),
+    };
+    let (locked_file_count, lock_valid, lock_issues) = match lock {
+        Some((count, issues)) => (count, issues.is_empty(), issues.into_iter()
+            .map(|issue| json!({"field":issue.field,"message":issue.message})).collect::<Vec<_>>()),
+        None => (0, false, Vec::new()),
+    };
+    Ok(json!({
+        "instance_id": instance_id,
+        "engine": "fme",
+        "manifest": manifest_text,
+        "pack": manifest.pack,
+        "minecraft": manifest.minecraft,
+        "mods": manifest.mods,
+        "mod_count": manifest.mods.len(),
+        "locked_file_count": locked_file_count,
+        "lock_valid": lock_valid,
+        "lock_issues": lock_issues
+    }))
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = root.join("instances");
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -1698,14 +1780,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version", "pack_version"] },
-                                { "type": "group", "id": "instance-mod-manager", "label": "Instance mod management", "children": [
-                                    { "type": "text", "id": "instance-mod-manager-note", "text": "Manage the Packwiz mod inventory for modpack instances. Imported local mods are retained as local entries; newly added Modrinth mods retain their source metadata. Changes currently update the Packwiz project, not the live .minecraft/mods folder." },
+                                { "type": "group", "id": "instance-mod-manager", "label": "Instance mod management — FME", "children": [
+                                    { "type": "text", "id": "instance-mod-manager-note", "text": "Instance mod management uses the native Ferrum Modpack Engine. The FME manifest and lockfile live inside the instance game directory, and verified mods are installed directly into .minecraft/mods. Existing legacy Packwiz project data is not used by this manager." },
                                     { "type": "text_input", "id": "instance-mod-manager-id", "label": "Instance folder name", "placeholder": "Enter the installed instance name" },
-                                    { "type": "action", "id": "instance-mods-refresh", "label": "Load instance mods", "action": { "method": "minecraft.instances.mods.list", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
-                                    { "type": "data_list", "id": "instance-mod-inventory", "key": "instance-mods-refresh", "collection": "mods", "primary_field": "detail", "secondary_fields": ["source", "file", "bytes", "pinned"], "row_action_label": "Remove", "row_action": { "method": "minecraft.instances.mods.remove", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "file": { "$item": "file" } } } },
-                                    { "type": "text_input", "id": "instance-mod-search-query", "label": "Search Modrinth mods", "placeholder": "Search for a mod…" },
-                                    { "type": "action", "id": "instance-mod-search", "label": "Search mods", "action": { "method": "minecraft.instances.mods.search_modrinth", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "query": { "$input": "instance-mod-search-query" } } } },
-                                    { "type": "data_list", "id": "instance-mod-search-results", "key": "instance-mod-search", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "row_action_label": "Add", "row_action": { "method": "minecraft.instances.mods.add_modrinth", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "project_id": { "$item": "project_id" } } } }
+                                    { "type": "action", "id": "instance-mods-refresh", "label": "Load FME instance", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
+                                    { "type": "data_list", "id": "instance-mod-inventory", "key": "instance-mods-refresh", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "pinned"] },
+                                    { "type": "action", "id": "instance-fme-install", "label": "Resolve and install FME mods", "action": { "method": "minecraft.instances.fme.install", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
+                                    { "type": "status", "id": "instance-fme-install-status", "key": "instance-fme-install" }
                                 ] },
                             ]
                         },
@@ -2595,6 +2676,58 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }),
                 }
             }
+            "minecraft.instances.fme.inspect" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(id) => match inspect_instance_fme(&root, id) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_inspect_failed".into(), message }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id is required".into() }),
+                }
+            },
+            "minecraft.instances.fme.install" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(id) => match instance_fme_path(&root, id) {
+                        Ok(project_path) => {
+                            let result = (|| -> Result<Value, String> {
+                                let manifest_path = project_path.join(fme::MANIFEST_FILE);
+                                let manifest_bytes = fs::read(&manifest_path).map_err(|e| format!("could not read FME manifest: {e}"))?;
+                                let manifest_text = std::str::from_utf8(&manifest_bytes).map_err(|_| "FME manifest is not UTF-8".to_owned())?;
+                                let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
+                                    .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                                let api_key = auth::curseforge_api_key().ok();
+                                let (expanded_manifest, resolution) = runtime.block_on(
+                                    fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, api_key.as_deref())
+                                ).map_err(|e| e.to_string())?;
+                                let expanded_text = toml::to_string_pretty(&expanded_manifest)
+                                    .map_err(|e| format!("could not serialize resolved FME manifest: {e}"))?;
+                                if expanded_manifest != manifest {
+                                    write_fme_manifest_atomic(&manifest_path, expanded_text.as_bytes())?;
+                                }
+                                let resolved_bytes = fs::read(&manifest_path).map_err(|e| e.to_string())?;
+                                let lock = runtime.block_on(fme_resolver::download_and_lock(
+                                    &expanded_manifest, &resolved_bytes, &resolution, &project_path
+                                )).map_err(|e| e.to_string())?;
+                                Ok(json!({
+                                    "installed": true,
+                                    "instance_id": id,
+                                    "engine": "fme",
+                                    "verified_file_count": lock.entries.len(),
+                                    "lockfile": lock.to_toml().unwrap_or_default(),
+                                    "manifest": expanded_text,
+                                    "notices": resolution.notices
+                                }))
+                            })();
+                            match result {
+                                Ok(value) => Outcome::Success(value),
+                                Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_install_failed".into(), message }),
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_install_failed".into(), message }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id is required".into() }),
+                }
+            },
             "minecraft.instances.mods.list" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(id) => match instance_packwiz_path(&root,id).and_then(|path|packwiz::list_mods(&path).map_err(|e|format!("{e:#}"))) {
