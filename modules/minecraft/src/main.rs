@@ -2288,6 +2288,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "instances",
                             "title": "Library",
                             "nodes": [
+                                { "type": "text", "id": "library-intro", "text": "Your installed modpacks and custom instances" },
+                                { "type": "action", "id": "refresh-library", "label": "Refresh library", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "dialog", "id": "create-instance-dialog", "label": "Create Instance", "children": [
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": minecraft_versions, "default": latest_minecraft_release },
@@ -2301,6 +2303,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "label": "Duplicate", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$item": "id" }, "new_name": { "$input": "instance-new-name" } } } }
                                 ] },
                                 { "type": "text_input", "id": "instance-new-name", "label": "New name for Rename or Duplicate", "placeholder": "Enter a new instance name" },
+                                { "type": "status", "id": "library-settings-result", "key": "installed-packs-list-Settings" },
+                                { "type": "data_list", "id": "library-instance-mods", "key": "installed-packs-list-Mods", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side"], "row_action_label": "Remove", "row_action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } },
 
                                 { "type": "group", "id": "instance-settings", "label": "Instance settings", "children": [
                                     { "type": "text_input", "id": "selected-instance-id", "label": "Installed instance", "placeholder": "Enter the instance name shown above" },
