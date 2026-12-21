@@ -1,0 +1,69 @@
+name: Minecraft module and FME CI
+
+on:
+  push:
+    branches: [module-repository]
+    paths:
+      - "modules/minecraft/**"
+      - ".github/workflows/minecraft-module-ci.yml"
+  pull_request:
+    paths:
+      - "modules/minecraft/**"
+      - ".github/workflows/minecraft-module-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minecraft-module-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test Minecraft module and FME CLI (Linux x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source (SHA-256 Git repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # This repository uses Git's SHA-256 object format. actions/checkout
+          # currently initialises SHA-1 repositories, which cannot fetch it.
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin refs/heads/module-repository
+          git checkout --detach FETCH_HEAD
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: modules/minecraft
+
+      - name: Run all module, FME and CLI tests
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
+        run: cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
+
+      - name: Build every Minecraft module binary
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
+        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
+
+      - name: Upload Linux module and FME CLI binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrum-minecraft-module-0.1.34-linux-x86_64
+          path: |
+            modules/minecraft/target/release/ferrum-minecraft-module
+            modules/minecraft/target/release/fme
+          if-no-files-found: error
