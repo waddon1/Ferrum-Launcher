@@ -322,6 +322,12 @@ pub struct ValidationIssue {
 }
 
 impl Manifest {
+    /// Return dependencies eligible for an automatic update.
+    /// Pinned entries are omitted unless the caller explicitly requests an override.
+    pub fn update_targets(&self, include_pinned: bool) -> Vec<&ModDependency> {
+        self.mods.iter().filter(|dependency| include_pinned || !dependency.pinned).collect()
+    }
+
     /// Parse and validate the native FME manifest.
     pub fn parse(contents: &str) -> Result<Self, Vec<ValidationIssue>> {
         let manifest: Self = toml::from_str(contents).map_err(|error| {
@@ -417,6 +423,25 @@ mod tests {
                 side: ModSide::Both, required: true, pinned: false,
             }],
         }
+    }
+
+    #[test]
+    fn automatic_updates_exclude_pinned_mods_unless_overridden() {
+        let mut manifest = sample();
+        manifest.mods.push(ModDependency {
+            provider: Provider::CurseForge,
+            project_id: "another-project".into(),
+            version_id: "another-version".into(),
+            path: "mods/another.jar".into(),
+            side: ModSide::Both,
+            required: true,
+            pinned: true,
+        });
+        let automatic = manifest.update_targets(false);
+        assert_eq!(automatic.len(), 1);
+        assert_eq!(automatic[0].project_id, "example-project");
+        let overridden = manifest.update_targets(true);
+        assert_eq!(overridden.len(), 2);
     }
 
     #[test]
