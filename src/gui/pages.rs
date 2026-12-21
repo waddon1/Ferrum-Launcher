@@ -1309,8 +1309,25 @@ impl App {
             let handle = self.handle.clone();
             let selected_contribution = contribution.clone();
             std::thread::spawn(move || {
-                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
-                    &root, &selected_contribution, &action
+                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
+                    &root, &selected_contribution, &action,
+                    |progress| {
+                        let stage = progress.get("stage").and_then(serde_json::Value::as_str).unwrap_or("Working");
+                        let file = progress.get("current_file").and_then(serde_json::Value::as_str);
+                        let completed = progress.get("completed_files").and_then(serde_json::Value::as_u64);
+                        let total = progress.get("total_files").and_then(serde_json::Value::as_u64);
+                        let received = progress.get("bytes_received").and_then(serde_json::Value::as_u64);
+                        let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
+                        let mut status = stage.to_owned();
+                        if let (Some(done), Some(all)) = (completed, total) {
+                            status.push_str(&format!(" — {done}/{all} files"));
+                        }
+                        if let (Some(done), Some(all)) = (received, bytes_total) {
+                            if all > 0 { status.push_str(&format!(" — {:.1}%", done as f64 * 100.0 / all as f64)); }
+                        }
+                        if let Some(file) = file { status.push_str(&format!(" — {file}")); }
+                        events::emit(Event::ModuleUiActionProgress(status));
+                    }
                 )).map_err(|error| format!("{error:#}"));
                 events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
             });
