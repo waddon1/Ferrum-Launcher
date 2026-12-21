@@ -63,6 +63,10 @@ fn loader(name: &str) -> Result<Loader, String> {
     }
 }
 
+fn is_modrinth_mod_path(path: &str) -> bool {
+    path.split('/').next() == Some("mods")
+}
+
 fn modrinth_files_contain_hash(files: &[Value], hash: &str, algorithm: &str) -> bool {
     files.iter().any(|file| file.get("hashes")
         .and_then(|hashes| hashes.get(algorithm)).and_then(Value::as_str)
@@ -132,7 +136,15 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         } else {
             return Err(format!("no supported hash for {}", item.path));
         };
-        let resolved = resolve_modrinth_hash(&client, hash, algorithm, &item.path).await?;
+        // Only files installed as Minecraft mods participate in Modrinth's
+        // required-dependency graph. Shaderpacks, resource packs and config
+        // payloads may be indexed as Modrinth projects too, but they are not
+        // loader-specific mods and must remain integrity-verified direct files.
+        let resolved = if is_modrinth_mod_path(&item.path) {
+            resolve_modrinth_hash(&client, hash, algorithm, &item.path).await?
+        } else {
+            None
+        };
         let side = match item.env.as_ref() {
             Some(env) if env.client.as_deref() == Some("unsupported") => ModSide::Server,
             Some(env) if env.server.as_deref() == Some("unsupported") => ModSide::Client,
@@ -837,6 +849,14 @@ pub fn export_curseforge(project_path: &Path, destination: &Path) -> Result<Expo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_mod_files_enter_modrinth_dependency_resolution() {
+        assert!(is_modrinth_mod_path("mods/example.jar"));
+        assert!(!is_modrinth_mod_path("shaderpacks/complementary.zip"));
+        assert!(!is_modrinth_mod_path("resourcepacks/example.zip"));
+        assert!(!is_modrinth_mod_path("config/options.txt"));
+    }
 
     #[test]
     fn modrinth_hash_match_does_not_require_filename_match() {
