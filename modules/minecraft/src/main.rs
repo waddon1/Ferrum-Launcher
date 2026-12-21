@@ -3386,8 +3386,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| issues.into_iter()
                         .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
                     let lock_path = project_path.join(fme::LOCK_FILE);
-                    let lock_text = fs::read_to_string(&lock_path)
+                    let lock_meta = fs::symlink_metadata(&lock_path)
                         .map_err(|error| format!("cannot check updates until the instance has a valid FME installation: {error}"))?;
+                    if lock_meta.file_type().is_symlink() || !lock_meta.is_file() || lock_meta.len() > 16 * 1024 * 1024 {
+                        return Err("instance FME lockfile must be a regular file no larger than 16 MiB".into());
+                    }
+                    let lock_text = fs::read_to_string(&lock_path)
+                        .map_err(|error| format!("could not read instance FME lockfile: {error}"))?;
                     let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
                         .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
                     let mut lock_issues = lock.validate_against(&manifest, &manifest_bytes);
