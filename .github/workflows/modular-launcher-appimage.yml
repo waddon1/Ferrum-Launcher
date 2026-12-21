@@ -1,6 +1,8 @@
 name: Build Ferrum Core AppImage
 
 on:
+  push:
+    branches: [Linux-Vulkan]
   workflow_dispatch:
 
 permissions:
