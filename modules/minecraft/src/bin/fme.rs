@@ -66,8 +66,8 @@ fn list_mods() -> Result<(), String> {
         return Ok(());
     }
     for item in &manifest.mods {
-        println!("{:?}: {} @ {} -> {} ({:?}, required: {})",
-            item.provider, item.project_id, item.version_id, item.path, item.side, item.required);
+        println!("{:?}: {} @ {} -> {} ({:?}, required: {}, pinned: {})",
+            item.provider, item.project_id, item.version_id, item.path, item.side, item.required, item.pinned);
     }
     println!("{} mod dependencies", manifest.mods.len());
     Ok(())
@@ -154,7 +154,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\\n  fme mods pin <project-id|path>\\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
