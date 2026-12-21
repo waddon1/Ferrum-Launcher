@@ -1149,6 +1149,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.install.modrinth".into(),
                 "fme.import.mrpack".into(),
                 "fme.import.curseforge".into(),
+                "fme.export.mrpack".into(),
+                "fme.export.curseforge".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
@@ -1249,6 +1251,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         code: "invalid_argument".into(),
                         message: "contents must be a TOML string".into(),
                     }),
+                }
+            }
+            "fme.export.mrpack" => {
+                let project_path = request.params.get("project_path").and_then(Value::as_str);
+                let destination_path = request.params.get("destination_path").and_then(Value::as_str);
+                match (project_path, destination_path) {
+                    (Some(project_path), Some(destination_path)) => match fme_archive::export_mrpack(
+                        Path::new(project_path), Path::new(destination_path)
+                    ) {
+                        Ok(summary) => Outcome::Success(json!(summary)),
+                        Err(message) => Outcome::Error(ProtocolError { code: "fme_mrpack_export_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_path and destination_path must be strings".into() }),
+                }
+            }
+            "fme.export.curseforge" => {
+                let project_path = request.params.get("project_path").and_then(Value::as_str);
+                let destination_path = request.params.get("destination_path").and_then(Value::as_str);
+                match (project_path, destination_path) {
+                    (Some(project_path), Some(destination_path)) => match fme_archive::export_curseforge(
+                        Path::new(project_path), Path::new(destination_path)
+                    ) {
+                        Ok(summary) => Outcome::Success(json!(summary)),
+                        Err(message) => Outcome::Error(ProtocolError { code: "fme_curseforge_export_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_path and destination_path must be strings".into() }),
                 }
             }
             "fme.import.curseforge" => {
