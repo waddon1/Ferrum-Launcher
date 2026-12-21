@@ -418,6 +418,72 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     Ok(json!({ "old_name": old_name, "new_name": new_name }))
 }
 
+fn initialise_instance_fme_project(
+    game_dir: &Path,
+    instance_name: &str,
+    minecraft_version: &str,
+    loader: &str,
+    loader_version: Option<&str>,
+) -> Result<(), String> {
+    let loader = match loader {
+        "vanilla" => fme::Loader::Vanilla,
+        "neoforge" => fme::Loader::NeoForge,
+        "fabric" => fme::Loader::Fabric,
+        "quilt" => fme::Loader::Quilt,
+        "forge" => fme::Loader::Forge,
+        _ => return Err(format!("unsupported FME instance loader: {loader}")),
+    };
+    let mut id = String::new();
+    let mut previous_separator = false;
+    for character in instance_name.chars().flat_map(char::to_lowercase) {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            id.push(character);
+            previous_separator = false;
+        } else if !previous_separator && !id.is_empty() {
+            id.push('-');
+            previous_separator = true;
+        }
+        if id.len() >= 96 { break; }
+    }
+    while id.ends_with('-') { id.pop(); }
+    if id.is_empty() { id = "minecraft-instance".into(); }
+
+    let manifest = fme::Manifest {
+        schema: fme::MANIFEST_SCHEMA,
+        pack: fme::PackMetadata {
+            id,
+            name: instance_name.to_owned(),
+            version: "1.0.0".into(),
+            summary: Some("Ferrum Minecraft instance managed by FME.".into()),
+            authors: Vec::new(),
+        },
+        minecraft: fme::MinecraftTarget {
+            version: minecraft_version.to_owned(),
+            loader,
+            loader_version: loader_version.map(str::to_owned),
+        },
+        mods: Vec::new(),
+    };
+    let issues = manifest.validate();
+    if !issues.is_empty() {
+        return Err(issues.into_iter()
+            .map(|issue| format!("{}: {}", issue.field, issue.message))
+            .collect::<Vec<_>>().join("; "));
+    }
+    let contents = toml::to_string_pretty(&manifest)
+        .map_err(|error| format!("could not serialise initial FME manifest: {error}"))?;
+    let path = game_dir.join(fme::MANIFEST_FILE);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("could not create the instance FME manifest: {error}"))?;
+    file.write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("could not write the instance FME manifest: {error}"))?;
+    Ok(())
+}
+
 async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     let name = params
         .get("name")
@@ -558,7 +624,17 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
                 minecraft_version,
             ).await?
         };
+        // Every newly-created instance is an FME project at its actual game root.
+        // This keeps FME-managed mods in .minecraft/mods, where the game loads them.
+        initialise_instance_fme_project(
+            &game_dir,
+            name,
+            minecraft_version,
+            loader,
+            loader_version,
+        )?;
         let mut metadata = metadata.clone();
+        metadata["modpack_engine"] = json!("fme");
         metadata["version_id"] = json!(installed_version_id);
         let path = staging.join("instance.json");
         let mut file = fs::OpenOptions::new()
@@ -1091,7 +1167,9 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "pack_version": metadata.pack_version,
             "project": metadata.project,
             "source_version": metadata.source_version,
-            "icon_url": metadata.icon_url
+            "icon_url": metadata.icon_url,
+            "modpack_engine": "fme",
+            "fme_manifest": entry.path().join(".minecraft").join(fme::MANIFEST_FILE).is_file()
         }));
     }
 
