@@ -4,7 +4,7 @@ This branch contains the **Minecraft module and its temporary module catalogue**
 
 ## Contents
 
-- `modules/minecraft/` — independently buildable Minecraft module, manifest, FME engine and CLI.
+- `modules/minecraft/` — independently buildable Minecraft module, manifest, shared FME Rust library and CLI.
 - `repository.json` — catalogue consumed by Ferrum Core.
 - `schemas/` — catalogue and release metadata schemas.
 - `.github/workflows/minecraft-module-ci.yml` — module and FME test/build workflow.
@@ -18,7 +18,7 @@ The Minecraft module is **0.1.33**. It builds two binaries:
 - `ferrum-minecraft-module` — module process installed and hosted by Ferrum Core.
 - `fme` — standalone Ferrum Modpack Engine CLI.
 
-FME is part of the Minecraft module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains available for legacy project compatibility; native FME uses its own manifest and lockfile formats.
+FME is part of the Minecraft module. Its manifest, resolver, archive and MRPack implementation are now exposed through one package library consumed by both the hosted module process and CLI. This is not yet Ferrum Core's FME Base: no Minecraft FME code has moved into Core. Packwiz remains available for legacy project compatibility; native FME uses its own manifest and lockfile formats.
 
 ## Build and test
 
