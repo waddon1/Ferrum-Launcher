@@ -138,9 +138,9 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
             Some(env) if env.server.as_deref() == Some("unsupported") => ModSide::Client,
             _ => ModSide::Both,
         };
-        let (provider, project_id, version_id, direct_url, direct_size, direct_hashes) =
+        let (provider, project_id, version_id, direct_url, expected_size, expected_hashes) =
             if let Some((project_id, version_id)) = resolved {
-                (Provider::Modrinth, project_id, version_id, None, None, Default::default())
+                (Provider::Modrinth, project_id, version_id, None, Some(item.file_size), item.hashes.clone().into_map())
             } else {
                 let url = item.downloads.first().ok_or_else(|| format!("unidentified mod {} has no download URL", item.path))?;
                 let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid direct download URL for {}: {e}", item.path))?;
@@ -159,7 +159,7 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
             project_id,
             version_id,
             path: item.path.clone(),
-            direct_url, direct_size, direct_hashes,
+            direct_url, expected_size, expected_hashes,
             side,
             required: !item.env.as_ref().is_some_and(|env|
                 env.client.as_deref() == Some("optional") || env.server.as_deref() == Some("optional")),
@@ -439,8 +439,8 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
             version_id: item.file_id.to_string(),
             path,
             direct_url: None,
-            direct_size: None,
-            direct_hashes: Default::default(),
+            expected_size: None,
+            expected_hashes: Default::default(),
             side: ModSide::Both,
             required: item.required,
             pinned: false,
