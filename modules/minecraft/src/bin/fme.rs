@@ -48,13 +48,13 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("manifest is not UTF-8: {error}"))?;
             let manifest = fme::Manifest::parse(manifest_text).map_err(|issues| {
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
-                    .collect::<Vec<_>>().join("\\n")
+                    .collect::<Vec<_>>().join("\n")
             })?;
             let lock_text = fs::read_to_string(lock_path)
                 .map_err(|error| format!("could not read {lock_path}: {error}"))?;
             let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| {
                 issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
-                    .collect::<Vec<_>>().join("\\n")
+                    .collect::<Vec<_>>().join("\n")
             })?;
             let issues = lock.validate_against(&manifest, &manifest_bytes);
             if issues.is_empty() {
