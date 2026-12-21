@@ -1527,6 +1527,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Modpack Studio",
                             "nodes": [
                                 { "type": "text", "id": "studio-intro", "text": "Build and maintain Packwiz modpacks. Open a project to manage its metadata, mods, updates and exports." },
+                                { "type": "group", "id": "studio-fme-import-group", "label": "Ferrum Modpack Engine — import archives", "children": [
+                                    { "type": "text", "id": "studio-fme-import-note", "text": "Import .mrpack and CurseForge modpack ZIP archives directly into native FME projects. This does not convert them to Packwiz. CurseForge imports require a configured API key." },
+                                    { "type": "text_input", "id": "studio-fme-import-archive", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack or .zip" },
+                                    { "type": "folder_picker", "id": "studio-fme-import-destination", "label": "New FME project folder", "placeholder": "Choose an empty destination folder…" },
+                                    { "type": "action", "id": "studio-fme-import-mrpack", "label": "Import Modrinth MRPack", "action": { "method": "fme.import.mrpack", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-import-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-import-mrpack-status", "key": "studio-fme-import-mrpack" },
+                                    { "type": "action", "id": "studio-fme-import-curseforge", "label": "Import CurseForge ZIP", "action": { "method": "fme.import.curseforge", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-import-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-import-curseforge-status", "key": "studio-fme-import-curseforge" }
+                                ] },
 
                                 { "type": "group", "id": "studio-project-group", "label": "Project", "children": [
                                     { "type": "folder_picker", "id": "studio-project-path", "label": "Project folder", "placeholder": "Choose a Packwiz project folder…" },
