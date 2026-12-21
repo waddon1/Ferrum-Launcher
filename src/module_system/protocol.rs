@@ -86,7 +86,7 @@ pub enum UiNode {
     ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, action: UiAction },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
-    Select { id: String, label: String, options: Vec<String>, default: Option<String> },
+    Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Dialog { id: String, label: String, children: Vec<UiNode> },
@@ -171,11 +171,13 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::Select { id, label, options, default } => {
+            UiNode::Select { id, label, options, default, options_from, options_field } => {
                 if label.trim().is_empty() || label.len() > 120 || options.is_empty() || options.len() > 64
                     || options.iter().any(|option| option.is_empty() || option.len() > 120)
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
-                    || default.as_ref().is_some_and(|value| !options.contains(value)) {
+                    || default.as_ref().is_some_and(|value| !options.contains(value))
+                    || options_from.as_ref().is_some_and(|key| key.trim().is_empty() || key.len() > 120)
+                    || options_field.as_ref().is_some_and(|field| field.trim().is_empty() || field.len() > 80) {
                     return Err("invalid select control");
                 }
                 (id, None)
