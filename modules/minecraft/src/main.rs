@@ -1325,7 +1325,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "fme.resolve.modrinth" => {
                 match request.params.get("manifest_contents").and_then(Value::as_str) {
                     Some(contents) => match fme::Manifest::parse(contents) {
-                        Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest_with_dependencies(&manifest)) {
+                        Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, auth::curseforge_api_key().ok().as_deref())) {
                             Ok((expanded_manifest, resolution)) => match toml::to_string_pretty(&expanded_manifest) {
                                 Ok(expanded_contents) => Outcome::Success(json!({
                                     "resolved": true,
