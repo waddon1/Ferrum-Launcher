@@ -558,7 +558,35 @@ pub async fn resolve_manifest_with_key(
             continue;
         }
         if dependency.provider == Provider::Direct {
-            return Err(ResolveError("direct-file dependencies must be imported with explicit URL and integrity metadata; provider resolution is not available yet".into()));
+            let url = dependency.direct_url.as_deref()
+                .ok_or_else(|| ResolveError(format!("direct dependency {} is missing its download URL", dependency.path)))?;
+            validate_artifact_url(url)?;
+            let size = dependency.direct_size.filter(|size| *size > 0 && *size <= 2 * 1024 * 1024 * 1024)
+                .ok_or_else(|| ResolveError(format!("direct dependency {} has an invalid file size", dependency.path)))?;
+            let hashes = dependency.direct_hashes.clone();
+            let valid_hash = hashes.iter().any(|(algorithm, value)| match algorithm.as_str() {
+                "sha1" => value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()),
+                "sha512" => value.len() == 128 && value.bytes().all(|b| b.is_ascii_hexdigit()),
+                _ => false,
+            });
+            if !valid_hash {
+                return Err(ResolveError(format!("direct dependency {} has no valid SHA-1 or SHA-512 integrity hash", dependency.path)));
+            }
+            let filename = dependency.path.rsplit('/').next().unwrap_or_default();
+            validate_filename(filename)?;
+            artifacts.push(ResolvedArtifact {
+                provider: Provider::Direct,
+                project_id: dependency.project_id.clone(),
+                version_id: dependency.version_id.clone(),
+                filename: filename.to_owned(),
+                url: url.to_owned(),
+                destination: dependency.path.clone(),
+                size,
+                hashes,
+                sha256: None,
+                primary: true,
+            });
+            continue;
         }
         if !seen.insert((dependency.project_id.clone(), dependency.version_id.clone())) {
             return Err(ResolveError("manifest contains a duplicate Modrinth dependency".into()));
