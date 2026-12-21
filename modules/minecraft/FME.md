@@ -47,6 +47,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Minecraft targets with Vanilla, NeoForge, Fabric, Quilt and Forge loader metadata, including exact loader versions.
 - Provider-qualified dependencies with exact version IDs, client/server/both side metadata and per-mod update pins.
 - Modrinth and CurseForge provider resolution, including recursive required-dependency expansion and compatible version selection.
+- Instance-level FME management now exposes dependency removal and required/optional plus pinned/unpinned policy controls. Manifest changes invalidate the lockfile; removed artifacts are retained on disk as unmanaged until safe reconciliation is implemented.
 - Native FME Modrinth and CurseForge catalog search and compatible version listing. Search results are filtered to the project's Minecraft version and loader; exact provider project and version/file IDs are then stored in the native manifest.
 - Modpack Studio provider results support row actions: choose a project to load compatible versions, then choose a version to add it to the manifest. The provider response supplies a default `mods/<filename>` install path; the manifest remains editable for side and required/optional policy.
 - Concurrent staged downloads, provider hash verification where available, locally calculated SHA-256, lockfile generation and rollback of newly published files on installation failure.
