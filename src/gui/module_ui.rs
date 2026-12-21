@@ -203,6 +203,11 @@ fn render_nodes(
                 ui.hyperlink_to(label, url);
             }
             UiNode::Action { id, label, action } => {
+                if action.method == "minecraft.account.complete_login" {
+                    // Device-code completion is dispatched automatically as soon
+                    // as the Microsoft verification code becomes available.
+                    continue;
+                }
                 if ui.button(label).clicked() {
                     selected.push((id.clone(), action.clone()));
                 }
