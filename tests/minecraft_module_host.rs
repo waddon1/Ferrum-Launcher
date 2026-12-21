@@ -46,8 +46,8 @@ fn manifest()->ModuleManifest{
  fs::write(dir.join("instance.json"),serde_json::json!({"name":"Survival","pack_name":"Vanilla Plus","pack_version":"2.4","mc_version":"1.21.4","loader":"fabric","loader_version":"0.16.9","version_id":"fabric-loader","project":"vanilla-plus","source_version":"v2.4.0","icon_url":"https://cdn.example/icon.png"}).to_string()).unwrap();
  let malformed=root.join("instances/Broken");fs::create_dir_all(&malformed).unwrap();fs::write(malformed.join("instance.json"),b"{not json").unwrap();
  let oversized=root.join("instances/Oversized");fs::create_dir_all(&oversized).unwrap();fs::write(oversized.join("instance.json"),vec![b' ';1024*1024+1]).unwrap();
- let manifest=manifest();let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{module_id:"io.github.waddon1.minecraft".into(),version:"0.1.5".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess,ModulePermission::WriteModuleData]}]};
- let exe=module_executable();let mut module=ModuleProcess::start(exe,&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
+ let manifest=manifest();let permissions=PermissionStore{schema_version:1,grants:vec![ModuleVersionGrant{module_id:"io.github.waddon1.minecraft".into(),version:"0.1.8".into(),permissions:vec![ModulePermission::ReadModuleData,ModulePermission::LaunchGameProcess,ModulePermission::WriteModuleData]}]};
+ let exe=module_executable();let mut module=ModuleProcess::start(exe.as_path(),&["--data-root".into(),root.display().to_string()],&manifest,"1.0.17").await.unwrap();
  let d=module.request_authorized(&manifest,&permissions,"module.describe",Value::Null).await.unwrap();let ResponseOutcome::Success(d)=d else{panic!("describe failed")};assert_eq!(d["id"],"io.github.waddon1.minecraft");assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.remove"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.rename"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.create"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.settings.get"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.settings.update"));
  assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.export"));
  assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.import"));assert!(d["capabilities"].as_array().unwrap().iter().any(|capability| capability=="minecraft.instances.create"));
@@ -71,12 +71,12 @@ fn minecraft_client_falls_back_without_consent_and_uses_module_after_approval() 
  rt.block_on(async {
   let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
   let root=std::env::temp_dir().join(format!("ferrum-mc-client-{}-{n}",std::process::id()));
-  let version_dir=root.join("modules/io.github.waddon1.minecraft/0.1.5");
+  let version_dir=root.join("modules/io.github.waddon1.minecraft/0.1.8");
   let instances=root.join("instances/ClientTest");
   fs::create_dir_all(version_dir.join("bin")).unwrap();
   fs::create_dir_all(&instances).unwrap();
   fs::write(instances.join("instance.json"),serde_json::json!({"name":"ClientTest","mc_version":"1.21.4","version_id":"vanilla-1.21.4","loader":"vanilla"}).to_string()).unwrap();
-  let executable=Path::new(option_env!("CARGO_BIN_EXE_ferrum-minecraft-module").unwrap_or("target/debug/ferrum-minecraft-module"));
+  let executable=module_executable();
   let target=version_dir.join(if cfg!(windows) {"ferrum-minecraft-module.exe"} else {"ferrum-minecraft-module"});
   fs::copy(executable,&target).unwrap();
   #[cfg(unix)] {
