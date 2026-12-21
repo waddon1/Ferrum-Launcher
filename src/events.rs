@@ -65,6 +65,7 @@ pub enum Event {
     LauncherUpdateReady(Result<String, String>),
     ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
     ModuleUiAction(Result<(String, serde_json::Value), String>),
+    ModuleUiActionProgress(String),
     ModuleUiDiscovered(Result<(crate::module_system::ui_registry::UiContributionRegistry, crate::module_system::module_client::UiDiscoveryReport), String>),
     ModuleInstalled(Result<String, String>),
     MinecraftStudioUi(Result<crate::module_system::protocol::UiContribution, String>),
