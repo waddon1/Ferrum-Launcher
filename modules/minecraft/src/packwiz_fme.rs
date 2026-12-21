@@ -58,7 +58,7 @@ fn loader(pack: &crate::packwiz::Pack) -> Result<(Loader, Option<String>, &'stat
         ("forge", versions.forge.as_ref()),
         ("fabric", versions.fabric.as_ref()),
         ("quilt", versions.quilt.as_ref()),
-    ].into_iter().find_map(|(name, version)| version.as_ref().map(|v| (name, v.clone())));
+    ].into_iter().find_map(|(name, version)| version.as_ref().map(|v| (name, v.to_string())));
     match selected {
         Some(("neoforge", version)) => Ok((Loader::NeoForge, Some(version), "neoforge")),
         Some(("forge", version)) => Ok((Loader::Forge, Some(version), "forge")),
@@ -240,7 +240,7 @@ fn extract_archive(archive_path: &Path, extraction: &Path) -> Result<PathBuf, St
     let mut seen = HashSet::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| format!("could not read ZIP entry: {e}"))?;
-        let name = entry.name().to_owned();
+        let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
         let normalized = name.trim_end_matches('/');
         if normalized.is_empty() || !safe_relative(normalized) { return Err(format!("ZIP contains an unsafe path: {name}")); }
         if !seen.insert(normalized.to_ascii_lowercase()) { return Err(format!("ZIP contains duplicate paths: {name}")); }
