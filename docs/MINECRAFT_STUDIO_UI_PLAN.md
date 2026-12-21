@@ -3,33 +3,67 @@
 ## Goal
 
 Make Modpack Studio a focused workspace for creating and maintaining Minecraft
-modpacks. This is a UI cleanup, not an FME architecture project. Keep the existing
-module RPC methods and permission model; improve how the workflows are presented.
+modpacks. FME is the native project format and the only ongoing project-management
+experience. Packwiz is an interchange format, not a second editor or management
+system.
+
+Keep the existing module RPC methods and permission model where possible; improve
+how workflows are presented without introducing new UI frameworks or speculative
+architecture.
 
 ## Workspace structure
 
-Use a small number of clear screens rather than one long page of unrelated controls:
+Use a small number of clear screens:
 
-1. **Project** — create or open a project, show its name, format and selected folder,
-   and display validation/lock status. FME is the native format; Packwiz is clearly
-   labelled as legacy compatibility.
+1. **Project** — create or open a native FME project, show its name, selected folder,
+   validation state and lockfile status.
 2. **Mods** — show the active project's mod inventory first. Keep discovery/search,
-   version selection and adding mods together. Make remove, pin/unpin and required/
-   optional policies available from the selected mod rather than asking users to
-   re-enter provider IDs.
+   version selection and adding mods together. Make remove, pin/unpin and
+   required/optional policies available from the selected mod rather than asking
+   users to re-enter provider IDs.
 3. **Updates** — show available changes as a reviewable list. Checking is separate
    from applying; applying requires an explicit user action.
-4. **Import & Export** — group archive import and export by format, show the selected
-   project and destination, and surface format-specific limitations before execution.
-5. **Packwiz compatibility** — keep existing Packwiz workflows available, but visually
-   separate them from native FME project management.
+4. **Import & Export** — import supported formats into the active FME project and
+   export the active FME project to supported formats. Group Packwiz, Modrinth MRPack
+   and CurseForge ZIP conversion here. Show the selected project, destination and
+   format-specific limitations before execution.
 
-Keep the number of screens modest. Do not add nested navigation or new framework
-abstractions just for presentation.
+There must be no separate Packwiz project editor, mod discovery, update manager or
+server-preparation workspace in Modpack Studio. Users manage projects in FME after
+conversion.
+
+## Packwiz interchange requirements
+
+The current code has Packwiz project creation/opening, maintenance, provider-specific
+mod operations and Packwiz archive export. It also has an MRPack-to-Packwiz importer.
+Those are legacy Packwiz workflows; they do not establish Packwiz-to-FME import or
+FME-to-Packwiz export.
+
+Before removing the existing Packwiz management UI and handlers, implement and test
+actual conversion in both directions:
+
+- **Packwiz → FME:** read and validate Packwiz metadata, index, metafiles, provider
+  references and overrides; convert supported project metadata and dependencies into
+  an FME manifest and lockfile/project structure.
+- **FME → Packwiz:** generate a valid Packwiz project/archive from the FME manifest,
+  preserving supported provider references, dependencies and overrides.
+- Validate paths, hashes and archive contents. Never trust paths from imported
+  metadata or archives.
+- Preserve information that can be represented. Detect unsupported direct URLs,
+  custom sources, side metadata or fields and report them clearly; do not silently
+  discard them or claim a lossless conversion.
+- Conversion must not overwrite an existing project without explicit confirmation.
+  Stage output and publish it only after validation succeeds.
+- Add fixtures and tests for valid projects, malformed metadata, missing files,
+  unsupported sources, unsafe paths and round-trip preservation of supported data.
+
+Until both directions are implemented and tested, keep the old Packwiz backend
+available as a temporary compatibility path, but do not present it as the intended
+ongoing Studio workflow. Do not remove working legacy code merely to simplify the UI.
 
 ## Visual and interaction standards
 
-- Put the active project identity and folder near the top of the workspace.
+- Put the active FME project identity and folder near the top of the workspace.
 - Make Create and Open the primary project actions; avoid repeating project path
   inputs throughout the page.
 - Use consistent section headings, spacing and compact status labels.
@@ -42,7 +76,6 @@ abstractions just for presentation.
   widths.
 - Keep destructive actions visually distinct and require confirmation where data can
   be lost.
-- Preserve existing Packwiz functionality while improving the FME workflow.
 
 ## Implementation constraints
 
@@ -53,22 +86,26 @@ abstractions just for presentation.
 - Do not claim a project is active until open/inspect succeeds.
 - Preserve the current FME manifest/lockfile behaviour; UI polish must not imply that
   manifest edits automatically reconcile installed files.
+- Keep Packwiz as a conversion boundary. FME remains the source of truth for ongoing
+  modpack development and management.
 
 ## Current state and next steps
 
-The current contribution places most FME controls into one large screen, followed by
-several Packwiz groups. It exposes low-level fields such as provider project IDs and
-exact version IDs, which makes routine management unnecessarily manual.
+The current contribution places most FME controls into one large screen, followed
+by a full set of standalone Packwiz project-management controls. The latter should
+eventually be replaced by conversion actions in Import & Export, but the conversion
+backend is not yet complete.
 
-Implement the cleanup incrementally:
+Implement incrementally:
 
-1. Separate project setup/opening from day-to-day mod management and archive operations.
-2. Make the selected project the shared context for subsequent actions.
-3. Render the mod inventory as the main workspace content and expose per-item actions.
-4. Keep provider search and version selection in a compact add-mod flow.
-5. Group update and import/export workflows into their own focused sections.
-6. Run module UI validation and CI after each structural change, then verify the result
+1. Implement and test Packwiz-to-FME conversion.
+2. Implement and test FME-to-Packwiz conversion, including archive generation.
+3. Add conversion actions to the FME Import & Export area and test supported-data
+   preservation and explicit handling of unsupported fields.
+4. Split project setup, mod management and updates into focused screens.
+5. Remove the standalone Packwiz management UI only after conversion workflows are
+   verified; retain backend compatibility code until there is no remaining consumer.
+6. Run module validation and CI after each structural change, then verify the result
    in the launcher at normal and narrow window sizes.
 
-This plan is intentionally limited to the Studio UI. Core extraction and provider
-architecture work remain out of scope.
+Core extraction and provider architecture work remain out of scope.
