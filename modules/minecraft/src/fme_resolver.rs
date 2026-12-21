@@ -422,7 +422,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                 }
                 expanded.mods.push(crate::fme::ModDependency {
                     enabled: true, provider: Provider::CurseForge, project_id: id.clone(),
-                    version_id: file.id.to_string(), path, direct_url: None, direct_size: None, direct_hashes: Default::default(),
+                    version_id: file.id.to_string(), path, direct_url: None, expected_size: None, expected_hashes: Default::default(),
                     side: crate::fme::ModSide::Both, required: true, pinned: false,
                 });
                 queue.push((id, file.id.to_string()));
@@ -487,7 +487,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
             }
             expanded.mods.push(crate::fme::ModDependency {
                 enabled: true, provider: Provider::Modrinth, project_id: id.clone(),
-                version_id: selected.id.clone(), path, direct_url: None, direct_size: None, direct_hashes: Default::default(),
+                version_id: selected.id.clone(), path, direct_url: None, expected_size: None, expected_hashes: Default::default(),
                 side: crate::fme::ModSide::Both, required: true, pinned: false,
             });
             queue.push((id, selected.id));
@@ -561,9 +561,9 @@ pub async fn resolve_manifest_with_key(
             let url = dependency.direct_url.as_deref()
                 .ok_or_else(|| ResolveError(format!("direct dependency {} is missing its download URL", dependency.path)))?;
             validate_artifact_url(url)?;
-            let size = dependency.direct_size.filter(|size| *size > 0 && *size <= 2 * 1024 * 1024 * 1024)
+            let size = dependency.expected_size.filter(|size| *size > 0 && *size <= 2 * 1024 * 1024 * 1024)
                 .ok_or_else(|| ResolveError(format!("direct dependency {} has an invalid file size", dependency.path)))?;
-            let hashes = dependency.direct_hashes.clone();
+            let hashes = dependency.expected_hashes.clone();
             let valid_hash = hashes.iter().any(|(algorithm, value)| match algorithm.as_str() {
                 "sha1" => value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()),
                 "sha512" => value.len() == 128 && value.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -632,11 +632,20 @@ pub async fn resolve_manifest_with_key(
         // version can contain several files, and blindly selecting its primary
         // file would silently change the imported pack's artifact.
         let requested_filename = dependency.path.rsplit('/').next();
-        let file = version.files.iter()
-            .find(|file| requested_filename == Some(file.filename.as_str()))
-            .or_else(|| version.files.iter().find(|file| file.primary))
-            .or_else(|| version.files.first())
-            .ok_or_else(|| ResolveError(format!("Modrinth version {} contains no downloadable files", version.id)))?;
+        let file = if !dependency.expected_hashes.is_empty() {
+            version.files.iter().find(|file| dependency.expected_hashes.iter().any(|(algorithm, expected)|
+                file.hashes.get(algorithm).is_some_and(|actual| actual.eq_ignore_ascii_case(expected))))
+                .ok_or_else(|| ResolveError(format!("Modrinth version {} no longer contains the exact artifact imported from the modpack", version.id)))?
+        } else {
+            version.files.iter()
+                .find(|file| requested_filename == Some(file.filename.as_str()))
+                .or_else(|| version.files.iter().find(|file| file.primary))
+                .or_else(|| version.files.first())
+                .ok_or_else(|| ResolveError(format!("Modrinth version {} contains no downloadable files", version.id)))?
+        };
+        if dependency.expected_size.is_some_and(|expected| expected != file.size) {
+            return Err(ResolveError(format!("Modrinth artifact size changed for {}", dependency.path)));
+        }
         validate_filename(&file.filename)?;
         validate_artifact_url(&file.url)?;
         if file.size == 0 {
