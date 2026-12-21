@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-21  
 **Audited branch:** `module-repository` at `95491eb11e557cd64246adfc7216bb47d6cb369ea3b9a4dbc6088d1c47d80d5b`  
 **Core comparison branch:** `Linux-Vulkan` at `5e437d4d8237727101742e89560585b5fc707881ddd0161bed3da184a229aadd`  
-**Status:** Static source audit plus initial shared-library refactor in the Minecraft package. No FME implementation has been moved into Ferrum Core, and no runtime behaviour is being claimed as validated.
+**Status:** Static source audit plus shared-library refactor in the Minecraft package. No FME implementation has been moved into Ferrum Core. CI validates compilation and the existing automated tests; user-facing runtime behaviour still requires hands-on testing.
 
 ## 1. Executive assessment
 
@@ -313,12 +313,11 @@ Relevant commits:
 - `03e7c8f` — migrate the hosted module process to it.
 - `534ca5e` — migrate the standalone CLI to it.
 
-The CI workflow was triggered for the changes, but at the time of this
-documentation update its latest run had not completed. Treat the code as
-committed but not yet build-verified. The next gate is successful CI for both
-binaries, followed by consolidation and tests for the duplicated update/install
-orchestration. Only after that should generic filesystem safety, integrity and
-transaction primitives be designed for the future Core FME Base.
+The CI workflow completed successfully for commit `542db5c` (run
+`50838219761`). The run passed the module/FME/CLI test step, built every
+Minecraft module binary, and uploaded the Linux binaries. This verifies the
+shared-library refactor at the CI level; it does not validate untested runtime
+failure paths.
 
 ## 10. Provider architecture clarification: CurseForge and other catalogues
 
@@ -333,3 +332,43 @@ The future FME Base should define an optional provider-adapter boundary rather t
 CurseForge's Minecraft project/file identifiers and Minecraft loader/version compatibility must remain in the Minecraft adapter. A future non-Minecraft module may reuse the CurseForge transport/catalogue adapter only if the relevant game is represented in the catalogue; otherwise it should use another adapter such as Nexus Mods. Provider availability must be capability-discovered or explicitly declared per module, not assumed globally.
 
 This clarification does not change the immediate extraction sequence: first unify and test Minecraft FME orchestration, then extract generic filesystem safety, integrity and transaction primitives. Provider contracts and adapters follow once a second-game use case has been mapped well enough to avoid freezing a Minecraft-shaped API.
+
+
+## 11. Scope reset: finish the Minecraft module before designing Core FME Base
+
+The shared-library refactor is complete and CI-verified. The next phase is
+deliberately narrower than the original extraction sequence.
+
+**Immediate priorities:**
+
+1. Keep all FME implementation inside the Minecraft package.
+2. Prioritise working Minecraft modpack and mod workflows over generic
+   cross-game abstractions.
+3. Add tests around existing install, update, import and rollback behaviour
+   where gaps affect real workflows.
+4. Fix concrete reliability or user-facing defects as they are found.
+5. Revisit extraction only when a second game module is actively being designed
+   and its requirements can be compared against Minecraft.
+
+**Deferred:**
+
+- No FME Base implementation in Ferrum Core yet.
+- No generic provider framework redesign.
+- No standalone transaction-engine project.
+- No wholesale rewrite of the resolver, archive handlers or lockfile.
+- No consolidation of the two update paths until their behavioural differences
+  are understood and a small shared operation can be isolated without changing
+  working behaviour.
+
+The module and CLI do contain separate update publication paths. They overlap
+in backup, replacement and rollback, but they are not identical: the hosted
+module reconciles a previous lock against a new lock (including obsolete
+managed files and a previous-manifest snapshot), while the CLI applies its own
+resolved update set and staging layout. Treating them as identical and merging
+them immediately would risk changing semantics. First cover both paths with
+focused tests; share only the parts that are demonstrably common.
+
+**Next practical gate:** select one complete Minecraft FME workflow (install,
+update, import or export), trace its UI/RPC/CLI path, and test its success and
+failure cases. Do not start another architectural extraction task until that
+workflow is reliable.
