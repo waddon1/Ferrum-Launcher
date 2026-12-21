@@ -110,7 +110,6 @@ impl Lockfile {
         issues
     }
 
-    /// Ensure a lock is complete and corresponds exactly to the manifest dependencies.
     /// Verify that every locked artifact exists beneath root with its recorded size and SHA-256.
     /// Symbolic links are rejected for the root, intermediate directories and files.
     pub fn verify_files(&self, root: &Path) -> Vec<ValidationIssue> {
@@ -197,6 +196,7 @@ impl Lockfile {
         issues
     }
 
+    /// Ensure a lock is complete and corresponds exactly to the manifest dependencies.
     pub fn validate_against(&self, manifest: &Manifest, manifest_bytes: &[u8]) -> Vec<ValidationIssue> {
         let mut issues = self.validate_structure();
         let actual_digest = sha256_hex(manifest_bytes);
