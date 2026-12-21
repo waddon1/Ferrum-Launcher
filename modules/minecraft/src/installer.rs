@@ -146,7 +146,7 @@ where F: FnMut(Value) {
         let manifest = crate::fme::Manifest::parse(manifest_text).map_err(|issues|
             issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
         )?;
-        let loader = match manifest.minecraft.loader {
+        let loader = match &manifest.minecraft.loader {
             crate::fme::Loader::Vanilla => "vanilla",
             crate::fme::Loader::NeoForge => "neoforge",
             crate::fme::Loader::Fabric => "fabric",
