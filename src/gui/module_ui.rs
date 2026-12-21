@@ -206,7 +206,7 @@ fn render_nodes(
                 }
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, open));
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field } => {
                 let Some(raw) = status_values.get(key) else {
                     ui.label("Refresh to load data.");
                     continue;
@@ -257,11 +257,42 @@ fn render_nodes(
                                             }
                                         }
                                     }
+                                        let mut selected_version = String::new();
+                                        if let Some(field) = versions_field {
+                                            if let Some(versions) = item.get(field).and_then(serde_json::Value::as_array) {
+                                                let choices = versions.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>();
+                                                if !choices.is_empty() {
+                                                    let item_id = item.get("slug").and_then(serde_json::Value::as_str)
+                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str)).unwrap_or("entry");
+                                                    let version_state = egui::Id::new(("module-ui-list-version", module_id, id, item_id));
+                                                    selected_version = ui.ctx().data(|data| data.get_temp::<String>(version_state))
+                                                        .filter(|saved| choices.contains(&saved.as_str()))
+                                                        .or_else(|| default_version_field.and_then(|field| item.get(field)).and_then(serde_json::Value::as_str).filter(|value| choices.contains(value)).map(str::to_owned))
+                                                        .unwrap_or_else(|| choices[0].to_owned());
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("Modpack version");
+                                                        egui::ComboBox::from_id_salt(version_state)
+                                                            .selected_text(&selected_version)
+                                                            .show_ui(ui, |ui| {
+                                                                for version in &choices {
+                                                                    ui.selectable_value(&mut selected_version, (*version).to_owned(), *version);
+                                                                }
+                                                            });
+                                                    });
+                                                    ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
+                                                }
+                                            }
+                                        }
                                         if let Some(action) = row_action {
                                             let label = row_action_label.as_deref().unwrap_or("Install");
                                             if ui.button(label).clicked() {
                                                 let mut action = action.clone();
                                                 replace_item_tokens(&mut action.params, item);
+                                                if !selected_version.is_empty() {
+                                                    if let Some(params) = action.params.as_object_mut() {
+                                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
+                                                    }
+                                                }
                                                 let item_id = item.get("slug").and_then(serde_json::Value::as_str)
                                                     .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
                                                     .unwrap_or("entry");
