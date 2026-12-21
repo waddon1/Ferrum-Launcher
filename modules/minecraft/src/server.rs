@@ -59,9 +59,9 @@ fn copy_project_files(project: &Path, stage: &Path) -> Result<()> {
     walk(project, project, stage)
 }
 async fn install_runtime(stage: &Path, loader: &str, mc: &str, version: &str, client: &reqwest::Client) -> Result<()> {
-    let java = std::env::var_os("JAVA_HOME").map(PathBuf::from)
-        .map(|p| p.join("bin").join(if cfg!(windows) {"java.exe"} else {"java"}))
-        .filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from(if cfg!(windows) {"java.exe"} else {"java"}));
+    let java = crate::loaders::managed_java_for_minecraft(&crate::module_root(), mc).await
+        .map_err(anyhow::Error::msg)
+        .context("resolving the managed Java runtime for the server")?;
     match loader {
         "neoforge" => {
             let (artifact, url) = if mc == "1.20.1" {
