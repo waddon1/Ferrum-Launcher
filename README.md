@@ -1,32 +1,46 @@
 # Ferrum Minecraft Module Repository
 
-This branch contains the **Minecraft module and its module catalogue only**. It is not the Ferrum Launcher application.
+This branch contains the **Minecraft module and its temporary module catalogue**. It is not the Ferrum Launcher Core application.
 
 ## Contents
 
-- `modules/minecraft/` — independently buildable Minecraft module source, manifest and package metadata.
-- `repository.json` — catalogue consumed by Ferrum Launcher.
+- `modules/minecraft/` — independently buildable Minecraft module, manifest, FME engine and CLI.
+- `repository.json` — catalogue consumed by Ferrum Core.
 - `schemas/` — catalogue and release metadata schemas.
-- `.github/workflows/publish-minecraft-module.yml` — manual workflow for building and packaging the Minecraft module.
-- `docs/` — Minecraft module API and migration documentation.
+- `.github/workflows/minecraft-module-ci.yml` — module and FME test/build workflow.
+- `.github/workflows/publish-minecraft-module.yml` — manual module packaging and catalogue publication workflow.
+- `docs/` — module API, architecture extraction and migration documentation.
 
-## Build and test the module
+## Current module version
+
+The Minecraft module is **0.1.33**. It builds two binaries:
+
+- `ferrum-minecraft-module` — module process installed and hosted by Ferrum Core.
+- `fme` — standalone Ferrum Modpack Engine CLI.
+
+FME is part of the Minecraft module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains available for legacy project compatibility; native FME uses its own manifest and lockfile formats.
+
+## Build and test
 
 From the repository root:
 
 ```sh
-cargo test --manifest-path modules/minecraft/Cargo.toml
-cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
+cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The module is a separate Cargo package. It is not the Ferrum Launcher executable and does not contain Ferrum Core.
+The module CI workflow builds both binaries for Linux x86_64. Its latest 0.1.33 run passed. This verifies automated tests and compilation on that runner, not complete end-to-end Minecraft installation, launch or server operation.
 
 ## Publishing
 
-The manual GitHub Actions workflow builds the Linux x86_64 module, packages its executable and manifest, calculates SHA-256 metadata, and publishes release assets. Catalogue entries should only be updated after the corresponding release assets have been successfully published and verified.
+The manual publishing workflow builds and packages `ferrum-minecraft-module`, publishes its manifest and release metadata, and updates the temporary catalogue in this branch. It currently targets Linux x86_64 and does **not** publish the `fme` CLI as a separate installable asset; use the CI artifact for the CLI during development.
+
+Do not advertise a module version in `repository.json` until its release assets have been published and verified.
 
 ## Relationship to Ferrum Launcher
 
-Ferrum Launcher Core is maintained separately on the launcher's own development branches. Core provides the desktop application, module manager, module host, permissions and shared services. This branch provides the Minecraft-specific module that Core can install.
+Ferrum Core is maintained separately on the `Linux-Vulkan` branch. Core provides the desktop application, module manager, process host, generic UI renderer, permission enforcement and shared platform services. This branch provides the Minecraft-specific module that Core can install.
 
-A future standalone module-catalogue repository can be created separately. Until then, this branch is the temporary home for the Minecraft module and its catalogue.
+The module is experimental. The presence of a handler or a successful build does not mean the corresponding end-to-end user workflow is complete. See [Minecraft module development](modules/minecraft/README.md) and [FME implementation status](modules/minecraft/FME.md).
+
+A future standalone module-catalogue repository may be created separately. Until then, this branch is the temporary home for the Minecraft module and its catalogue.
