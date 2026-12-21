@@ -854,6 +854,30 @@ mod tests {
     }
 
     #[test]
+    fn saved_inputs_from_other_screens_are_available_to_actions() {
+        let ctx = egui::Context::default();
+        let module_id = "example.module";
+        let project_path = egui::Id::new(("module-ui-folder-picker", module_id, "project-path"));
+        let search_text = egui::Id::new(("module-ui-input", module_id, "search-text"));
+        ctx.data_mut(|data| {
+            data.insert_temp(project_path, "/tmp/my-pack".to_owned());
+            data.insert_temp(search_text, "Sodium".to_owned());
+        });
+        let nodes = vec![
+            UiNode::FolderPicker { id: "project-path".into(), label: "Project".into(), placeholder: None },
+            UiNode::Group {
+                id: "search-group".into(),
+                label: None,
+                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None }],
+            },
+        ];
+        let mut inputs = HashMap::new();
+        collect_saved_inputs(&ctx, &nodes, module_id, &mut inputs);
+        assert_eq!(inputs.get("project-path").map(String::as_str), Some("/tmp/my-pack"));
+        assert_eq!(inputs.get("search-text").map(String::as_str), Some("Sodium"));
+    }
+
+    #[test]
     fn renderer_returns_actions_without_executing_them() {
         let contribution = UiContribution {
             schema_version: 1,
