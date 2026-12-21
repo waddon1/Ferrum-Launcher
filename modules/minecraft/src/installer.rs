@@ -142,10 +142,10 @@ where F: FnMut(Value) {
         fs::write(&metadata_path, serde_json::to_vec_pretty(&metadata).map_err(|e| e.to_string())?)
             .await.map_err(|e| format!("could not write instance metadata: {e}"))?;
         fs::rename(&staging, &target).await.map_err(|e| format!("could not publish modpack instance: {e}"))?;
-        Ok::<String, String>(version_id)
+        Ok::<(String, usize, usize), String>((version_id, import_summary.mod_count, lock.entries.len()))
     }.await;
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
-    let version_id = result?;
+    let (version_id, managed_mod_count, verified_file_count) = result?;
     Ok(serde_json::json!({
         "instance":instance_name,
         "modpack":manifest.name,
@@ -154,8 +154,8 @@ where F: FnMut(Value) {
         "loader_version":loader_version,
         "version_id":version_id,
         "modpack_engine":"fme",
-        "managed_mod_count":import_summary.mod_count,
-        "verified_file_count":lock.entries.len(),
+        "managed_mod_count":managed_mod_count,
+        "verified_file_count":verified_file_count,
         "installed":true
     }))
 }
