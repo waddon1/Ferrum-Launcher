@@ -1213,7 +1213,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "text", "id": "instances-intro", "text": "Find Modrinth modpacks and manage the packs installed in Ferrum." },
                                 { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
                                 { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
-                                { "type": "status", "id": "modrinth-pack-search-status", "key": "search-modrinth-packs" },
                                 { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["slug", "description", "downloads", "project_url"] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
