@@ -32,9 +32,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
+      # Module-host integration tests launch the real Minecraft module binary.
+      # Build it into the root target directory before running the core suite.
+      - name: Build Minecraft module for integration tests
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: cargo build --locked --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+
       # Run the complete Ferrum Core test suite, including module-host protocol
-      # and permission integration tests. The separately packaged Minecraft
-      # module and FME CLI retain their own build and test workflow.
+      # and permission integration tests.
       - name: Test Ferrum Core
         run: cargo test --locked
 
