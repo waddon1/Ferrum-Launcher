@@ -721,7 +721,7 @@ fn run() -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             let result = runtime.block_on(fme_archive::import_curseforge(
-                std::path::Path::new(archive), std::path::Path::new(destination)
+                std::path::Path::new(archive), std::path::Path::new(destination), None
             ))?;
             println!("Imported {} ({} mods, {} override files) into {}",
                 result.name, result.mod_count, result.override_files, result.project_path);
