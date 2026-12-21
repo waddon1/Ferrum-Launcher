@@ -74,6 +74,31 @@ fn format_status_value(raw: &str) -> String {
     raw.to_owned()
 }
 
+fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { return; };
+    let Some(url) = value.get("qr_url").and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("verification_uri_complete").and_then(serde_json::Value::as_str))
+        .filter(|url| url.starts_with("https://")) else { return; };
+    let Ok(code) = qrcode::QrCode::new(url.as_bytes()) else { return; };
+    let modules = code.width();
+    if modules == 0 || modules > 177 { return; }
+    let quiet_zone = 4usize;
+    let cell = (180.0 / (modules + quiet_zone * 2) as f32).max(1.0);
+    let side = cell * (modules + quiet_zone * 2) as f32;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, egui::Color32::WHITE);
+    for y in 0..modules {
+        for x in 0..modules {
+            if code[(x, y)] == qrcode::Color::Dark {
+                let min = rect.min + egui::vec2((x + quiet_zone) as f32 * cell, (y + quiet_zone) as f32 * cell);
+                painter.rect_filled(egui::Rect::from_min_size(min, egui::vec2(cell, cell)), 0.0, egui::Color32::BLACK);
+            }
+        }
+    }
+    ui.label("Scan with your phone camera to open Microsoft's sign-in page.");
+}
+
 fn format_count(value: u64) -> String {
     if value >= 1_000_000 { format!("{:.1}M", value as f64 / 1_000_000.0) }
     else if value >= 1_000 { format!("{:.1}K", value as f64 / 1_000.0) }
@@ -394,14 +419,14 @@ fn render_nodes(
                 render_avatar_preview(ui, module_id, id, key, status_values);
             }
             UiNode::Status { key, .. } => {
-                let value = status_values
-                    .get(key)
-                    .map(|raw| format_status_value(raw))
+                let raw = status_values.get(key);
+                let value = raw.map(|raw| format_status_value(raw))
                     .unwrap_or_else(|| "Not available".to_owned());
                 ui.horizontal_wrapped(|ui| {
                     ui.weak(key.replace('_', " "));
                     ui.label(value);
                 });
+                if let Some(raw) = raw { render_microsoft_qr(ui, raw); }
             }
         }
     }
