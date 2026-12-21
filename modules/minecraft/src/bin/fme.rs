@@ -281,10 +281,13 @@ fn run() -> Result<(), String> {
         [group, command] if group == "mods" && command == "list" => list_mods(),
         [command, subcommand] if command == "update" && subcommand == "check" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
-                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(false))
-        }\n        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(check_updates(false))
+        }
+        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
-                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(true))
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(check_updates(true))
         }
         [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
