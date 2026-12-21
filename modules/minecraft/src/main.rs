@@ -1128,6 +1128,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.import".into(),
                 "minecraft.modpacks.inspect".into(),
                 "minecraft.modpacks.install".into(),
+                "minecraft.modpacks.install_modrinth".into(),
                 "minecraft.studio.ui.describe".into(),
                 "minecraft.studio.project.open".into(),
                 "minecraft.studio.project.create".into(),
@@ -1194,6 +1195,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
+                let featured_nodes = runtime.block_on(featured_modpack_nodes());
                 Outcome::Success(json!({
                     "schema_version": 1,
                     "module_id": ID,
@@ -1201,7 +1203,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         {
                             "id": "featured",
                             "title": "Featured Modpacks",
-                            "nodes": [
+                            "nodes": featured_nodes,
                                 { "type": "text", "id": "featured-intro", "text": "Discover these Modrinth modpacks. Select a pack to open its Modrinth page." },
                                 { "type": "group", "id": "featured-technical-electrical", "label": "Technical Electrical", "children": [
                                     { "type": "text", "id": "featured-technical-electrical-description", "text": "A technology and magic sandbox modpack for relaxed solo or multiplayer play." },
@@ -1695,6 +1697,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "archive_path and instance_name must be strings".into() }),
                 }
             },
+            "minecraft.modpacks.install_modrinth" => {
+                let slug = request.params.get("project_slug").and_then(Value::as_str);
+                let name = request.params.get("instance_name").and_then(Value::as_str);
+                match (slug, name) {
+                    (Some(slug), Some(name)) => match runtime.block_on(installer::install_modrinth_project(&root, slug, name)) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_slug and instance_name must be strings".into() }),
+                }
+            },
             "minecraft.modpacks.inspect" => {
                 match request.params.get("archive_path").and_then(Value::as_str) {
                     Some(path) => match mrpack::inspect_file(Path::new(path)) {
@@ -1993,6 +2009,48 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
     Ok(())
+}
+
+
+async fn featured_modpack_nodes() -> Vec<Value> {
+    use base64::Engine as _;
+    const PACKS: [(&str, &str, &str); 4] = [
+        ("technical-electrical", "Technical Electrical", "A technology and magic sandbox modpack for relaxed solo or multiplayer play."),
+        ("quantum-freedom", "Quantum Freedom 3", "A sandbox-style Quilt and Fabric modpack, continuing the Technical Electrical series."),
+        ("waddon1sperformancemodpack", "Waddon1's Performance Modpack", "A Fabric pack focused on vanilla gameplay, performance improvements and client-side quality of life."),
+        ("waddon1-and-rhysmcs-cobblemon-pack", "Waddon1 and RhysMC's Cobblemon Pack", "A collaborative Fabric Cobblemon pack with a relaxed multiplayer focus and performance and quality-of-life features."),
+    ];
+    let client = match reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").build() {
+        Ok(client) => client,
+        Err(_) => return Vec::new(),
+    };
+    let mut nodes = vec![json!({"type":"text","id":"featured-intro","text":"Discover featured Modrinth modpacks. Install directly into a new Minecraft instance."})];
+    for (slug, fallback_title, fallback_description) in PACKS {
+        let project = match client.get(format!("https://api.modrinth.com/v2/project/{slug}")).send().await {
+            Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let title = project.get("title").and_then(Value::as_str).unwrap_or(fallback_title);
+        let description = project.get("description").and_then(Value::as_str).unwrap_or(fallback_description);
+        let mut icon_data = None;
+        if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str).filter(|url| url.starts_with("https://")) {
+            if let Ok(response) = client.get(icon_url).send().await {
+                if response.status().is_success() {
+                    if let Ok(bytes) = response.bytes().await {
+                        if !bytes.is_empty() && bytes.len() <= 128 * 1024 {
+                            icon_data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                        }
+                    }
+                }
+            }
+        }
+        nodes.push(json!({
+            "type":"modpack_card","id":format!("featured-{}",slug.replace('-', "_")),
+            "title":title,"description":description,"icon_data":icon_data,
+            "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title}}
+        }));
+    }
+    nodes
 }
 
 fn main() {

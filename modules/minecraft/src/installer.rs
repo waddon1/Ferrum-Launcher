@@ -8,6 +8,45 @@ const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manif
 const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 
 
+
+pub async fn install_modrinth_project(root: &Path, project_slug: &str, instance_name: &str) -> Result<Value, String> {
+    if project_slug.is_empty() || project_slug.len() > 100 || !project_slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err("invalid Modrinth project slug".into());
+    }
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").build().map_err(|e| e.to_string())?;
+    let project: Value = client.get(format!("https://api.modrinth.com/v2/project/{project_slug}")).send().await
+        .map_err(|e| format!("could not fetch Modrinth project: {e}"))?.error_for_status()
+        .map_err(|e| format!("Modrinth project request failed: {e}"))?.json().await
+        .map_err(|e| format!("invalid Modrinth project response: {e}"))?;
+    let project_id = project.get("id").and_then(Value::as_str).ok_or_else(|| "Modrinth project ID is missing".to_owned())?;
+    let versions: Value = client.get(format!("https://api.modrinth.com/v2/project/{project_id}/version")).send().await
+        .map_err(|e| format!("could not fetch modpack versions: {e}"))?.error_for_status()
+        .map_err(|e| format!("Modrinth versions request failed: {e}"))?.json().await
+        .map_err(|e| format!("invalid Modrinth versions response: {e}"))?;
+    let versions = versions.as_array().ok_or_else(|| "Modrinth returned no version list".to_owned())?;
+    let version = versions.iter().find(|v| v.get("version_type").and_then(Value::as_str) == Some("release"))
+        .or_else(|| versions.first()).ok_or_else(|| "this Modrinth modpack has no published versions".to_owned())?;
+    let files = version.get("files").and_then(Value::as_array).ok_or_else(|| "Modrinth version has no files".to_owned())?;
+    let file = files.iter().find(|f| f.get("primary").and_then(Value::as_bool) == Some(true))
+        .or_else(|| files.first()).ok_or_else(|| "Modrinth version has no downloadable files".to_owned())?;
+    let url = file.get("url").and_then(Value::as_str).filter(|u| u.starts_with("https://")).ok_or_else(|| "Modrinth archive URL is missing or unsafe".to_owned())?;
+    if !file.get("filename").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase().ends_with(".mrpack") {
+        return Err("the selected Modrinth file is not a .mrpack archive".into());
+    }
+    let size = file.get("size").and_then(Value::as_u64).ok_or_else(|| "Modrinth archive size is missing".to_owned())?;
+    if size == 0 || size > MAX_DOWNLOAD as u64 { return Err("Modrinth archive exceeds the download size limit".into()); }
+    let hashes = file.get("hashes");
+    let sha1 = hashes.and_then(|h| h.get("sha1")).and_then(Value::as_str);
+    let sha512 = hashes.and_then(|h| h.get("sha512")).and_then(Value::as_str);
+    let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("latest")
+        .chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.').take(64).collect::<String>();
+    let cache = root.join("cache").join("modpacks");
+    fs::create_dir_all(&cache).await.map_err(|e| format!("could not create modpack cache: {e}"))?;
+    let archive = cache.join(format!("{project_slug}-{version_number}.mrpack"));
+    download_mod_file(&client, url, &archive, sha1, sha512, size).await?;
+    install_modrinth_pack(root, &archive, instance_name).await
+}
+
 pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_name: &str) -> Result<Value, String> {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
