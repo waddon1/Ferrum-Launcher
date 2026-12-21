@@ -9,15 +9,13 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use ferrum_minecraft_module::{fme, fme_archive, fme_resolver, mrpack};
+
 mod auth;
-mod fme;
-mod fme_resolver;
-mod fme_archive;
 mod fme_server;
 mod skin;
 mod installer;
 mod loaders;
-mod mrpack;
 mod packwiz;
 mod packwiz_import;
 mod server;
