@@ -267,7 +267,7 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
     };
     if project == 0 { return Err("CurseForge project ID must be positive".into()); }
     let (mut manifest, _) = load_current_manifest()?;
-    if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project_id) {
+    if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project.to_string()) {
         return Err(format!("CurseForge project {project_id} is already in this pack"));
     }
     let selected = if let Some(file_id) = file_id {
@@ -298,7 +298,6 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
         let envelope: CurseForgeEnvelope<Vec<CurseForgeUpdateFile>> = response.json().await
             .map_err(|error| format!("invalid CurseForge file-list response: {error}"))?;
         envelope.data.into_iter().find(|item| item.mod_id == project && item.release_type == 1)
-            .or_else(|| None)
             .ok_or_else(|| format!("CurseForge project {project} has no compatible release in the first page; specify an exact file ID"))?
     };
     if selected.mod_id != project {
@@ -329,7 +328,7 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
     manifest.mods.push(fme::ModDependency {
         provider: fme::Provider::CurseForge,
         project_id: project.to_string(),
-        version_id: file.to_string(),
+        version_id: selected.id.to_string(),
         path,
         side: fme::ModSide::Both,
         required: true,
