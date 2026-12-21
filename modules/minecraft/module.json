@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "description": "First-party Minecraft module for Ferrum Launcher. Includes instance and modpack management, Microsoft account authentication, skin and cape management, and player preview.",
   "protocol": {
     "major": 1,
@@ -30,7 +30,7 @@
     },
     {
       "permission": "network_access",
-      "reason": "Contact Minecraft, Modrinth and CurseForge services for metadata and mod downloads."
+      "reason": "Contact Minecraft, Modrinth, CurseForge and mod distribution services for metadata, server runtime installers and mod downloads."
     },
     {
       "permission": "use_stored_credentials",
@@ -155,7 +155,9 @@
     },
     {
       "method": "minecraft.studio.server.inspect",
-      "permissions": ["read_module_data"]
+      "permissions": [
+        "read_module_data"
+      ]
     },
     {
       "method": "minecraft.studio.project.validate",
@@ -411,6 +413,14 @@
     {
       "method": "minecraft.versions.available",
       "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.server.export",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
         "network_access"
       ]
     }
