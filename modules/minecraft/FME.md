@@ -84,6 +84,7 @@ The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs
 - Native MRPack import is implemented in `fme_archive.rs` and exposed through module RPC, Modpack Studio controls and `fme import mrpack`.
 - Native CurseForge ZIP import is implemented and exposed through module RPC, Modpack Studio controls and `fme import curseforge`. It requires the configured CurseForge API credential to resolve exact file metadata.
 - Native MRPack export and CurseForge ZIP export are implemented and exposed through module RPC, Modpack Studio controls and the `fme export` CLI commands.
+- Modpack Studio can resolve and install an imported FME project in place, writing the expanded manifest and verified lockfile. The CurseForge API key is read from the operating-system credential store in the launcher module; CLI CurseForge operations use `CURSEFORGE_API_KEY` or the configured build fallback.
 - Exports require a valid lockfile and verified managed artifacts. Imported projects therefore need to be resolved/installed before they can be exported.
 - MRPack export refuses CurseForge-managed files because authenticated CurseForge CDN URLs cannot be guaranteed to work in third-party MRPack installers.
 - CurseForge export refuses non-CurseForge mod identities and client/server-only mod restrictions that the CurseForge manifest cannot faithfully represent.
