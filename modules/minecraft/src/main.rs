@@ -3854,75 +3854,141 @@ async fn available_minecraft_versions() -> Result<Vec<String>, String> {
 }
 
 async fn featured_modpack_nodes() -> Vec<Value> {
-    // Curated recommendations belong on Featured, independently of search results.
-    // Fetch the current Modrinth metadata so the card's icon and statistics stay fresh.
-    let recommended = async {
-        let client = reqwest::Client::builder()
-            .user_agent("Ferrum-Launcher/1.0")
-            .timeout(std::time::Duration::from_secs(8))
-            .build().ok()?;
-        let project: Value = client.get("https://api.modrinth.com/v2/project/technikdream2")
-            .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
-        let icon_data = if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str)
-            .filter(|url| url.starts_with("https://")) {
-            if let Ok(response) = client.get(icon_url).send().await {
-                if let Ok(response) = response.error_for_status() {
-                    if let Ok(bytes) = response.bytes().await {
-                        use base64::Engine as _;
-                        Some(base64::engine::general_purpose::STANDARD.encode(bytes))
-                    } else { None }
-                } else { None }
-            } else { None }
-        } else { None };
-        let versions_response = client.get("https://api.modrinth.com/v2/project/technikdream2/version")
-            .send().await.ok().and_then(|response| response.error_for_status().ok());
-        let versions = match versions_response {
-            Some(response) => response.json().await.unwrap_or(Value::Null),
-            None => Value::Null,
-        };
-        let version_numbers = versions.as_array().into_iter().flatten()
-            .filter(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
-            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
-            .take(8).collect::<Vec<_>>();
-        let default_version = version_numbers.first().cloned();
-        let mut install_params = json!({
-            "project_slug":"technikdream2",
-            "instance_name":"TechnikDream2"
-        });
-        if !version_numbers.is_empty() {
-            install_params["version_number"] = json!({"$selected_version":true});
-        }
-        Some(json!({
-            "type":"modpack_card",
-            "id":"recommended-technikdream2",
-            "title":project.get("title").and_then(Value::as_str).unwrap_or("TechnikDream2"),
-            "description":project.get("description").and_then(Value::as_str).unwrap_or("An optimised technology-focused modpack featuring Create, Applied Energistics 2, Ad Astra and Mekanism. Minecraft 1.20.1 · Forge."),
-            "icon_data":icon_data,
-            "downloads":project.get("downloads").and_then(Value::as_u64),
-            "followers":project.get("followers").and_then(Value::as_u64),
-            "versions":version_numbers,
-            "default_version":default_version,
-            "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
-        }))
-    }.await;
-    let mut nodes = vec![
-        json!({"type":"text","id":"featured-intro","text":"Recommended modpacks selected for Ferrum, followed by live searches across Modrinth and CurseForge."}),
-        json!({"type":"text","id":"featured-recommended-heading","text":"Recommended modpacks"}),
+    // Keep the same curated order as the original pre-module Featured page.
+    const FEATURED: &[&str] = &[
+        "technical-electrical",
+        "waddon1sperformancemodpack",
+        "waddon1-and-rhysmcs-cobblemon-pack",
+        "quantum-freedom",
+        "hellminers",
     ];
-    if let Some(card) = recommended {
-        nodes.push(card);
-        nodes.push(json!({"type":"link","id":"featured-technikdream2-link","label":"View TechnikDream2 on Modrinth","url":"https://modrinth.com/modpack/technikdream2"}));
-    } else {
-        nodes.push(json!({"type":"text","id":"featured-recommended-unavailable","text":"TechnikDream2 recommendation details are temporarily unavailable. You can still find it using Modrinth search below."}));
-        nodes.push(json!({"type":"link","id":"featured-technikdream2-link","label":"View TechnikDream2 on Modrinth","url":"https://modrinth.com/modpack/technikdream2"}));
+    let client = match reqwest::Client::builder()
+        .user_agent("Ferrum-Launcher/1.0")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => return vec![json!({"type":"text","id":"featured-load-error","text":"Could not initialise the Modrinth connection. Try again later."})],
+    };
+    let mut nodes = vec![
+        json!({"type":"text","id":"featured-intro","text":"Hand-picked modpacks, ready to install"}),
+    ];
+    for slug in FEATURED {
+        let project_response = match client.get(format!("https://api.modrinth.com/v2/project/{slug}")).send().await {
+            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => continue },
+            Err(_) => continue,
+        };
+        let project: Value = match project_response.json().await { Ok(project) => project, Err(_) => continue };
+        if project.get("project_type").and_then(Value::as_str) != Some("modpack") { continue; }
+        let versions_response = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version?include_changelog=false")).send().await {
+            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => continue },
+            Err(_) => continue,
+        };
+        let all_versions: Value = match versions_response.json().await { Ok(versions) => versions, Err(_) => continue };
+        let Some(all_versions) = all_versions.as_array() else { continue };
+        let usable = |version: &&Value| {
+            let game_ok = version.get("game_versions").and_then(Value::as_array).is_some_and(|games| {
+                games.iter().filter_map(Value::as_str).any(|game| {
+                    let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
+                    !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+                })
+            });
+            let loader_ok = version.get("loaders").and_then(Value::as_array).is_some_and(|loaders| {
+                loaders.iter().filter_map(Value::as_str).any(|loader| ["fabric","quilt","forge","neoforge"].contains(&loader))
+            });
+            game_ok && loader_ok
+        };
+        let supported_versions = all_versions.iter().filter(usable).take(60).collect::<Vec<_>>();
+        if supported_versions.is_empty() { continue; }
+        let default_index = supported_versions.iter().position(|version| {
+            version.get("version_type").and_then(Value::as_str) == Some("release")
+                && version.get("game_versions").and_then(Value::as_array).is_some_and(|games|
+                    games.iter().filter_map(Value::as_str).any(|game| game.starts_with("1.")))
+        }).or_else(|| supported_versions.iter().position(|version|
+            version.get("version_type").and_then(Value::as_str) == Some("release")))
+            .unwrap_or(0);
+        let default = supported_versions[default_index];
+        let title = project.get("title").and_then(Value::as_str).unwrap_or(slug);
+        let description = project.get("description").and_then(Value::as_str).unwrap_or("");
+        let downloads = project.get("downloads").and_then(Value::as_u64);
+        let latest_release = supported_versions.iter()
+            .find(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
+            .and_then(|version| version.get("version_number")).and_then(Value::as_str);
+        let mut versions = Vec::new();
+        let mut version_labels = Vec::new();
+        for version in &supported_versions {
+            let Some(number) = version.get("version_number").and_then(Value::as_str) else { continue };
+            let games = version.get("game_versions").and_then(Value::as_array).map(|games| {
+                games.iter().filter_map(Value::as_str)
+                    .filter(|game| {
+                        let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
+                        !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+                    }).collect::<Vec<_>>().join(", ")
+            }).unwrap_or_default();
+            let loaders = version.get("loaders").and_then(Value::as_array).map(|loaders| {
+                loaders.iter().filter_map(Value::as_str).map(|loader| match loader {
+                    "neoforge" => "NeoForge", "fabric" => "Fabric", "quilt" => "Quilt",
+                    "forge" => "Forge", other => other,
+                }).collect::<Vec<_>>().join(", ")
+            }).unwrap_or_default();
+            versions.push(number.to_owned());
+            version_labels.push(format!("{number} - Minecraft {games} - {loaders}"));
+        }
+        if versions.is_empty() { continue; }
+        let selected_games = default.get("game_versions").and_then(Value::as_array).map(|games|
+            games.iter().filter_map(Value::as_str).filter(|game| {
+                let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
+                !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+            }).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        let selected_loaders = default.get("loaders").and_then(Value::as_array).map(|loaders|
+            loaders.iter().filter_map(Value::as_str).map(|loader| match loader {
+                "neoforge" => "NeoForge", "fabric" => "Fabric", "quilt" => "Quilt",
+                "forge" => "Forge", other => other,
+            }).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        let mut badges = Vec::new();
+        if let Some(release) = latest_release { badges.push(format!("Latest release {release}")); }
+        if !selected_games.is_empty() { badges.push(format!("Minecraft {selected_games}")); }
+        if !selected_loaders.is_empty() { badges.push(selected_loaders); }
+        let icon_data = if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str).filter(|url| url.starts_with("https://")) {
+            match client.get(icon_url).send().await {
+                Ok(response) => match response.error_for_status() {
+                    Ok(response) => match response.bytes().await {
+                        Ok(bytes) => {
+                            use base64::Engine as _;
+                            Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+                        }
+                        Err(_) => None,
+                    },
+                    Err(_) => None,
+                },
+                Err(_) => None,
+            }
+        } else { None };
+        let mut install_params = json!({"project_slug":slug,"instance_name":title});
+        install_params["version_number"] = json!({"$selected_version":true});
+        nodes.push(json!({
+            "type":"modpack_card",
+            "id":format!("featured-{slug}"),
+            "title":title,
+            "description":description,
+            "icon_data":icon_data,
+            "downloads":downloads,
+            "versions":versions,
+            "version_labels":version_labels,
+            "badges":badges,
+            "default_version":versions.get(default_index).cloned(),
+            "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
+        }));
+        nodes.push(json!({
+            "type":"link",
+            "id":format!("featured-link-{slug}"),
+            "label":"Modrinth",
+            "url":format!("https://modrinth.com/modpack/{slug}")
+        }));
     }
-    nodes.extend([
-        json!({"type":"text_input","id":"featured-modpack-query","label":"Search modpacks","placeholder":"Search for a Minecraft modpack…"}),
-        json!({"type":"action","id":"featured-modpack-search-modrinth","label":"Search Modrinth","action":{"method":"minecraft.modpacks.search_modrinth","params":{"query":{"$input":"featured-modpack-query"}}}}),
-        json!({"type":"action","id":"featured-modpack-search-curseforge","label":"Search CurseForge","action":{"method":"minecraft.modpacks.search_curseforge","params":{"query":{"$input":"featured-modpack-query"}}}}),
-        json!({"type":"data_list","id":"featured-modpack-search-results","key":"featured-modpack-search-modrinth","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":{"$item":"slug"},"instance_name":{"$item":"title"}}}}),
-        json!({"type":"data_list","id":"featured-curseforge-search-results","key":"featured-modpack-search-curseforge","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"versions_field":"versions","default_version_field":"default_version","row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_curseforge","params":{"project_id":{"$item":"project_id"},"instance_name":{"$item":"title"},"file_id":{"$selected_version":true}}}})
-    ]);
+    if nodes.len() == 1 {
+        nodes.push(json!({"type":"text","id":"featured-empty","text":"Couldn't load the featured packs. Check your connection and reload the Minecraft module page."}));
+    }
     nodes
 }
 
