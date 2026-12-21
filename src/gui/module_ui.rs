@@ -151,6 +151,25 @@ fn render_nodes(
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
             }
+            UiNode::FolderPicker { id, label, placeholder } => {
+                let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
+                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    let shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected") } else { &value };
+                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown.to_owned()).desired_width(260.0));
+                    if ui.button("Browse…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_title(label)
+                            .pick_folder()
+                        {
+                            value = path.display().to_string();
+                        }
+                    }
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
+            }
             UiNode::Select { id, label, options, default, options_from, options_field } => {
                 let state_id = egui::Id::new(("module-ui-select", module_id, id));
                 let dynamic_options = options_from.as_ref()
