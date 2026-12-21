@@ -47,6 +47,7 @@ impl Lockfile {
     pub fn validate_structure(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
         let mut destinations = std::collections::BTreeSet::new();
+        let mut identities = std::collections::BTreeSet::new();
         if self.schema != LOCK_SCHEMA {
             issues.push(issue("schema", format!("unsupported lock schema {}; expected {}", self.schema, LOCK_SCHEMA)));
         }
@@ -66,6 +67,10 @@ impl Lockfile {
             }
             if !destinations.insert(entry.path.to_ascii_lowercase()) {
                 issues.push(issue(format!("{prefix}.path"), "destination path is duplicated"));
+            }
+            let identity = format!("{:?}:{}:{}", entry.provider, entry.project_id, entry.version_id);
+            if !identities.insert(identity) {
+                issues.push(issue(&prefix, "provider project/version is duplicated in the lockfile"));
             }
             if !valid_sha256(&entry.sha256) {
                 issues.push(issue(format!("{prefix}.sha256"), "must be a 64-character hexadecimal SHA-256 digest"));
