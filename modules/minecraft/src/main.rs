@@ -3874,10 +3874,10 @@ async fn featured_modpack_nodes() -> Vec<Value> {
                 } else { None }
             } else { None }
         } else { None };
-        let versions: Value = client.get("https://api.modrinth.com/v2/project/technikdream2/version")
+        let versions_response = client.get("https://api.modrinth.com/v2/project/technikdream2/version")
             .send().await.ok().and_then(|response| response.error_for_status().ok());
-        let versions = match versions {
-            Some(response) => response.json().await.ok().unwrap_or(Value::Null),
+        let versions = match versions_response {
+            Some(response) => response.json().await.unwrap_or(Value::Null),
             None => Value::Null,
         };
         let version_numbers = versions.as_array().into_iter().flatten()
