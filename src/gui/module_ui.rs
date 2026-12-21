@@ -139,6 +139,25 @@ fn render_nodes(
                     render_nodes(ui, children, module_id, status_values, inputs, selected);
                 });
             }
+            UiNode::Dialog { id, label, children } => {
+                let state_id = egui::Id::new(("module-ui-dialog", module_id, id));
+                let mut open = ui.ctx().data(|data| data.get_temp::<bool>(state_id)).unwrap_or(false);
+                if ui.button(label).clicked() {
+                    open = true;
+                }
+                if open {
+                    egui::Window::new(label)
+                        .id(state_id)
+                        .collapsible(false)
+                        .resizable(true)
+                        .open(&mut open)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_min_width(420.0);
+                            render_nodes(ui, children, module_id, status_values, inputs, selected);
+                        });
+                }
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, open));
+            }
             UiNode::DataList { key, collection, primary_field, secondary_fields, .. } => {
                 let Some(raw) = status_values.get(key) else {
                     ui.label("Refresh to load data.");
