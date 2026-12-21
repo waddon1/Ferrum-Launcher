@@ -27,6 +27,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time",
 toml = "1.2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
+[package.metadata.cargo-machete]
+ignored = ["md-5"]
+
 [profile.release]
 lto = false
 codegen-units = 16
