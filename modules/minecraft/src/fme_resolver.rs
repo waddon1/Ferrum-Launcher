@@ -223,9 +223,9 @@ fn loader_id(loader: &Loader) -> &'static str {
 }
 
 fn validate_artifact_url(value: &str) -> Result<(), ResolveError> {
-    let url = Url::parse(value).map_err(|_| ResolveError("Modrinth returned an invalid artifact URL".into()))?;
+    let url = Url::parse(value).map_err(|_| ResolveError("provider returned an invalid artifact URL".into()))?;
     if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
-        return Err(ResolveError("Modrinth artifact URL must be HTTPS and contain no credentials".into()));
+        return Err(ResolveError("artifact URL must be HTTPS and contain no credentials".into()));
     }
     Ok(())
 }
@@ -235,7 +235,7 @@ fn validate_filename(value: &str) -> Result<(), ResolveError> {
         || value.contains('/') || value.contains('\\')
         || value.chars().any(char::is_control)
     {
-        return Err(ResolveError("Modrinth returned an unsafe artifact filename".into()));
+        return Err(ResolveError("provider returned an unsafe artifact filename".into()));
     }
     Ok(())
 }
