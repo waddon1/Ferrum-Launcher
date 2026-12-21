@@ -151,3 +151,49 @@ pub fn import_as_packwiz(archive_path: &Path, project_path: &Path) -> Result<Mrp
     mrpack::inspect_file(archive_path)
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    fn fixture(manifest: &str) -> Vec<u8> {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file("modrinth.index.json", SimpleFileOptions::default()).unwrap();
+        writer.write_all(manifest.as_bytes()).unwrap();
+        writer.start_file("overrides/config/example.txt", SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"config").unwrap();
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn imports_mrpack_as_legacy_packwiz_project() {
+        let archive_bytes = fixture(r#"{
+          "formatVersion":1,"game":"minecraft","versionId":"pack-1","name":"Example Pack",
+          "summary":"Imported test pack",
+          "files":[{"path":"mods/example.jar","hashes":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha512":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"downloads":["https://cdn.example.org/example.jar"],"fileSize":123}],
+          "dependencies":{"minecraft":"1.21.4","fabric-loader":"0.16.9"}
+        }"#);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ferrum-mrpack-import-{nonce}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = root.join("source.mrpack");
+        let destination = root.join("packwiz-project");
+        std::fs::create_dir(&destination).unwrap();
+        std::fs::write(&archive, archive_bytes).unwrap();
+
+        let summary = import_as_packwiz(&archive, &destination).unwrap();
+        assert_eq!(summary.loader, "fabric");
+        assert_eq!(summary.loader_version.as_deref(), Some("0.16.9"));
+        let metafile = std::fs::read_to_string(destination.join("mods/example.pw.toml")).unwrap();
+        assert!(metafile.contains("https://cdn.example.org/example.jar"));
+        assert!(metafile.contains("hash-format = \"sha1\""));
+        assert!(metafile.contains("side = \"both\""));
+        assert_eq!(std::fs::read(destination.join("config/example.txt")).unwrap(), b"config");
+        assert_eq!(crate::packwiz::validate(&destination).unwrap(), 2);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
