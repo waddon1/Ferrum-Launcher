@@ -2640,7 +2640,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let project = request.params.get("project_path").and_then(Value::as_str);
                 let destination = request.params.get("destination_path").and_then(Value::as_str);
                 match (project, destination) {
-                    (Some(project), Some(destination)) => match server::build_packwiz_server(Path::new(project), Path::new(destination)).await {
+                    (Some(project), Some(destination)) => match runtime.block_on(server::build_packwiz_server(Path::new(project), Path::new(destination))) {
                         Ok((path, files, excluded)) => Outcome::Success(json!({
                             "success": true,
                             "archive_path": path,
@@ -3538,7 +3538,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         let lock = fme::Lockfile::parse(&lock_text).map_err(|issues| issues.into_iter()
                                             .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
                                         let mut current_issues = lock.validate_against(&manifest, manifest_text.as_bytes());
-                                        if current_issues.is_empty() { current_issues.extend(lock.verify_files(project_path)); }
+                                        if current_issues.is_empty() { current_issues.extend(lock.verify_files(&project_path)); }
                                         if current_issues.is_empty() {
                                             return Ok(json!({
                                                 "installed": true,
@@ -3567,7 +3567,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         let previous_manifest = fme::Manifest::parse(previous_text).map_err(|issues| issues.into_iter()
                                             .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
                                         let mut previous_issues = lock.validate_against(&previous_manifest, &previous_bytes);
-                                        if previous_issues.is_empty() { previous_issues.extend(lock.verify_files(project_path)); }
+                                        if previous_issues.is_empty() { previous_issues.extend(lock.verify_files(&project_path)); }
                                         if !previous_issues.is_empty() {
                                             return Err(format!(
                                                 "previous FME installation cannot be safely reconciled because its lock or files failed verification: {}",
