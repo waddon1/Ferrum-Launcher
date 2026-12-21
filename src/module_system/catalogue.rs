@@ -135,7 +135,7 @@ pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
 pub async fn fetch_catalogue(url: &str) -> Result<RepositoryCatalogue> {
     validate_https_url(url, "module repository URL")?;
-    let bytes = crate::util::get_bytes_capped(url, MAX_CATALOGUE_BYTES)
+    let bytes = crate::util::get_bytes_capped_fresh(url, MAX_CATALOGUE_BYTES)
         .await
         .with_context(|| format!("failed to download module catalogue from {url}"))?;
     RepositoryCatalogue::parse(&bytes)
