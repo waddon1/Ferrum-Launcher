@@ -508,7 +508,7 @@ fn render_nodes(
                                             if let Some(texture) = texture {
                                                 ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(64.0, 64.0)));
                                             }
-                                        } else if image_field.and_then(|field| item.get(field)).is_none() {
+                                        } else if image_field.as_ref().and_then(|field| item.get(field)).is_none() {
                                             let initial = primary.chars().next().unwrap_or('?').to_uppercase().to_string();
                                             let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
                                             ui.painter().rect_filled(rect, 8.0, egui::Color32::from_rgb(65, 88, 91));
@@ -522,21 +522,23 @@ fn render_nodes(
                                                     if !value.is_empty() { ui.weak(value); }
                                                 }
                                             }
-                                            for field in badge_fields {
-                                                if let Some(value) = item.get(field) {
-                                                    let display = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
-                                                    if !display.is_empty() && display != "null" {
-                                                        let label = match field.as_str() {
-                                                            "minecraft_version" => format!("Minecraft {display}"),
-                                                            "loader_version" if display != "vanilla" => display,
-                                                            "loader" => match display.as_str() { "neoforge" => "NeoForge".into(), "fabric" => "Fabric".into(), "quilt" => "Quilt".into(), "forge" => "Forge".into(), _ => display.clone() },
-                                                            _ => display.clone(),
-                                                        };
-                                                        ui.label(egui::RichText::new(label).small().color(egui::Color32::WHITE)
-                                                            .background_color(egui::Color32::from_rgb(65, 112, 130)));
+                                            ui.horizontal_wrapped(|ui| {
+                                                for field in badge_fields {
+                                                    if let Some(value) = item.get(field) {
+                                                        let display = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                                                        if !display.is_empty() && display != "null" {
+                                                            let label = match field.as_str() {
+                                                                "minecraft_version" => format!("Minecraft {display}"),
+                                                                "loader_version" if display != "vanilla" => display,
+                                                                "loader" => match display.as_str() { "neoforge" => "NeoForge".into(), "fabric" => "Fabric".into(), "quilt" => "Quilt".into(), "forge" => "Forge".into(), _ => display.clone() },
+                                                                _ => display.clone(),
+                                                            };
+                                                            ui.label(egui::RichText::new(label).small().color(egui::Color32::WHITE)
+                                                                .background_color(egui::Color32::from_rgb(65, 112, 130)));
+                                                        }
                                                     }
                                                 }
-                                            }
+                                            });
                                     for field in secondary_fields {
                                         if let Some(value) = item.get(field) {
                                             let display = match value {
