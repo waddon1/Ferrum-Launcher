@@ -189,6 +189,131 @@ fn write_fme_manifest_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn publish_fme_reconciliation(
+    project_path: &Path,
+    staging_path: &Path,
+    previous_lock: &fme::Lockfile,
+    next_lock: &fme::Lockfile,
+) -> Result<(), String> {
+    use std::path::Component;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let backup = project_path.join(format!(".fme-update-backup-{}-{nonce}", std::process::id()));
+    fs::create_dir(&backup).map_err(|error| format!("could not create FME update backup: {error}"))?;
+    let old_paths = previous_lock.entries.iter().map(|entry| entry.path.clone()).collect::<std::collections::BTreeSet<_>>();
+    let new_paths = next_lock.entries.iter().map(|entry| entry.path.clone()).collect::<std::collections::BTreeSet<_>>();
+    let mut backed_up = Vec::<(PathBuf, PathBuf)>::new();
+    let mut published = Vec::<PathBuf>::new();
+
+    let operation = (|| -> Result<(), String> {
+        for entry in &next_lock.entries {
+            let relative = Path::new(&entry.path);
+            if relative.is_absolute() || relative.components().any(|part| !matches!(part, Component::Normal(_))) || entry.path.contains('\\') {
+                return Err(format!("unsafe FME update destination: {}", entry.path));
+            }
+            let source = staging_path.join(relative);
+            let source_meta = fs::symlink_metadata(&source)
+                .map_err(|error| format!("staged artifact {} is missing: {error}", entry.path))?;
+            if source_meta.file_type().is_symlink() || !source_meta.is_file() {
+                return Err(format!("staged artifact {} is not a regular file", entry.path));
+            }
+            let destination = project_path.join(relative);
+            let mut parent = project_path.to_path_buf();
+            let components = relative.components().collect::<Vec<_>>();
+            for component in &components[..components.len().saturating_sub(1)] {
+                if let Component::Normal(name) = component {
+                    parent.push(name);
+                    match fs::symlink_metadata(&parent) {
+                        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
+                            return Err(format!("unsafe FME destination directory: {}", parent.display())),
+                        Ok(_) => {}
+                        Err(error) if error.kind() == io::ErrorKind::NotFound =>
+                            fs::create_dir(&parent).map_err(|error| format!("could not create FME destination directory: {error}"))?,
+                        Err(error) => return Err(format!("could not inspect FME destination directory: {error}")),
+                    }
+                }
+            }
+            match fs::symlink_metadata(&destination) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(format!("FME destination is not a regular file: {}", entry.path));
+                    }
+                    if !old_paths.contains(&entry.path) {
+                        return Err(format!("refusing to overwrite an unmanaged file: {}", entry.path));
+                    }
+                    let backup_file = backup.join(relative);
+                    if let Some(parent) = backup_file.parent() {
+                        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                    }
+                    fs::rename(&destination, &backup_file)
+                        .map_err(|error| format!("could not back up previous managed file {}: {error}", entry.path))?;
+                    backed_up.push((backup_file, destination.clone()));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("could not inspect FME destination {}: {error}", entry.path)),
+            }
+            fs::rename(&source, &destination)
+                .map_err(|error| format!("could not publish updated artifact {}: {error}", entry.path))?;
+            published.push(destination);
+        }
+
+        // Remove only obsolete paths recorded in the previous lock, and only after
+        // their old hashes were verified by the caller.
+        for entry in &previous_lock.entries {
+            if new_paths.contains(&entry.path) { continue; }
+            let relative = Path::new(&entry.path);
+            let destination = project_path.join(relative);
+            match fs::symlink_metadata(&destination) {
+                Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() =>
+                    return Err(format!("obsolete managed path is no longer a regular file: {}", entry.path)),
+                Ok(_) => {
+                    let backup_file = backup.join(relative);
+                    if let Some(parent) = backup_file.parent() {
+                        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                    }
+                    fs::rename(&destination, &backup_file)
+                        .map_err(|error| format!("could not stage obsolete managed file {}: {error}", entry.path))?;
+                    backed_up.push((backup_file, destination));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(format!("previously managed file disappeared before update: {}", entry.path));
+                }
+                Err(error) => return Err(format!("could not inspect obsolete managed file {}: {error}", entry.path)),
+            }
+        }
+
+        let lock_path = project_path.join(fme::LOCK_FILE);
+        let staged_lock = staging_path.join(fme::LOCK_FILE);
+        let lock_meta = fs::symlink_metadata(&lock_path)
+            .map_err(|error| format!("could not inspect previous FME lockfile: {error}"))?;
+        if lock_meta.file_type().is_symlink() || !lock_meta.is_file() {
+            return Err("previous FME lockfile is not a regular file".into());
+        }
+        let lock_backup = backup.join(fme::LOCK_FILE);
+        fs::rename(&lock_path, &lock_backup)
+            .map_err(|error| format!("could not back up previous FME lockfile: {error}"))?;
+        backed_up.push((lock_backup, lock_path.clone()));
+        fs::rename(&staged_lock, &lock_path)
+            .map_err(|error| format!("could not publish updated FME lockfile: {error}"))?;
+        published.push(lock_path);
+        Ok(())
+    })();
+
+    if let Err(error) = operation {
+        for path in published.iter().rev() { let _ = fs::remove_file(path); }
+        for (saved, original) in backed_up.iter().rev() {
+            if let Some(parent) = original.parent() { let _ = fs::create_dir_all(parent); }
+            let _ = fs::rename(saved, original);
+        }
+        let _ = fs::remove_dir_all(&backup);
+        return Err(error);
+    }
+    fs::remove_file(project_path.join(".ferrum-modpack.previous.toml"))
+        .map_err(|error| format!("update installed but previous manifest snapshot could not be removed: {error}"))?;
+    fs::remove_dir_all(&backup).map_err(|error| format!("update installed but backup cleanup failed: {error}"))?;
+    Ok(())
+}
+
 fn mutate_fme_project<F>(project_path: &Path, mutate: F) -> Result<fme::Manifest, String>
 where
     F: FnOnce(&mut fme::Manifest) -> Result<(), String>,
