@@ -104,7 +104,8 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
     let mut warnings = Vec::new();
     let mut unmanaged_local_mods = 0usize;
     let mut override_files = 0usize;
-    let mut destinations = HashSet::new();
+    let mut source_paths = HashSet::new();
+    let mut mod_destinations = HashSet::new();
     let parent = destination.parent().ok_or("FME destination must have a parent directory")?;
     fs::create_dir_all(parent).map_err(|e| format!("could not create destination parent: {e}"))?;
     match fs::symlink_metadata(parent) {
@@ -126,7 +127,7 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
     let result = (|| -> Result<(), String> {
         for entry in &index.files {
             if !safe_relative(&entry.file) { return Err(format!("unsafe Packwiz index path: {}", entry.file)); }
-            if !destinations.insert(entry.file.to_ascii_lowercase()) { return Err(format!("duplicate Packwiz path: {}", entry.file)); }
+            if !source_paths.insert(entry.file.to_ascii_lowercase()) { return Err(format!("duplicate Packwiz path: {}", entry.file)); }
             let source = root.join(&entry.file);
             let is_metafile = entry.metafile.unwrap_or_else(|| entry.file.ends_with(".pw.toml"));
             if entry.file.starts_with("mods/") && is_metafile {
@@ -162,7 +163,7 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
                         continue;
                     };
                 let path = format!("mods/{filename}");
-                if !destinations.insert(path.to_ascii_lowercase()) {
+                if !mod_destinations.insert(path.to_ascii_lowercase()) {
                     return Err(format!("duplicate mod destination: {path}"));
                 }
                 let side = side(value.get("side").and_then(toml::Value::as_str));
