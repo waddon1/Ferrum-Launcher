@@ -2275,6 +2275,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "version": VERSION,
                 "game_ids": ["minecraft"],
                 "capabilities": [
+                    "fme.manifest.validate",
+                    "fme.resolve.modrinth",
+                    "fme.install.modrinth",
+                    "fme.lock.validate",
+                    "fme.lock.verify_files",
                     "minecraft.instances.list",
                     "minecraft.instances.remove",
                     "minecraft.instances.rename",
