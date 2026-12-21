@@ -3832,19 +3832,15 @@ async fn search_curseforge_modpacks(query: &str, api_key: &str) -> Result<Value,
     for hit in hits {
         let Some(project_id) = hit.get("id").and_then(Value::as_u64) else { continue; };
         let project_id = project_id.to_string();
-        let files_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files");
-        let files = match client.get(&files_url).header("x-api-key",api_key)
-            .query(&[("pageSize","50"),("sortField","2"),("sortOrder","desc")])
-            .send().await {
-                Ok(response) if response.status().is_success() => response.json::<Value>().await
-                    .ok().and_then(|value|value.get("data").and_then(Value::as_array).cloned()).unwrap_or_default(),
-                _ => Vec::new(),
-            };
-        let versions = files.iter().filter_map(|file| file.get("id").and_then(Value::as_u64).map(|id| id.to_string())).collect::<Vec<_>>();
+        let files = hit.get("latestFilesIndexes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let versions = files.iter()
+            .filter_map(|file| file.get("fileId").and_then(Value::as_u64).map(|id| id.to_string()))
+            .collect::<Vec<_>>();
+        if versions.is_empty() { continue; }
         let default_version = files.iter()
             .find(|file| file.get("releaseType").and_then(Value::as_u64)==Some(1))
             .or_else(||files.first())
-            .and_then(|file|file.get("id")).and_then(Value::as_u64).map(|id|id.to_string());
+            .and_then(|file|file.get("fileId")).and_then(Value::as_u64).map(|id|id.to_string());
         results.push(json!({
             "project_id":project_id,
             "title":hit.get("name").and_then(Value::as_str).unwrap_or(""),
