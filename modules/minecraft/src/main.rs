@@ -1145,6 +1145,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "module.describe".into(),
                 "fme.manifest.validate".into(),
                 "fme.resolve.modrinth".into(),
+                "fme.install.modrinth".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
@@ -1269,6 +1270,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "manifest_contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.install.modrinth" => {
+                let manifest_contents = request.params.get("manifest_contents").and_then(Value::as_str);
+                let instance_path = request.params.get("instance_path").and_then(Value::as_str);
+                match (manifest_contents, instance_path) {
+                    (Some(contents), Some(instance_path)) => match fme::Manifest::parse(contents) {
+                        Ok(manifest) => {
+                            let resolution = runtime.block_on(fme_resolver::resolve_manifest(&manifest));
+                            match resolution {
+                                Ok(resolution) => {
+                                    let missing_required = resolution.notices.iter().any(|notice| notice.kind == "required_not_pinned");
+                                    if missing_required {
+                                        Outcome::Error(ProtocolError {
+                                            code: "fme_dependencies_unpinned".into(),
+                                            message: "Required Modrinth dependencies must be pinned in the manifest before installation".into(),
+                                        })
+                                    } else {
+                                        match runtime.block_on(fme_resolver::download_and_lock(
+                                            &manifest, contents.as_bytes(), &resolution, Path::new(instance_path)
+                                        )) {
+                                            Ok(lock) => Outcome::Success(json!({
+                                                "installed": true,
+                                                "verified_file_count": lock.entries.len(),
+                                                "lockfile": lock.to_toml().unwrap_or_default(),
+                                                "notices": resolution.notices
+                                            })),
+                                            Err(error) => Outcome::Error(ProtocolError {
+                                                code: "fme_install_failed".into(),
+                                                message: error.to_string(),
+                                            }),
+                                        }
+                                    }
+                                }
+                                Err(error) => Outcome::Error(ProtocolError {
+                                    code: "fme_resolution_failed".into(),
+                                    message: error.to_string(),
+                                }),
+                            }
+                        }
+                        Err(issues) => Outcome::Error(ProtocolError {
+                            code: "invalid_manifest".into(),
+                            message: issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("\\n"),
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "manifest_contents and instance_path are required".into(),
                     }),
                 }
             }
