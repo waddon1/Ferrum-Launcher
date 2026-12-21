@@ -1741,7 +1741,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     .is_some_and(|lock| lock.validate_against(&manifest, &bytes).is_empty() && lock.verify_files(root).is_empty()),
                                 Err(_) => false,
                             };
-                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":manifest.mods,"mod_count":manifest.mods.len(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
+                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":manifest.mods,"mod_count":manifest.mods.len(),"dependency_options":manifest.mods.iter().map(|dependency| { let provider = match &dependency.provider { fme::Provider::Modrinth => "modrinth", fme::Provider::CurseForge => "curseforge", fme::Provider::Direct => "direct" }; format!("{provider}:{}", dependency.project_id) }).collect::<Vec<_>>(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
                         })();
                         match result {
                             Ok(value) => Outcome::Success(value),
@@ -1870,8 +1870,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "fme.mods.set_policy" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
-                let provider = request.params.get("provider").and_then(Value::as_str);
-                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let dependency_key = request.params.get("dependency").and_then(Value::as_str);
+                let (selected_provider, selected_project_id) = dependency_key
+                    .and_then(|value| value.split_once(':'))
+                    .map(|(provider, project_id)| (Some(provider), Some(project_id)))
+                    .unwrap_or((None, None));
+                let provider = request.params.get("provider").and_then(Value::as_str).or(selected_provider);
+                let project_id = request.params.get("project_id").and_then(Value::as_str).or(selected_project_id);
                 let pinned = request.params.get("pinned").and_then(Value::as_bool);
                 let required = request.params.get("required").and_then(Value::as_bool);
                 match (path, provider, project_id) {
@@ -2348,13 +2353,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "data_list", "id": "studio-fme-provider-version-results", "key": "studio-fme-provider-results", "collection": "versions", "primary_field": "name", "secondary_fields": ["version_number", "version_type", "date_published", "install_path"], "row_action_label": "Add to project", "row_action": { "method": "fme.mods.add", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" }, "version_id": { "$item": "version_id" }, "path": { "$item": "install_path" }, "side": "both", "required": true } } }
                                 ] },
                                 { "type": "group", "id": "studio-fme-policy-group", "label": "Dependency policies", "children": [
-                                    { "type": "text", "id": "studio-fme-manage-heading", "text": "Set pinning and required/optional policy for a dependency using its provider and project ID." },
-                                    { "type": "select", "id": "studio-fme-manage-provider", "label": "Provider", "options": ["modrinth", "curseforge"], "default": "modrinth" },
-                                    { "type": "text_input", "id": "studio-fme-manage-project-id", "label": "Project ID", "placeholder": "Exact provider project ID" },
-                                    { "type": "action", "id": "studio-fme-pin-mod", "label": "Pin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "pinned": true } } },
-                                    { "type": "action", "id": "studio-fme-unpin-mod", "label": "Unpin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "pinned": false } } },
-                                    { "type": "action", "id": "studio-fme-mark-optional", "label": "Mark optional", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "required": false } } },
-                                    { "type": "action", "id": "studio-fme-mark-required", "label": "Mark required", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-manage-provider" }, "project_id": { "$input": "studio-fme-manage-project-id" }, "required": true } } }
+                                    { "type": "text", "id": "studio-fme-manage-heading", "text": "Choose a dependency from the active project inventory, then update its policy." },
+                                    { "type": "select", "id": "studio-fme-manage-dependency", "label": "Dependency", "options": ["select-dependency"], "default": "select-dependency", "options_from": "studio-fme-refresh-inventory", "options_field": "dependency_options" },
+                                    { "type": "action", "id": "studio-fme-pin-mod", "label": "Pin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "pinned": true } } },
+                                    { "type": "action", "id": "studio-fme-unpin-mod", "label": "Unpin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "pinned": false } } },
+                                    { "type": "action", "id": "studio-fme-mark-optional", "label": "Mark optional", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "required": false } } },
+                                    { "type": "action", "id": "studio-fme-mark-required", "label": "Mark required", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "required": true } } }
                                 ] },
                                 { "type": "group", "id": "studio-fme-install-group", "label": "Resolve and install", "children": [
                                     { "type": "text", "id": "studio-fme-install-note", "text": "This resolves the dependencies declared by the manifest and installs verified files. Manifest edits do not reconcile existing files until this action is run." },
