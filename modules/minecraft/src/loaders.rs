@@ -264,16 +264,32 @@ async fn install_java_loader(
     }
     let versions_dir = game_dir.join("versions");
     let before = version_ids(&versions_dir).await?;
-    let status = Command::new(&java)
+    // Never inherit the module process stdout: it is the line-delimited JSON
+    // RPC channel used by Ferrum Core. Forge/NeoForge installers write progress
+    // and log paths to stdout, which otherwise corrupts the next RPC response.
+    let output = Command::new(&java)
         .arg("-jar")
         .arg(&installer)
         .arg("--installClient")
         .arg(game_dir)
         .current_dir(game_dir)
-        .status().await
+        .output().await
         .map_err(|e| format!("could not start {loader} installer using {}: {e}", java.display()))?;
-    if !status.success() {
-        return Err(format!("{loader} installer exited with {status}"));
+    let log_dir = game_dir.join("logs");
+    fs::create_dir_all(&log_dir).await
+        .map_err(|e| format!("could not create loader installer log directory: {e}"))?;
+    let mut log = output.stdout;
+    if !output.stderr.is_empty() {
+        log.extend_from_slice(b"\n--- installer stderr ---\n");
+        log.extend_from_slice(&output.stderr);
+    }
+    fs::write(log_dir.join(format!("ferrum-{loader}-installer.log")), &log).await
+        .map_err(|e| format!("could not save {loader} installer log: {e}"))?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&log);
+        let tail = details.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+        return Err(format!("{loader} installer exited with {}. Installer log: {}\n{}",
+            output.status, log_dir.join(format!("ferrum-{loader}-installer.log")).display(), tail));
     }
     let after = version_ids(&versions_dir).await?;
     if let Some(id) = after.difference(&before).find(|id| id.contains(loader_version)) {
