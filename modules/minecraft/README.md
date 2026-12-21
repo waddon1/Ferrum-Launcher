@@ -1,23 +1,40 @@
 # Minecraft module
 
-This directory contains the independently buildable Minecraft module package, including its executable, Ferrum module manifest, and Minecraft-specific implementation.
+The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned JSON-lines module process protocol.
+
+Current package version: **0.1.33**.
+
+The package builds two binaries:
+
+- `ferrum-minecraft-module` — the executable installed and launched by Ferrum Core.
+- `fme` — the standalone Ferrum Modpack Engine command-line interface.
+
+FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains an optional compatibility format while the native FME engine is developed.
 
 ## Build and test
 
-From the repository root:
+Run from the repository root:
 
 ```sh
-cargo test --manifest-path modules/minecraft/Cargo.toml
-cargo build --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
+cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The package is separate from Ferrum Launcher Core. It is installed and hosted by Ferrum through the module system; it is not compiled into the launcher executable.
+The CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact contains both executables. The latest 0.1.33 CI run passed; this verifies the automated Linux build and tests, not every end-to-end game workflow.
 
-## Publishing
+## Branches and workflows
 
-Use the manual **Publish Minecraft module development package** workflow on the `module-repository` branch. The workflow builds the Linux x86_64 package, generates release metadata and SHA-256, and publishes immutable release assets. Do not advertise a version in `repository.json` until its release assets have been verified.
+- `module-repository` is the active development branch for the Minecraft module and FME.
+- [Minecraft module and FME CI](../../.github/workflows/minecraft-module-ci.yml) runs on relevant pushes/PRs to that branch and can be started manually.
+- [Publish Minecraft module development package](../../.github/workflows/publish-minecraft-module.yml) is a manual workflow. Its version input must match `modules/minecraft/module.json`.
 
-This is an experimental development package, not a stable release. The current workflow publishes Linux x86_64 only.
+The publishing workflow builds and packages `ferrum-minecraft-module`, publishes the manifest and release metadata, and updates the temporary catalogue on `module-repository`. It currently targets Linux x86_64 only. It does **not** package the `fme` CLI binary as a separately installable release asset; use the CI artifact for the CLI during development.
+
+## Compatibility and permissions
+
+The module manifest declares its protocol compatibility, Core minimum version, supported target and required permissions. The current published target is Linux x86_64. Core reviews permissions and enforces them at the RPC boundary.
+
+Package SHA-256 metadata verifies the archive against the catalogue entry. It does not authenticate the catalogue publisher. See [Modular Architecture](../../docs/MODULAR_ARCHITECTURE.md), [Minecraft Module API](../../docs/MINECRAFT_MODULE_API.md), and [Core Extraction Tracker](../../docs/CORE_EXTRACTION_TRACKER.md).
 
 ## Microsoft account authentication
 
@@ -33,9 +50,16 @@ The module accepts the same variable at compile time for local builds. Never
 substitute another launcher's application ID.
 
 Microsoft's device-code flow requires polling at the returned interval until the
-user approves, declines, or the code expires. The module now implements that
-polling and verifies both Java entitlement and profile separately.
+user approves, declines, or the code expires. The module implements that polling
+and verifies Java entitlement and profile separately.
 
 Official references:
 - Microsoft device-code flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code
 - Minecraft application approval guidance: https://aka.ms/mce-reviewappid
+
+## Related documentation
+
+- [FME architecture, CLI and implementation status](FME.md)
+- [Minecraft module API](../../docs/MINECRAFT_MODULE_API.md)
+- [Modpack Studio migration status](../../docs/MINECRAFT_MODPACK_STUDIO_MIGRATION.md)
+- [Studio UI plan](../../docs/MINECRAFT_STUDIO_UI_PLAN.md)
