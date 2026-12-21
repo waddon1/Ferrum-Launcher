@@ -348,9 +348,9 @@ pub async fn download_and_lock(
                 if total != artifact.size {
                     return Err(ResolveError(format!("download size mismatch for {}: expected {}, received {}", artifact.filename, artifact.size, total)));
                 }
-                let digest256 = format!("{:x}", sha256.finalize());
-                let digest1 = format!("{:x}", sha1.finalize());
-                let digest512 = format!("{:x}", sha512.finalize());
+                let digest256 = sha256.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                let digest1 = sha1.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                let digest512 = sha512.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
                 for (algorithm, actual) in [("sha1", digest1.as_str()), ("sha512", digest512.as_str()), ("sha256", digest256.as_str())] {
                     if let Some(expected) = artifact.hashes.get(algorithm) {
                         if !actual.eq_ignore_ascii_case(expected) {
