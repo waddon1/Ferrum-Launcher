@@ -437,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn older_manifest_entries_default_to_unpinned() {
+    fn older_manifest_entries_default_to_enabled_and_unpinned() {
         let contents = r#"
 schema = 1
 [pack]
@@ -455,6 +455,7 @@ path = "mods/sodium.jar"
 "#;
         let manifest = Manifest::parse(contents).expect("legacy manifest remains valid");
         assert!(!manifest.mods[0].pinned);
+        assert!(manifest.mods[0].enabled);
     }
 
     #[test]
