@@ -66,6 +66,42 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
+            UiNode::ModpackCard { id, title, description, icon_data, action } => {
+                ui.group(|ui| {
+                    ui.horizontal_top(|ui| {
+                        if let Some(encoded) = icon_data {
+                            let texture_key = egui::Id::new(("module-ui-modpack-icon", module_id, id));
+                            let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(texture_key));
+                            let texture = texture.or_else(|| {
+                                use base64::Engine as _;
+                                let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+                                let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+                                let size = [image.width() as usize, image.height() as usize];
+                                let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                                let handle = ui.ctx().load_texture(
+                                    format!("module-modpack-{id}"), color, egui::TextureOptions::LINEAR
+                                );
+                                ui.ctx().data_mut(|data| data.insert_temp(texture_key, handle.clone()));
+                                Some(handle)
+                            });
+                            if let Some(texture) = texture {
+                                ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(88.0, 88.0)));
+                            } else {
+                                ui.allocate_ui(egui::vec2(88.0, 88.0), |ui| {
+                                    ui.centered_and_justified(|ui| { ui.label("No image"); });
+                                });
+                            }
+                        }
+                        ui.vertical(|ui| {
+                            ui.strong(title);
+                            ui.label(description);
+                            if ui.button("Install").clicked() {
+                                selected.push((id.clone(), action.clone()));
+                            }
+                        });
+                    });
+                });
+            }
             UiNode::TextInput { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-input", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();

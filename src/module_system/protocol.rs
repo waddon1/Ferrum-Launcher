@@ -83,6 +83,7 @@ pub struct UiScreen {
 pub enum UiNode {
     Text { id: String, text: String },
     Link { id: String, label: String, url: String },
+    ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, action: UiAction },
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String> },
@@ -152,6 +153,14 @@ fn validate_ui_nodes(
                 if label.trim().is_empty() || label.len() > 120
                     || action.method.trim().is_empty() || action.method.len() > 160 {
                     return Err("invalid UI action");
+                }
+                (id, None)
+            }
+            UiNode::ModpackCard { id, title, description, icon_data, action } => {
+                if title.trim().is_empty() || title.len() > 160 || description.len() > 2048
+                    || icon_data.as_ref().is_some_and(|data| data.len() > 1_400_000)
+                    || action.method.trim().is_empty() || action.method.len() > 160 {
+                    return Err("invalid modpack card");
                 }
                 (id, None)
             }
