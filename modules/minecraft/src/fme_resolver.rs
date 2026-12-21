@@ -200,6 +200,8 @@ struct ModrinthVersion {
     files: Vec<ModrinthFile>,
     #[serde(default)]
     dependencies: Vec<ModrinthDependency>,
+    #[serde(default)]
+    version_type: String,
 }
 
 #[derive(Deserialize)]
@@ -286,60 +288,164 @@ async fn latest_curseforge_dependency_file(
     )))
 }
 
-/// Recursively add required CurseForge dependencies as exact provider file pins.
-/// Existing manifest entries take precedence over automatically selected versions.
+/// Fetch a compatible Modrinth version. An explicit version ID is always honoured;
+/// project-only dependencies select the newest compatible release, then beta/alpha.
+async fn modrinth_dependency_version(
+    client: &Client,
+    manifest: &Manifest,
+    project_id: Option<&str>,
+    version_id: Option<&str>,
+) -> Result<ModrinthVersion, ResolveError> {
+    let mut versions = if let Some(version_id) = version_id {
+        let response = client.get(format!("{MODRINTH_API}/version/{version_id}")).send().await
+            .map_err(|error| ResolveError(format!("Modrinth dependency version lookup failed: {error}")))?
+            .error_for_status()
+            .map_err(|error| ResolveError(format!("Modrinth dependency version {version_id} is unavailable: {error}")))?;
+        let bytes = response.bytes().await
+            .map_err(|error| ResolveError(format!("could not read Modrinth dependency metadata: {error}")))?;
+        if bytes.len() > MAX_VERSION_RESPONSE {
+            return Err(ResolveError("Modrinth dependency metadata response is too large".into()));
+        }
+        vec![serde_json::from_slice::<ModrinthVersion>(&bytes)
+            .map_err(|error| ResolveError(format!("invalid Modrinth dependency metadata: {error}")))?]
+    } else {
+        let project_id = project_id.ok_or_else(|| ResolveError(
+            "Modrinth required dependency has neither a project ID nor a version ID".into()
+        ))?;
+        let response = client.get(format!("{MODRINTH_API}/project/{project_id}/version")).send().await
+            .map_err(|error| ResolveError(format!("Modrinth dependency project lookup failed for {project_id}: {error}")))?
+            .error_for_status()
+            .map_err(|error| ResolveError(format!("Modrinth dependency project {project_id} is unavailable: {error}")))?;
+        let bytes = response.bytes().await
+            .map_err(|error| ResolveError(format!("could not read Modrinth dependency versions: {error}")))?;
+        if bytes.len() > MAX_VERSION_RESPONSE {
+            return Err(ResolveError("Modrinth dependency versions response is too large".into()));
+        }
+        serde_json::from_slice::<Vec<ModrinthVersion>>(&bytes)
+            .map_err(|error| ResolveError(format!("invalid Modrinth dependency versions: {error}")))?
+    };
+    let compatible = |version: &ModrinthVersion| {
+        project_id.map_or(true, |id| version.project_id == id)
+            && version.game_versions.iter().any(|item| item == &manifest.minecraft.version)
+            && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
+    };
+    if let Some(version) = versions.iter().find(|item| compatible(item) && item.version_type == "release") {
+        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
+    }
+    if let Some(version) = versions.iter().find(|item| compatible(item) && item.version_type == "beta") {
+        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
+    }
+    if let Some(version) = versions.iter().find(|item| compatible(item)) {
+        return Ok(versions.remove(versions.iter().position(|candidate| candidate.id == version.id).unwrap()));
+    }
+    Err(ResolveError(format!(
+        "Modrinth required dependency {} has no compatible version for Minecraft {} and {}",
+        project_id.unwrap_or(version_id.unwrap_or("unknown")),
+        manifest.minecraft.version, loader_id(&manifest.minecraft.loader)
+    )))
+}
+
+/// Expand required dependencies from both providers into exact reproducible pins.
+/// Optional, embedded and incompatible relations remain informational notices.
 pub async fn resolve_manifest_with_dependencies(
     manifest: &Manifest,
 ) -> Result<(Manifest, Resolution), ResolveError> {
-    let has_curseforge = manifest.mods.iter().any(|item| item.provider == Provider::CurseForge);
-    if !has_curseforge {
-        return Ok((manifest.clone(), resolve_manifest(manifest).await?));
-    }
-    let key = curseforge_api_key()?;
     let client = Client::builder().user_agent("Ferrum-Launcher/FME")
         .https_only(true).build()
-        .map_err(|error| ResolveError(format!("could not create CurseForge client: {error}")))?;
+        .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
     let mut expanded = manifest.clone();
+
+    if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge) {
+        let key = curseforge_api_key()?;
+        let mut queue = expanded.mods.iter()
+            .filter(|item| item.provider == Provider::CurseForge)
+            .map(|item| (item.project_id.clone(), item.version_id.clone()))
+            .collect::<Vec<_>>();
+        let mut visited = BTreeSet::new();
+        while let Some((project_id, version_id)) = queue.pop() {
+            if !visited.insert(project_id.clone()) { continue; }
+            if visited.len() > 256 {
+                return Err(ResolveError("CurseForge dependency graph exceeds the 256-project safety limit".into()));
+            }
+            let destination = expanded.mods.iter()
+                .find(|item| item.provider == Provider::CurseForge && item.project_id == project_id)
+                .map(|item| item.path.clone())
+                .ok_or_else(|| ResolveError("internal CurseForge dependency graph inconsistency".into()))?;
+            let (_, dependencies) = resolve_curseforge_file(
+                &client, &key, &expanded, &project_id, &version_id, &destination
+            ).await?;
+            for dependency in dependencies.into_iter().filter(|item| item.relation_type == 3) {
+                let id = dependency.mod_id.to_string();
+                if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge && item.project_id == id) {
+                    continue;
+                }
+                let file = latest_curseforge_dependency_file(&client, &key, &expanded, dependency.mod_id).await?;
+                validate_filename(&file.file_name)?;
+                let path = format!("mods/{}", file.file_name);
+                if expanded.mods.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+                    return Err(ResolveError(format!("required CurseForge dependency {id} would collide with destination {path}")));
+                }
+                expanded.mods.push(crate::fme::ModDependency {
+                    provider: Provider::CurseForge, project_id: id.clone(),
+                    version_id: file.id.to_string(), path,
+                    side: crate::fme::ModSide::Both, required: true, pinned: false,
+                });
+                queue.push((id, file.id.to_string()));
+            }
+        }
+    }
+
     let mut queue = expanded.mods.iter()
-        .filter(|item| item.provider == Provider::CurseForge)
+        .filter(|item| item.provider == Provider::Modrinth)
         .map(|item| (item.project_id.clone(), item.version_id.clone()))
         .collect::<Vec<_>>();
     let mut visited = BTreeSet::new();
     while let Some((project_id, version_id)) = queue.pop() {
         if !visited.insert(project_id.clone()) { continue; }
         if visited.len() > 256 {
-            return Err(ResolveError("CurseForge dependency graph exceeds the 256-project safety limit".into()));
+            return Err(ResolveError("Modrinth dependency graph exceeds the 256-project safety limit".into()));
         }
-        let destination = expanded.mods.iter()
-            .find(|item| item.provider == Provider::CurseForge && item.project_id == project_id)
-            .map(|item| item.path.clone())
-            .ok_or_else(|| ResolveError("internal dependency graph inconsistency".into()))?;
-        let (_, dependencies) = resolve_curseforge_file(
-            &client, &key, &expanded, &project_id, &version_id, &destination
+        let version = modrinth_dependency_version(
+            &client, &expanded, Some(&project_id), Some(&version_id)
         ).await?;
-        for dependency in dependencies.into_iter().filter(|item| item.relation_type == 3) {
-            let id = dependency.mod_id.to_string();
-            if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge && item.project_id == id) {
+        if version.id != version_id || version.project_id != project_id {
+            return Err(ResolveError(format!("Modrinth returned an unexpected version for project {project_id}")));
+        }
+        for dependency in version.dependencies.into_iter().filter(|item| item.dependency_type == "required") {
+            let selected = modrinth_dependency_version(
+                &client, &expanded, dependency.project_id.as_deref(), dependency.version_id.as_deref()
+            ).await?;
+            let id = selected.project_id.clone();
+            if let Some(existing) = expanded.mods.iter().find(|item| item.provider == Provider::Modrinth && item.project_id == id) {
+                if existing.version_id != selected.id {
+                    return Err(ResolveError(format!(
+                        "conflicting Modrinth version requirements for project {id}: manifest pins {}, dependency requires {}",
+                        existing.version_id, selected.id
+                    )));
+                }
                 continue;
             }
-            let file = latest_curseforge_dependency_file(&client, &key, &expanded, dependency.mod_id).await?;
-            validate_filename(&file.file_name)?;
-            let path = format!("mods/{}", file.file_name);
+            let file = selected.files.iter().find(|item| item.primary)
+                .or_else(|| selected.files.first())
+                .ok_or_else(|| ResolveError(format!("Modrinth dependency {id} has no downloadable file")))?;
+            validate_filename(&file.filename)?;
+            validate_artifact_url(&file.url)?;
+            if file.size == 0 || (!file.hashes.contains_key("sha1") && !file.hashes.contains_key("sha512")) {
+                return Err(ResolveError(format!("Modrinth dependency {id} has invalid size or missing integrity hashes")));
+            }
+            let path = format!("mods/{}", file.filename);
             if expanded.mods.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
-                return Err(ResolveError(format!("required CurseForge dependency {id} would collide with destination {path}")));
+                return Err(ResolveError(format!("required Modrinth dependency {id} would collide with destination {path}")));
             }
             expanded.mods.push(crate::fme::ModDependency {
-                provider: Provider::CurseForge,
-                project_id: id.clone(),
-                version_id: file.id.to_string(),
-                path,
-                side: crate::fme::ModSide::Both,
-                required: true,
-                pinned: false,
+                provider: Provider::Modrinth, project_id: id.clone(),
+                version_id: selected.id.clone(), path,
+                side: crate::fme::ModSide::Both, required: true, pinned: false,
             });
-            queue.push((id, file.id.to_string()));
+            queue.push((id, selected.id));
         }
     }
+
     let issues = expanded.validate();
     if !issues.is_empty() {
         return Err(ResolveError(issues.into_iter()
