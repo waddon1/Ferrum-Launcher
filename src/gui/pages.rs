@@ -1230,7 +1230,16 @@ impl App {
             self.active_module_screen = None;
         }
         if available_modules.is_empty() {
-            ui.label(dim("No enabled modules loaded"));
+            ui.label(dim("No module interfaces loaded"));
+            if let Some(report) = &self.module_ui_report {
+                if !report.issues.is_empty() {
+                    ui.colored_label(WARN, format!("{} module load issue(s) — open Modules for details.", report.issues.len()));
+                } else if report.disabled > 0 {
+                    ui.label(dim(format!("{} module(s) are installed but disabled.", report.disabled)));
+                } else {
+                    ui.label(dim("Install a module from Modules, then refresh its interface."));
+                }
+            }
         } else {
             for module_id in &available_modules {
                 let selected = self.active_module.as_ref() == Some(module_id);
