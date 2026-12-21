@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "description": "First-party Minecraft module with native Ferrum Modpack Engine support for modpack discovery, installation, instance management, development, import and export.",
   "protocol": {
     "major": 1,
@@ -638,6 +638,13 @@
     },
     {
       "method": "minecraft.instances.fme.mods.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.instances.fme.mods.set_enabled",
       "permissions": [
         "read_module_data",
         "write_module_data"
