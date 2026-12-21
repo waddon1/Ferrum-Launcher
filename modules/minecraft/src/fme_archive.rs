@@ -703,6 +703,9 @@ fn publish_archive(
 /// Export a validated FME project as a Modrinth .mrpack archive.
 pub fn export_mrpack(project_path: &Path, destination: &Path) -> Result<ExportSummary, String> {
     let (manifest, _, lock) = export_context(project_path)?;
+    if lock.entries.iter().any(|entry| entry.provider == Provider::CurseForge) {
+        return Err("MRPack export cannot guarantee unauthenticated downloads for CurseForge CDN files; export this project as a CurseForge pack instead".into());
+    }
     let mut files = Vec::with_capacity(lock.entries.len());
     for dependency in &manifest.mods {
         let entry = lock.entries.iter().find(|entry| {
