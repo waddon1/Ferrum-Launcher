@@ -76,7 +76,7 @@ async fn install_runtime(stage: &Path, loader: &str, mc: &str, version: &str, cl
             let installer = stage.join(&artifact);
             tokio::fs::write(&installer, bytes).await?;
             let status = Command::new(&java).arg("-jar").arg(&installer).arg("--installServer")
-                .current_dir(stage).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+                .current_dir(stage).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
                 .status().await.context("could not run NeoForge server installer; install Java and ensure it is on PATH")?;
             let _ = tokio::fs::remove_file(&installer).await;
             if !status.success() { bail!("NeoForge server installer exited with {status}"); }
@@ -167,7 +167,7 @@ pub async fn build_packwiz_server(project: &Path, destination: &Path) -> Result<
                 .context("eligible mod has no safe filename")?;
             let filename = if filename.ends_with(".jar") { filename.to_owned() } else { format!("{filename}.jar") };
             let target_name = Path::new(&filename).file_name().and_then(|s|s.to_str()).context("invalid mod filename")?;
-            if target_name != filename || filename.contains(['/', '\\', ':']) { bail!("unsafe mod filename in {}", item.file); }
+            if target_name != filename || filename.chars().any(|c| matches!(c, '/' | '\\\\' | ':')) { bail!("unsafe mod filename in {}", item.file); }
             let bytes = fetch(&client, url, 512 * 1024 * 1024).await.context(format!("downloading {}", item.name))?;
             if let (Some(format), Some(expected)) = (download.get("hash-format").and_then(toml::Value::as_str), download.get("hash").and_then(toml::Value::as_str)) {
                 let actual = digest(format, &bytes)?;
