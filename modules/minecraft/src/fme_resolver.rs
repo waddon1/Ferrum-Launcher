@@ -421,7 +421,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                     return Err(ResolveError(format!("required CurseForge dependency {id} would collide with destination {path}")));
                 }
                 expanded.mods.push(crate::fme::ModDependency {
-                    provider: Provider::CurseForge, project_id: id.clone(),
+                    enabled: true, provider: Provider::CurseForge, project_id: id.clone(),
                     version_id: file.id.to_string(), path,
                     side: crate::fme::ModSide::Both, required: true, pinned: false,
                 });
@@ -486,7 +486,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                 return Err(ResolveError(format!("required Modrinth dependency {id} would collide with destination {path}")));
             }
             expanded.mods.push(crate::fme::ModDependency {
-                provider: Provider::Modrinth, project_id: id.clone(),
+                enabled: true, provider: Provider::Modrinth, project_id: id.clone(),
                 version_id: selected.id.clone(), path,
                 side: crate::fme::ModSide::Both, required: true, pinned: false,
             });
