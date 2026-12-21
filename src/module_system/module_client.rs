@@ -191,6 +191,8 @@ fn params_match(declared: &Value, requested: &Value) -> bool {
     match declared {
         Value::Object(object) if object.len() == 1
             && (object.contains_key("$input") || object.contains_key("$item")) => true,
+        Value::Object(object) if object.len() == 1 && object.get("$selected_version") == Some(&Value::Bool(true)) =>
+            requested.as_str().is_some_and(|value| !value.is_empty() && value.len() <= 120),
         Value::Object(object) => {
             let Some(actual) = requested.as_object() else { return false; };
             object.len() == actual.len() && object.iter().all(|(key, value)| {
@@ -263,6 +265,23 @@ mod ui_action_tests {
             method: declared.method.clone(),
             params: serde_json::json!({"scope":"one"}),
         }));
+        let selected_version = UiAction {
+            method: "minecraft.modpacks.install_modrinth".into(),
+            params: serde_json::json!({
+                "project_slug": {"$item":"slug"},
+                "instance_name": {"$item":"title"},
+                "version_number": {"$selected_version": true}
+            }),
+        };
+        let resolved_version = UiAction {
+            method: "minecraft.modpacks.install_modrinth".into(),
+            params: serde_json::json!({
+                "project_slug": "example-pack",
+                "instance_name": "Example Pack",
+                "version_number": "2.4.0"
+            }),
+        };
+        assert!(declared_action_matches(&selected_version, &resolved_version));
     }
 }
 
