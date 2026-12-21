@@ -15,6 +15,7 @@ mod installer;
 mod loaders;
 mod mrpack;
 mod packwiz;
+mod server;
 
 const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -1136,6 +1137,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.studio.project.create".into(),
                 "minecraft.studio.project.validate".into(),
                 "minecraft.studio.server.inspect".into(),
+                "minecraft.studio.server.export".into(),
                 "minecraft.studio.project.refresh".into(),
                 "minecraft.studio.project.update_metadata".into(),
                 "minecraft.studio.mods.list".into(),
@@ -1465,6 +1467,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     },
                     _=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into()}),
+                }
+            },
+            "minecraft.studio.server.export" => {
+                let project = request.params.get("project_path").and_then(Value::as_str);
+                let destination = request.params.get("destination_path").and_then(Value::as_str);
+                match (project, destination) {
+                    (Some(project), Some(destination)) => match server::build_packwiz_server(Path::new(project), Path::new(destination)).await {
+                        Ok((path, files, excluded)) => Outcome::Success(json!({
+                            "success": true,
+                            "archive_path": path,
+                            "file_count": files,
+                            "excluded_mod_count": excluded,
+                            "message": format!("Server ZIP created with {files} files. {excluded} mods were excluded or require manual review.")
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"server_export_failed".into(), message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path and destination_path are required".into() }),
                 }
             },
             "minecraft.studio.server.inspect" => {
