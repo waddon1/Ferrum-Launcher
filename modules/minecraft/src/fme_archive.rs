@@ -63,6 +63,12 @@ fn loader(name: &str) -> Result<Loader, String> {
     }
 }
 
+fn modrinth_files_contain_hash(files: &[Value], hash: &str, algorithm: &str) -> bool {
+    files.iter().any(|file| file.get("hashes")
+        .and_then(|hashes| hashes.get(algorithm)).and_then(Value::as_str)
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(hash)))
+}
+
 async fn resolve_modrinth_hash(
     client: &reqwest::Client, hash: &str, algorithm: &str, expected_path: &str,
 ) -> Result<Option<(String, String)>, String> {
@@ -82,10 +88,7 @@ async fn resolve_modrinth_hash(
         .ok_or_else(|| format!("Modrinth did not return a version ID for {expected_path}"))?;
     let files = value.get("files").and_then(Value::as_array)
         .ok_or_else(|| format!("Modrinth did not return file metadata for {expected_path}"))?;
-    let hash_matches = files.iter().any(|file| file.get("hashes")
-        .and_then(|hashes| hashes.get(algorithm)).and_then(Value::as_str)
-        .is_some_and(|actual| actual.eq_ignore_ascii_case(hash)));
-    if !hash_matches { return Ok(None); }
+    if !modrinth_files_contain_hash(files, hash, algorithm) { return Ok(None); }
     Ok(Some((project_id.to_owned(), version_id.to_owned())))
 }
 
@@ -831,6 +834,18 @@ pub fn export_curseforge(project_path: &Path, destination: &Path) -> Result<Expo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modrinth_hash_match_does_not_require_filename_match() {
+        let files = vec![serde_json::json!({
+            "filename": "renamed-on-provider.jar",
+            "hashes": { "sha1": "78be363990bdbf20451970d8660886cb067146d2" }
+        })];
+        assert!(modrinth_files_contain_hash(
+            &files, "78BE363990BDBF20451970D8660886CB067146D2", "sha1"
+        ));
+        assert!(!modrinth_files_contain_hash(&files, "different-hash", "sha1"));
+    }
 
     #[test]
     fn archive_path_validation_rejects_traversal_and_platform_roots() {
