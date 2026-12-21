@@ -55,7 +55,7 @@ where F: FnMut(Value) {
     fs::create_dir_all(&cache).await.map_err(|e| format!("could not create modpack cache: {e}"))?;
     let archive = cache.join(format!("{project_slug}-{version_number}.mrpack"));
     progress(serde_json::json!({"stage":"Downloading modpack archive","current_file":file.get("filename").and_then(Value::as_str).unwrap_or("modpack.mrpack"),"completed_files":0,"total_files":1,"bytes_received":0,"bytes_total":size}));
-    download_mod_file(&client, url, &archive, sha1, sha512, size, progress, 0, 1).await?;
+    download_mod_file(&client, url, &archive, sha1, sha512, size).await?;
     install_modrinth_pack(root, &archive, instance_name, progress).await
 }
 
