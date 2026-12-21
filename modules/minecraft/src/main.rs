@@ -961,8 +961,31 @@ fn instance_packwiz_path(root:&Path, instance_id:&str)->Result<PathBuf,String> {
     let relative=value.get("packwiz_project").and_then(Value::as_str).unwrap_or("packwiz");
     if relative!="packwiz"{return Err("instance Packwiz project path is not supported".into())}
     let project=directory.join(relative);
-    let project_meta=fs::symlink_metadata(&project).map_err(|e|if e.kind()==io::ErrorKind::NotFound{"this instance does not have a Packwiz mod project yet".to_owned()}else{e.to_string()})?;
-    if project_meta.file_type().is_symlink()||!project_meta.is_dir(){return Err("instance Packwiz project is not a regular directory".into())}
+    match fs::symlink_metadata(&project) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("instance Packwiz project is not a regular directory".into()),
+        Ok(_) => {},
+        Err(error) if error.kind()==io::ErrorKind::NotFound => {
+            let mc=value.get("mc_version").and_then(Value::as_str).ok_or("instance Minecraft version is missing")?;
+            let loader=value.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+            let loader_version=value.get("loader_version").and_then(Value::as_str);
+            let loader_info=if loader=="vanilla"{None}else{Some((loader,loader_version.ok_or("instance loader version is missing")?))};
+            packwiz::create(&project,instance_id,mc,loader_info,None).map_err(|e|format!("could not initialise Packwiz project for this instance: {e:#}"))?;
+            let source_mods=directory.join(".minecraft").join("mods");
+            if let Ok(source_meta)=fs::symlink_metadata(&source_mods) {
+                if source_meta.file_type().is_symlink()||!source_meta.is_dir(){return Err("instance mods directory is not a regular directory".into())}
+                let target_mods=project.join("mods");
+                fs::create_dir_all(&target_mods).map_err(|e|e.to_string())?;
+                for entry in fs::read_dir(&source_mods).map_err(|e|e.to_string())? {
+                    let entry=entry.map_err(|e|e.to_string())?;
+                    let kind=entry.file_type().map_err(|e|e.to_string())?;
+                    if kind.is_symlink(){return Err("instance mods directory contains a symbolic link".into())}
+                    if kind.is_file(){fs::copy(entry.path(),target_mods.join(entry.file_name())).map_err(|e|format!("could not import existing instance mod: {e}"))?;}
+                }
+            }
+            packwiz::refresh(&project).map_err(|e|format!("could not index existing instance mods: {e:#}"))?;
+        },
+        Err(error)=>return Err(error.to_string()),
+    }
     Ok(project)
 }
 
