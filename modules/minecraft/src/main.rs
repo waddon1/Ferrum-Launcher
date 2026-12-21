@@ -13,6 +13,7 @@ mod auth;
 mod fme;
 mod fme_resolver;
 mod fme_archive;
+mod fme_server;
 mod skin;
 mod installer;
 mod loaders;
@@ -1610,6 +1611,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.provider.search".into(),
                 "fme.provider.versions".into(),
                 "fme.project.inspect".into(),
+                "fme.server.install".into(),
                 "fme.mods.add".into(),
                 "fme.mods.remove".into(),
                 "fme.mods.set_policy".into(),
@@ -2428,7 +2430,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-server-inspect", "label": "Inspect server-side mods", "action": { "method": "minecraft.studio.server.inspect", "params": { "project_path": { "$input": "studio-project-path" } } } },
                                     { "type": "data_list", "id": "studio-server-mods", "key": "studio-server-inspect", "collection": "mods", "primary_field": "name", "secondary_fields": ["side", "reason"] },
                                     { "type": "text_input", "id": "studio-server-export-path", "label": "Server ZIP destination", "placeholder": "Choose a new .zip path outside the project…" },
-                                    { "type": "action", "id": "studio-server-export", "label": "Build and export server ZIP", "action": { "method": "minecraft.studio.server.export", "params": { "project_path": { "$input": "studio-project-path" }, "destination_path": { "$input": "studio-server-export-path" } } } }
+                                    { "type": "action", "id": "studio-server-export", "label": "Build and export legacy Packwiz server ZIP", "action": { "method": "minecraft.studio.server.export", "params": { "project_path": { "$input": "studio-project-path" }, "destination_path": { "$input": "studio-server-export-path" } } } },
+                                    { "type": "text", "id": "studio-fme-server-note", "text": "Native FME server deployment creates a dedicated NeoForge server directory, installs only both-side and server-side dependencies, applies project overrides, and writes a verified server lockfile. Client-only dependencies are excluded." },
+                                    { "type": "text_input", "id": "studio-fme-server-destination", "label": "New FME server directory", "placeholder": "Choose a new directory path outside the project…" },
+                                    { "type": "action", "id": "studio-fme-server-install", "label": "Deploy native FME NeoForge server", "action": { "method": "fme.server.install", "params": { "project_path": { "$input": "studio-project-path" }, "destination_path": { "$input": "studio-fme-server-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-server-install-status", "key": "studio-fme-server-install" }
                                 ] },
 
                                 { "type": "group", "id": "studio-export-group", "label": "Export modpack", "children": [
@@ -2634,6 +2640,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     },
                     _=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into()}),
+                }
+            },
+            "fme.server.install" => {
+                let project = request.params.get("project_path").and_then(Value::as_str);
+                let destination = request.params.get("destination_path").and_then(Value::as_str);
+                match (project, destination) {
+                    (Some(project), Some(destination)) => match runtime.block_on(fme_server::build_fme_server(
+                        Path::new(project), Path::new(destination), None
+                    )) {
+                        Ok((path, installed, excluded)) => Outcome::Success(json!({
+                            "success": true,
+                            "server_path": path,
+                            "installed_mod_count": installed,
+                            "excluded_client_mod_count": excluded,
+                            "message": format!("Native FME NeoForge server deployed with {installed} verified mods; {excluded} client-only mods excluded. Review eula.txt before starting.")
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"fme_server_install_failed".into(), message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path and destination_path are required".into() }),
                 }
             },
             "minecraft.studio.server.export" => {
