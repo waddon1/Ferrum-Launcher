@@ -158,6 +158,36 @@ struct InstanceMetadata {
     icon_url: Option<String>,
 }
 
+fn write_fme_manifest_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path).map_err(|e| format!("could not inspect FME manifest: {e}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("FME manifest must be a regular file".into());
+    }
+    let parent = path.parent().ok_or("FME manifest has no parent directory")?;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?.as_nanos();
+    let temporary = parent.join(format!(".fme-manifest-{}-{nonce}.tmp", std::process::id()));
+    let backup = parent.join(format!(".fme-manifest-{}-{nonce}.bak", std::process::id()));
+    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+        .map_err(|e| format!("could not create temporary FME manifest: {e}"))?;
+    if let Err(error) = output.write_all(bytes).and_then(|_| output.sync_all()) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("could not write temporary FME manifest: {error}"));
+    }
+    drop(output);
+    fs::rename(path, &backup).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        format!("could not stage previous FME manifest: {e}")
+    })?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::rename(&backup, path);
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("could not publish updated FME manifest: {error}"));
+    }
+    let _ = fs::remove_file(backup);
+    Ok(())
+}
+
 fn default_root() -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("WADDON1_LAUNCHER_DIR")
         .filter(|value| !value.is_empty())
@@ -1147,6 +1177,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.manifest.validate".into(),
                 "fme.resolve.modrinth".into(),
                 "fme.install.modrinth".into(),
+                "fme.install.project".into(),
                 "fme.import.mrpack".into(),
                 "fme.import.curseforge".into(),
                 "fme.export.mrpack".into(),
@@ -1352,6 +1383,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "manifest_contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.install.project" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(project_path) => {
+                        let root = Path::new(project_path);
+                        let manifest_path = root.join(fme::MANIFEST_FILE);
+                        let result = (|| -> Result<Value, String> {
+                            let root_meta = fs::symlink_metadata(root).map_err(|e| format!("could not inspect FME project: {e}"))?;
+                            if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+                                return Err("FME project path must be a real directory".into());
+                            }
+                            let original_bytes = fs::read(&manifest_path)
+                                .map_err(|e| format!("could not read FME manifest: {e}"))?;
+                            let original_text = std::str::from_utf8(&original_bytes)
+                                .map_err(|_| "FME manifest is not valid UTF-8".to_owned())?;
+                            let manifest = fme::Manifest::parse(original_text).map_err(|issues|
+                                issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+                            )?;
+                            let api_key = auth::curseforge_api_key().ok();
+                            let (expanded_manifest, resolution) = runtime.block_on(
+                                fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, api_key.as_deref())
+                            ).map_err(|e| e.to_string())?;
+                            let expanded_text = toml::to_string_pretty(&expanded_manifest)
+                                .map_err(|e| format!("could not serialize resolved FME manifest: {e}"))?;
+                            if expanded_manifest != manifest {
+                                write_fme_manifest_atomic(&manifest_path, expanded_text.as_bytes())?;
+                            }
+                            let manifest_bytes = fs::read(&manifest_path).map_err(|e| e.to_string())?;
+                            let lock = runtime.block_on(fme_resolver::download_and_lock(
+                                &expanded_manifest, &manifest_bytes, &resolution, root
+                            )).map_err(|e| e.to_string())?;
+                            Ok(json!({
+                                "installed": true,
+                                "verified_file_count": lock.entries.len(),
+                                "lockfile": lock.to_toml().unwrap_or_default(),
+                                "manifest": expanded_text,
+                                "notices": resolution.notices
+                            }))
+                        })();
+                        match result {
+                            Ok(value) => Outcome::Success(value),
+                            Err(message) => Outcome::Error(ProtocolError { code: "fme_project_install_failed".into(), message }),
+                        }
+                    }
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "project_path must be a string".into(),
                     }),
                 }
             }
