@@ -674,6 +674,7 @@ mod tests {
             id: id.into(), project_id: "dependency".into(),
             game_versions: vec!["1.21.1".into()], loaders: vec!["fabric".into()],
             files: vec![], dependencies: vec![], version_type: kind.into(),
+            name: String::new(), version_number: id.into(), date_published: String::new(),
         };
         let versions = vec![make("alpha", "alpha"), make("beta", "beta"), make("release", "release")];
         assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(2));
@@ -691,6 +692,7 @@ mod tests {
             id: id.into(), project_id: "dependency".into(),
             game_versions: vec![game.into()], loaders: vec!["fabric".into()],
             files: vec![], dependencies: vec![], version_type: kind.into(),
+            name: String::new(), version_number: id.into(), date_published: String::new(),
         };
         let versions = vec![make("wrong-game", "release", "1.20.1"), make("alpha", "alpha", "1.21.1"), make("beta", "beta", "1.21.1")];
         assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(2));
@@ -708,6 +710,7 @@ mod tests {
             id: id.into(), project_id: "dependency".into(),
             game_versions: vec!["1.21.1".into()], loaders: vec!["fabric".into()],
             files: vec![], dependencies: vec![], version_type: kind.into(),
+            name: String::new(), version_number: id.into(), date_published: String::new(),
         };
         let versions = vec![make("archived", "archived"), make("alpha", "alpha")];
         assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(1));
