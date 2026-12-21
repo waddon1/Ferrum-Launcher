@@ -185,7 +185,6 @@ async fn check_actions_build(client: &reqwest::Client) -> Result<Option<ReleaseI
     }))
 }
 
-#[cfg(target_os = "linux")]
 fn extract_actions_appimage(archive_bytes: &[u8], wanted: &str) -> Result<(Vec<u8>, String)> {
     use std::io::Read;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive_bytes))
