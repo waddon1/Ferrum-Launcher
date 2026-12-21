@@ -32,11 +32,16 @@ pub fn render(
                 ui.selectable_value(&mut active_screen, screen.id.clone(), &screen.title);
             }
         });
-    ui.ctx().data_mut(|data| data.insert_temp(navigation_id, active_screen.clone()));
+    let previous_screen = ui.ctx().data(|data| data.get_temp::<String>(egui::Id::new(("module-ui-last-screen", &contribution.module_id))));
+    let screen_changed = previous_screen.as_deref() != Some(active_screen.as_str());
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(navigation_id, active_screen.clone());
+        data.insert_temp(egui::Id::new(("module-ui-last-screen", &contribution.module_id)), active_screen.clone());
+    });
     if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
         ui.heading(&screen.title);
         ui.add_space(6.0);
-        render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected);
+        render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected, screen_changed);
         ui.add_space(16.0);
     }
     selected.into_iter().map(|(id, mut action)| {
@@ -151,6 +156,7 @@ fn render_nodes(
     status_values: &HashMap<String, String>,
     inputs: &mut HashMap<String, String>,
     selected: &mut Vec<(String, UiAction)>,
+    screen_changed: bool,
 ) {
     for node in nodes {
         match node {
@@ -296,7 +302,7 @@ fn render_nodes(
                         ui.strong(label);
                         ui.add_space(4.0);
                     }
-                    render_nodes(ui, children, module_id, status_values, inputs, selected);
+                    render_nodes(ui, children, module_id, status_values, inputs, selected, screen_changed);
                 });
             }
             UiNode::Dialog { id, label, children } => {
@@ -332,18 +338,19 @@ fn render_nodes(
                     data.insert_temp(result_state_id, result_signature);
                 });
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field, refresh_action } => {
+                if screen_changed {
+                    if let Some(action) = refresh_action {
+                        selected.push(("refresh-instances".to_owned(), action.clone()));
+                    }
+                }
                 let Some(raw) = status_values.get(key) else {
-                    ui.label("Refresh to load data.");
                     continue;
                 };
                 match serde_json::from_str::<serde_json::Value>(raw) {
                     Ok(value) => {
                         let items = value.get(collection).and_then(serde_json::Value::as_array);
                         if let Some(items) = items {
-                            if items.is_empty() {
-                                ui.label("No entries found.");
-                            }
                             for item in items {
                                 ui.group(|ui| {
                                     let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
