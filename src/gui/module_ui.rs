@@ -870,6 +870,14 @@ mod tests {
     }
 
     #[test]
+    fn module_statuses_summarize_fme_projects_and_search_results() {
+        let inspected = r#"{"engine":"fme","pack":{"name":"Example Pack"},"minecraft":{"version":"1.21.4","loader":"fabric"},"mod_count":12,"lock_valid":true,"lock_present":true,"mods":[]}"#;
+        assert_eq!(format_status_value(inspected), "Opened Example Pack · Minecraft 1.21.4 · fabric · 12 mods · verified lockfile.");
+        assert_eq!(format_status_value(r#"{"results":[{},{}]}"#), "Loaded 2 results.");
+        assert_eq!(format_status_value(r#"{"versions":[{}]}"#), "Loaded 1 compatible versions.");
+    }
+
+    #[test]
     fn saved_inputs_from_other_screens_are_available_to_actions() {
         let ctx = egui::Context::default();
         let module_id = "example.module";
