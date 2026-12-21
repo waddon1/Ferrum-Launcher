@@ -3016,8 +3016,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "game_ids": ["minecraft"],
                 "capabilities": [
                     "fme.project.create",
-                    "fme.provider.search".into(),
-                    "fme.provider.versions".into(),
                     "fme.provider.search",
                     "fme.provider.versions",
                     "fme.project.inspect",
