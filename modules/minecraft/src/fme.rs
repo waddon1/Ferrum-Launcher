@@ -364,6 +364,10 @@ impl Manifest {
         if !valid_id(&self.pack.id) {
             issues.push(issue("pack.id", "must contain only lowercase letters, numbers, dots, underscores or hyphens"));
         }
+        if self.minecraft.loader_version.as_deref().is_some_and(|version|
+            version.trim().is_empty() || version.len() > 256 || version.chars().any(char::is_control)) {
+            issues.push(issue("minecraft.loader_version", "must be a non-empty version string of at most 256 characters"));
+        }
         if self.mods.len() > 50_000 {
             issues.push(issue("mods", "contains more than 50,000 dependencies"));
         }
