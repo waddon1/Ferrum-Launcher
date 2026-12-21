@@ -1,7 +1,10 @@
 name: Modular architecture checks
 
-# Automatic builds are paused during feature development. Run manually when needed.
+# Run the full host and Minecraft module test suite for changes on the migration branch.
 on:
+  push:
+    branches:
+      - minecraft-preferences-module
   workflow_dispatch:
 
 permissions:
