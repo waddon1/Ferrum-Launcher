@@ -1,7 +1,6 @@
-use futures_util::{stream, StreamExt};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
-use std::{path::{Component, Path, PathBuf}, sync::Arc};
+use std::path::{Component, Path, PathBuf};
 use tokio::fs;
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -72,7 +71,7 @@ where F: FnMut(Value) {
     let result = async {
         let game_dir = staging.join(".minecraft");
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
-        crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft).await?;
+        crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft, progress).await?;
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":1,"total_files":1}));
         progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":0,"total_files":1}));
         let version_id = crate::loaders::install_loader(
@@ -205,7 +204,8 @@ fn extract_overrides(archive_path: &Path, game_dir: &Path) -> Result<(), String>
     Ok(())
 }
 
-pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -> Result<(), String> {
+pub async fn install_vanilla<F>(game_dir: &Path, version: &str, version_id: &str, progress: &mut F) -> Result<(), String>
+where F: FnMut(Value) {
     let client = reqwest::Client::builder()
         .user_agent("Ferrum-Launcher/0.1.0")
         .build().map_err(|e| format!("could not create download client: {e}"))?;
@@ -236,7 +236,9 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
         .ok_or_else(|| "Minecraft client download URL is missing".to_owned())?;
     let client_sha1 = client_download.get("sha1").and_then(Value::as_str);
     let client_path = versions_dir.join(format!("{version_id}.jar"));
+    progress(serde_json::json!({"stage":"Downloading Minecraft client","completed_files":0,"total_files":1,"current_file":format!("{version_id}.jar")}));
     download_verified(&client, client_url, &client_path, client_sha1).await?;
+    progress(serde_json::json!({"stage":"Downloading Minecraft client","completed_files":1,"total_files":1,"current_file":format!("{version_id}.jar")}));
 
     let libraries_dir = game_dir.join("libraries");
     let mut library_jobs = Vec::new();
@@ -267,7 +269,7 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
             }
         }
     }
-    download_many(client.clone(), library_jobs).await?;
+    download_many(client.clone(), library_jobs, "Downloading Minecraft libraries", progress).await?;
 
     if let Some(asset_index) = version_json.get("assetIndex") {
         let index_id = asset_index.get("id").and_then(Value::as_str)
@@ -279,7 +281,9 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
         let indexes_dir = assets_dir.join("indexes");
         fs::create_dir_all(&indexes_dir).await.map_err(|e| format!("could not create asset index directory: {e}"))?;
         let index_path = indexes_dir.join(format!("{index_id}.json"));
+        progress(serde_json::json!({"stage":"Fetching Minecraft asset index","completed_files":0,"total_files":1,"current_file":format!("{index_id}.json")}));
         download_verified(&client, index_url, &index_path, index_sha).await?;
+        progress(serde_json::json!({"stage":"Fetching Minecraft asset index","completed_files":1,"total_files":1,"current_file":format!("{index_id}.json")}));
         let index_bytes = fs::read(&index_path).await.map_err(|e| format!("could not read downloaded asset index: {e}"))?;
         let index: Value = serde_json::from_slice(&index_bytes).map_err(|e| format!("invalid asset index: {e}"))?;
         let objects = index.get("objects").and_then(Value::as_object)
@@ -298,7 +302,7 @@ pub async fn install_vanilla(game_dir: &Path, version: &str, version_id: &str) -
                 Some(hash.to_owned()),
             ));
         }
-        download_many(client.clone(), jobs).await?;
+        download_many(client.clone(), jobs, "Downloading Minecraft assets", progress).await?;
     }
     Ok(())
 }
@@ -330,13 +334,23 @@ fn library_allowed(library: &Value) -> bool {
     allowed
 }
 
-async fn download_many(client: reqwest::Client, jobs: Vec<(String, PathBuf, Option<String>)>) -> Result<(), String> {
-    let client = Arc::new(client);
-    let results = stream::iter(jobs.into_iter().map(|(url, path, sha)| {
-        let client = Arc::clone(&client);
-        async move { download_verified(&client, &url, &path, sha.as_deref()).await }
-    })).buffer_unordered(12).collect::<Vec<_>>().await;
-    for result in results { result?; }
+async fn download_many<F>(
+    client: reqwest::Client,
+    jobs: Vec<(String, PathBuf, Option<String>)>,
+    stage: &str,
+    progress: &mut F,
+) -> Result<(), String>
+where F: FnMut(Value) {
+    let total = jobs.len() as u64;
+    progress(serde_json::json!({"stage":stage,"completed_files":0,"total_files":total}));
+    for (index, (url, path, sha)) in jobs.into_iter().enumerate() {
+        let completed = index as u64;
+        let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
+        progress(serde_json::json!({"stage":stage,"completed_files":completed,"total_files":total,"current_file":file_name}));
+        download_verified(&client, &url, &path, sha.as_deref()).await
+            .map_err(|error| format!("{stage}: {error}"))?;
+        progress(serde_json::json!({"stage":stage,"completed_files":completed + 1,"total_files":total,"current_file":file_name}));
+    }
     Ok(())
 }
 
