@@ -1128,7 +1128,7 @@ dependencies = [
 
 [[package]]
 name = "ferrum-launcher"
-version = "1.0.25"
+version = "1.0.27"
 dependencies = [
  "anyhow",
  "base64",
