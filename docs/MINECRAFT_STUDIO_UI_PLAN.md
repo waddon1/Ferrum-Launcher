@@ -98,10 +98,19 @@ ongoing Studio workflow. Do not remove working legacy code merely to simplify th
 
 ## Current state and next steps
 
-The current contribution places most FME controls into one large screen, followed
-by a full set of standalone Packwiz project-management controls. The latter should
-eventually be replaced by conversion actions in Import & Export, but the conversion
-backend is not yet complete.
+The Studio contribution has now been split into four focused screens: Project, Mods,
+Updates, and Import & Export. The Project screen owns the active folder picker; Core
+restores saved module inputs across screens so actions on Mods and Import & Export
+reuse that selected folder without repeating the path field. The Mods screen presents
+the FME inventory, provider discovery, version selection, dependency policies and
+explicit install action. The standalone Packwiz editor, discovery, update and server
+preparation controls have been removed from the visible Studio UI; their backend
+handlers remain available for compatibility while conversion is completed.
+
+The Updates screen is intentionally an honest placeholder: a dedicated FME update
+review/check/approve/apply workflow does not exist yet. The Import & Export screen
+contains Packwiz folder/ZIP import, MRPack and CurseForge import/export, and native
+FME server deployment. FME-to-Packwiz export is still not implemented.
 
 Implement incrementally:
 
@@ -110,10 +119,12 @@ Implement incrementally:
    custom sources.
 2. Implement and test FME-to-Packwiz conversion, including archive generation.
 3. Test supported-data preservation and explicit handling of unsupported fields.
-4. Split project setup, mod management and updates into focused screens.
-5. Remove the standalone Packwiz management UI only after conversion workflows are
-   verified; retain backend compatibility code until there is no remaining consumer.
-6. Run module validation and CI after each structural change, then verify the result
+4. Implement FME update checking and reviewable update proposals before adding actions
+   to the Updates screen.
+5. Implement and test FME-to-Packwiz export, then add it to Import & Export.
+6. Refine mod inventory presentation and remove remaining manual project-ID entry by
+   adding a proper selected-project/version interaction to the declarative UI.
+7. Run module validation and CI after each structural change, then verify the result
    in the launcher at normal and narrow window sizes.
 
 Core extraction and provider architecture work remain out of scope.
