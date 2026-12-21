@@ -138,7 +138,7 @@ impl App {
         }
         if pick { self.pick_file(); }
         if create { self.create_instance_open = true; }
-        if browse { self.tab = Tab::Featured; }
+        if browse { self.tab = Tab::Browse; }
         if self.create_instance_open && !self.create_instance_choices_loaded && !self.create_instance_choices_loading {
             self.load_instance_choices();
         }
@@ -227,7 +227,7 @@ impl App {
                 ui.add_space(14.0);
             });
             if browse {
-                self.tab = Tab::Featured;
+                self.tab = Tab::Browse;
             }
             if pick_empty {
                 self.pick_file();
