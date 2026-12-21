@@ -1,8 +1,7 @@
 //! Packwiz-to-FME project conversion for the Minecraft module.
 use crate::fme::{self, Loader, Manifest, ModDependency, ModSide, PackMetadata, Provider, MANIFEST_FILE, MANIFEST_SCHEMA};
-use anyhow::{Context, bail};
 use serde::Deserialize;
-use std::{collections::HashSet, fs, io::Read, path::{Component, Path, PathBuf}};
+use std::{collections::HashSet, fs, path::{Component, Path, PathBuf}};
 use zip::ZipArchive;
 
 const MAX_ARCHIVE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
@@ -90,6 +89,7 @@ fn copy_file(source: &Path, destination: &Path) -> Result<(), String> {
 }
 
 fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, String> {
+    if !destination.is_absolute() { return Err("FME destination must be an absolute path".into()); }
     crate::packwiz::validate(root).map_err(|e| format!("Packwiz validation failed: {e:#}"))?;
     let pack = crate::packwiz::open(root).map_err(|e| format!("could not open Packwiz project: {e:#}"))?;
     let index_path = root.join(&pack.index.file);
@@ -99,6 +99,7 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
     if index.files.len() > 50_000 { return Err("Packwiz index contains too many entries".into()); }
 
     let (target_loader, loader_version, loader_name) = loader(&pack)?;
+    let mut converted_mod_count = 0usize;
     let mut mods = Vec::new();
     let mut warnings = Vec::new();
     let mut unmanaged_local_mods = 0usize;
@@ -170,6 +171,7 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
                     required: value.get("side").and_then(toml::Value::as_str) != Some("optional"),
                     pinned: false,
                 });
+                converted_mod_count += 1;
                 continue;
             }
             if entry.file == "pack.toml" || entry.file == pack.index.file { continue; }
@@ -217,14 +219,13 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
         let _ = fs::remove_dir_all(&staging);
         format!("could not publish converted FME project: {e}")
     })?;
-    let (target_loader, _, _) = loader(&pack)?;
     Ok(ImportSummary {
         format: "packwiz",
         name: pack.name,
         version: pack.version.unwrap_or_else(|| "1.0.0".into()),
         minecraft_version: pack.versions.minecraft,
         loader: loader_name.to_owned(),
-        mod_count: index.files.iter().filter(|entry| entry.file.starts_with("mods/") && entry.file.ends_with(".pw.toml")).count(),
+        mod_count: converted_mod_count,
         override_files,
         unmanaged_local_mods,
         warnings,
