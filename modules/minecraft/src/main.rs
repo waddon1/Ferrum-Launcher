@@ -1198,6 +1198,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
                 let featured_nodes = runtime.block_on(featured_modpack_nodes());
+                let minecraft_versions = runtime.block_on(available_minecraft_versions()).unwrap_or_else(|_| vec!["1.21.11".to_owned()]);
+                let latest_minecraft_release = minecraft_versions.first().cloned().unwrap_or_else(|| "1.21.11".to_owned());
                 Outcome::Success(json!({
                     "schema_version": 1,
                     "module_id": ID,
@@ -1215,9 +1217,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "dialog", "id": "create-instance-dialog", "label": "Create instance", "children": [
                                     { "type": "text", "id": "create-instance-note", "text": "Create a vanilla or modded Minecraft instance. Choose a Minecraft version and, optionally, a mod loader." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
-                                    { "type": "action", "id": "load-minecraft-versions", "label": "Load Minecraft versions", "action": { "method": "minecraft.versions.available", "params": {} } },
-                                    { "type": "status", "id": "minecraft-version-status", "key": "load-minecraft-versions" },
-                                    { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": ["Loading available releases…"], "default": "Loading available releases…", "options_from": "load-minecraft-versions", "options_field": "versions" },
+                                    { "type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": minecraft_versions, "default": latest_minecraft_release },
                                     { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
                                     { "type": "action", "id": "find-loader-versions", "label": "Load compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
                                     { "type": "select", "id": "new-instance-loader-version", "label": "Compatible loader version", "options": ["Load compatible versions first"], "default": "Load compatible versions first", "options_from": "find-loader-versions", "options_field": "versions" },
