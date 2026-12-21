@@ -54,7 +54,7 @@ fn load_current_manifest() -> Result<(fme::Manifest, Vec<u8>), String> {
         .map_err(|error| format!("{} is not UTF-8: {error}", path.display()))?;
     let manifest = fme::Manifest::parse(source).map_err(|issues| {
         issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
-            .collect::<Vec<_>>().join("\\n")
+            .collect::<Vec<_>>().join("\n")
     })?;
     Ok((manifest, bytes))
 }
@@ -74,7 +74,7 @@ fn list_mods() -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\\n  fme modrinth search <query>\\n  fme mods list");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list");
 }
 
 fn run() -> Result<(), String> {
