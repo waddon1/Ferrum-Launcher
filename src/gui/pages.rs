@@ -114,22 +114,13 @@ impl App {
         let mut check = false;
         let mut pick = false;
         let mut create = false;
+        let mut browse = false;
         page_header(ui, "Library", "Your installed modpacks and custom instances", |ui| {
-            if ui.add_enabled(!self.busy && !self.playing, primary("Create instance")).clicked() { create = true; }
-            if ui
-                .add_enabled(!self.checking, egui::Button::new("Check for updates"))
-                .clicked()
-            {
+            if ui.add(primary("Browse modpacks")).clicked() { browse = true; }
+            if ui.add_enabled(!self.busy && !self.picking, egui::Button::new("Import .mrpack")).clicked() { pick = true; }
+            if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Create instance")).clicked() { create = true; }
+            if ui.add_enabled(!self.checking, egui::Button::new("Check for updates")).clicked() {
                 check = true;
-            }
-            if ui
-                .add_enabled(
-                    !self.busy && !self.picking,
-                    egui::Button::new("Install from file..."),
-                )
-                .clicked()
-            {
-                pick = true;
             }
             if self.checking {
                 ui.add(egui::Spinner::new());
@@ -147,6 +138,7 @@ impl App {
         }
         if pick { self.pick_file(); }
         if create { self.create_instance_open = true; }
+        if browse { self.tab = Tab::Featured; }
         if self.create_instance_open && !self.create_instance_choices_loaded && !self.create_instance_choices_loading {
             self.load_instance_choices();
         }
