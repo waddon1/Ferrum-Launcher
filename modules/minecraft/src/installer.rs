@@ -91,70 +91,50 @@ where F: FnMut(Value) {
             &manifest.dependencies.minecraft,
         ).await?;
         progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":1,"total_files":1}));
-        let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.0").build().map_err(|e| e.to_string())?;
-        let jobs = manifest.files.iter().filter(|file| {
-            !file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported")
-        }).collect::<Vec<_>>();
-        let total_files = jobs.len() as u64;
-        let jobs_total_bytes = jobs.iter().map(|file| file.file_size).sum::<u64>();
-        let cache_dir = root.join("cache").join("files");
-        fs::create_dir_all(&cache_dir).await.map_err(|e| format!("could not create shared file cache: {e}"))?;
-        progress(serde_json::json!({"stage":"Downloading modpack files","completed_files":0,"total_files":total_files,"bytes_received":0,"bytes_total":jobs_total_bytes}));
-        let mut downloads = stream::iter(jobs.into_iter().map(|file| {
-            let client = client.clone();
-            let cache_dir = cache_dir.clone();
-            let path_result = safe_relative(&file.path);
-            let url = file.downloads.first().cloned();
-            async move {
-                let relative = path_result?;
-                let url = url.ok_or_else(|| format!("no download URL for {}", file.path))?;
-                let destination = game_dir.join(relative);
-                let display_name = destination.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_owned();
-                download_mod_file_cached(
-                    &client, &cache_dir, &url, &destination, file.hashes.sha1.as_deref(),
-                    file.hashes.sha512.as_deref(), file.file_size
-                ).await?;
-                Ok::<(String, u64), String>((display_name, file.file_size))
-            }
-        })).buffer_unordered(8);
-        let mut completed_files = 0u64;
-        let mut completed_bytes = 0u64;
-        while let Some(result) = downloads.next().await {
-            let (file_name, file_size) = result?;
-            completed_files += 1;
-            completed_bytes = completed_bytes.saturating_add(file_size);
-            progress(serde_json::json!({
-                "stage":"Downloading modpack files", "current_file":file_name,
-                "completed_files":completed_files, "total_files":total_files,
-                "bytes_received":completed_bytes, "bytes_total":jobs_total_bytes
-            }));
-        }
-        progress(serde_json::json!({"stage":"Extracting modpack overrides","completed_files":completed_files,"total_files":total_files}));
-        extract_overrides(archive_path, &game_dir)?;
+        progress(serde_json::json!({"stage":"Importing native FME project","completed_files":0,"total_files":1}));
+        let imported_project = staging.join(".fme-import");
+        let import_summary = crate::fme_archive::import_mrpack(archive_path, &imported_project).await?;
+        let imported_manifest_path = imported_project.join(crate::fme::MANIFEST_FILE);
+        let imported_manifest_bytes = std::fs::read(&imported_manifest_path)
+            .map_err(|e| format!("could not read imported FME manifest: {e}"))?;
+        let imported_manifest_text = std::str::from_utf8(&imported_manifest_bytes)
+            .map_err(|_| "imported FME manifest is not UTF-8".to_owned())?;
+        let imported_manifest = crate::fme::Manifest::parse(imported_manifest_text).map_err(|issues|
+            issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
+                .collect::<Vec<_>>().join("; ")
+        )?;
 
-        // Each imported modpack gets a Packwiz project as its canonical mod inventory.
-        // Game-directory mods remain untouched until Packwiz sync is transactional.
-        let packwiz_project = staging.join("packwiz");
-        crate::packwiz::create(
-            &packwiz_project,
-            &manifest.name,
-            &manifest.dependencies.minecraft,
-            Some((&loader, loader_version.as_deref().unwrap_or("latest"))),
-            None,
-        ).map_err(|e| format!("could not initialise Packwiz project for instance: {e:#}"))?;
-        let source_mods = game_dir.join("mods");
-        if fs::try_exists(&source_mods).await.unwrap_or(false) {
-            copy_directory_tree(&source_mods, &packwiz_project.join("mods"))
-                .map_err(|e| format!("could not import installed mods into Packwiz: {e}"))?;
-        }
-        crate::packwiz::refresh(&packwiz_project)
-            .map_err(|e| format!("could not index imported Packwiz mods: {e:#}"))?;
+        // Place shared and client overrides into the actual game directory. Server-only
+        // overrides are retained by standalone FME projects but are not applied to clients.
+        copy_fme_instance_overrides(&imported_project, &game_dir)
+            .map_err(|e| format!("could not apply FME modpack overrides: {e}"))?;
+        std::fs::copy(&imported_manifest_path, game_dir.join(crate::fme::MANIFEST_FILE))
+            .map_err(|e| format!("could not publish instance FME manifest: {e}"))?;
+
+        progress(serde_json::json!({"stage":"Resolving FME dependencies","completed_files":0,"total_files":1}));
+        let (expanded_manifest, resolution) = crate::fme_resolver::resolve_manifest_with_dependencies_and_key(
+            &imported_manifest, None
+        ).await.map_err(|e| format!("FME dependency resolution failed: {e}"))?;
+        let expanded_text = toml::to_string_pretty(&expanded_manifest)
+            .map_err(|e| format!("could not serialise resolved FME manifest: {e}"))?;
+        let manifest_path = game_dir.join(crate::fme::MANIFEST_FILE);
+        std::fs::write(&manifest_path, expanded_text.as_bytes())
+            .map_err(|e| format!("could not write resolved instance FME manifest: {e}"))?;
+        let manifest_bytes = std::fs::read(&manifest_path).map_err(|e| e.to_string())?;
+
+        progress(serde_json::json!({"stage":"Downloading and verifying FME mods","completed_files":0,"total_files":expanded_manifest.mods.len()}));
+        let lock = crate::fme_resolver::download_and_lock(
+            &expanded_manifest, &manifest_bytes, &resolution, &game_dir
+        ).await.map_err(|e| format!("FME mod installation failed: {e}"))?;
+        progress(serde_json::json!({"stage":"FME mod installation complete","completed_files":lock.entries.len(),"total_files":lock.entries.len()}));
+        fs::remove_dir_all(&imported_project).await
+            .map_err(|e| format!("could not clean temporary FME import project: {e}"))?;
 
         let metadata = serde_json::json!({
             "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
             "mc_version": manifest.dependencies.minecraft, "loader": loader, "loader_version": loader_version,
             "version_id": version_id, "game_directory": ".minecraft",
-            "project": null, "source_version": null, "icon_url": null, "packwiz_project": "packwiz",
+            "project": null, "source_version": null, "icon_url": null, "modpack_engine": "fme",
             "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
             "pack_files": []
         });
@@ -167,6 +147,54 @@ where F: FnMut(Value) {
     if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
     let version_id = result?;
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
+}
+
+fn copy_fme_instance_overrides(source: &Path, game_dir: &Path) -> Result<(), String> {
+    use std::fs;
+    let source_meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+    if source_meta.file_type().is_symlink() || !source_meta.is_dir() {
+        return Err("FME import directory must be a real directory".into());
+    }
+    for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        let name_text = name.to_string_lossy();
+        if name_text == crate::fme::MANIFEST_FILE || name_text == "server-overrides" {
+            continue;
+        }
+        let metadata = entry.file_type().map_err(|e| e.to_string())?;
+        if metadata.is_symlink() {
+            return Err("FME override tree contains a symbolic link".into());
+        }
+        if name_text == "client-overrides" {
+            if !metadata.is_dir() { return Err("client-overrides must be a directory".into()); }
+            for client_entry in fs::read_dir(entry.path()).map_err(|e| e.to_string())? {
+                let client_entry = client_entry.map_err(|e| e.to_string())?;
+                let client_type = client_entry.file_type().map_err(|e| e.to_string())?;
+                if client_type.is_symlink() { return Err("client override contains a symbolic link".into()); }
+                let target = game_dir.join(client_entry.file_name());
+                if client_type.is_dir() {
+                    copy_directory_tree(&client_entry.path(), &target)?;
+                } else if client_type.is_file() {
+                    if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+                    fs::copy(client_entry.path(), target).map_err(|e| e.to_string())?;
+                } else {
+                    return Err("client override contains an unsupported filesystem entry".into());
+                }
+            }
+            continue;
+        }
+        let target = game_dir.join(&name);
+        if metadata.is_dir() {
+            copy_directory_tree(&entry.path(), &target)?;
+        } else if metadata.is_file() {
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
+        } else {
+            return Err("FME override tree contains an unsupported filesystem entry".into());
+        }
+    }
+    Ok(())
 }
 
 fn copy_directory_tree(source: &Path, destination: &Path) -> Result<(), String> {
