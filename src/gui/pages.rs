@@ -1315,12 +1315,27 @@ impl App {
                 events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
             });
         }
+        if self.module_status.starts_with("Installing modpack:") {
+            egui::Window::new("Installing Modpack")
+                .id(egui::Id::new("ferrum-modpack-install-progress"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ui.ctx(), |ui| {
+                    ui.set_min_width(360.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new());
+                        ui.strong("Installing modpack");
+                    });
+                    ui.label("Downloading files, installing Minecraft and its mod loader, and preparing the instance.");
+                    ui.add_space(4.0);
+                    ui.label(dim("Installation is running in the background. Ferrum will report when it finishes or if it fails."));
+                });
+        }
         if !self.module_status.is_empty() {
             ui.add_space(10.0);
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if self.module_status.starts_with("Installing modpack:")
-                        || self.module_status.starts_with("Searching Modrinth…")
+                    if self.module_status.starts_with("Searching Modrinth…")
                         || self.module_status.starts_with("Running module action:") {
                         ui.add(egui::Spinner::new());
                     }
