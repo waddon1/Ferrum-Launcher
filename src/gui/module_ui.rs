@@ -508,6 +508,12 @@ fn render_nodes(
                                             if let Some(texture) = texture {
                                                 ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(64.0, 64.0)));
                                             }
+                                        } else if image_field.and_then(|field| item.get(field)).is_none() {
+                                            let initial = primary.chars().next().unwrap_or('?').to_uppercase().to_string();
+                                            let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+                                            ui.painter().rect_filled(rect, 8.0, egui::Color32::from_rgb(65, 88, 91));
+                                            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, initial,
+                                                egui::FontId::proportional(27.0), egui::Color32::WHITE);
                                         }
                                         ui.vertical(|ui| {
                                             ui.strong(primary);
