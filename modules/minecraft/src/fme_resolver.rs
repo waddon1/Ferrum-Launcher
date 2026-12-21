@@ -292,15 +292,18 @@ fn preferred_modrinth_version_index(
     versions: &[ModrinthVersion],
     manifest: &Manifest,
     project_id: Option<&str>,
+    allow_archived: bool,
 ) -> Option<usize> {
-    let compatible = |version: &ModrinthVersion| {
+    let eligible = |version: &ModrinthVersion| {
         project_id.map_or(true, |id| version.project_id == id)
             && version.game_versions.iter().any(|item| item == &manifest.minecraft.version)
             && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
+            && (allow_archived || version.version_type != "archived")
     };
-    versions.iter().position(|item| compatible(item) && item.version_type == "release")
-        .or_else(|| versions.iter().position(|item| compatible(item) && item.version_type == "beta"))
-        .or_else(|| versions.iter().position(compatible))
+    versions.iter().position(|item| eligible(item) && item.version_type == "release")
+        .or_else(|| versions.iter().position(|item| eligible(item) && item.version_type == "beta"))
+        .or_else(|| versions.iter().position(|item| eligible(item) && item.version_type == "alpha"))
+        .or_else(|| versions.iter().position(eligible))
 }
 
 /// Fetch a compatible Modrinth version. An explicit version ID is always honoured;
@@ -339,7 +342,7 @@ async fn modrinth_dependency_version(
         serde_json::from_slice::<Vec<ModrinthVersion>>(&bytes)
             .map_err(|error| ResolveError(format!("invalid Modrinth dependency versions: {error}")))?
     };
-    if let Some(index) = preferred_modrinth_version_index(&versions, manifest, project_id) {
+    if let Some(index) = preferred_modrinth_version_index(&versions, manifest, project_id, version_id.is_some()) {
         return Ok(versions.remove(index));
     }
     Err(ResolveError(format!(
@@ -638,7 +641,7 @@ mod tests {
             files: vec![], dependencies: vec![], version_type: kind.into(),
         };
         let versions = vec![make("alpha", "alpha"), make("beta", "beta"), make("release", "release")];
-        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency")), Some(2));
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(2));
     }
 
     #[test]
@@ -655,7 +658,7 @@ mod tests {
             files: vec![], dependencies: vec![], version_type: kind.into(),
         };
         let versions = vec![make("wrong-game", "release", "1.20.1"), make("alpha", "alpha", "1.21.1"), make("beta", "beta", "1.21.1")];
-        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency")), Some(2));
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(2));
     }
 
     #[test]
