@@ -2448,6 +2448,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "text_input", "id": "instance-new-name", "label": "New name for Rename or Duplicate", "placeholder": "Enter a new instance name" },
                                 { "type": "status", "id": "library-settings-result", "key": "installed-packs-list-Settings" },
                                 { "type": "data_list", "id": "library-instance-mods", "key": "installed-packs-list-Mods", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "enabled", "pinned"], "row_actions": [ { "label": "Enable / Disable", "action": { "method": "minecraft.instances.fme.mods.set_enabled", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } }, { "label": "Remove", "action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$item": "instance_id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } } ] },
+                                { "type": "group", "id": "instance-resource-packs", "label": "Resource packs", "children": [
+                                    { "type": "text", "id": "resource-packs-help", "text": "Resource packs are detected from the instance resourcepacks folder, including ZIP packs and folders containing pack.mcmeta. FME-managed packs are identified separately." },
+                                    { "type": "action", "id": "resource-packs-refresh", "label": "Refresh resource packs", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$input": "selected-instance-id" } } } },
+                                    { "type": "data_list", "id": "resource-packs-inventory", "key": "resource-packs-refresh", "collection": "resource_packs", "primary_field": "name", "secondary_fields": ["path", "provider", "managed", "enabled", "installed"] },
+                                    { "type": "status", "id": "resource-packs-refresh-status", "key": "resource-packs-refresh" }
+                                ] },
 
                                 { "type": "group", "id": "instance-settings", "label": "Instance settings", "children": [
                                     { "type": "text_input", "id": "selected-instance-id", "label": "Installed instance", "placeholder": "Enter the instance name shown above" },
