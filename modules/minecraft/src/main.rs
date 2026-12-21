@@ -3865,16 +3865,22 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
         let icon_data = if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str)
             .filter(|url| url.starts_with("https://")) {
-            client.get(icon_url).send().await.ok()?.error_for_status().ok()?
-                .bytes().await.ok().map(|bytes| {
-                    use base64::Engine as _;
-                    base64::engine::general_purpose::STANDARD.encode(bytes)
-                })
+            if let Ok(response) = client.get(icon_url).send().await {
+                if let Ok(response) = response.error_for_status() {
+                    if let Ok(bytes) = response.bytes().await {
+                        use base64::Engine as _;
+                        Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+                    } else { None }
+                } else { None }
+            } else { None }
         } else { None };
         let versions: Value = client.get("https://api.modrinth.com/v2/project/technikdream2/version")
-            .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
-        let versions = versions.as_array()?;
-        let version_numbers = versions.iter()
+            .send().await.ok().and_then(|response| response.error_for_status().ok());
+        let versions = match versions {
+            Some(response) => response.json().await.ok().unwrap_or(Value::Null),
+            None => Value::Null,
+        };
+        let version_numbers = versions.as_array().into_iter().flatten()
             .filter(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
             .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
             .take(8).collect::<Vec<_>>();
