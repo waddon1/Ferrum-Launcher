@@ -92,17 +92,23 @@ where F: FnMut(Value) {
         ).await?;
         progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":1,"total_files":1}));
         progress(serde_json::json!({"stage":"Importing native FME project","completed_files":0,"total_files":1}));
-        let imported_project = staging.join(".fme-import");
+        let imported_project = staging.canonicalize()
+            .map_err(|e| format!("could not resolve instance staging directory: {e}"))?
+            .join(".fme-import");
         let import_summary = crate::fme_archive::import_mrpack(archive_path, &imported_project).await?;
         let imported_manifest_path = imported_project.join(crate::fme::MANIFEST_FILE);
         let imported_manifest_bytes = std::fs::read(&imported_manifest_path)
             .map_err(|e| format!("could not read imported FME manifest: {e}"))?;
         let imported_manifest_text = std::str::from_utf8(&imported_manifest_bytes)
             .map_err(|_| "imported FME manifest is not UTF-8".to_owned())?;
-        let imported_manifest = crate::fme::Manifest::parse(imported_manifest_text).map_err(|issues|
+        let mut imported_manifest = crate::fme::Manifest::parse(imported_manifest_text).map_err(|issues|
             issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message))
                 .collect::<Vec<_>>().join("; ")
         )?;
+        // This is a client instance: server-only dependencies must not be installed here.
+        imported_manifest.mods.retain(|dependency|
+            !matches!(&dependency.side, crate::fme::ModSide::Server)
+        );
 
         // Place shared and client overrides into the actual game directory. Server-only
         // overrides are retained by standalone FME projects but are not applied to clients.
