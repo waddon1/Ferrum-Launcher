@@ -1624,6 +1624,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "minecraft.instances.fme.inspect".into(),
+                "minecraft.instances.fme.provider.search".into(),
+                "minecraft.instances.fme.provider.versions".into(),
+                "minecraft.instances.fme.mods.add".into(),
+                "minecraft.instances.fme.mods.remove".into(),
+                "minecraft.instances.fme.mods.set_policy".into(),
                 "minecraft.instances.fme.install".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
@@ -2282,10 +2287,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version", "pack_version"] },
                                 { "type": "group", "id": "instance-mod-manager", "label": "Instance mod management — FME", "children": [
-                                    { "type": "text", "id": "instance-mod-manager-note", "text": "Instance mod management uses the native Ferrum Modpack Engine. The FME manifest and lockfile live inside the instance game directory, and verified mods are installed directly into .minecraft/mods. Existing legacy Packwiz project data is not used by this manager." },
+                                    { "type": "text", "id": "instance-mod-manager-note", "text": "Instance mod management uses the native Ferrum Modpack Engine. The FME manifest and lockfile live inside the instance game directory. Search Modrinth or CurseForge, choose a compatible version, add or remove dependencies, set pin/optional policies, then install or update. Existing legacy Packwiz project data is not used by this manager." },
                                     { "type": "text_input", "id": "instance-mod-manager-id", "label": "Instance folder name", "placeholder": "Enter the installed instance name" },
                                     { "type": "action", "id": "instance-mods-refresh", "label": "Load FME instance", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
                                     { "type": "data_list", "id": "instance-mod-inventory", "key": "instance-mods-refresh", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "pinned", "required"], "row_action_label": "Remove", "row_action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } },
+                                    { "type": "text", "id": "instance-fme-search-heading", "text": "Find compatible mods for this instance. Results are filtered to its Minecraft version and loader." },
+                                    { "type": "select", "id": "instance-fme-search-provider", "label": "Provider", "options": ["modrinth", "curseforge"], "default": "modrinth" },
+                                    { "type": "text_input", "id": "instance-fme-search-query", "label": "Search mods", "placeholder": "Sodium, JEI, Create…" },
+                                    { "type": "action", "id": "instance-fme-provider-search", "label": "Search compatible mods", "action": { "method": "minecraft.instances.fme.provider.search", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$input": "instance-fme-search-provider" }, "query": { "$input": "instance-fme-search-query" }, "limit": 30 } } },
+                                    { "type": "status", "id": "instance-fme-provider-search-status", "key": "instance-fme-provider-search" },
+                                    { "type": "data_list", "id": "instance-fme-provider-results", "key": "instance-fme-provider-search", "collection": "results", "primary_field": "name", "secondary_fields": ["provider", "project_id", "downloads", "summary"], "row_action_label": "Versions", "row_action": { "method": "minecraft.instances.fme.provider.versions", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" }, "limit": 50 } } },
+                                    { "type": "status", "id": "instance-fme-provider-versions-status", "key": "instance-fme-provider-results" },
+                                    { "type": "data_list", "id": "instance-fme-provider-version-results", "key": "instance-fme-provider-results", "collection": "versions", "primary_field": "name", "secondary_fields": ["version_id", "version_type", "date_published", "file_name", "install_path"], "row_action_label": "Add to instance", "row_action": { "method": "minecraft.instances.fme.mods.add", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" }, "version_id": { "$item": "version_id" }, "path": { "$item": "install_path" }, "side": "both", "required": true } } },
                                     { "type": "text", "id": "instance-fme-policy-heading", "text": "Change update and dependency policy for a selected provider project." },
                                     { "type": "select", "id": "instance-fme-policy-provider", "label": "Provider", "options": ["modrinth", "curseforge", "direct"], "default": "modrinth" },
                                     { "type": "text_input", "id": "instance-fme-policy-project-id", "label": "Provider project ID", "placeholder": "Project ID from the inventory above" },
@@ -3258,7 +3271,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 Ok(())
                             });
                             match result {
-                                Ok(manifest) => Outcome::Success(json!({"removed":true,"instance_id":id,"mod_count":manifest.mods.len(),"mods":manifest.mods,"note":"The removed artifact remains on disk and is now unmanaged until reconciliation is implemented."})),
+                                Ok(manifest) => Outcome::Success(json!({"removed":true,"instance_id":id,"mod_count":manifest.mods.len(),"mods":manifest.mods,"note":"The removed artifact remains on disk as an unmanaged file; the next verified FME update can remove it safely."})),
                                 Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_remove_failed".into(), message }),
                             }
                         }
@@ -3302,6 +3315,98 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_policy_failed".into(), message }),
                     },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider, project_id and at least one policy value are required".into() }),
+                }
+            },
+            "minecraft.instances.fme.provider.search" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str).unwrap_or("modrinth");
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 50) as u32;
+                let result = (|| -> Result<Vec<Value>, String> {
+                    let id = id.ok_or_else(|| "instance_id is required".to_owned())?;
+                    let project_path = instance_fme_path(&root, id)?;
+                    let contents = fs::read_to_string(project_path.join(fme::MANIFEST_FILE))
+                        .map_err(|error| format!("could not read instance FME manifest: {error}"))?;
+                    let manifest = fme::Manifest::parse(&contents).map_err(|issues| issues.into_iter()
+                        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                    match provider {
+                        "modrinth" => runtime.block_on(fme_resolver::search_modrinth_projects(query, &manifest, limit)).map_err(|error| error.to_string()),
+                        "curseforge" => {
+                            let key = auth::curseforge_api_key().map_err(|error| format!("CurseForge API key is required: {error}"))?;
+                            runtime.block_on(fme_resolver::search_curseforge_projects(query, &manifest, &key, limit)).map_err(|error| error.to_string())
+                        }
+                        _ => Err("provider must be modrinth or curseforge".into())
+                    }
+                })();
+                match result {
+                    Ok(results) => Outcome::Success(json!({"instance_id":id,"provider":provider,"results":results})),
+                    Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_provider_search_failed".into(), message }),
+                }
+            },
+            "minecraft.instances.fme.provider.versions" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str).unwrap_or("modrinth");
+                let project_id = request.params.get("project_id").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(30).clamp(1, 100) as u32;
+                let result = (|| -> Result<Vec<Value>, String> {
+                    let id = id.ok_or_else(|| "instance_id is required".to_owned())?;
+                    let project_path = instance_fme_path(&root, id)?;
+                    let contents = fs::read_to_string(project_path.join(fme::MANIFEST_FILE))
+                        .map_err(|error| format!("could not read instance FME manifest: {error}"))?;
+                    let manifest = fme::Manifest::parse(&contents).map_err(|issues| issues.into_iter()
+                        .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
+                    match provider {
+                        "modrinth" => runtime.block_on(fme_resolver::list_modrinth_project_versions(project_id, &manifest, limit)).map_err(|error| error.to_string()),
+                        "curseforge" => {
+                            let key = auth::curseforge_api_key().map_err(|error| format!("CurseForge API key is required: {error}"))?;
+                            runtime.block_on(fme_resolver::list_curseforge_project_versions(project_id, &manifest, &key, limit)).map_err(|error| error.to_string())
+                        }
+                        _ => Err("provider must be modrinth or curseforge".into())
+                    }
+                })();
+                match result {
+                    Ok(versions) => Outcome::Success(json!({"instance_id":id,"provider":provider,"project_id":project_id,"versions":versions})),
+                    Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_provider_versions_failed".into(), message }),
+                }
+            },
+            "minecraft.instances.fme.mods.add" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
+                let destination = request.params.get("path").and_then(Value::as_str);
+                let side = request.params.get("side").and_then(Value::as_str).unwrap_or("both");
+                let required = request.params.get("required").and_then(Value::as_bool).unwrap_or(true);
+                match (id, provider, project_id, version_id, destination) {
+                    (Some(id), Some(provider), Some(project_id), Some(version_id), Some(destination)) => match instance_fme_path(&root, id) {
+                        Ok(project_path) => {
+                            let result = mutate_fme_project(&project_path, |manifest| {
+                                let provider = match provider {
+                                    "modrinth" => fme::Provider::Modrinth,
+                                    "curseforge" => fme::Provider::CurseForge,
+                                    "direct" => fme::Provider::Direct,
+                                    _ => return Err("provider must be modrinth, curseforge or direct".into()),
+                                };
+                                let side = match side {
+                                    "both" => fme::ModSide::Both,
+                                    "client" => fme::ModSide::Client,
+                                    "server" => fme::ModSide::Server,
+                                    _ => return Err("side must be both, client or server".into()),
+                                };
+                                manifest.mods.push(fme::ModDependency {
+                                    provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
+                                    path:destination.trim().to_owned(), side, required, pinned:false
+                                });
+                                Ok(())
+                            });
+                            match result {
+                                Ok(manifest) => Outcome::Success(json!({"added":true,"instance_id":id,"engine":"fme","mod_count":manifest.mods.len(),"mods":manifest.mods})),
+                                Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_add_failed".into(), message }),
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_add_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider, project_id, version_id and path are required".into() }),
                 }
             },
             "minecraft.instances.fme.inspect" => {
