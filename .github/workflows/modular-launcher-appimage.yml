@@ -1,10 +1,10 @@
-name: Build modular Ferrum Launcher AppImage
+name: Build Ferrum Core AppImage
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-linux-vulkan:
@@ -13,22 +13,36 @@ jobs:
     steps:
       - name: Configure Git for SHA-256 repository
         run: git config --global init.defaultObjectFormat sha256
-      - name: Check out modular architecture
+
+      - name: Check out Linux-Vulkan release branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: modular-architecture
+          ref: Linux-Vulkan
+
       - name: Install native build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev \
             libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev \
             libdbus-1-dev libfuse2 desktop-file-utils librsvg2-bin wget
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - name: Run launcher and module integration tests
-        run: cargo test --locked --features minecraft-module
-      - name: Build Ferrum Launcher
+
+      # Keep this workflow scoped to Ferrum Core. The Minecraft module has
+      # its own build, test, and publishing workflow on module-repository.
+      # Module-host integration tests that launch the real module binary are
+      # exercised by the module workflow, not by the Core-only build.
+      - name: Test Ferrum Core
+        run: cargo test --locked --bin ferrum-launcher
+
+      - name: Build Ferrum Core
+        env:
+          WADDON1_LAUNCHER_VARIANT: linux-vulkan
+          FERRUM_BUILD_COMMIT: ${{ github.sha }}
         run: cargo build --locked --release --bin ferrum-launcher
+
       - name: Prepare AppDir and bundle runtime libraries
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -38,7 +52,11 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O linuxdeploy
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum --check --status
           chmod +x linuxdeploy
-          ./linuxdeploy --appdir AppDir --executable target/release/ferrum-launcher --desktop-file packaging/waddon1-launcher.desktop --icon-file packaging/icon.png
+          ./linuxdeploy --appdir AppDir \
+            --executable target/release/ferrum-launcher \
+            --desktop-file packaging/waddon1-launcher.desktop \
+            --icon-file packaging/icon.png
+
       - name: Create AppImage
         env:
           ARCH: x86_64
@@ -48,8 +66,39 @@ jobs:
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool" | sha256sum --check --status
           chmod +x appimagetool
           ./appimagetool AppDir ferrum-launcher-modular-linux-vulkan-x86_64.AppImage
+
+      - name: Generate AppImage checksum
+        run: sha256sum ferrum-launcher-modular-linux-vulkan-x86_64.AppImage > ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256
+
+      - name: Publish public rolling update channel
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ferrum-update"
+          cp ferrum-launcher-modular-linux-vulkan-x86_64.AppImage* "$RUNNER_TEMP/ferrum-update/"
+          cat > "$RUNNER_TEMP/ferrum-update/latest.json" <<EOF
+          {
+            "build_commit": "$BUILD_COMMIT",
+            "run_number": $BUILD_NUMBER,
+            "asset": "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage",
+            "checksum": "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256"
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan appimage-updates
+          git rm -rf . || true
+          cp -a "$RUNNER_TEMP/ferrum-update/." .
+          git add latest.json ferrum-launcher-modular-linux-vulkan-x86_64.AppImage*
+          git commit -m "Publish AppImage build $BUILD_NUMBER"
+          git push --force origin appimage-updates
+
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ferrum-launcher-modular-linux-vulkan-x86_64-AppImage
-          path: ferrum-launcher-modular-linux-vulkan-x86_64.AppImage
+          path: |
+            ferrum-launcher-modular-linux-vulkan-x86_64.AppImage
+            ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256
           if-no-files-found: error
