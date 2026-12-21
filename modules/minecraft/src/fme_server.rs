@@ -136,7 +136,7 @@ pub async fn build_fme_server(project: &Path, destination: &Path, curseforge_key
     let loader_version = manifest.minecraft.loader_version.as_deref()
         .context("FME project must pin an exact NeoForge loader version before server deployment")?;
     let server_mods = manifest.mods.iter().filter(|dependency|
-        matches!(dependency.side, crate::fme::ModSide::Both | crate::fme::ModSide::Server)
+        matches!(&dependency.side, &crate::fme::ModSide::Both | &crate::fme::ModSide::Server)
     ).cloned().collect::<Vec<_>>();
     let excluded = manifest.mods.len().saturating_sub(server_mods.len());
     if server_mods.iter().any(|dependency| dependency.provider == crate::fme::Provider::Direct) {
