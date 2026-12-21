@@ -20,7 +20,8 @@ FME is the modpack engine being developed inside the Ferrum Minecraft module. It
 - provider-qualified mod dependencies with exact version IDs;
 - client/server/both side metadata;
 - validation for identifiers, duplicate dependencies and unsafe destination paths;
-- a `fme.manifest.validate` module capability for validating manifest TOML.
+- a `fme.manifest.validate` module capability for validating manifest TOML;
+- an initial `fme` binary with `fme manifest validate <path>`.
 
 The initial manifest filename is `ferrum-modpack.toml`. Schema version 1 is deliberately small and does not yet promise backwards compatibility.
 
@@ -60,6 +61,6 @@ The manifest pins exact provider versions. A future lockfile will record resolve
 6. Live client-instance synchronization with staging, rollback and preservation of unmanaged files.
 7. Server export, prioritising NeoForge.
 8. Optional Packwiz import/export compatibility.
-9. A standalone `fme` CLI backed by the same engine API.
+9. Expand the initial `fme` CLI with provider search/install, import, update and server commands.
 
-The CLI is a planned interface, not yet an available executable. The current module remains hosted by Ferrum and continues to expose its existing Minecraft capabilities while FME is built incrementally.
+The CLI currently provides help, version reporting and native manifest validation. Provider installation and import commands are not implemented yet. The current module remains hosted by Ferrum and continues to expose its existing Minecraft capabilities while FME is built incrementally.
