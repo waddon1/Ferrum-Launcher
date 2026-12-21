@@ -2,7 +2,7 @@
 
 The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned JSON-lines module process protocol.
 
-Current package version: **0.1.36**.
+Current package version: **0.1.37**.
 
 The package builds two binaries:
 
