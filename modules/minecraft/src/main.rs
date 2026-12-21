@@ -2044,6 +2044,8 @@ async fn featured_modpack_nodes() -> Vec<Value> {
         nodes.push(json!({
             "type":"modpack_card","id":format!("featured-{}",slug.replace('-', "_")),
             "title":title,"description":description,"icon_data":icon_data,
+            "downloads":project.get("downloads").and_then(Value::as_u64),
+            "followers":project.get("followers").and_then(Value::as_u64),
             "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title}}
         }));
     }
