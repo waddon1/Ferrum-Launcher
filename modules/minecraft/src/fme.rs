@@ -266,6 +266,8 @@ pub struct MinecraftTarget {
     pub version: String,
     #[serde(default)]
     pub loader: Loader,
+    #[serde(default)]
+    pub loader_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -416,7 +418,7 @@ mod tests {
         Manifest {
             schema: MANIFEST_SCHEMA,
             pack: PackMetadata { id: "example-pack".into(), name: "Example Pack".into(), version: "1.0.0".into(), summary: None, authors: vec![] },
-            minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge },
+            minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge, loader_version: None },
             mods: vec![ModDependency {
                 provider: Provider::Modrinth, project_id: "example-project".into(),
                 version_id: "example-version".into(), path: "mods/example.jar".into(),
