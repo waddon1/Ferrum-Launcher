@@ -132,11 +132,38 @@ pub async fn dispatch_ui_action(
 
 fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
     nodes.iter().any(|node| match node {
-        UiNode::Action { action, .. } => action == requested,
-        UiNode::DataList { row_action: Some(action), .. } => action == requested,
-        UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => contains_action(children, requested),
+        UiNode::Action { action, .. } | UiNode::ModpackCard { action, .. } =>
+            declared_action_matches(action, requested),
+        UiNode::DataList { row_action: Some(action), .. } =>
+            declared_action_matches(action, requested),
+        UiNode::Group { children, .. } | UiNode::Dialog { children, .. } =>
+            contains_action(children, requested),
         _ => false,
     })
+}
+
+/// Dynamic UI values are substituted by the renderer before dispatch. Accept
+/// those values only where the original contribution explicitly declared an
+/// input or item placeholder; keep all literal structure and values exact.
+fn declared_action_matches(declared: &UiAction, requested: &UiAction) -> bool {
+    declared.method == requested.method && params_match(&declared.params, &requested.params)
+}
+
+fn params_match(declared: &Value, requested: &Value) -> bool {
+    match declared {
+        Value::Object(object) if object.len() == 1
+            && (object.contains_key("$input") || object.contains_key("$item")) => true,
+        Value::Object(object) => {
+            let Some(actual) = requested.as_object() else { return false; };
+            object.len() == actual.len() && object.iter().all(|(key, value)| {
+                actual.get(key).is_some_and(|candidate| params_match(value, candidate))
+            })
+        }
+        Value::Array(items) => requested.as_array().is_some_and(|actual| {
+            items.len() == actual.len() && items.iter().zip(actual).all(|(a, b)| params_match(a, b))
+        }),
+        _ => declared == requested,
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +207,16 @@ mod ui_action_tests {
         };
         assert!(contains_action(&ui.screens[0].nodes, &declared));
         assert!(!contains_action(&ui.screens[0].nodes, &forged));
+        let resolved_input = UiAction {
+            method: declared.method.clone(),
+            params: serde_json::json!({"name":"My Instance"}),
+        };
+        assert!(contains_action(&ui.screens[0].nodes, &resolved_input));
+        let altered_literal = UiAction {
+            method: declared.method.clone(),
+            params: serde_json::json!({"name":"My Instance","extra":true}),
+        };
+        assert!(!contains_action(&ui.screens[0].nodes, &altered_literal));
         assert!(!contains_action(&ui.screens[0].nodes, &UiAction {
             method: declared.method.clone(),
             params: serde_json::json!({"scope":"one"}),
