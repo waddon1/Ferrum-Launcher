@@ -47,6 +47,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Minecraft targets with Vanilla, NeoForge, Fabric, Quilt and Forge loader metadata, including exact loader versions.
 - Provider-qualified dependencies with exact version IDs, client/server/both side metadata and per-mod update pins.
 - Modrinth and CurseForge provider resolution, including recursive required-dependency expansion and compatible version selection.
+- Native FME Modrinth and CurseForge catalog search and compatible version listing. Search results are filtered to the project's Minecraft version and loader; exact provider project and version/file IDs are then stored in the native manifest.
 - Concurrent staged downloads, provider hash verification where available, locally calculated SHA-256, lockfile generation and rollback of newly published files on installation failure.
 - Installed-file verification that rejects symbolic links and checks file sizes and SHA-256 hashes.
 - Update discovery, preview and CLI update application. Pinned mods are excluded unless explicitly overridden.
