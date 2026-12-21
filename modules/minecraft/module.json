@@ -503,6 +503,7 @@
     {
       "method": "fme.mods.add",
       "permissions": [
+        "read_module_data",
         "network_access",
         "write_module_data"
       ]
@@ -510,12 +511,14 @@
     {
       "method": "fme.mods.remove",
       "permissions": [
+        "read_module_data",
         "write_module_data"
       ]
     },
     {
       "method": "fme.mods.set_policy",
       "permissions": [
+        "read_module_data",
         "write_module_data"
       ]
     },
