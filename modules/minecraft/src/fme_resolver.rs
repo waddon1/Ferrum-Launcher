@@ -390,7 +390,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
         .map_err(|error| ResolveError(format!("could not create provider client: {error}")))?;
     let mut expanded = manifest.clone();
 
-    if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge) {
+    if expanded.mods.iter().any(|item| item.enabled && item.provider == Provider::CurseForge) {
         let key = curseforge_key(configured_api_key)?;
         let mut queue = expanded.mods.iter()
             .filter(|item| item.enabled && item.provider == Provider::CurseForge)
@@ -403,7 +403,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                 return Err(ResolveError("CurseForge dependency graph exceeds the 256-project safety limit".into()));
             }
             let destination = expanded.mods.iter()
-                .find(|item| item.provider == Provider::CurseForge && item.project_id == project_id)
+                .find(|item| item.enabled && item.provider == Provider::CurseForge && item.project_id == project_id)
                 .map(|item| item.path.clone())
                 .ok_or_else(|| ResolveError("internal CurseForge dependency graph inconsistency".into()))?;
             let (_, dependencies) = resolve_curseforge_file(
@@ -411,7 +411,7 @@ pub async fn resolve_manifest_with_dependencies_and_key(
             ).await?;
             for dependency in dependencies.into_iter().filter(|item| item.relation_type == 3) {
                 let id = dependency.mod_id.to_string();
-                if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge && item.project_id == id) {
+                if expanded.mods.iter().any(|item| item.enabled && item.provider == Provider::CurseForge && item.project_id == id) {
                     continue;
                 }
                 let file = latest_curseforge_dependency_file(&client, &key, &expanded, dependency.mod_id).await?;
