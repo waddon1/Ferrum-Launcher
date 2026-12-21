@@ -33,6 +33,45 @@ pub fn render(
             }
         });
     ui.ctx().data_mut(|data| data.insert_temp(navigation_id, active_screen.clone()));
+    // Hydrate controls from the most recent successful "load preferences" RPC.
+    // A response is applied once per distinct payload so normal user edits are not
+    // overwritten on every egui frame.
+    if contribution.module_id == "io.github.waddon1.minecraft" {
+        if let Some(raw) = status_values.get("load-minecraft-preferences") {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+                if value.is_object() {
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    raw.hash(&mut hasher);
+                    let fingerprint = hasher.finish();
+                    let hydration_id = egui::Id::new(("module-ui-hydration", &contribution.module_id, "minecraft-preferences"));
+                    let applied = ui.ctx().data(|data| data.get_temp::<u64>(hydration_id)).unwrap_or(0);
+                    if applied != fingerprint {
+                        let values = [
+                            ("default-memory-gb", value.get("memory_gb").map(|v| v.to_string())),
+                            ("offline-player-name", value.get("offline_name").and_then(serde_json::Value::as_str).map(str::to_owned)),
+                        ];
+                        for (id, value) in values {
+                            if let Some(value) = value {
+                                let state_id = egui::Id::new(("module-ui-input", &contribution.module_id, id));
+                                ui.ctx().data_mut(|data| data.insert_temp(state_id, value));
+                            }
+                        }
+                        let selections = [
+                            ("offline-mode", value.get("offline").map(|v| v.as_bool().unwrap_or(false).to_string())),
+                            ("sandbox-mode", value.get("sandbox").map(|v| v.as_bool().unwrap_or(false).to_string())),
+                        ];
+                        for (id, value) in selections {
+                            if let Some(value) = value {
+                                let state_id = egui::Id::new(("module-ui-select", &contribution.module_id, id));
+                                ui.ctx().data_mut(|data| data.insert_temp(state_id, value));
+                            }
+                        }
+                        ui.ctx().data_mut(|data| data.insert_temp(hydration_id, fingerprint));
+                    }
+                }
+            }
+        }
+    }
     if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
         ui.heading(&screen.title);
         ui.add_space(6.0);
