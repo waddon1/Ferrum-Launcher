@@ -73,8 +73,88 @@ fn list_mods() -> Result<(), String> {
     Ok(())
 }
 
+
+fn write_atomic(path: &std::path::Path, contents: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("fme-file");
+    let temporary = parent.join(format!(".{name}.fme-{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+            .map_err(|error| format!("could not create temporary file {}: {error}", temporary.display()))?;
+        file.write_all(contents).map_err(|error| format!("could not write temporary file: {error}"))?;
+        file.sync_all().map_err(|error| format!("could not sync temporary file: {error}"))?;
+        fs::rename(&temporary, path).map_err(|error| format!("could not replace {}: {error}", path.display()))?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temporary); }
+    result
+}
+
+fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
+    let (mut manifest, _) = load_current_manifest()?;
+    let matches = manifest.mods.iter().enumerate().filter(|(_, item)| {
+        item.project_id.eq_ignore_ascii_case(identifier)
+            || item.path.eq_ignore_ascii_case(identifier)
+            || std::path::Path::new(&item.path).file_name()
+                .and_then(|name| name.to_str()).is_some_and(|name| name.eq_ignore_ascii_case(identifier))
+    }).map(|(index, _)| index).collect::<Vec<_>>();
+    if matches.is_empty() {
+        return Err(format!("no mod matches '{identifier}' (use its project ID or manifest path)"));
+    }
+    if matches.len() > 1 {
+        let choices = matches.iter().map(|index| {
+            let item = &manifest.mods[*index];
+            format!("{:?}: {} ({})", item.provider, item.project_id, item.path)
+        }).collect::<Vec<_>>().join("\\n  ");
+        return Err(format!("'{identifier}' matches multiple mods; use a project ID or path:\\n  {choices}"));
+    }
+    let item = &mut manifest.mods[matches[0]];
+    if item.pinned == pinned {
+        println!("{} is already {}.", item.project_id, if pinned { "pinned" } else { "un-pinned" });
+        return Ok(());
+    }
+    item.pinned = pinned;
+    let manifest_text = toml::to_string_pretty(&manifest)
+        .map_err(|error| format!("could not serialize manifest: {error}"))?;
+    let manifest_bytes = manifest_text.as_bytes();
+
+    // Keep an existing lockfile tied to the newly serialized manifest. Pinning
+    // changes update policy, not the selected artifact or its integrity metadata.
+    let lock_path = std::path::Path::new(fme::LOCK_FILE);
+    let mut updated_lock = None;
+    if lock_path.exists() {
+        let lock_text = fs::read_to_string(lock_path)
+            .map_err(|error| format!("could not read {}: {error}", lock_path.display()))?;
+        let mut lock = fme::Lockfile::parse(&lock_text).map_err(|issues| {
+            issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                .collect::<Vec<_>>().join("\\n")
+        })?;
+        let issues = lock.validate_against(&manifest, manifest_bytes);
+        if !issues.is_empty() {
+            return Err(format!("existing lockfile does not match the updated manifest: {}",
+                issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                    .collect::<Vec<_>>().join("; ")));
+        }
+        lock.manifest_sha256 = fme::sha256_hex(manifest_bytes);
+        updated_lock = Some(lock.to_toml().map_err(|issues| {
+            issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                .collect::<Vec<_>>().join("\\n")
+        })?);
+    }
+
+    write_atomic(std::path::Path::new(fme::MANIFEST_FILE), manifest_bytes)?;
+    if let Some(lock_text) = updated_lock {
+        write_atomic(lock_path, lock_text.as_bytes())
+            .map_err(|error| format!("manifest updated, but lockfile refresh failed: {error}"))?;
+    }
+    println!("{} {}.", manifest.mods[matches[0]].project_id,
+        if pinned { "pinned; automatic updates disabled" } else { "unpinned; updates enabled" });
+    Ok(())
+}
+
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\\n  fme mods pin <project-id|path>\\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -87,7 +167,7 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {\n            set_mod_pin(&identifier[0], command == "pin")\n        }
         [flag] if flag == "--version" || flag == "-V" => {
             println!("fme {}", env!("CARGO_PKG_VERSION"));
             Ok(())
