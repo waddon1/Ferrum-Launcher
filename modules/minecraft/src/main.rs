@@ -1643,7 +1643,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-fme-import-mrpack", "label": "Import Modrinth MRPack", "action": { "method": "fme.import.mrpack", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-import-destination" } } } },
                                     { "type": "status", "id": "studio-fme-import-mrpack-status", "key": "studio-fme-import-mrpack" },
                                     { "type": "action", "id": "studio-fme-import-curseforge", "label": "Import CurseForge ZIP", "action": { "method": "fme.import.curseforge", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-import-destination" } } } },
-                                    { "type": "status", "id": "studio-fme-import-curseforge-status", "key": "studio-fme-import-curseforge" }
+                                    { "type": "status", "id": "studio-fme-import-curseforge-status", "key": "studio-fme-import-curseforge" },
+                                    { "type": "action", "id": "studio-fme-install-project", "label": "Resolve and install this FME project", "action": { "method": "fme.install.project", "params": { "project_path": { "$input": "studio-fme-import-destination" } } } },
+                                    { "type": "status", "id": "studio-fme-install-project-status", "key": "studio-fme-install-project" }
                                 ] },
                                 { "type": "group", "id": "studio-fme-export-group", "label": "Ferrum Modpack Engine — export archives", "children": [
                                     { "type": "text", "id": "studio-fme-export-note", "text": "Exports are generated from the validated FME manifest and lockfile. All managed files must be installed and verified first. CurseForge export requires CurseForge IDs for every mod and cannot represent client/server-only entries." },
