@@ -1,10 +1,10 @@
 name: Modular architecture checks
 
-# Run the full host and Minecraft module test suite for changes on the migration branch.
+# Run the full host and Minecraft module test suite on the integration branch.
 on:
   push:
     branches:
-      - minecraft-preferences-module
+      - module-repository
   workflow_dispatch:
 
 permissions:
