@@ -3885,6 +3885,13 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
             .take(8).collect::<Vec<_>>();
         let default_version = version_numbers.first().cloned();
+        let mut install_params = json!({
+            "project_slug":"technikdream2",
+            "instance_name":"TechnikDream2"
+        });
+        if !version_numbers.is_empty() {
+            install_params["version_number"] = json!({"$selected_version":true});
+        }
         Some(json!({
             "type":"modpack_card",
             "id":"recommended-technikdream2",
@@ -3895,11 +3902,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             "followers":project.get("followers").and_then(Value::as_u64),
             "versions":version_numbers,
             "default_version":default_version,
-            "action":{"method":"minecraft.modpacks.install_modrinth","params":{
-                "project_slug":"technikdream2",
-                "instance_name":"TechnikDream2",
-                "version_number":{"$selected_version":true}
-            }}
+            "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
         }))
     }.await;
     let mut nodes = vec![
@@ -3908,8 +3911,10 @@ async fn featured_modpack_nodes() -> Vec<Value> {
     ];
     if let Some(card) = recommended {
         nodes.push(card);
+        nodes.push(json!({"type":"link","id":"featured-technikdream2-link","label":"View TechnikDream2 on Modrinth","url":"https://modrinth.com/modpack/technikdream2"}));
     } else {
         nodes.push(json!({"type":"text","id":"featured-recommended-unavailable","text":"TechnikDream2 recommendation details are temporarily unavailable. You can still find it using Modrinth search below."}));
+        nodes.push(json!({"type":"link","id":"featured-technikdream2-link","label":"View TechnikDream2 on Modrinth","url":"https://modrinth.com/modpack/technikdream2"}));
     }
     nodes.extend([
         json!({"type":"text_input","id":"featured-modpack-query","label":"Search modpacks","placeholder":"Search for a Minecraft modpack…"}),
