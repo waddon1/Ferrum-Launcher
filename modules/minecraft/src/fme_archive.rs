@@ -339,7 +339,7 @@ async fn resolve_curseforge_filename(
 }
 
 /// Import a CurseForge modpack ZIP as a native FME project directory.
-pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Result<ImportSummary, String> {
+pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configured_api_key: Option<&str>) -> Result<ImportSummary, String> {
     if !project_path.is_absolute() {
         return Err("FME project destination must be an absolute path".into());
     }
@@ -398,7 +398,7 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Resu
         (name.to_ascii_lowercase(), version.to_owned())
     } else { ("vanilla".to_owned(), String::new()) };
     let target_loader = loader(&loader_name)?;
-    let api_key = crate::fme_resolver::curseforge_api_key().map_err(|e| e.to_string())?;
+    let api_key = match configured_api_key {\n        Some(key) if !key.trim().is_empty() => key.trim().to_owned(),\n        _ => crate::fme_resolver::curseforge_api_key().map_err(|e| e.to_string())?,\n    };
     let client = reqwest::Client::builder().user_agent("Ferrum-Modpack-Engine/0.1").build()
         .map_err(|e| format!("could not create CurseForge client: {e}"))?;
     let mut mods = Vec::with_capacity(imported.files.len());
