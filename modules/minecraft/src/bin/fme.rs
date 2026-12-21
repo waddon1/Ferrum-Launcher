@@ -244,7 +244,27 @@ async fn curseforge_search(query: &str) -> Result<(), String> {
 
 async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), String> {
     let key = curseforge_key()?;
-    let project: u64 = project_id.parse().map_err(|_| "CurseForge project ID must be numeric".to_string())?;
+    let project: u64 = if let Ok(value) = project_id.parse::<u64>() {
+        value
+    } else {
+        let response = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
+            .https_only(true).build().map_err(|error| error.to_string())?
+            .get("https://api.curseforge.com/v1/mods/search")
+            .header("x-api-key", &key)
+            .query(&[("gameId", "432"), ("classId", "6"), ("searchFilter", project_id), ("pageSize", "50")])
+            .send().await.map_err(|error| format!("CurseForge project search failed: {error}"))?
+            .error_for_status().map_err(|error| format!("CurseForge project search failed: {error}"))?
+            .json::<CurseForgeSearchResponse>().await
+            .map_err(|error| format!("invalid CurseForge project search response: {error}"))?;
+        let exact = response.data.into_iter()
+            .filter(|hit| hit.name.eq_ignore_ascii_case(project_id))
+            .collect::<Vec<_>>();
+        match exact.as_slice() {
+            [hit] => hit.id,
+            [] => return Err(format!("no exact CurseForge project named '{project_id}' was found; use 'fme curseforge search' first")),
+            _ => return Err(format!("multiple CurseForge projects are named '{project_id}'; use the numeric project ID")),
+        }
+    };
     if project == 0 { return Err("CurseForge project ID must be positive".into()); }
     let (mut manifest, _) = load_current_manifest()?;
     if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project_id) {
@@ -470,7 +490,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge add <project-id> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge add <project-id|exact-name> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
