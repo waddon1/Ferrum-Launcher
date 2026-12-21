@@ -15,11 +15,25 @@ are still in the Core application while they are being moved into the Minecraft 
 The intended final architecture is strict: game-specific code, UI, data and workflows
 belong to their respective modules.
 
+## Module repository
+
+The official module catalogue and its JSON schemas are maintained in this branch:
+
+- `repository.json` — catalogue consumed by Ferrum Core.
+- `schemas/repository.schema.json` — catalogue schema.
+- `schemas/module-release.schema.json` — per-version release metadata schema.
+
+The catalogue is intentionally kept separate from the Minecraft module implementation.
+Do not advertise a module build until its immutable release assets and SHA-256 metadata
+have been published and verified. The existing catalogue entries are retained during
+this integration; release metadata must be updated as part of a verified publication,
+not simply because the development package version changes.
+
 ## Getting the launcher
 
 ### Windows
 
-Download `Ferrum-Launcher-Windows-x86_64.zip`, extract it, and run `ferrum-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
+Download `Ferrum-Launcher-Windows-x86_64.zip`, extract it, and run `ferrum-launcher.exe`. The launcher keeps its files in `%LOCALAPPDATA%\\FerrumLauncher` and downloads the right Eclipse Temurin Java runtime when you first launch a pack that needs it.
 
 ### Linux
 
@@ -42,7 +56,6 @@ flatpak update --user io.github.waddon1.FerrumLauncher
 ```
 
 A standalone `.flatpak` bundle is also attached to each release as an alternative. See [Flatpak packaging and release setup](packaging/flatpak/README.md) for repository signing and GitHub Pages configuration.
-
 
 ## What it can do
 
@@ -130,7 +143,7 @@ ferrum-launcher remove mypack
 
 For offline play, you can use `--offline --username Steve` when launching. Add `--dry-run` to inspect the launch command without starting the game. Run `ferrum-launcher --help` for the available commands and options.
 
-On Windows, launcher data is stored in `%LOCALAPPDATA%\FerrumLauncher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
+On Windows, launcher data is stored in `%LOCALAPPDATA%\\FerrumLauncher`. Set `WADDON1_LAUNCHER_DIR` to use a different location.
 
 ## Microsoft sign-in
 
@@ -154,7 +167,7 @@ You’ll need the stable Rust toolchain (Rust 1.100 or newer). Build the launche
 cargo build --release --locked
 ```
 
-The executable is written to `target/release/ferrum-launcher` on Linux and `target\release\ferrum-launcher.exe` on Windows.
+The executable is written to `target/release/ferrum-launcher` on Linux and `target\\release\\ferrum-launcher.exe` on Windows.
 
 The `Linux` branch builds the Linux AppImage, `Linux-Vulkan` is the separate Linux Vulkan variant, and `Windows` builds the Windows executable and ZIP. Their GitHub Actions workflows run on pushes and pull requests to the matching branch and can also be started manually.
 
@@ -181,3 +194,17 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 cargo audit
 ```
+
+## Module catalogue hosting and publication
+
+The static module catalogue is defined by `repository.json` and validated against
+`schemas/repository.schema.json`. Each module version points to immutable release
+metadata validated against `schemas/module-release.schema.json`. Module archives
+must be built first, hashed after packaging, and published as immutable release
+assets before a catalogue entry is updated. SHA-256 checks detect asset substitution
+relative to the catalogue; catalogue authenticity additionally requires a trusted
+signature mechanism before unattended updates are enabled.
+
+The repository starter-template guidance and publication rules are retained in this
+branch alongside the launcher and module implementation. See the catalogue schemas
+and release workflow for the exact data contracts.
