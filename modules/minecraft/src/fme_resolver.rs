@@ -1024,7 +1024,9 @@ pub async fn list_modrinth_project_versions(
         "name":version.name, "version_number":version.version_number,
         "version_type":version.version_type, "date_published":version.date_published,
         "game_versions":version.game_versions, "loaders":version.loaders,
-        "files":version.files.iter().map(|file| serde_json::json!({"filename":file.filename,"primary":file.primary})).collect::<Vec<_>>()
+        "files":version.files.iter().map(|file| serde_json::json!({"filename":file.filename,"primary":file.primary})).collect::<Vec<_>>(),
+        "install_path":version.files.iter().find(|file|file.primary).or_else(||version.files.first())
+            .map(|file|format!("mods/{}",file.filename)).unwrap_or_default()
     })).collect())
 }
 
@@ -1094,6 +1096,7 @@ pub async fn list_curseforge_project_versions(
                 "provider":"curseforge", "project_id":project_id, "version_id":id.to_string(),
                 "name":file.get("displayName").and_then(|v|v.as_str()).unwrap_or_else(||file.get("fileName").and_then(|v|v.as_str()).unwrap_or("")),
                 "file_name":file.get("fileName").and_then(|v|v.as_str()).unwrap_or(""),
+                "install_path":format!("mods/{}",file.get("fileName").and_then(|v|v.as_str()).unwrap_or("")),
                 "release_type":file.get("releaseType").and_then(|v|v.as_u64()).unwrap_or(0),
                 "date_published":file.get("fileDate").and_then(|v|v.as_str()).unwrap_or("")
             }))
