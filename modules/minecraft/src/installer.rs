@@ -9,7 +9,9 @@ const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 
 
 
-pub async fn install_modrinth_project(root: &Path, project_slug: &str, instance_name: &str) -> Result<Value, String> {
+pub async fn install_modrinth_project<F>(root: &Path, project_slug: &str, instance_name: &str, progress: &F) -> Result<Value, String>
+where F: Fn(Value) {
+
     if project_slug.is_empty() || project_slug.len() > 100 || !project_slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err("invalid Modrinth project slug".into());
     }
@@ -43,11 +45,13 @@ pub async fn install_modrinth_project(root: &Path, project_slug: &str, instance_
     let cache = root.join("cache").join("modpacks");
     fs::create_dir_all(&cache).await.map_err(|e| format!("could not create modpack cache: {e}"))?;
     let archive = cache.join(format!("{project_slug}-{version_number}.mrpack"));
-    download_mod_file(&client, url, &archive, sha1, sha512, size).await?;
-    install_modrinth_pack(root, &archive, instance_name).await
+    progress(serde_json::json!({"stage":"Downloading modpack archive","current_file":file.get("filename").and_then(Value::as_str).unwrap_or("modpack.mrpack"),"completed_files":0,"total_files":1,"bytes_received":0,"bytes_total":size}));
+    download_mod_file(&client, url, &archive, sha1, sha512, size, progress, 0, 1).await?;
+    install_modrinth_pack(root, &archive, instance_name, progress).await
 }
 
-pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_name: &str) -> Result<Value, String> {
+pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &F) -> Result<Value, String>
+where F: Fn(Value) {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
         || instance_name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
@@ -75,19 +79,19 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
             &manifest.dependencies.minecraft,
         ).await?;
         let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/0.1.0").build().map_err(|e| e.to_string())?;
-        let mut jobs = Vec::new();
-        for file in &manifest.files {
-            if file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported") { continue; }
+        let jobs = manifest.files.iter().filter(|file| {
+            !file.env.as_ref().and_then(|e| e.client.as_deref()).is_some_and(|v| v == "unsupported")
+        }).collect::<Vec<_>>();
+        let total_files = jobs.len() as u64;
+        progress(serde_json::json!({"stage":"Downloading modpack files","completed_files":0,"total_files":total_files,"bytes_received":0,"bytes_total":jobs.iter().map(|f| f.file_size).sum::<u64>()}));
+        let mut completed_files = 0u64;
+        for file in jobs {
             let relative = safe_relative(&file.path)?;
             let url = file.downloads.first().ok_or_else(|| format!("no download URL for {}", file.path))?;
-            jobs.push((url.clone(), game_dir.join(relative), file.hashes.sha1.clone(), file.hashes.sha512.clone(), file.file_size));
+            download_mod_file(&client, url, &game_dir.join(relative), file.hashes.sha1.as_deref(), file.hashes.sha512.as_deref(), file.file_size, progress, completed_files, total_files).await?;
+            completed_files += 1;
         }
-        let client = Arc::new(client);
-        let results = stream::iter(jobs.into_iter().map(|(url, path, sha1, sha512, size)| {
-            let client = Arc::clone(&client);
-            async move { download_mod_file(&client, &url, &path, sha1.as_deref(), sha512.as_deref(), size).await }
-        })).buffer_unordered(8).collect::<Vec<_>>().await;
-        for item in results { item?; }
+        progress(serde_json::json!({"stage":"Extracting modpack overrides","completed_files":completed_files,"total_files":total_files}));
         extract_overrides(archive_path, &game_dir)?;
         let metadata = serde_json::json!({
             "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
@@ -108,26 +112,70 @@ pub async fn install_modrinth_pack(root: &Path, archive_path: &Path, instance_na
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
-async fn download_mod_file(client: &reqwest::Client, url: &str, path: &Path, sha1: Option<&str>, sha512: Option<&str>, expected_size: u64) -> Result<(), String> {
+async fn download_mod_file<F>(
+    client: &reqwest::Client, url: &str, path: &Path, expected_sha1: Option<&str>,
+    expected_sha512: Option<&str>, expected_size: u64, progress: &F,
+    completed_files: u64, total_files: u64,
+) -> Result<(), String>
+where F: Fn(Value) {
+    use tokio::io::AsyncWriteExt;
     if !url.starts_with("https://") { return Err("Modrinth file URLs must use HTTPS".into()); }
-    if expected_size > MAX_DOWNLOAD as u64 { return Err(format!("modpack file exceeds download size limit: {}", path.display())); }
+    if expected_size == 0 || expected_size > MAX_DOWNLOAD as u64 {
+        return Err(format!("modpack file exceeds download size limit: {}", path.display()));
+    }
     if let Some(parent) = path.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
     let response = client.get(url).send().await.map_err(|e| format!("modpack download failed: {e}"))?
         .error_for_status().map_err(|e| format!("modpack download request failed: {e}"))?;
-    if response.content_length().is_some_and(|n| n != expected_size) { return Err(format!("file size mismatch for {}", path.display())); }
-    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() as u64 != expected_size { return Err(format!("file size mismatch for {}", path.display())); }
-    if let Some(expected) = sha1 {
-        let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
-        if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-1 verification failed for {}", path.display())); }
-    }
-    if let Some(expected) = sha512 {
-        let actual = sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
-        if !actual.eq_ignore_ascii_case(expected) { return Err(format!("SHA-512 verification failed for {}", path.display())); }
+    if response.content_length().is_some_and(|n| n != expected_size) {
+        return Err(format!("file size mismatch for {}", path.display()));
     }
     let temporary = path.with_extension(format!("download-{}", std::process::id()));
-    fs::write(&temporary, &bytes).await.map_err(|e| e.to_string())?;
+    let mut output = fs::File::create(&temporary).await.map_err(|e| e.to_string())?;
+    let mut sha1_hasher = Sha1::new();
+    let mut sha512_hasher = sha2::Sha512::new();
+    let mut received = 0u64;
+    let mut response = response;
+    while let Some(chunk) = response.chunk().await.map_err(|e| format!("modpack download stream failed: {e}"))? {
+        received = received.checked_add(chunk.len() as u64).ok_or("download byte count overflow")?;
+        if received > expected_size || received > MAX_DOWNLOAD as u64 {
+            let _ = fs::remove_file(&temporary).await;
+            return Err(format!("download exceeded expected size for {}", path.display()));
+        }
+        sha1_hasher.update(&chunk);
+        sha512_hasher.update(&chunk);
+        output.write_all(&chunk).await.map_err(|e| format!("could not write download: {e}"))?;
+        progress(serde_json::json!({
+            "stage":"Downloading modpack files", "current_file":path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
+            "completed_files":completed_files, "total_files":total_files,
+            "bytes_received":received, "bytes_total":expected_size
+        }));
+    }
+    output.flush().await.map_err(|e| e.to_string())?;
+    drop(output);
+    if received != expected_size {
+        let _ = fs::remove_file(&temporary).await;
+        return Err(format!("file size mismatch for {}", path.display()));
+    }
+    if let Some(expected) = expected_sha1 {
+        let actual = sha1_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if !actual.eq_ignore_ascii_case(expected) {
+            let _ = fs::remove_file(&temporary).await;
+            return Err(format!("SHA-1 verification failed for {}", path.display()));
+        }
+    }
+    if let Some(expected) = expected_sha512 {
+        let actual = sha512_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if !actual.eq_ignore_ascii_case(expected) {
+            let _ = fs::remove_file(&temporary).await;
+            return Err(format!("SHA-512 verification failed for {}", path.display()));
+        }
+    }
     fs::rename(&temporary, path).await.map_err(|e| format!("could not publish mod file: {e}"))?;
+    progress(serde_json::json!({
+        "stage":"Downloading modpack files", "current_file":path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
+        "completed_files":completed_files + 1, "total_files":total_files,
+        "bytes_received":expected_size, "bytes_total":expected_size
+    }));
     Ok(())
 }
 
