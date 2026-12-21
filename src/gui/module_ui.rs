@@ -72,7 +72,7 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
-            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, action } => {
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, default_version, action } => {
                 ui.group(|ui| {
                     ui.horizontal_top(|ui| {
                         if let Some(encoded) = icon_data {
@@ -105,8 +105,37 @@ fn render_nodes(
                             if let Some(downloads) = downloads { stats.push(format!("{} downloads", format_count(*downloads))); }
                             if let Some(followers) = followers { stats.push(format!("{} followers", format_count(*followers))); }
                             if !stats.is_empty() { ui.small(stats.join("  ·  ")); }
+                            let mut selected_version = if versions.is_empty() {
+                                String::new()
+                            } else {
+                                let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
+                                ui.ctx().data(|data| data.get_temp::<String>(version_state))
+                                    .filter(|saved| versions.contains(saved))
+                                    .or_else(|| default_version.clone().filter(|value| versions.contains(value)))
+                                    .unwrap_or_else(|| versions[0].clone())
+                            };
+                            if !versions.is_empty() {
+                                let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
+                                ui.horizontal(|ui| {
+                                    ui.label("Modpack version");
+                                    egui::ComboBox::from_id_salt(version_state)
+                                        .selected_text(&selected_version)
+                                        .show_ui(ui, |ui| {
+                                            for version in versions {
+                                                ui.selectable_value(&mut selected_version, version.clone(), version);
+                                            }
+                                        });
+                                });
+                                ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
+                            }
                             if ui.button("Install").clicked() {
-                                selected.push((id.clone(), action.clone()));
+                                let mut install_action = action.clone();
+                                if let Some(params) = install_action.params.as_object_mut() {
+                                    if !selected_version.is_empty() {
+                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
+                                    }
+                                }
+                                selected.push((id.clone(), install_action));
                             }
                         });
                     });
