@@ -3251,6 +3251,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "fme.lock.verify_files",
                     "fme.install.project",
                     "fme.import.mrpack",
+                    "fme.import.packwiz",
                     "fme.import.curseforge",
                     "fme.export.mrpack",
                     "fme.export.curseforge",
