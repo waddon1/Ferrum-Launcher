@@ -1144,6 +1144,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             capabilities: vec![
                 "module.describe".into(),
                 "fme.manifest.validate".into(),
+                "fme.resolve.modrinth".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
@@ -1243,6 +1244,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.resolve.modrinth" => {
+                match request.params.get("manifest_contents").and_then(Value::as_str) {
+                    Some(contents) => match fme::Manifest::parse(contents) {
+                        Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest(&manifest)) {
+                            Ok(resolution) => Outcome::Success(json!({
+                                "resolved": true,
+                                "resolution": resolution,
+                                "note": "Modrinth metadata does not provide SHA-256 for every file; the verified download stage must compute SHA-256 before writing the native lockfile."
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError {
+                                code: "fme_resolution_failed".into(),
+                                message: error.to_string(),
+                            }),
+                        },
+                        Err(issues) => Outcome::Error(ProtocolError {
+                            code: "invalid_manifest".into(),
+                            message: issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("\\n"),
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "manifest_contents must be a TOML string".into(),
                     }),
                 }
             }
