@@ -436,6 +436,30 @@ mod tests {
     }
 
     #[test]
+    fn verifies_locked_artifact_size_and_sha256() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("fme-lock-test-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        let bytes = b"test mod artifact";
+        std::fs::write(root.join("mods/test.jar"), bytes).unwrap();
+        let lock = Lockfile {
+            schema: LOCK_SCHEMA,
+            manifest_sha256: "a".repeat(64),
+            entries: vec![LockEntry {
+                provider: Provider::Modrinth, project_id: "project".into(),
+                version_id: "version".into(), path: "mods/test.jar".into(),
+                url: "https://cdn.example.org/test.jar".into(),
+                sha256: sha256_hex(bytes), size: bytes.len() as u64, filename: "test.jar".into(),
+            }],
+        };
+        assert!(lock.verify_files(&root).is_empty());
+        std::fs::write(root.join("mods/test.jar"), b"tampered").unwrap();
+        assert!(!lock.verify_files(&root).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn lockfile_must_match_exact_manifest_bytes_and_dependencies() {
         let manifest = sample();
         let bytes = b"manifest bytes";
