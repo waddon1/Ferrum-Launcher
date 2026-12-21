@@ -1225,10 +1225,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "create-instance", "label": "Create instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } },
                                     { "type": "status", "id": "instance-create-status", "key": "create-instance" }
                                 ] },
-                                { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
-                                { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
-                                { "type": "status", "id": "modrinth-search-status", "key": "search-modrinth-packs" },
-                                { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } },
+                                { "type": "dialog", "id": "modrinth-search-dialog", "label": "Search Modrinth modpacks", "children": [
+                                    { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
+                                    { "type": "action", "id": "search-modrinth-packs", "label": "Search", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
+                                    { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" }, "version_number": { "$selected_version": true } } } }
+                                ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
                             ]
@@ -2188,7 +2189,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             "downloads":project.get("downloads").and_then(Value::as_u64),
             "followers":project.get("followers").and_then(Value::as_u64),
             "versions":versions,"default_version":default_version,
-            "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title}}
+            "action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":slug,"instance_name":title,"version_number":{"$selected_version":true}}}
         }));
     }
     nodes
