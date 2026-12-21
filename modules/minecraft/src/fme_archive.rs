@@ -140,7 +140,10 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         };
         let (provider, project_id, version_id, direct_url, expected_size, expected_hashes) =
             if let Some((project_id, version_id)) = resolved {
-                (Provider::Modrinth, project_id, version_id, None, Some(item.file_size), item.hashes.clone().into_map())
+                let mut hashes = std::collections::BTreeMap::new();
+                if let Some(value) = item.hashes.sha1.as_ref() { hashes.insert("sha1".to_owned(), value.clone()); }
+                if let Some(value) = item.hashes.sha512.as_ref() { hashes.insert("sha512".to_owned(), value.clone()); }
+                (Provider::Modrinth, project_id, version_id, None, Some(item.file_size), hashes)
             } else {
                 let url = item.downloads.first().ok_or_else(|| format!("unidentified mod {} has no download URL", item.path))?;
                 let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid direct download URL for {}: {e}", item.path))?;
