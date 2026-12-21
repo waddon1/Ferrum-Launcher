@@ -45,7 +45,7 @@ fn safe_archive_path(value: &str) -> Result<(), String> {
 
 fn safe_project_id(value: &str) -> String {
     let mut id = value.to_ascii_lowercase().chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') { c } else { '-' })
         .collect::<String>();
     while id.contains("--") { id = id.replace("--", "-"); }
     let id = id.trim_matches('-').to_string();
