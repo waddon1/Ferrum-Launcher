@@ -779,10 +779,10 @@ impl App {
                                 .flat_map(|report| report.modules.iter())
                                 .filter_map(|installed| {
                                     self.module_catalogue.as_ref()?.available_versions(&installed.manifest.id)
-                                        .filter(|candidate| super::pages::module_version_is_newer(
+                                        .filter(|candidate| pages::module_version_is_newer(
                                             &candidate.version, &installed.manifest.version
                                         ))
-                                        .max_by(|left, right| super::pages::compare_module_versions(
+                                        .max_by(|left, right| pages::compare_module_versions(
                                             &left.version, &right.version
                                         ))
                                         .map(|candidate| (
