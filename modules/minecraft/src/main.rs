@@ -2447,7 +2447,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "text", "id": "account-intro", "text": "Connect your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
                                 { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
                                 { "type": "dialog", "id": "microsoft-sign-in-dialog", "label": "Sign in with Microsoft", "children": [
-                                    { "type": "text", "id": "microsoft-sign-in-intro", "text": "Scan the QR code with your phone camera, or open Microsoft's verification page and enter the code below. Keep Ferrum open while sign-in completes." },
+                                    { "type": "text", "id": "microsoft-sign-in-intro", "text": "Scan the QR code with your phone camera, or open Microsoft's verification page and enter the code below. After approving the request, select Complete Microsoft sign-in." },
                                     { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
                                     { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
                                     { "type": "action", "id": "microsoft-sign-in-complete", "label": "Complete Microsoft sign-in", "action": { "method": "minecraft.account.complete_login", "params": {} } },
