@@ -23,8 +23,9 @@ FME is the modpack engine being developed inside the Ferrum Minecraft module. It
 - a `fme.manifest.validate` module capability for validating manifest TOML;
 - a native lockfile model with pinned provider versions, HTTPS download URLs, SHA-256 checksums, file sizes and safe destination paths;
 - manifest-to-lock consistency checks, including exact manifest-byte SHA-256 matching;
-- a `fme.lock.validate` module capability;
-- CLI commands `fme manifest validate <path>` and `fme lock validate <manifest> <lock>`.
+- installed-artifact verification that rejects symlinks and checks every file's size and SHA-256;
+- `fme.lock.validate` and `fme.lock.verify_files` module capabilities;
+- CLI commands `fme manifest validate <path>`, `fme lock validate <manifest> <lock>` and `fme lock verify <manifest> <lock> <instance-directory>`.
 
 The initial manifest filename is `ferrum-modpack.toml`. Schema version 1 is deliberately small and does not yet promise backwards compatibility.
 
@@ -66,4 +67,4 @@ The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs
 8. Optional Packwiz import/export compatibility.
 9. Expand the initial `fme` CLI with provider search/install, import, update and server commands.
 
-The CLI currently provides help, version reporting, manifest validation and manifest/lockfile consistency validation. Provider resolution, lock generation, downloading and installation are not implemented yet. The current module remains hosted by Ferrum and continues to expose its existing Minecraft capabilities while FME is built incrementally.
+The CLI currently provides help, version reporting, manifest validation, manifest/lockfile consistency validation and verification of installed files against a lockfile. Provider resolution, lock generation, downloading and installation are not implemented yet. The current module remains hosted by Ferrum and continues to expose its existing Minecraft capabilities while FME is built incrementally.
