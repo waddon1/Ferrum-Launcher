@@ -74,7 +74,10 @@ fn newer(candidate: &str, current: &str) -> bool {
 
 /// Flatpak installations are updated by Flatpak, not by replacing the sandboxed executable.
 pub fn is_flatpak_install() -> bool {
+    // FLATPAK_ID is normally exported by the runtime. The marker file is a
+    // reliable fallback for launchers started through wrappers that scrub env.
     std::env::var_os("FLATPAK_ID").is_some()
+        || Path::new("/.flatpak-info").is_file()
 }
 
 pub async fn check() -> Result<Option<ReleaseInfo>> {
