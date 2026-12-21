@@ -3726,9 +3726,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "minecraft.modpacks.search_curseforge" => {
                 let query = request.params.get("query").and_then(Value::as_str).unwrap_or("").trim();
-                match runtime.block_on(search_curseforge_modpacks(query)) {
-                    Ok(result) => Outcome::Success(result),
-                    Err(message) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(), message }),
+                match auth::curseforge_api_key() {
+                    Ok(api_key) => match runtime.block_on(search_curseforge_modpacks(query, &api_key)) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(), message }),
+                    },
+                    Err(message) => Outcome::Error(ProtocolError { code:"curseforge_auth_required".into(), message }),
                 }
             },
             _ => Outcome::Error(ProtocolError {
@@ -3810,16 +3813,15 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
     Ok(json!({"results": results, "count": count}))
 }
 
-async fn search_curseforge_modpacks(query: &str) -> Result<Value, String> {
+async fn search_curseforge_modpacks(query: &str, api_key: &str) -> Result<Value, String> {
     if query.len() > 200 || query.chars().any(char::is_control) {
         return Err("Search query is invalid or too long".into());
     }
     if query.is_empty() { return Ok(json!({"results":[],"count":0})); }
-    let api_key = fme_resolver::curseforge_api_key().map_err(|error| error.to_string())?;
     let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").https_only(true)
         .build().map_err(|error| error.to_string())?;
     let response = client.get("https://api.curseforge.com/v1/mods/search")
-        .header("x-api-key", &api_key)
+        .header("x-api-key", api_key)
         .query(&[("gameId","432"),("classId","4471"),("searchFilter",query),("pageSize","20"),("sortField","2"),("sortOrder","desc")])
         .send().await.map_err(|error| format!("Could not contact CurseForge: {error}"))?
         .error_for_status().map_err(|error| format!("CurseForge search failed: {error}"))?;
@@ -3831,7 +3833,7 @@ async fn search_curseforge_modpacks(query: &str) -> Result<Value, String> {
         let Some(project_id) = hit.get("id").and_then(Value::as_u64) else { continue; };
         let project_id = project_id.to_string();
         let files_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files");
-        let files = match client.get(&files_url).header("x-api-key",&api_key)
+        let files = match client.get(&files_url).header("x-api-key",api_key)
             .query(&[("pageSize","50"),("sortField","2"),("sortOrder","desc")])
             .send().await {
                 Ok(response) if response.status().is_success() => response.json::<Value>().await
