@@ -149,6 +149,30 @@ where F: FnMut(Value) {
     Ok(serde_json::json!({"instance":instance_name,"modpack":manifest.name,"minecraft_version":manifest.dependencies.minecraft,"loader":loader,"loader_version":loader_version,"version_id":version_id,"installed":true}))
 }
 
+async fn cached_file_matches(
+    path: &Path, expected_size: u64, expected_sha1: Option<&str>, expected_sha512: Option<&str>,
+) -> bool {
+    use tokio::io::AsyncReadExt;
+    let Ok(metadata) = fs::metadata(path).await else { return false; };
+    if metadata.len() != expected_size { return false; }
+    let Ok(mut file) = fs::File::open(path).await else { return false; };
+    let mut sha1_hasher = Sha1::new();
+    let mut sha512_hasher = sha2::Sha512::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = match file.read(&mut buffer).await { Ok(0) => break, Ok(n) => n, Err(_) => return false };
+        sha1_hasher.update(&buffer[..read]);
+        sha512_hasher.update(&buffer[..read]);
+    }
+    let sha1_ok = expected_sha1.map(|expected| {
+        sha1_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)
+    }).unwrap_or(true);
+    let sha512_ok = expected_sha512.map(|expected| {
+        sha512_hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)
+    }).unwrap_or(true);
+    sha1_ok && sha512_ok
+}
+
 async fn download_mod_file_cached(
     client: &reqwest::Client, cache_dir: &Path, url: &str, destination: &Path,
     expected_sha1: Option<&str>, expected_sha512: Option<&str>, expected_size: u64,
@@ -160,25 +184,14 @@ async fn download_mod_file_cached(
         .ok_or_else(|| format!("cannot cache file without a valid checksum: {}", destination.display()))?
         .to_ascii_lowercase();
     let cache_path = cache_dir.join(&key[..2.min(key.len())]).join(&key);
-    if let Ok(metadata) = fs::metadata(&cache_path).await {
-        if metadata.len() == expected_size {
-            if let Ok(bytes) = fs::read(&cache_path).await {
-                let sha1_ok = expected_sha1.map(|expected| {
-                    Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)
-                }).unwrap_or(true);
-                let sha512_ok = expected_sha512.map(|expected| {
-                    sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)
-                }).unwrap_or(true);
-                if sha1_ok && sha512_ok {
-                    if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
-                    if fs::try_exists(destination).await.unwrap_or(false) { fs::remove_file(destination).await.map_err(|e| e.to_string())?; }
-                    if fs::hard_link(&cache_path, destination).await.is_err() {
-                        fs::copy(&cache_path, destination).await.map_err(|e| format!("could not reuse cached file: {e}"))?;
-                    }
-                    return Ok(());
-                }
-            }
+    if cached_file_matches(&cache_path, expected_size, expected_sha1, expected_sha512).await {
+        if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
+        if fs::try_exists(destination).await.unwrap_or(false) { fs::remove_file(destination).await.map_err(|e| e.to_string())?; }
+        if fs::hard_link(&cache_path, destination).await.is_err() {
+            fs::copy(&cache_path, destination).await.map_err(|e| format!("could not reuse cached file: {e}"))?;
         }
+        return Ok(());
+    } else if fs::try_exists(&cache_path).await.unwrap_or(false) {
         let _ = fs::remove_file(&cache_path).await;
     }
     download_mod_file(client, url, &cache_path, expected_sha1, expected_sha512, expected_size).await?;
@@ -199,16 +212,8 @@ async fn download_mod_file(
     if expected_size == 0 || expected_size > MAX_DOWNLOAD as u64 {
         return Err(format!("modpack file exceeds download size limit: {}", path.display()));
     }
-    if let Ok(metadata) = fs::metadata(path).await {
-        if metadata.len() == expected_size {
-            if let Ok(bytes) = fs::read(path).await {
-                let sha1_ok = expected_sha1.map(|expected| Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)).unwrap_or(true);
-                let sha512_ok = expected_sha512.map(|expected| sha2::Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(expected)).unwrap_or(true);
-                if sha1_ok && sha512_ok { return Ok(()); }
-            }
-        }
-        let _ = fs::remove_file(path).await;
-    }
+    if cached_file_matches(path, expected_size, expected_sha1, expected_sha512).await { return Ok(()); }
+    if fs::try_exists(path).await.unwrap_or(false) { let _ = fs::remove_file(path).await; }
     if let Some(parent) = path.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
     let response = client.get(url).send().await.map_err(|e| format!("modpack download failed: {e}"))?
         .error_for_status().map_err(|e| format!("modpack download request failed: {e}"))?;
