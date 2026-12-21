@@ -136,7 +136,7 @@ Capabilities should be narrow and declared, for example:
 The host should request consent when a module needs a capability that has not already
 been granted.
 
-The modular-architecture workflow is currently manual-dispatch only; automatic builds are paused by request. Formatting checks are deliberately limited to the standalone protocol host files; the legacy GUI files are not reformatted as part of this branch. The last recorded successful cross-platform run predates the latest architecture commits, so the current branch head is not build-verified. Run the manual Linux and Windows matrix after the next agreed verification checkpoint. A module is native executable code, so the permission model is a host
+Core's current Linux Vulkan branch has automated AppImage, Flatpak and dependency-audit workflows. The Minecraft module has its own Linux x86_64 CI workflow on `module-repository`. The older `modular-architecture` cross-platform workflow is a historical development check, not the active release pipeline. Do not infer current release readiness from its historical run records; inspect the active branch workflows and their latest results. A module is native executable code, so the permission model is a host
 policy and transparency boundary, not a perfect operating-system sandbox. Strong
 isolation would require platform-specific sandboxing and is a separate design task.
 
