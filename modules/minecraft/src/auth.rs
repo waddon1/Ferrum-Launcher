@@ -26,6 +26,8 @@ struct DeviceCode {
     device_code: String,
     user_code: String,
     verification_uri: String,
+    #[serde(default)]
+    verification_uri_complete: Option<String>,
     expires_in: u64,
     #[serde(default = "default_interval")]
     interval: u64,
@@ -87,7 +89,7 @@ pub async fn begin_login() -> Result<Value, String> {
     let device: DeviceCode = response.json().await.map_err(|e| format!("invalid Microsoft device-code response: {e}"))?;
     let state = json!({"device_code":device.device_code,"expires_at":now()+device.expires_in,"interval":device.interval.max(5)});
     save_private(&pending_path(), &serde_json::to_vec(&state).map_err(|e| e.to_string())?)?;
-    Ok(json!({"verification_uri":device.verification_uri,"user_code":device.user_code,"expires_in":device.expires_in,"interval":device.interval.max(5),"instructions":"Open the verification link, enter the code, and leave Ferrum open. Sign-in will finish automatically after Microsoft approves it."}))
+    Ok(json!({"verification_uri":device.verification_uri,"verification_uri_complete":device.verification_uri_complete,"qr_url":device.verification_uri_complete.as_deref().unwrap_or(&device.verification_uri),"user_code":device.user_code,"expires_in":device.expires_in,"interval":device.interval.max(5),"instructions":"Scan the QR code or open the verification link, enter the code if requested, and leave Ferrum open. Sign-in will finish automatically after Microsoft approves it."}))
 }
 
 async fn xbox_to_minecraft(access: &str) -> Result<(String, String), String> {
