@@ -227,14 +227,30 @@ where
     };
     let updated = toml::to_string_pretty(&manifest)
         .map_err(|error| format!("could not serialize FME manifest: {error}"))?;
-    write_fme_manifest_atomic(&manifest_path, updated.as_bytes())?;
 
-    // A manifest edit invalidates the lock. Keep old files untouched as unmanaged
-    // files until a future reconciliation operation can safely remove stale artifacts.
+    // Preserve the exact manifest that produced the current lock. This snapshot
+    // lets FME verify ownership of old artifacts before an update removes/replaces them.
     if lock_exists {
-        fs::remove_file(&lock_path)
-            .map_err(|error| format!("manifest updated but could not invalidate old lockfile: {error}"))?;
+        let previous_path = project_path.join(".ferrum-modpack.previous.toml");
+        match fs::symlink_metadata(&previous_path) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 1024 * 1024 => {
+                return Err("previous FME manifest snapshot is not a safe regular file".into());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let mut snapshot = fs::OpenOptions::new().write(true).create_new(true).open(&previous_path)
+                    .map_err(|error| format!("could not preserve previous FME manifest: {error}"))?;
+                if let Err(error) = snapshot.write_all(&bytes).and_then(|_| snapshot.sync_all()) {
+                    let _ = fs::remove_file(&previous_path);
+                    return Err(format!("could not write previous FME manifest snapshot: {error}"));
+                }
+            }
+            Err(error) => return Err(format!("could not inspect previous FME manifest snapshot: {error}")),
+        }
     }
+    write_fme_manifest_atomic(&manifest_path, updated.as_bytes())?;
+    // Keep the previous lock alongside its exact manifest snapshot. It remains
+    // authoritative only for files that still pass hash verification.
     Ok(manifest)
 }
 
