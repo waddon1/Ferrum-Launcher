@@ -88,12 +88,7 @@ async fn curseforge_latest_compatible(
     minecraft: &str,
     loader: &fme::Loader,
 ) -> Result<Option<CurseForgeUpdateFile>, String> {
-    let key = std::env::var("CURSEFORGE_API_KEY")
-        .map_err(|_| "CurseForge updates require CURSEFORGE_API_KEY to be set".to_string())?;
-    let key = key.trim();
-    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
-        return Err("CURSEFORGE_API_KEY is invalid".into());
-    }
+    let key = fme_resolver::curseforge_api_key().map_err(|error| error.to_string())?;
     let project: u64 = project_id.parse().map_err(|_| format!("invalid CurseForge project ID: {project_id}"))?;
     let loader_type = match loader {
         fme::Loader::Forge => 1,
@@ -216,13 +211,7 @@ struct CurseForgeSearchHit {
 }
 
 fn curseforge_key() -> Result<String, String> {
-    let key = env::var("CURSEFORGE_API_KEY")
-        .map_err(|_| "Set CURSEFORGE_API_KEY before using CurseForge commands.".to_string())?;
-    let key = key.trim().to_string();
-    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
-        return Err("CURSEFORGE_API_KEY is invalid".into());
-    }
-    Ok(key)
+    fme_resolver::curseforge_api_key().map_err(|error| error.to_string())
 }
 
 async fn curseforge_search(query: &str) -> Result<(), String> {
