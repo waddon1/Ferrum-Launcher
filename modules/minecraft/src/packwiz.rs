@@ -1784,4 +1784,31 @@ version = "NewVersion2"
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn server_inventory_only_includes_explicit_server_compatible_mods() {
+        let root = temp_project("server-inventory");
+        create(&root, "Server Inventory", "1.21.4", Some(("neoforge", "21.4.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/server.pw.toml"),
+            "name = \"Server Mod\"\nside = \"server\"\n").unwrap();
+        std::fs::write(root.join("mods/both.pw.toml"),
+            "name = \"Both Mod\"\nside = \"both\"\n").unwrap();
+        std::fs::write(root.join("mods/client.pw.toml"),
+            "name = \"Client Mod\"\nside = \"client\"\n").unwrap();
+        std::fs::write(root.join("mods/unknown.pw.toml"),
+            "name = \"Unknown Mod\"\n").unwrap();
+        std::fs::write(root.join("mods/local.jar"), b"local").unwrap();
+        refresh(&root).unwrap();
+        let inventory = server_mod_inventory(&root).unwrap();
+        assert_eq!(inventory.len(), 5);
+        assert_eq!(inventory.iter().filter(|entry| entry.included).count(), 2);
+        assert!(inventory.iter().any(|entry| entry.name == "Server Mod" && entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Both Mod" && entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Client Mod" && !entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Unknown Mod" && entry.side == "unknown"));
+        assert!(inventory.iter().any(|entry| entry.file == "mods/local.jar" && entry.side == "unknown"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+
 }
