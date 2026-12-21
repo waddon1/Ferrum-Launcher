@@ -920,4 +920,4 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}\\n  fme update apply <instance-directory> [--include-pinned]
+}
