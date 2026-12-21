@@ -74,6 +74,21 @@ fn list_mods() -> Result<(), String> {
 }
 
 
+fn show_update_policy() -> Result<(), String> {
+    let (manifest, _) = load_current_manifest()?;
+    let eligible = manifest.update_targets(false);
+    let pinned = manifest.mods.iter().filter(|item| item.pinned).collect::<Vec<_>>();
+    println!("Automatic update candidates: {}", eligible.len());
+    for item in eligible {
+        println!("  {:?}: {} @ {}", item.provider, item.project_id, item.version_id);
+    }
+    println!("Pinned and excluded: {}", pinned.len());
+    for item in pinned {
+        println!("  {:?}: {} @ {} (pinned)", item.provider, item.project_id, item.version_id);
+    }
+    Ok(())
+}
+
 fn write_atomic(path: &std::path::Path, contents: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
@@ -154,7 +169,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -167,7 +182,7 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
             set_mod_pin(&identifier[0], command == "pin")
         }
