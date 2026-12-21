@@ -319,3 +319,17 @@ committed but not yet build-verified. The next gate is successful CI for both
 binaries, followed by consolidation and tests for the duplicated update/install
 orchestration. Only after that should generic filesystem safety, integrity and
 transaction primitives be designed for the future Core FME Base.
+
+## 10. Provider architecture clarification: CurseForge and other catalogues
+
+CurseForge should be treated as a potentially cross-game provider, not as a Minecraft-only capability. Its usefulness for a game depends on the catalogue actually containing that game's content and on the available API metadata and download terms; a provider adapter must not assume every game has equivalent project, version, dependency or compatibility fields.
+
+The future FME Base should define an optional provider-adapter boundary rather than embed CurseForge or any other catalogue client as a mandatory Core dependency:
+
+- **FME Base:** provider-neutral source/artifact identity, version references, metadata normalization, download hand-off, integrity verification and common error/progress contracts.
+- **Provider adapters:** CurseForge, Nexus Mods, Modrinth and future sources implement the common boundary where supported. Authentication, API quotas, host allow-lists and provider-specific response parsing remain adapter concerns, with secrets mediated by Core services.
+- **Game modules:** declare which providers they support and translate provider metadata into game-specific compatibility, dependency, destination and installation rules.
+
+CurseForge's Minecraft project/file identifiers and Minecraft loader/version compatibility must remain in the Minecraft adapter. A future non-Minecraft module may reuse the CurseForge transport/catalogue adapter only if the relevant game is represented in the catalogue; otherwise it should use another adapter such as Nexus Mods. Provider availability must be capability-discovered or explicitly declared per module, not assumed globally.
+
+This clarification does not change the immediate extraction sequence: first unify and test Minecraft FME orchestration, then extract generic filesystem safety, integrity and transaction primitives. Provider contracts and adapters follow once a second-game use case has been mapped well enough to avoid freezing a Minecraft-shaped API.
