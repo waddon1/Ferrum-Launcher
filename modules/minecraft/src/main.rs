@@ -2444,15 +2444,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "account",
                             "title": "Account & Skins",
                             "nodes": [
-                                { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
+                                { "type": "text", "id": "account-intro", "text": "Connect your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
                                 { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
-                                { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
-                                { "type": "text", "id": "microsoft-sign-in-instructions", "text": "After starting sign-in, open the verification link and enter the displayed code. Then select Complete Microsoft sign-in." },
-                                { "type": "action", "id": "microsoft-sign-in-complete", "label": "Complete Microsoft sign-in", "action": { "method": "minecraft.account.complete_login", "params": {} } },
+                                { "type": "dialog", "id": "microsoft-sign-in-dialog", "label": "Sign in with Microsoft", "children": [
+                                    { "type": "text", "id": "microsoft-sign-in-intro", "text": "Scan the QR code with your phone camera, or open Microsoft's verification page and enter the code below. Keep Ferrum open while sign-in completes." },
+                                    { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
+                                    { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
+                                    { "type": "action", "id": "microsoft-sign-in-complete", "label": "Complete Microsoft sign-in", "action": { "method": "minecraft.account.complete_login", "params": {} } },
+                                    { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" }
+                                ] },
                                 { "type": "action", "id": "microsoft-sign-out", "label": "Sign out", "action": { "method": "minecraft.account.logout", "params": {} } },
                                 { "type": "status", "id": "account-status-result", "key": "account-status" },
-                                { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
-                                { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
                                 { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
                                     { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
