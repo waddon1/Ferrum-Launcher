@@ -293,6 +293,9 @@ pub struct ModDependency {
     pub side: ModSide,
     #[serde(default)]
     pub required: bool,
+    /// When true, automatic update operations must leave this dependency at its pinned version.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -411,7 +414,7 @@ mod tests {
             mods: vec![ModDependency {
                 provider: Provider::Modrinth, project_id: "example-project".into(),
                 version_id: "example-version".into(), path: "mods/example.jar".into(),
-                side: ModSide::Both, required: true,
+                side: ModSide::Both, required: true, pinned: false,
             }],
         }
     }
@@ -427,7 +430,7 @@ mod tests {
         manifest.mods[0].path = "../outside.jar".into();
         manifest.mods.push(ModDependency {
             provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
-            path: "mods/EXAMPLE.jar".into(), side: ModSide::Server, required: false,
+            path: "mods/EXAMPLE.jar".into(), side: ModSide::Server, required: false, pinned: false,
         });
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].path"));
