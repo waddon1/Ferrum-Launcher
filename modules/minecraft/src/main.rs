@@ -2293,7 +2293,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "select", "id": "instance-fme-policy-required", "label": "Dependency policy", "options": ["required", "optional"], "default": "required" },
                                     { "type": "action", "id": "instance-fme-policy-apply", "label": "Apply dependency policy", "action": { "method": "minecraft.instances.fme.mods.set_policy", "params": { "instance_id": { "$input": "instance-mod-manager-id" }, "provider": { "$input": "instance-fme-policy-provider" }, "project_id": { "$input": "instance-fme-policy-project-id" }, "pinned": { "$input": "instance-fme-policy-pinned" }, "required": { "$input": "instance-fme-policy-required" } } } },
                                     { "type": "status", "id": "instance-fme-policy-status", "key": "instance-fme-policy-apply" },
-                                    { "type": "action", "id": "instance-fme-install", "label": "Resolve and install FME mods", "action": { "method": "minecraft.instances.fme.install", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
+                                    { "type": "action", "id": "instance-fme-install", "label": "Install / update and reconcile FME mods", "action": { "method": "minecraft.instances.fme.install", "params": { "instance_id": { "$input": "instance-mod-manager-id" } } } },
                                     { "type": "status", "id": "instance-fme-install-status", "key": "instance-fme-install" }
                                 ] },
                             ]
