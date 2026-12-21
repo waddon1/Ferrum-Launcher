@@ -207,16 +207,20 @@ mod ui_action_tests {
         };
         assert!(contains_action(&ui.screens[0].nodes, &declared));
         assert!(!contains_action(&ui.screens[0].nodes, &forged));
-        let resolved_input = UiAction {
-            method: declared.method.clone(),
-            params: serde_json::json!({"name":"My Instance"}),
+        let dynamic = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":{"$input":"pack-name"},"slug":{"$item":"slug"}}),
         };
-        assert!(contains_action(&ui.screens[0].nodes, &resolved_input));
-        let altered_literal = UiAction {
-            method: declared.method.clone(),
-            params: serde_json::json!({"name":"My Instance","extra":true}),
+        let resolved = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":"My Pack","slug":"example-pack"}),
         };
-        assert!(!contains_action(&ui.screens[0].nodes, &altered_literal));
+        assert!(declared_action_matches(&dynamic, &resolved));
+        let forged = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":"My Pack","slug":"example-pack","extra":true}),
+        };
+        assert!(!declared_action_matches(&dynamic, &forged));
         assert!(!contains_action(&ui.screens[0].nodes, &UiAction {
             method: declared.method.clone(),
             params: serde_json::json!({"scope":"one"}),
