@@ -173,93 +173,49 @@ tracker after tested ownership migrations and real end-to-end validation.
 
 ## Current blocking violations
 
-The following are confirmed in the current source and must be treated as unfinished:
+The following are still present in the Core source and block completion of the
+game-neutral extraction:
 
-- `src/main.rs` still declares Minecraft services and exposes Minecraft CLI
-  commands; its package description is still Minecraft-specific.
-- `src/gui/mod.rs` imports Minecraft account, instance, launch, Modrinth and mod
-  domain types. Its App state owns game screens and workflows.
-- `src/events.rs` imports Minecraft types and exposes game-specific event variants.
-- `src/settings.rs` mixes global accent colour with Minecraft launch preferences.
-- `src/module_system/minecraft.rs` and `minecraft_client.rs` put the first-party
-  module's DTOs, method names and adapter in Core.
-- `src/module_system/permissions.rs` now reads per-method permission requirements
-  from `ModuleManifest::rpc_permissions`; the first-party Minecraft client and DTOs
-  are still in Core and remain extraction blockers. Existing manifests without
-  `rpc_permissions` fail closed for every operation except `module.describe`, so
-  module packages must publish the new declarations before relying on RPC.
-- `src/packwiz.rs` still contains the legacy Packwiz implementation used by the
-  in-process Modpack Studio. The module now owns a separate Packwiz engine, but
-  feature parity and GUI cutover are still required before deleting the Core copy.
-- `src/module_system/minecraft.rs` and `minecraft_client.rs` remain game-specific
-  host-side contracts/adapters in Core.
-- The module executable is now a separate Cargo package, but it is not yet the sole
-  owner of the Minecraft application experience. The Core GUI, CLI, events and
-  settings still contain the legacy implementation.
+- `src/main.rs` and the root package still include legacy Minecraft services and
+  Minecraft CLI behaviour.
+- `src/gui/` still contains legacy Minecraft pages, state and event handlers in
+  addition to the generic module UI renderer and module workspaces.
+- `src/events.rs` and `src/settings.rs` still contain Minecraft-specific state
+  alongside generic application concerns.
+- `src/module_system/minecraft.rs` and `minecraft_client.rs` remain
+  first-party Minecraft-specific DTOs/adapters in Core. They are transitional;
+  the long-term host boundary should be game-neutral.
+- `src/packwiz.rs` remains the legacy in-process Packwiz implementation used by
+  the old Studio path. Native FME and the module-owned compatibility engine exist
+  separately; remove the Core copy only after the old Studio is fully replaced.
+- The module is not yet the sole owner of all Minecraft user workflows. Full
+  launch/runtime parity and end-to-end UI cutover remain outstanding.
 
-Do not mark a row complete because an RPC wrapper or a second UI panel exists.
-Completion requires the implementation and its domain state to be owned by the
-target package, with Core communicating only through the generic module contract.
+Do not mark a feature extracted merely because an RPC handler or second UI panel
+exists. Completion requires the module to own implementation, state and data
+semantics, with Core communicating through the generic module contract.
 
+## Current module implementation notes (reviewed 2026-12-21)
 
-### Minecraft instance installation — loader-aware Modrinth imports
-- Added a module-owned loader installer port based on the original launcher's `src/loaders.rs` implementation.
-- Modrinth `.mrpack` installation now resolves the declared loader and records the loader's launch profile ID in instance metadata.
-- Fabric and Quilt use their official profile JSON endpoints and download the profile's Maven libraries into the instance game directory.
-- Forge and NeoForge use their official installer JARs and run them against the instance game directory. This path currently requires a compatible Java executable available through `JAVA_HOME` or `PATH`; managed Java runtime migration remains outstanding.
-- All loader downloads require HTTPS; downloaded profile/library paths are validated and library SHA-1 values are checked when supplied.
-- Vanilla instance creation remains vanilla-only; loader-aware installation is currently reached through Modrinth `.mrpack` imports.
-- These changes have not yet been compiled or tested. Do not treat loader support as verified until the manual Linux build and real modpack installation checks pass.
+The module source includes loader-aware Minecraft installation for Vanilla,
+Fabric, Quilt, Forge and NeoForge, managed Java runtime acquisition for the
+supported Forge/NeoForge setup paths, compatible loader-version discovery,
+Microsoft device-code authentication, account/profile and skin/cape operations,
+instance management, and Modrinth/CurseForge modpack installation. These are
+implementation capabilities, not a claim that every platform combination or
+real-world game launch has been validated.
 
+FME now provides native manifests and lockfiles, Modrinth/CurseForge provider
+resolution, verified staged downloads, update preview/application, mod pinning,
+MRPack and CurseForge archive import/export, client instance integration, and a
+NeoForge server deployment path. Server update/reconciliation, additional loader
+support and broader end-to-end client/server testing remain open. See
+[modules/minecraft/FME.md](../modules/minecraft/FME.md) for the exact CLI and
+archive constraints.
 
-### Regular instance loader installation wiring
-- Connected the module's regular instance-creation RPC to the module-owned loader installer instead of rejecting every non-Vanilla loader.
-- The Instances screen now offers Vanilla, Fabric, Quilt, Forge and NeoForge and accepts an explicit loader version for non-Vanilla installs.
-- Vanilla installs retain the selected version profile ID. Modded installs first install the matching vanilla base version, then use the loader-generated profile ID in instance metadata.
-- Forge/NeoForge setup now creates the `launcher_profiles.json` file expected by their official installer. Quilt library fallback uses the Quilt Maven repository.
-- This is still a partial port: Forge/NeoForge currently use system Java rather than the original launcher's managed Java resolver; loader version discovery and launch are not yet migrated. No compilation or real install test has been run.
-
-
-### Managed Java runtime migration
-- Ported the original launcher's Eclipse Temurin JRE lookup/download workflow into the Minecraft module for Forge and NeoForge installation.
-- Runtime feature selection follows Minecraft compatibility: Java 8 for versions before 1.18, Java 17 for 1.18–1.20.4, and Java 21 for 1.20.5+.
-- Runtime archives are SHA-256 verified against Adoptium metadata and cached in a shared module-level `runtimes` directory rather than per-instance folders.
-- If managed runtime installation fails, the module falls back to `JAVA_HOME` and then `PATH` system Java.
-- This port has not been compiled or tested. Archive extraction, platform permissions, and actual Forge/NeoForge installs still require a manual Linux-Vulkan build and runtime testing.
-
-
-### Compatible loader version discovery
-- Ported the original launcher's `available_versions` implementation into the Minecraft module for Fabric, Quilt, Forge and NeoForge.
-- Added the `minecraft.loaders.available_versions` RPC, declared its network permission, and exposed a Find compatible loader versions action in the instance creation screen.
-- The result includes the selected loader, Minecraft version, compatible version list and count; users can copy a returned version into the loader-version field.
-- Corrected regular instance creation to return the generated loader profile ID (rather than the requested base version ID).
-- Bumped the module to 0.1.3.
-- Not compiled or integration-tested yet. The returned list is currently presented as action output rather than dynamically populating the loader-version input; that UI enhancement remains open.
-
-### Next Minecraft migration work
-- Microsoft account authentication and secure token handling.
-- Minecraft skin viewing and changing.
-
-
-### Microsoft account and skin migration (initial backend)
-- Added a Minecraft-module-owned Microsoft device-code flow: begin sign-in, display verification URI/user code, then complete sign-in by polling Microsoft until approval or expiry.
-- Ported the Xbox Live → XSTS → Minecraft Services exchange and Java profile lookup. Accounts without Minecraft: Java Edition ownership are rejected.
-- Microsoft refresh tokens are stored in the operating-system credential store via keyring; only the non-secret username/UUID profile is stored in the module data directory. Sign-out removes both.
-- Added account status, sign-in, sign-out, profile-view, skin-upload and skin-reset RPC operations, module UI screen, manifest permission declarations and capabilities.
-- Skin upload validates PNG format and exact 64×64 dimensions, supports CLASSIC/SLIM model selection, and uses the Minecraft Services profile endpoint. Profile view exposes current skin/cape metadata.
-- Current implementation calls the OS credential store from the module under the declared `use_stored_credentials` permission. A future host-mediated credential broker would better match the Core credential-mediation boundary; no tokens are passed through UI state or protocol responses.
-- Legacy Core authentication/skin code has deliberately not been removed. Additional original skin-library functions (saved skins, URL/username imports, cape controls) remain to be migrated before removing those Core implementations.
-- Not compiled or integration-tested. Microsoft app registration approval and real account sign-in remain unverified; device-code completion can wait until approval/expiry.
-
-- Device-code completion is non-blocking: each click checks Microsoft approval once and returns a pending state if the browser step is not finished, rather than holding the module request open for the entire device-code lifetime.
-
-
-### Cape management and animated 3D player preview
-- Added Minecraft Java profile cape selection and active-cape removal through Minecraft Services. The module profile action lists the account's available capes; the user can enter a cape ID to equip it.
-- Added a preview-assets operation that fetches the active skin and cape textures from the profile, validates the skin texture dimensions and returns texture data for the host renderer.
-- Extended the generic module UI protocol with an avatar-preview node. Core renders a textured, block-style 3D avatar using the Minecraft skin atlas and a cape texture when equipped. The avatar rotates slowly around its vertical axis and uses the profile's CLASSIC/SLIM model selection.
-- Added the preview and cape controls to the Minecraft Account & Skins screen, registered RPC permissions/capabilities, and bumped the Minecraft module package/manifest to 0.1.5.
-- This is an initial player renderer: outer skin layers (hat/jacket/sleeves/trousers), walking animation, camera controls and detailed preview polish remain future work. Cape rendering is a flat cape plane behind the model.
-- Not compiled or runtime-tested. The Minecraft Services cape endpoints and live profile payload shape still require verification with an account that owns a cape.
-
-- Preview geometry and skin-atlas UV coordinates are supplied by the Minecraft module; Core's avatar-preview renderer consumes generic textured box parts and does not define Minecraft model UVs or limb dimensions itself.
+The 0.1.33 module CI run passed automated Linux x86_64 tests and built both
+`ferrum-minecraft-module` and `fme`. This is compile/test evidence only. The
+following still require real-world validation: Microsoft sign-in with the
+approved application registration, modpack installation from live provider
+responses, loader installation and first launch, update/rollback behaviour, and
+NeoForge server startup after the operator accepts the EULA.
