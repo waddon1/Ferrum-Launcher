@@ -1159,49 +1159,7 @@ impl App {
             self.refresh_module_inventory();
         }
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.heading("Installed module interfaces");
-            if self.module_ui_loading { ui.spinner(); }
-            if ui.small_button("Refresh interfaces").clicked() {
-                self.module_ui_report = None;
-                self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
-                self.refresh_module_ui();
-            }
-        });
-        if let Some(report) = &self.module_ui_report {
-            ui.label(dim(&format!(
-                "{} interface(s) loaded; {} disabled module(s) skipped.",
-                report.registered, report.disabled
-            )));
-            for issue in &report.issues {
-                ui.colored_label(WARN, issue);
-            }
-        }
-        let contributions: Vec<_> = self.module_ui_registry.iter()
-            .map(|(_, contribution)| contribution.clone())
-            .collect();
-        for contribution in contributions {
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(&contribution.module_id).strong());
-                let statuses = std::collections::HashMap::new();
-                let actions = super::module_ui::render(ui, &contribution, &statuses);
-                if let Some((action_id, action)) = actions.into_iter().next() {
-                    let root = crate::util::root();
-                    self.module_status = format!("Running module action: {}", action.method);
-                    let handle = self.handle.clone();
-                    std::thread::spawn(move || {
-                        let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action(
-                            &root, &contribution, &action
-                        )).map_err(|error| format!("{error:#}"));
-                        events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
-                    });
-                }
-            });
-            ui.add_space(8.0);
-        }
+
     }
 
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
