@@ -61,6 +61,143 @@ where F: FnMut(Value) {
     install_modrinth_pack(root, &archive, &instance_name, progress).await
 }
 
+pub async fn install_curseforge_project<F>(
+    root: &Path, project_id: &str, file_id: &str, instance_name: &str, progress: &mut F,
+) -> Result<Value, String>
+where F: FnMut(Value) {
+    if project_id.is_empty() || project_id.len() > 20 || !project_id.bytes().all(|b| b.is_ascii_digit())
+        || file_id.is_empty() || file_id.len() > 20 || !file_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("CurseForge project and file IDs must be numeric".into());
+    }
+    let instance_name = normalize_modpack_instance_name(instance_name, project_id)?;
+    let api_key = crate::fme_resolver::curseforge_api_key().map_err(|error| error.to_string())?;
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0").https_only(true)
+        .build().map_err(|error| error.to_string())?;
+    let metadata_url = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}");
+    let response = client.get(&metadata_url).header("x-api-key", &api_key).send().await
+        .map_err(|error| format!("could not fetch CurseForge modpack file: {error}"))?
+        .error_for_status().map_err(|error| format!("CurseForge file lookup failed: {error}"))?;
+    let metadata: Value = response.json().await.map_err(|error| format!("invalid CurseForge file response: {error}"))?;
+    let data = metadata.get("data").ok_or("CurseForge file response is missing data")?;
+    if data.get("id").and_then(Value::as_u64) != file_id.parse::<u64>().ok()
+        || data.get("modId").and_then(Value::as_u64) != project_id.parse::<u64>().ok() {
+        return Err("CurseForge returned a different project or file than requested".into());
+    }
+    let filename = data.get("fileName").and_then(Value::as_str).ok_or("CurseForge file name is missing")?;
+    if !filename.to_ascii_lowercase().ends_with(".zip") {
+        return Err("selected CurseForge file is not a modpack ZIP archive".into());
+    }
+    let size = data.get("fileLength").and_then(Value::as_u64).ok_or("CurseForge archive size is missing")?;
+    if size == 0 || size > MAX_DOWNLOAD as u64 {
+        return Err("CurseForge modpack archive exceeds the 512 MiB download limit".into());
+    }
+    let mut download_url = data.get("downloadUrl").and_then(Value::as_str).map(str::to_owned);
+    if download_url.is_none() {
+        let endpoint = format!("https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url");
+        let response = client.get(&endpoint).header("x-api-key", &api_key).send().await
+            .map_err(|error| format!("could not request CurseForge download URL: {error}"))?
+            .error_for_status().map_err(|error| format!("CurseForge download URL request failed: {error}"))?;
+        let body: Value = response.json().await.map_err(|error| format!("invalid CurseForge download URL response: {error}"))?;
+        download_url = body.get("data").and_then(Value::as_str).map(str::to_owned);
+    }
+    let download_url = download_url.ok_or("CurseForge did not provide a downloadable archive URL")?;
+    let parsed = reqwest::Url::parse(&download_url).map_err(|_| "CurseForge returned an invalid archive URL")?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if parsed.scheme() != "https" || !(host == "forgecdn.net" || host.ends_with(".forgecdn.net")
+        || host == "curseforge.com" || host.ends_with(".curseforge.com")) {
+        return Err("CurseForge returned an untrusted archive download host".into());
+    }
+    let sha1 = data.get("hashes").and_then(Value::as_array).into_iter().flatten()
+        .find(|hash| hash.get("algo").and_then(Value::as_u64) == Some(1))
+        .and_then(|hash| hash.get("value")).and_then(Value::as_str);
+    let sha512 = data.get("hashes").and_then(Value::as_array).into_iter().flatten()
+        .find(|hash| hash.get("algo").and_then(Value::as_u64) == Some(3))
+        .and_then(|hash| hash.get("value")).and_then(Value::as_str);
+    if sha1.is_none() && sha512.is_none() {
+        return Err("CurseForge archive metadata does not contain a supported checksum".into());
+    }
+    let cache = root.join("cache").join("modpacks");
+    fs::create_dir_all(&cache).await.map_err(|error| error.to_string())?;
+    let archive = cache.join(format!("curseforge-{project_id}-{file_id}.zip"));
+    progress(serde_json::json!({"stage":"Downloading CurseForge modpack archive","current_file":filename,"completed_files":0,"total_files":1,"bytes_total":size}));
+    download_mod_file(&client, &download_url, &archive, sha1, sha512, size).await?;
+    progress(serde_json::json!({"stage":"Downloading CurseForge modpack archive","current_file":filename,"completed_files":1,"total_files":1}));
+    
+    let instances = root.join("instances");
+    fs::create_dir_all(&instances).await.map_err(|error| format!("could not create instances directory: {error}"))?;
+    let target = instances.join(&instance_name);
+    match fs::symlink_metadata(&target).await {
+        Ok(_) => return Err("an instance with that name already exists".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect instance destination: {error}")),
+    }
+    let staging = instances.join(format!(".install-{}-{}", std::process::id(), instance_name));
+    match fs::symlink_metadata(&staging).await {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("unsafe existing modpack staging path".into()),
+        Ok(_) => fs::remove_dir_all(&staging).await.map_err(|error| format!("could not clear old staging directory: {error}"))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect staging directory: {error}")),
+    }
+    fs::create_dir(&staging).await.map_err(|error| format!("could not create staging directory: {error}"))?;
+    let result = async {
+        let imported_project = staging.canonicalize().map_err(|error| error.to_string())?.join(".fme-import");
+        progress(serde_json::json!({"stage":"Importing CurseForge pack manifest","completed_files":0,"total_files":1}));
+        crate::fme_archive::import_curseforge(&archive, &imported_project, Some(&api_key)).await?;
+        let manifest_path = imported_project.join(crate::fme::MANIFEST_FILE);
+        let manifest_bytes = fs::read(&manifest_path).await.map_err(|error| format!("could not read imported FME manifest: {error}"))?;
+        let manifest_text = std::str::from_utf8(&manifest_bytes).map_err(|_| "imported FME manifest is not UTF-8".to_owned())?;
+        let manifest = crate::fme::Manifest::parse(manifest_text).map_err(|issues|
+            issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+        )?;
+        let loader = manifest.minecraft.loader.to_string().to_ascii_lowercase();
+        let loader_version = manifest.minecraft.loader_version.clone();
+        let game_dir = staging.join(".minecraft");
+        progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
+        crate::installer::install_vanilla(&game_dir, &manifest.minecraft.version, &manifest.minecraft.version, progress).await?;
+        progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":1,"total_files":1}));
+        progress(serde_json::json!({"stage":format!("Installing {loader} mod loader"),"completed_files":0,"total_files":1}));
+        let version_id = crate::loaders::install_loader(&game_dir, &loader, loader_version.as_deref(), &manifest.minecraft.version).await?;
+        progress(serde_json::json!({"stage":format!("Installing {loader} mod loader"),"completed_files":1,"total_files":1}));
+        copy_fme_instance_overrides(&imported_project, &game_dir)?;
+        fs::copy(&manifest_path, game_dir.join(crate::fme::MANIFEST_FILE)).await
+            .map_err(|error| format!("could not publish instance FME manifest: {error}"))?;
+        let manifest = crate::fme::Manifest::parse(std::str::from_utf8(&fs::read(game_dir.join(crate::fme::MANIFEST_FILE)).await.map_err(|e| e.to_string())?)
+            .map_err(|_| "instance FME manifest is not UTF-8".to_owned())?).map_err(|issues|
+                issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
+            )?;
+        progress(serde_json::json!({"stage":"Resolving FME dependencies","completed_files":0,"total_files":1}));
+        let (expanded_manifest, resolution) = crate::fme_resolver::resolve_manifest_with_dependencies_and_key(&manifest, Some(&api_key)).await
+            .map_err(|error| format!("FME dependency resolution failed: {error}"))?;
+        let expanded_text = toml::to_string_pretty(&expanded_manifest).map_err(|error| error.to_string())?;
+        let manifest_path = game_dir.join(crate::fme::MANIFEST_FILE);
+        fs::write(&manifest_path, expanded_text.as_bytes()).await.map_err(|error| error.to_string())?;
+        let manifest_bytes = fs::read(&manifest_path).await.map_err(|error| error.to_string())?;
+        progress(serde_json::json!({"stage":"Downloading and verifying FME mods","completed_files":0,"total_files":expanded_manifest.mods.len()}));
+        let lock = crate::fme_resolver::download_and_lock(&expanded_manifest, &manifest_bytes, &resolution, &game_dir).await
+            .map_err(|error| format!("FME mod installation failed: {error}"))?;
+        progress(serde_json::json!({"stage":"FME mod installation complete","completed_files":lock.entries.len(),"total_files":lock.entries.len()}));
+        fs::remove_dir_all(&imported_project).await.map_err(|error| format!("could not clean temporary FME import project: {error}"))?;
+        let metadata = serde_json::json!({
+            "name":instance_name,"pack_name":manifest.pack.name,"pack_version":manifest.pack.version,
+            "mc_version":manifest.minecraft.version,"loader":loader,"loader_version":loader_version,
+            "version_id":version_id,"game_directory":".minecraft","project":project_id,
+            "source_version":file_id,"icon_url":null,"modpack_engine":"fme",
+            "launch":{"java_path":"","memory_mb":null,"min_memory_mb":null,"jvm_args":"","game_args":""},
+            "pack_files":[]
+        });
+        fs::write(staging.join("instance.json"), serde_json::to_vec_pretty(&metadata).map_err(|error| error.to_string())?)
+            .await.map_err(|error| format!("could not write instance metadata: {error}"))?;
+        fs::rename(&staging, &target).await.map_err(|error| format!("could not publish modpack instance: {error}"))?;
+        Ok::<Value, String>(serde_json::json!({
+            "instance":instance_name,"modpack":manifest.pack.name,"minecraft_version":manifest.minecraft.version,
+            "loader":loader,"loader_version":loader_version,"version_id":version_id,"modpack_engine":"fme",
+            "managed_mod_count":expanded_manifest.mods.len(),"verified_file_count":lock.entries.len(),"installed":true
+        }))
+    }.await;
+    if result.is_err() { let _ = fs::remove_dir_all(&staging).await; }
+    result
+}
+
 fn normalize_modpack_instance_name(title: &str, slug: &str) -> Result<String, String> {
     let mut normalized = String::with_capacity(title.len().min(100));
     let mut pending_separator = false;
