@@ -306,6 +306,11 @@ fn preferred_modrinth_version_index(
             && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader_id(&manifest.minecraft.loader)))
             && (allow_archived || version.version_type != "archived")
     };
+    if allow_archived {
+        // An exact pinned version lookup must preserve the requested version,
+        // including archived versions, rather than silently substituting another.
+        return versions.iter().position(eligible);
+    }
     versions.iter().position(|item| eligible(item) && item.version_type == "release")
         .or_else(|| versions.iter().position(|item| eligible(item) && item.version_type == "beta"))
         .or_else(|| versions.iter().position(|item| eligible(item) && item.version_type == "alpha"))
