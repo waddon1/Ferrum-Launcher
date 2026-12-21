@@ -1432,12 +1432,12 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
         let mut value = serde_json::to_value(dependency).unwrap_or_else(|_| json!({}));
         if let Some(object) = value.as_object_mut() {
             object.insert("instance_id".into(), json!(instance_id));
-            object.insert("provider".into(), json!(match dependency.provider {
+            object.insert("provider".into(), json!(match &dependency.provider {
                 fme::Provider::Modrinth => "modrinth",
                 fme::Provider::CurseForge => "curseforge",
                 fme::Provider::Direct => "direct",
             }));
-            object.insert("side".into(), json!(match dependency.side {
+            object.insert("side".into(), json!(match &dependency.side {
                 fme::ModSide::Both => "both",
                 fme::ModSide::Client => "client",
                 fme::ModSide::Server => "server",
