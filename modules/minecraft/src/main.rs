@@ -2007,7 +2007,8 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
             if let Ok(response) = client.get(icon_url).send().await {
                 if response.status().is_success() {
                     if let Ok(bytes) = response.bytes().await {
-                        if !bytes.is_empty() && bytes.len() <= 128 * 1024 {
+                        // Keep the complete newline-delimited RPC response below the host's 1 MiB limit.
+                        if !bytes.is_empty() && bytes.len() <= 24 * 1024 {
                             use base64::Engine as _;
                             icon_data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
                         }
