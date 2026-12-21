@@ -107,7 +107,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
             let item = &manifest.mods[*index];
             format!("{:?}: {} ({})", item.provider, item.project_id, item.path)
         }).collect::<Vec<_>>().join("\n  ");
-        return Err(format!("'{identifier}' matches multiple mods; use a project ID or path:\\n  {choices}"));
+        return Err(format!("'{identifier}' matches multiple mods; use a project ID or path:\n  {choices}"));
     }
     let item = &mut manifest.mods[matches[0]];
     if item.pinned == pinned {
