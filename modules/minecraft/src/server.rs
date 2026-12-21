@@ -168,7 +168,7 @@ pub async fn build_packwiz_server(project: &Path, destination: &Path) -> Result<
                 .context("eligible mod has no safe filename")?;
             let filename = if filename.ends_with(".jar") { filename.to_owned() } else { format!("{filename}.jar") };
             let target_name = Path::new(&filename).file_name().and_then(|s|s.to_str()).context("invalid mod filename")?;
-            if target_name != filename || filename.chars().any(|c| matches!(c, '/' | '\\\\' | ':')) { bail!("unsafe mod filename in {}", item.file); }
+            if target_name != filename || filename.chars().any(|c| matches!(c, '/' | '\\' | ':')) { bail!("unsafe mod filename in {}", item.file); }
             let bytes = fetch(&client, url, 512 * 1024 * 1024).await.context(format!("downloading {}", item.name))?;
             let format = download.get("hash-format").and_then(toml::Value::as_str)
                 .context("server mod download metadata is missing hash-format")?;
