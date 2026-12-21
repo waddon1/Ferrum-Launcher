@@ -36,6 +36,8 @@ struct CurseForgeFile {
     hashes: Vec<CurseForgeHash>,
     #[serde(default)]
     dependencies: Vec<CurseForgeDependency>,
+    #[serde(default, rename = "releaseType")]
+    release_type: u32,
 }
 #[derive(Clone, Deserialize)]
 struct CurseForgeDependency {
