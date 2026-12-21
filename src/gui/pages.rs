@@ -1298,7 +1298,13 @@ impl App {
         // duplicating every page as a nested sidebar entry.
         let actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
         if let Some((action_id, action)) = actions.into_iter().next() {
-            self.module_status = format!("Running module action: {}", action.method);
+            self.module_status = if action.method.contains("modpacks.install") {
+                "Installing modpack: downloading files and preparing the Minecraft instance…".into()
+            } else if action.method.contains("modrinth.search") {
+                "Searching Modrinth…".into()
+            } else {
+                format!("Running module action: {}", action.method)
+            };
             let root = crate::util::root();
             let handle = self.handle.clone();
             let selected_contribution = contribution.clone();
@@ -1310,8 +1316,17 @@ impl App {
             });
         }
         if !self.module_status.is_empty() {
-            ui.add_space(8.0);
-            ui.label(dim(&self.module_status));
+            ui.add_space(10.0);
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if self.module_status.starts_with("Installing modpack:")
+                        || self.module_status.starts_with("Searching Modrinth…")
+                        || self.module_status.starts_with("Running module action:") {
+                        ui.add(egui::Spinner::new());
+                    }
+                    ui.label(&self.module_status);
+                });
+            });
         }
     }
 
