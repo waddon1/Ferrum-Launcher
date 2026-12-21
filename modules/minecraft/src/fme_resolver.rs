@@ -974,9 +974,12 @@ pub async fn search_modrinth_projects(
     if manifest.minecraft.loader != Loader::Vanilla {
         facets.push(vec![format!("categories:{}", loader_id(&manifest.minecraft.loader))]);
     }
+    let facets_json = serde_json::to_string(&facets)
+        .map_err(|error| ResolveError(format!("could not encode Modrinth search filters: {error}")))?;
+    let limit_text = limit.clamp(1, 50).to_string();
     let response = client.get(format!("{MODRINTH_API}/search"))
-        .query(&[("query", query), ("limit", &limit.clamp(1, 50).to_string())])
-        .query(&[("facets", serde_json::Value::Array(facets.into_iter().map(serde_json::Value::Array).collect()).to_string())])
+        .query(&[("query", query), ("limit", limit_text.as_str())])
+        .query(&[("facets", facets_json.as_str())])
         .send().await.map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?
         .error_for_status().map_err(|error| ResolveError(format!("Modrinth search failed: {error}")))?;
     let bytes = response.bytes().await.map_err(|error| ResolveError(format!("could not read Modrinth search: {error}")))?;
