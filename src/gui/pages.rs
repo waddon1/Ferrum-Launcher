@@ -1257,6 +1257,8 @@ impl App {
         }
         ui.add_space(12.0);
         ui.separator();
+        ui.add_space(8.0);
+        ui.label(RichText::new("MODULE SETTINGS").size(10.0).color(DIM).strong());
         if nav_item(ui, self.tab == Tab::InstalledModules, "Installed Modules", 0).clicked() {
             self.tab = Tab::InstalledModules;
             if self.module_report.is_none() { self.refresh_module_inventory(); }
@@ -1270,11 +1272,8 @@ impl App {
                 self.refresh_module_catalogue();
             }
         }
-        if nav_item(ui, self.tab == Tab::Account, "Launcher Settings", 0).clicked() {
-            self.tab = Tab::Account;
-        }
 
-        // Keep a compact launcher-settings shortcut at the bottom of the sidebar.
+        // Keep the single launcher-settings shortcut at the bottom of the sidebar.
         ui.add_space((ui.available_height() - 58.0).max(8.0));
         let resp = egui::Frame::NONE
             .fill(CARD)
