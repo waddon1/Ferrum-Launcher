@@ -1205,6 +1205,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Featured Modpacks",
                             "nodes": featured_nodes,
                         },
+                        {
                             "id": "account",
                             "title": "Account & Skins",
                             "nodes": [
