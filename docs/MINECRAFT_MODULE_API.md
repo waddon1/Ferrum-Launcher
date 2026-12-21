@@ -47,7 +47,7 @@ method-to-permission mapping. The current manifest declares these method groups:
 | --- | --- | --- |
 | Module UI | `module.ui.describe`, `minecraft.studio.ui.describe` | None |
 | Instance discovery and settings | `minecraft.instances.list`, `minecraft.instances.settings.get`, `minecraft.instances.settings.update` | Read/write module data |
-| Instance lifecycle | `minecraft.instances.create`, `duplicate`, `remove`, `rename`, `export`, `import` | Read/write module data; creation also uses network access |
+| Instance lifecycle | `minecraft.instances.create`, `duplicate`, `remove`, `rename`, `export`, `import` | Per-method read/write module-data permissions; check the manifest for each exact method |
 | Modpack discovery and installation | `minecraft.modpacks.inspect`, `search_modrinth`, `search_curseforge`, `install`, `install_modrinth`, `install_curseforge` | Network access; writes for installs; stored credentials for CurseForge |
 | Modpack Studio project | `minecraft.studio.project.open`, `create`, `refresh`, `validate`, `update_metadata`, `minecraft.studio.server.inspect`, `minecraft.studio.server.export`, `minecraft.studio.export.packwiz_archive` | Read/write module data; network access where required |
 | Studio mod management | Modrinth and CurseForge search, version listing, add, update check/apply and pin operations; `minecraft.studio.mods.list`; direct-URL update application | Read/write module data and network access; stored credentials for CurseForge |
