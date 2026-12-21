@@ -28,8 +28,34 @@ pub struct ImportSummary {
     pub minecraft_version: String,
     pub loader: String,
     pub mod_count: usize,
+    pub resource_pack_count: usize,
+    pub shader_pack_count: usize,
+    pub other_file_count: usize,
     pub override_files: usize,
     pub project_path: String,
+}
+
+fn count_resource_packs(root: &Path) -> usize {
+    let directory = root.join("resourcepacks");
+    let Ok(entries) = fs::read_dir(directory) else { return 0 };
+    entries.filter_map(Result::ok).filter(|entry| {
+        let Ok(kind) = entry.file_type() else { return false };
+        if kind.is_symlink() { return false; }
+        if kind.is_file() {
+            entry.path().extension().and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case("zip"))
+        } else if kind.is_dir() {
+            fs::symlink_metadata(entry.path().join("pack.mcmeta"))
+                .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
+        } else { false }
+    }).count()
+}
+
+fn asset_counts(dependencies: &[ModDependency]) -> (usize, usize, usize) {
+    let mods = dependencies.iter().filter(|item| crate::fme::asset_type_for_path(&item.path) == "mod").count();
+    let resource_packs = dependencies.iter().filter(|item| crate::fme::asset_type_for_path(&item.path) == "resource_pack").count();
+    let shader_packs = dependencies.iter().filter(|item| crate::fme::asset_type_for_path(&item.path) == "shader_pack").count();
+    (mods, resource_packs, shader_packs)
 }
 
 fn safe_archive_path(value: &str) -> Result<(), String> {
@@ -277,7 +303,10 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         version: mrpack.version_id,
         minecraft_version: mrpack.dependencies.minecraft,
         loader: loader_name,
-        mod_count: manifest.mods.len(),
+        mod_count: asset_counts(&manifest.mods).0,
+        resource_pack_count: count_resource_packs(project_path),
+        shader_pack_count: asset_counts(&manifest.mods).2,
+        other_file_count: manifest.mods.iter().filter(|item| crate::fme::asset_type_for_path(&item.path) == "other").count(),
         override_files,
         project_path: project_path.to_string_lossy().into_owned(),
     })
@@ -555,7 +584,10 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path, configu
         version: imported.version,
         minecraft_version: imported.minecraft.version,
         loader: if loader_version.is_empty() { loader_name } else { format!("{loader_name} {loader_version}") },
-        mod_count: manifest.mods.len(),
+        mod_count: asset_counts(&manifest.mods).0,
+        resource_pack_count: count_resource_packs(project_path),
+        shader_pack_count: asset_counts(&manifest.mods).2,
+        other_file_count: manifest.mods.iter().filter(|item| crate::fme::asset_type_for_path(&item.path) == "other").count(),
         override_files,
         project_path: project_path.to_string_lossy().into_owned(),
     })
