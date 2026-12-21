@@ -1251,12 +1251,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "fme.resolve.modrinth" => {
                 match request.params.get("manifest_contents").and_then(Value::as_str) {
                     Some(contents) => match fme::Manifest::parse(contents) {
-                        Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest(&manifest)) {
-                            Ok(resolution) => Outcome::Success(json!({
-                                "resolved": true,
-                                "resolution": resolution,
-                                "note": "Modrinth metadata does not provide SHA-256 for every file; the verified download stage must compute SHA-256 before writing the native lockfile."
-                            })),
+                        Ok(manifest) => match runtime.block_on(fme_resolver::resolve_manifest_with_dependencies(&manifest)) {
+                            Ok((expanded_manifest, resolution)) => {
+                                let expanded_contents = toml::to_string_pretty(&expanded_manifest).unwrap_or_default();
+                                Outcome::Success(json!({
+                                    "resolved": true,
+                                    "resolution": resolution,
+                                    "expanded_manifest": expanded_contents,
+                                    "dependencies_added": expanded_manifest.mods.len().saturating_sub(manifest.mods.len()),
+                                    "note": "Required dependencies are resolved to exact provider versions and included in the expanded native manifest."
+                                }))
+                            },
                             Err(error) => Outcome::Error(ProtocolError {
                                 code: "fme_resolution_failed".into(),
                                 message: error.to_string(),
@@ -1279,30 +1284,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match (manifest_contents, instance_path) {
                     (Some(contents), Some(instance_path)) => match fme::Manifest::parse(contents) {
                         Ok(manifest) => {
-                            let resolution = runtime.block_on(fme_resolver::resolve_manifest(&manifest));
-                            match resolution {
-                                Ok(resolution) => {
-                                    let missing_required = resolution.notices.iter().any(|notice| notice.kind == "required_not_pinned");
-                                    if missing_required {
-                                        Outcome::Error(ProtocolError {
-                                            code: "fme_dependencies_unpinned".into(),
-                                            message: "Required Modrinth dependencies must be pinned in the manifest before installation".into(),
-                                        })
-                                    } else {
-                                        match runtime.block_on(fme_resolver::download_and_lock(
-                                            &manifest, contents.as_bytes(), &resolution, Path::new(instance_path)
+                            let expanded = runtime.block_on(fme_resolver::resolve_manifest_with_dependencies(&manifest));
+                            match expanded {
+                                Ok((expanded_manifest, resolution)) => {
+                                    let expanded_contents = toml::to_string_pretty(&expanded_manifest)
+                                        .map_err(|error| format!("could not serialize expanded FME manifest: {error}"));
+                                    match expanded_contents {
+                                        Ok(expanded_contents) => match runtime.block_on(fme_resolver::download_and_lock(
+                                            &expanded_manifest, expanded_contents.as_bytes(), &resolution, Path::new(instance_path)
                                         )) {
                                             Ok(lock) => Outcome::Success(json!({
                                                 "installed": true,
                                                 "verified_file_count": lock.entries.len(),
                                                 "lockfile": lock.to_toml().unwrap_or_default(),
+                                                "expanded_manifest": expanded_contents,
+                                                "dependencies_added": expanded_manifest.mods.len().saturating_sub(manifest.mods.len()),
                                                 "notices": resolution.notices
                                             })),
                                             Err(error) => Outcome::Error(ProtocolError {
                                                 code: "fme_install_failed".into(),
                                                 message: error.to_string(),
                                             }),
-                                        }
+                                        },
+                                        Err(message) => Outcome::Error(ProtocolError {
+                                            code: "fme_manifest_serialization_failed".into(),
+                                            message,
+                                        }),
                                     }
                                 }
                                 Err(error) => Outcome::Error(ProtocolError {
