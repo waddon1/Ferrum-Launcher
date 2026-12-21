@@ -3393,8 +3393,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 let side = match side {
                                     "both" => fme::ModSide::Both,
                                     "client" => fme::ModSide::Client,
-                                    "server" => fme::ModSide::Server,
-                                    _ => return Err("side must be both, client or server".into()),
+                                    _ => return Err("client instances accept only both or client dependencies".into()),
                                 };
                                 manifest.mods.push(fme::ModDependency {
                                     provider, project_id:project_id.trim().to_owned(), version_id:version_id.trim().to_owned(),
