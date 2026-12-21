@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 struct StateFile {
     schema_version: u32,
     enabled: BTreeMap<String, bool>,
+    #[serde(default)]
+    active_versions: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug)]
@@ -27,11 +29,12 @@ impl ModuleLifecycleStore {
                 let state: StateFile = serde_json::from_slice(&fs::read(&path)?)
                     .context("parsing module lifecycle state")?;
                 if state.schema_version != 1 { bail!("unsupported module lifecycle state schema"); }
-                for id in state.enabled.keys() { validate_id(id)?; }
+                for id in state.enabled.keys().chain(state.active_versions.keys()) { validate_id(id)?; }
+                for version in state.active_versions.values() { validate_version(version)?; }
                 state
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound =>
-                StateFile { schema_version: 1, enabled: BTreeMap::new() },
+                StateFile { schema_version: 1, enabled: BTreeMap::new(), active_versions: BTreeMap::new() },
             Err(error) => return Err(error.into()),
         };
         Ok(Self { path, state })
@@ -41,6 +44,27 @@ impl ModuleLifecycleStore {
     pub fn is_enabled(&self, module_id: &str) -> Result<bool> {
         validate_id(module_id)?;
         Ok(self.state.enabled.get(module_id).copied().unwrap_or(true))
+    }
+
+    /// Return the explicitly selected installed version for a module, if any.
+    pub fn active_version(&self, module_id: &str) -> Result<Option<&str>> {
+        validate_id(module_id)?;
+        Ok(self.state.active_versions.get(module_id).map(String::as_str))
+    }
+
+    /// Persist the exact version that Ferrum should launch for this module.
+    pub fn set_active_version(&mut self, module_id: &str, version: &str) -> Result<()> {
+        validate_id(module_id)?;
+        validate_version(version)?;
+        let previous = self.state.active_versions.insert(module_id.to_owned(), version.to_owned());
+        if let Err(error) = self.persist() {
+            match previous {
+                Some(value) => { self.state.active_versions.insert(module_id.to_owned(), value); }
+                None => { self.state.active_versions.remove(module_id); }
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn set_enabled(&mut self, module_id: &str, enabled: bool) -> Result<()> {
@@ -74,6 +98,13 @@ impl ModuleLifecycleStore {
         if result.is_err() { let _ = fs::remove_file(&temp); }
         result
     }
+}
+
+fn validate_version(version: &str) -> Result<()> {
+    if version.is_empty() || version.len() > 64 || version == "." || version == ".."
+        || !version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_'))
+    { bail!("invalid module version"); }
+    Ok(())
 }
 
 fn validate_id(id: &str) -> Result<()> {
@@ -112,6 +143,8 @@ mod tests {
         let mut store = ModuleLifecycleStore::load(&root.0).unwrap();
         store.set_enabled("io.example.game", true).unwrap();
         assert!(ModuleLifecycleStore::load(&root.0).unwrap().is_enabled("io.example.game").unwrap());
+        store.set_active_version("io.example.game", "1.2.3").unwrap();
+        assert_eq!(ModuleLifecycleStore::load(&root.0).unwrap().active_version("io.example.game").unwrap(), Some("1.2.3"));
     }
 
     #[test]
