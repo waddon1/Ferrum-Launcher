@@ -30,22 +30,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
-      - name: Build Minecraft module for host integration tests
-        run: cargo build --manifest-path modules/minecraft/Cargo.toml --target-dir target --bin ferrum-minecraft-module
+      # Keep this workflow scoped to Ferrum Core. The Minecraft module has
+      # its own build, test, and publishing workflow on module-repository.
+      # Module-host integration tests that launch the real module binary are
+      # exercised by the module workflow, not by the Core-only build.
+      - name: Test Ferrum Core
+        run: cargo test --locked --bin ferrum-launcher
 
-      - name: Test Ferrum Launcher
-        run: cargo test --locked
-
-      - name: Test Minecraft module
-        run: cargo test --manifest-path modules/minecraft/Cargo.toml --target-dir target
-
-      - name: Build Ferrum Launcher
+      - name: Build Ferrum Core
         env:
           WADDON1_LAUNCHER_VARIANT: linux-vulkan
         run: cargo build --locked --release --bin ferrum-launcher
-
-      - name: Build Minecraft module
-        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --target-dir target --bin ferrum-minecraft-module
 
       - name: Prepare AppDir and bundle runtime libraries
         env:
@@ -75,10 +70,4 @@ jobs:
         with:
           name: ferrum-launcher-modular-linux-vulkan-x86_64-AppImage
           path: ferrum-launcher-modular-linux-vulkan-x86_64.AppImage
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ferrum-minecraft-module-linux-x86_64
-          path: target/release/ferrum-minecraft-module
           if-no-files-found: error
