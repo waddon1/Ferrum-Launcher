@@ -22,6 +22,7 @@ FME is the modpack engine being developed inside the Ferrum Minecraft module. It
 - validation for identifiers, duplicate dependencies and unsafe destination paths;
 - a `fme.manifest.validate` module capability for validating manifest TOML;
 - a native lockfile model with pinned provider versions, HTTPS download URLs, SHA-256 checksums, file sizes and safe destination paths;
+- APIs to construct a lockfile from provider-resolved artifacts and serialize it as TOML;
 - manifest-to-lock consistency checks, including exact manifest-byte SHA-256 matching;
 - installed-artifact verification that rejects symlinks and checks every file's size and SHA-256;
 - `fme.lock.validate` and `fme.lock.verify_files` module capabilities;
@@ -58,7 +59,7 @@ The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs
 ## Planned implementation sequence
 
 1. Native manifest and validation (started).
-2. Provider-neutral resolver that generates lockfiles and verifies downloaded bytes against SHA-256.
+2. Provider-neutral resolver that feeds exact artifact metadata into the native lockfile builder and verifies downloaded bytes against SHA-256.
 3. Modrinth provider and install/update pipeline.
 4. CurseForge provider and install/update pipeline.
 5. MRPack and CurseForge archive importers that translate into the native model.
