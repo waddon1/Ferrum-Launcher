@@ -1224,7 +1224,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ] },
                                 { "type": "text_input", "id": "modrinth-pack-search-query", "label": "Search Modrinth modpacks", "placeholder": "Search modpacks…" },
                                 { "type": "action", "id": "search-modrinth-packs", "label": "Search Modrinth", "action": { "method": "minecraft.modpacks.search_modrinth", "params": { "query": { "$input": "modrinth-pack-search-query" } } } },
-                                { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["slug", "description", "downloads", "project_url"], "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } },
+                                { "type": "status", "id": "modrinth-search-status", "key": "search-modrinth-packs" },
+                                { "type": "dialog", "id": "modrinth-search-results-dialog", "label": "View Modrinth search results", "children": [
+                                    { "type": "data_list", "id": "modrinth-pack-search-results", "key": "search-modrinth-packs", "collection": "results", "primary_field": "title", "secondary_fields": ["description", "downloads", "project_url"], "row_action_label": "Install", "row_action": { "method": "minecraft.modpacks.install_modrinth", "params": { "project_slug": { "$item": "slug" }, "instance_name": { "$item": "title" } } } }
+                                ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh installed packs", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
                             ]
@@ -1994,17 +1997,33 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
     }
     let body: Value = response.json().await.map_err(|error| format!("Invalid Modrinth response: {error}"))?;
     let hits = body.get("hits").and_then(Value::as_array).ok_or("Modrinth response did not contain search results")?;
-    let results: Vec<Value> = hits.iter().filter_map(|hit| {
-        let slug = hit.get("slug")?.as_str()?;
-        let title = hit.get("title")?.as_str()?;
-        Some(json!({
+    let mut results: Vec<Value> = Vec::new();
+    for hit in hits {
+        let Some(slug) = hit.get("slug").and_then(Value::as_str) else { continue; };
+        let Some(title) = hit.get("title").and_then(Value::as_str) else { continue; };
+        let mut icon_data = None;
+        if let Some(icon_url) = hit.get("icon_url").and_then(Value::as_str)
+            .filter(|url| url.starts_with("https://")) {
+            if let Ok(response) = client.get(icon_url).send().await {
+                if response.status().is_success() {
+                    if let Ok(bytes) = response.bytes().await {
+                        if !bytes.is_empty() && bytes.len() <= 128 * 1024 {
+                            use base64::Engine as _;
+                            icon_data = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                        }
+                    }
+                }
+            }
+        }
+        results.push(json!({
             "slug": slug,
             "title": title,
             "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
             "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+            "icon_data": icon_data,
             "project_url": format!("https://modrinth.com/modpack/{slug}")
-        }))
-    }).collect();
+        }));
+    }
     let count = results.len();
     Ok(json!({"results": results, "count": count}))
 }
