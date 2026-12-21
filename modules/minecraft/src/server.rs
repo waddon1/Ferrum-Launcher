@@ -133,6 +133,7 @@ fn archive_directory(root: &Path, destination: &Path) -> Result<usize> {
 /// Generate a portable dedicated-server ZIP from a Packwiz project.
 /// Unknown-side mods are deliberately excluded and reported to the caller.
 pub async fn build_packwiz_server(project: &Path, destination: &Path) -> Result<(PathBuf, usize, usize)> {
+    crate::packwiz::validate(project).context("validating Packwiz project before server export")?;
     let pack = crate::packwiz::open(project)?;
     let loader = if pack.versions.neoforge.is_some() { "neoforge" }
         else if pack.versions.fabric.is_some() { "fabric" }
@@ -169,11 +170,15 @@ pub async fn build_packwiz_server(project: &Path, destination: &Path) -> Result<
             let target_name = Path::new(&filename).file_name().and_then(|s|s.to_str()).context("invalid mod filename")?;
             if target_name != filename || filename.chars().any(|c| matches!(c, '/' | '\\\\' | ':')) { bail!("unsafe mod filename in {}", item.file); }
             let bytes = fetch(&client, url, 512 * 1024 * 1024).await.context(format!("downloading {}", item.name))?;
-            if let (Some(format), Some(expected)) = (download.get("hash-format").and_then(toml::Value::as_str), download.get("hash").and_then(toml::Value::as_str)) {
-                let actual = digest(format, &bytes)?;
-                if !actual.eq_ignore_ascii_case(expected) { bail!("checksum mismatch for {}", item.name); }
-            }
-            tokio::fs::write(mods_dir.join(filename), bytes).await?;
+            let format = download.get("hash-format").and_then(toml::Value::as_str)
+                .context("server mod download metadata is missing hash-format")?;
+            let expected = download.get("hash").and_then(toml::Value::as_str)
+                .context("server mod download metadata is missing its checksum")?;
+            let actual = digest(format, &bytes)?;
+            if !actual.eq_ignore_ascii_case(expected) { bail!("checksum mismatch for {}", item.name); }
+            let target = mods_dir.join(filename);
+            if target.exists() { bail!("two server mods resolve to the same filename: {}", target.file_name().unwrap_or_default().to_string_lossy()); }
+            tokio::fs::write(target, bytes).await?;
         }
         std::fs::write(stage.join("eula.txt"), "eula=false\n")?;
         #[cfg(unix)]
