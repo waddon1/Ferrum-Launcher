@@ -256,95 +256,119 @@ impl App {
         let mut mods_open = None;
         let mut content_open: Option<(Instance, ContentKind)> = None;
         let mut instance_dialog: Option<(Instance, bool)> = None;
+
+        // Keep the library focused on finding and launching packs. Advanced actions
+        // live in each instance's Manage menu rather than competing with Play.
+        let search_id = egui::Id::new("library-instance-search");
+        let mut search = ui.ctx().data(|data| data.get_temp::<String>(search_id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut search)
+                .hint_text("Search your installed modpacks...")
+                .desired_width((ui.available_width() - 110.0).max(180.0)));
+            ui.label(dim(&format!("{} installed", instances.len())));
+        });
+        ui.ctx().data_mut(|data| data.insert_temp(search_id, search.clone()));
+        let needle = search.trim().to_lowercase();
+        let filtered: Vec<&Instance> = instances.iter().filter(|instance| {
+            needle.is_empty() || format!("{} {} {} {} {}",
+                instance.name, instance.pack_name, instance.pack_version,
+                instance.mc_version, pretty_loader(&instance.loader))
+                .to_lowercase().contains(&needle)
+        }).collect();
+
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 gutter(ui);
-                for i in &instances {
+                if filtered.is_empty() {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal_wrapped(|ui| {
-                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 56.0);
-                            ui.vertical(|ui| {
-                                ui.set_max_width(ui.available_width());
-                                ui.label(RichText::new(&i.name).size(17.0).strong());
-                                ui.label(dim(&format!("{} {}", i.pack_name, i.pack_version)));
-                            });
-                        });
-                        ui.add_space(4.0);
-                        // Keep action buttons on their own wrapping row. A single
-                        // unwrapped row overflowed the card on 1280x800 displays.
-                        ui.horizontal_wrapped(|ui| {
-                            if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
-                                if ui.button("Cancel").clicked() {
-                                    self.confirm_delete = None;
-                                }
-                                if ui.add(danger("Yes, delete")).clicked() {
-                                    do_delete = Some(i.name.clone());
-                                }
-                                ui.label(dim("Delete this pack and its worlds?"));
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(16.0);
+                            if instances.is_empty() {
+                                ui.label(RichText::new("Your library is empty").size(20.0).strong());
+                                ui.label(dim("Install a modpack from Featured or Browse, or import a .mrpack file."));
                             } else {
-                                if ui.add_enabled(can_play, primary("Play")).clicked() {
-                                    play = Some(i.clone());
+                                ui.label(RichText::new("No matching modpacks").size(18.0).strong());
+                                ui.label(dim("Try another name, Minecraft version or mod loader."));
+                            }
+                            ui.add_space(16.0);
+                        });
+                    });
+                }
+                for i in filtered {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 68.0);
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                ui.set_min_width(120.0);
+                                ui.label(RichText::new(&i.name).size(18.0).strong());
+                                ui.label(dim(&format!("{} · {}", i.pack_name, i.pack_version)));
+                                ui.add_space(3.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    chip(ui, &format!("Minecraft {}", i.mc_version), BLUE);
+                                    let loader = format!("{}{}",
+                                        pretty_loader(&i.loader),
+                                        i.loader_version.as_ref().map_or_default(|v| format!(" {v}")));
+                                    chip(ui, &loader, accent());
+                                    if let Some(update) = updates.get(&i.name) {
+                                        chip(ui, &format!("Update available · {}", update.version_number), WARN);
+                                    }
+                                });
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let mut action = String::new();
+                                egui::ComboBox::from_id_salt(("library-manage", &i.name))
+                                    .selected_text("Manage")
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut action, "mods".to_owned(), "Manage mods");
+                                        ui.selectable_value(&mut action, "settings".to_owned(), "Instance settings");
+                                        ui.selectable_value(&mut action, "folder".to_owned(), "Open folder");
+                                        ui.selectable_value(&mut action, "resources".to_owned(), "Resource packs");
+                                        ui.selectable_value(&mut action, "shaders".to_owned(), "Shaders");
+                                        ui.separator();
+                                        ui.selectable_value(&mut action, "rename".to_owned(), "Rename");
+                                        ui.selectable_value(&mut action, "duplicate".to_owned(), "Duplicate");
+                                        ui.separator();
+                                        ui.selectable_value(&mut action, "delete".to_owned(), "Delete instance");
+                                    });
+                                match action.as_str() {
+                                    "mods" => mods_open = Some(i.clone()),
+                                    "settings" => edit = Some(i.clone()),
+                                    "folder" => open = Some(i.game_dir()),
+                                    "resources" => content_open = Some((i.clone(), ContentKind::ResourcePacks)),
+                                    "shaders" => content_open = Some((i.clone(), ContentKind::ShaderPacks)),
+                                    "rename" => instance_dialog = Some((i.clone(), false)),
+                                    "duplicate" => instance_dialog = Some((i.clone(), true)),
+                                    "delete" => ask_delete = Some(i.name.clone()),
+                                    _ => {}
                                 }
                                 if updates.contains_key(&i.name)
                                     && ui.add_enabled(can_play, accent_outline("Update")).clicked()
                                 {
                                     update_preview = updates.get(&i.name).cloned();
                                 }
-                                if ui.add(danger("Delete")).clicked() {
-                                    ask_delete = Some(i.name.clone());
+                                if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                    play = Some(i.clone());
                                 }
-                                if ui.button("Folder").clicked() {
-                                    open = Some(i.game_dir());
-                                }
-                                if ui.button("Settings").clicked() {
-                                    edit = Some(i.clone());
-                                }
-                                if ui.button("Mods").clicked() {
-                                    mods_open = Some(i.clone());
-                                }
-                                if ui.button("Resource packs").clicked() {
-                                    content_open = Some((i.clone(), ContentKind::ResourcePacks));
-                                }
-                                if ui.button("Shaders").clicked() {
-                                    content_open = Some((i.clone(), ContentKind::ShaderPacks));
-                                }
-                                if ui.button("Rename").clicked() {
-                                    instance_dialog = Some((i.clone(), false));
-                                }
-                                if ui.button("Duplicate").clicked() {
-                                    instance_dialog = Some((i.clone(), true));
-                                }
-                            }
+                            });
                         });
-                        ui.add_space(2.0);
-                        ui.horizontal_wrapped(|ui| {
-                            chip(ui, &format!("Minecraft {}", i.mc_version), BLUE);
-                            let loader = format!(
-                                "{}{}",
-                                pretty_loader(&i.loader),
-                                i.loader_version
-                                    .as_ref()
-                                    .map_or_default(|v| format!(" {v}"))
-                            );
-                            chip(ui, &loader, accent());
-                            if let Some(u) = updates.get(&i.name) {
-                                chip(ui, &format!("Update: {}", u.version_number), WARN);
-                            }
-                            let l = &i.launch;
-                            if let Some(m) = l.memory_mb {
-                                chip(ui, &format!("RAM {}", gb(m)), DIM);
-                            }
-                            if !l.java_path.trim().is_empty() {
-                                chip(ui, "Custom Java", DIM);
-                            }
-                            if !l.jvm_args.trim().is_empty() || !l.game_args.trim().is_empty() {
-                                chip(ui, "Custom arguments", DIM);
-                            }
-                        });
+                        if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(dim("Delete this instance and its worlds?"));
+                                if ui.button("Cancel").clicked() {
+                                    self.confirm_delete = None;
+                                }
+                                if ui.add(danger("Delete permanently")).clicked() {
+                                    do_delete = Some(i.name.clone());
+                                }
+                            });
+                        }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                 }
             });
         self.instances = instances;
