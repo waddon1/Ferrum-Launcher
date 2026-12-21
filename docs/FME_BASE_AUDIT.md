@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-21  
 **Audited branch:** `module-repository` at `95491eb11e557cd64246adfc7216bb47d6cb369ea3b9a4dbc6088d1c47d80d5b`  
 **Core comparison branch:** `Linux-Vulkan` at `5e437d4d8237727101742e89560585b5fc707881ddd0161bed3da184a229aadd`  
-**Status:** Static source audit; no code has been moved and no runtime behaviour is being claimed as validated.
+**Status:** Static source audit plus initial shared-library refactor in the Minecraft package. No FME implementation has been moved into Ferrum Core, and no runtime behaviour is being claimed as validated.
 
 ## 1. Executive assessment
 
@@ -289,3 +289,33 @@ This is a source-level test declaration count, not a test execution result. The 
 7. **Prove the abstractions with a second game design.** Use New Vegas or Mass Effect requirements to test whether the contracts are truly generic before freezing their public API.
 
 **Decision after second pass:** The best first extraction is not the provider resolver or archive system. It is the lower-level **filesystem safety + integrity + transaction foundation**, preceded by removing the module/CLI duplication. Provider abstraction should follow after the generic artifact and game-target boundaries have been proven.
+
+## 9. Implementation update: shared Minecraft FME library
+
+The first step of the extraction sequence has now been implemented on
+`module-repository`:
+
+- Added `modules/minecraft/src/lib.rs`, exposing the shared package library
+  `ferrum_minecraft_module`.
+- Exported `fme`, `fme_resolver`, `fme_archive` and `mrpack` from that library.
+- Updated `src/main.rs` (the hosted module process) to consume the library.
+- Updated `src/bin/fme.rs` (the standalone CLI) to consume the same library.
+
+This removes the separate source-module declarations/path attributes for those
+shared FME components. The two front ends now compile against the same module
+implementations. The refactor does **not** move FME into Ferrum Core and does
+not yet consolidate update/install orchestration, which remains a separate
+follow-up task.
+
+Relevant commits:
+
+- `aa49bce` — introduce the shared FME library.
+- `03e7c8f` — migrate the hosted module process to it.
+- `534ca5e` — migrate the standalone CLI to it.
+
+The CI workflow was triggered for the changes, but at the time of this
+documentation update its latest run had not completed. Treat the code as
+committed but not yet build-verified. The next gate is successful CI for both
+binaries, followed by consolidation and tests for the duplicated update/install
+orchestration. Only after that should generic filesystem safety, integrity and
+transaction primitives be designed for the future Core FME Base.
