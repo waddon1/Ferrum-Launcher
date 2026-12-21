@@ -352,10 +352,27 @@ async fn modrinth_dependency_version(
     )))
 }
 
+fn curseforge_key(configured_api_key: Option<&str>) -> Result<String, ResolveError> {
+    if let Some(key) = configured_api_key.map(str::trim).filter(|key| !key.is_empty()) {
+        if key.len() > 512 || key.chars().any(char::is_control) {
+            return Err(ResolveError("CurseForge credential is invalid".into()));
+        }
+        return Ok(key.to_owned());
+    }
+    curseforge_api_key()
+}
+
 /// Expand required dependencies from both providers into exact reproducible pins.
 /// Optional, embedded and incompatible relations remain informational notices.
 pub async fn resolve_manifest_with_dependencies(
     manifest: &Manifest,
+) -> Result<(Manifest, Resolution), ResolveError> {
+    resolve_manifest_with_dependencies_and_key(manifest, None).await
+}
+
+pub async fn resolve_manifest_with_dependencies_and_key(
+    manifest: &Manifest,
+    configured_api_key: Option<&str>,
 ) -> Result<(Manifest, Resolution), ResolveError> {
     let client = Client::builder().user_agent("Ferrum-Launcher/FME")
         .https_only(true).build()
@@ -363,7 +380,7 @@ pub async fn resolve_manifest_with_dependencies(
     let mut expanded = manifest.clone();
 
     if expanded.mods.iter().any(|item| item.provider == Provider::CurseForge) {
-        let key = curseforge_api_key()?;
+        let key = curseforge_key(configured_api_key)?;
         let mut queue = expanded.mods.iter()
             .filter(|item| item.provider == Provider::CurseForge)
             .map(|item| (item.project_id.clone(), item.version_id.clone()))
@@ -472,7 +489,7 @@ pub async fn resolve_manifest_with_dependencies(
             .map(|issue| format!("{}: {}", issue.field, issue.message))
             .collect::<Vec<_>>().join("; ")));
     }
-    let resolution = resolve_manifest(&expanded).await?;
+    let resolution = resolve_manifest_with_key(&expanded, configured_api_key).await?;
     Ok((expanded, resolution))
 }
 
@@ -480,6 +497,13 @@ pub async fn resolve_manifest_with_dependencies(
 /// Use resolve_manifest_with_dependencies when automatic required-dependency
 /// expansion is desired before producing a reproducible lockfile.
 pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, ResolveError> {
+    resolve_manifest_with_key(manifest, None).await
+}
+
+pub async fn resolve_manifest_with_key(
+    manifest: &Manifest,
+    configured_api_key: Option<&str>,
+) -> Result<Resolution, ResolveError> {
     let client = Client::builder()
         .user_agent("Ferrum-Launcher/FME")
         .https_only(true)
@@ -493,7 +517,7 @@ pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, Resolve
 
     for dependency in &manifest.mods {
         if dependency.provider == Provider::CurseForge {
-            let key = curseforge_api_key()?;
+            let key = curseforge_key(configured_api_key)?;
             let (artifact, dependencies) = resolve_curseforge_file(
                 &client, &key, manifest, &dependency.project_id,
                 &dependency.version_id, &dependency.path,
