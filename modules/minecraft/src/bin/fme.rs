@@ -7,8 +7,6 @@ mod fme;
 mod fme_resolver;
 #[path = "../mrpack.rs"]
 mod mrpack;
-#[path = "../packwiz.rs"]
-mod packwiz;
 #[path = "../fme_archive.rs"]
 mod fme_archive;
 
