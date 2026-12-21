@@ -87,7 +87,7 @@ pub enum UiNode {
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
-    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String> },
+    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Dialog { id: String, label: String, children: Vec<UiNode> },
     Status { id: String, key: String },
