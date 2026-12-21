@@ -294,7 +294,16 @@ impl App {
         app.refresh_module_inventory(); // discover enabled module navigation at startup
         app.refresh_module_catalogue(); // check installed modules for updates on every start
         app.check_updates(); // look for modpack updates on every start
-        app.check_launcher_update(); // notify when a launcher update is available
+        if updater::is_flatpak_install() {
+            // Flatpak's system updater owns launcher updates; never show an
+            // AppImage/GitHub self-update promotion inside the Flatpak build.
+            app.launcher_update = None;
+            app.launcher_update_popup = false;
+            app.launcher_update_message =
+                "Launcher updates are managed by Flatpak.".into();
+        } else {
+            app.check_launcher_update(); // notify when a launcher update is available
+        }
         app
     }
 
