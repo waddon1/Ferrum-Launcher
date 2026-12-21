@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/releases/latest";
-const ACTIONS_RUNS_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/workflows/modular-launcher-appimage.yml/runs?branch=modular-architecture&status=completed&per_page=20";
+const ACTIONS_MANIFEST: &str = "https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/latest.json";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -15,7 +15,6 @@ pub struct ReleaseInfo {
     pub asset_name: String,
     download_url: String,
     checksum_url: String,
-    artifact_archive: bool,
 }
 
 #[derive(Deserialize)]
@@ -30,13 +29,8 @@ struct GithubAsset {
     browser_download_url: String,
 }
 #[derive(Deserialize)]
-struct WorkflowRuns { workflow_runs: Vec<WorkflowRun> }
 #[derive(Deserialize)]
-struct WorkflowRun { id: u64, head_sha: String, run_number: u64, conclusion: Option<String> }
-#[derive(Deserialize)]
-struct WorkflowArtifacts { artifacts: Vec<WorkflowArtifact> }
-#[derive(Deserialize)]
-struct WorkflowArtifact { id: u64, name: String, expired: bool }
+struct ActionsManifest { build_commit: String, run_number: u64, asset: String, checksum: String }
 
 fn asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
@@ -116,7 +110,6 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
         asset_name: wanted.to_string(),
         download_url: asset.browser_download_url.clone(),
         checksum_url: checksum.browser_download_url.clone(),
-        artifact_archive: false,
     }))
 }
 
@@ -124,18 +117,11 @@ pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let (bytes, expected) = if info.artifact_archive {
-        let archive = client.get(&info.download_url).send().await?
-            .error_for_status()?.bytes().await?;
-        extract_actions_appimage(&archive, &info.asset_name)?
-    } else {
-        let checksum_text = client.get(&info.checksum_url).send().await?
-            .error_for_status()?.text().await?;
-        let expected = checksum_text.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-        let bytes = client.get(&info.download_url).send().await?
-            .error_for_status()?.bytes().await?.to_vec();
-        (bytes, expected)
-    };
+    let checksum_text = client.get(&info.checksum_url).send().await?
+        .error_for_status()?.text().await?;
+    let expected = checksum_text.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    let bytes = client.get(&info.download_url).send().await?
+        .error_for_status()?.bytes().await?.to_vec();
     if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("The update SHA-256 checksum is invalid");
     }
@@ -157,52 +143,22 @@ pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
 
 #[cfg(target_os = "linux")]
 async fn check_actions_build(client: &reqwest::Client) -> Result<Option<ReleaseInfo>> {
-    let runs: WorkflowRuns = client.get(ACTIONS_RUNS_API).send().await?
-        .error_for_status()?.json().await.context("Invalid GitHub Actions workflow response")?;
+    let manifest: ActionsManifest = client.get(ACTIONS_MANIFEST).send().await?
+        .error_for_status()?.json().await.context("Invalid GitHub Actions update manifest")?;
     let current_commit = option_env!("FERRUM_BUILD_COMMIT").unwrap_or("");
-    let Some(run) = runs.workflow_runs.into_iter()
-        .find(|run| run.conclusion.as_deref() == Some("success") && !run.head_sha.is_empty())
-    else {
-        bail!("No successful Ferrum Core GitHub Actions build is available");
-    };
-    if !current_commit.is_empty() && run.head_sha == current_commit {
-        return Ok(None);
+    if !current_commit.is_empty() && manifest.build_commit == current_commit { return Ok(None); }
+    let expected_asset = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage";
+    let expected_checksum = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256";
+    if manifest.asset != expected_asset || manifest.checksum != expected_checksum {
+        bail!("The GitHub Actions update manifest contains unexpected file names");
     }
-    let artifacts_url = format!("https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/runs/{}/artifacts", run.id);
-    let artifacts: WorkflowArtifacts = client.get(artifacts_url).send().await?
-        .error_for_status()?.json().await.context("Invalid GitHub Actions artifact response")?;
-    let wanted = "ferrum-launcher-modular-linux-vulkan-x86_64-AppImage";
-    let artifact = artifacts.artifacts.iter()
-        .find(|artifact| artifact.name == wanted && !artifact.expired)
-        .context("The latest successful GitHub Actions run has no unexpired AppImage artifact")?;
     Ok(Some(ReleaseInfo {
-        version: format!("Actions build #{} ({})", run.run_number, &run.head_sha[..7.min(run.head_sha.len())]),
-        notes: format!("Latest successful build from modular-architecture. Commit: {}", run.head_sha),
-        asset_name: "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage".into(),
-        download_url: format!("https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/artifacts/{}/zip", artifact.id),
-        checksum_url: String::new(),
-        artifact_archive: true,
+        version: format!("Actions build #{} ({})", manifest.run_number, &manifest.build_commit[..7.min(manifest.build_commit.len())]),
+        notes: format!("Latest successful build from modular-architecture. Commit: {}", manifest.build_commit),
+        asset_name: expected_asset.into(),
+        download_url: format!("https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/{}", expected_asset),
+        checksum_url: format!("https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/{}", expected_checksum),
     }))
-}
-
-fn extract_actions_appimage(archive_bytes: &[u8], wanted: &str) -> Result<(Vec<u8>, String)> {
-    use std::io::Read;
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive_bytes))
-        .context("Could not open the GitHub Actions artifact archive")?;
-    let checksum_name = format!("{wanted}.sha256");
-    let mut appimage = archive.by_name(wanted)
-        .context("GitHub Actions artifact does not contain the AppImage")?;
-    if appimage.size() == 0 || appimage.size() > 1024 * 1024 * 1024 {
-        bail!("GitHub Actions AppImage has an invalid size");
-    }
-    let mut bytes = Vec::with_capacity(appimage.size() as usize);
-    appimage.read_to_end(&mut bytes)?;
-    drop(appimage);
-    let mut checksum = archive.by_name(&checksum_name)
-        .context("GitHub Actions artifact does not contain its SHA-256 checksum")?;
-    let mut checksum_text = String::new();
-    checksum.read_to_string(&mut checksum_text)?;
-    Ok((bytes, checksum_text.split_whitespace().next().unwrap_or("").to_ascii_lowercase()))
 }
 
 #[cfg(target_os = "linux")]
