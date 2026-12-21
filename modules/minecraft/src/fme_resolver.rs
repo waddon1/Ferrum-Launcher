@@ -57,12 +57,17 @@ fn curseforge_loader_type(loader: &Loader) -> Option<u32> {
     }
 }
 
-fn curseforge_api_key() -> Result<String, ResolveError> {
-    let key = std::env::var("CURSEFORGE_API_KEY")
-        .map_err(|_| ResolveError("CurseForge dependencies require CURSEFORGE_API_KEY to be set; obtain a key from the CurseForge developer console".into()))?;
-    let key = key.trim().to_string();
+/// Resolve the developer-provided CurseForge credential. The environment override
+/// takes precedence; release builds may provide FERRUM_CURSEFORGE_API_KEY at
+/// compile time. This is convenience configuration, not secure secret storage:
+/// credentials embedded in distributed binaries can be extracted.
+pub fn curseforge_api_key() -> Result<String, ResolveError> {
+    let configured = std::env::var("CURSEFORGE_API_KEY").ok()
+        .or_else(|| option_env!("FERRUM_CURSEFORGE_API_KEY").map(str::to_owned))
+        .ok_or_else(|| ResolveError("CurseForge authentication is not configured in this FME build".into()))?;
+    let key = configured.trim().to_string();
     if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
-        return Err(ResolveError("CURSEFORGE_API_KEY is invalid".into()));
+        return Err(ResolveError("CurseForge credential is invalid".into()));
     }
     Ok(key)
 }
@@ -464,8 +469,14 @@ pub async fn download_and_lock(
         .https_only(true).build()
         .map_err(|error| ResolveError(format!("could not create download client: {error}")))?;
 
+    let curseforge_key = if resolution.artifacts.iter().any(|item| item.provider == Provider::CurseForge) {
+        Some(curseforge_api_key()?)
+    } else {
+        None
+    };
     let downloads = stream::iter(resolution.artifacts.iter().cloned().enumerate().map(|(index, artifact)| {
         let client = client.clone();
+        let curseforge_key = curseforge_key.clone();
         let stage_path = staging.join(format!("{index}.artifact"));
         async move {
             let result = async {
@@ -474,7 +485,19 @@ pub async fn download_and_lock(
                 if artifact.size == 0 || artifact.size > 2 * 1024 * 1024 * 1024 {
                     return Err(ResolveError(format!("artifact {} has an unsupported size", artifact.filename)));
                 }
-                let response = client.get(&artifact.url).send().await
+                let mut request = client.get(&artifact.url);
+                if artifact.provider == Provider::CurseForge {
+                    let host = Url::parse(&artifact.url).ok().and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                        .ok_or_else(|| ResolveError("CurseForge returned an invalid download host".into()))?;
+                    if !(host == "forgecdn.net" || host.ends_with(".forgecdn.net")
+                        || host == "curseforge.com" || host.ends_with(".curseforge.com")) {
+                        return Err(ResolveError(format!("refusing to send the CurseForge credential to untrusted download host {host}")));
+                    }
+                    let key = curseforge_key.as_deref()
+                        .ok_or_else(|| ResolveError("CurseForge credential is unavailable".into()))?;
+                    request = request.header("x-api-key", key);
+                }
+                let response = request.send().await
                     .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?
                     .error_for_status()
                     .map_err(|error| ResolveError(format!("download failed for {}: {error}", artifact.filename)))?;
