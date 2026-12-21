@@ -100,6 +100,8 @@ pub struct App {
     module_status: String,
     module_catalogue: Option<crate::module_system::catalogue::RepositoryCatalogue>,
     module_catalogue_loading: bool,
+    module_updates: Vec<(String, String, String, String, String)>,
+    module_update_popup: bool,
     module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
     module_preview_loading: bool,
     module_install_loading: bool,
@@ -270,6 +272,8 @@ impl App {
             module_status: String::new(),
             module_catalogue: None,
             module_catalogue_loading: false,
+            module_updates: Vec::new(),
+            module_update_popup: false,
             module_preview: None,
             module_preview_loading: false,
             module_install_loading: false,
@@ -287,6 +291,7 @@ impl App {
         };
         app.refresh();
         app.refresh_module_inventory(); // discover enabled module navigation at startup
+        app.refresh_module_catalogue(); // check installed modules for updates on every start
         app.check_updates(); // look for modpack updates on every start
         app.check_launcher_update(); // notify when a launcher update is available
         app
@@ -770,6 +775,25 @@ impl App {
                         Ok(catalogue) => {
                             self.module_status = format!("Loaded {} module(s) from {}.", catalogue.modules.len(), catalogue.name);
                             self.module_catalogue = Some(catalogue);
+                            self.module_updates = self.module_report.as_ref().into_iter()
+                                .flat_map(|report| report.modules.iter())
+                                .filter_map(|installed| {
+                                    self.module_catalogue.as_ref()?.available_versions(&installed.manifest.id)
+                                        .filter(|candidate| super::pages::module_version_is_newer(
+                                            &candidate.version, &installed.manifest.version
+                                        ))
+                                        .max_by(|left, right| super::pages::compare_module_versions(
+                                            &left.version, &right.version
+                                        ))
+                                        .map(|candidate| (
+                                            installed.manifest.id.clone(),
+                                            installed.manifest.name.clone(),
+                                            installed.manifest.version.clone(),
+                                            candidate.version.clone(),
+                                            candidate.release_metadata.clone(),
+                                        ))
+                                }).collect();
+                            self.module_update_popup = !self.module_updates.is_empty();
                         }
                         Err(error) => {
                             self.module_status = format!("Catalogue refresh failed: {error}");
@@ -1276,6 +1300,45 @@ impl eframe::App for App {
         self.mods_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
+
+        // Prompt for module updates after the startup catalogue check completes.
+        if self.module_update_popup {
+            let mut open = true;
+            let mut later = false;
+            let mut review: Option<(String, String, String)> = None;
+            egui::Window::new("Module updates available")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.set_min_width(360.0);
+                    ui.label("Newer versions of installed modules are available.");
+                    for (id, name, installed, available, metadata_url) in &self.module_updates {
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(name).strong());
+                                ui.label(dim(&format!("{id} · {installed} → {available}")));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.button("Review update").clicked() {
+                                    review = Some((id.clone(), available.clone(), metadata_url.clone()));
+                                }
+                            });
+                        });
+                    }
+                    ui.separator();
+                    if ui.button("Later").clicked() { later = true; }
+                });
+            if let Some((id, version, metadata_url)) = review {
+                self.module_update_popup = false;
+                self.tab = Tab::Modules;
+                self.preview_module_release(id, version, metadata_url);
+            } else if later || !open {
+                self.module_update_popup = false;
+            }
+        }
 
         // A release notification is shown automatically after the startup check completes.
         if self.launcher_update_popup {
