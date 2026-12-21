@@ -1144,6 +1144,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "module.describe".into(),
                 "fme.manifest.validate".into(),
                 "fme.lock.validate".into(),
+                "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
                 "minecraft.account.launch_session".into(),
@@ -1279,6 +1280,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "manifest_contents and lock_contents must both be TOML strings".into(),
+                    }),
+                }
+            }
+            "fme.lock.verify_files" => {
+                let lock_contents = request.params.get("lock_contents").and_then(Value::as_str);
+                let instance_path = request.params.get("instance_path").and_then(Value::as_str);
+                match (lock_contents, instance_path) {
+                    (Some(lock_contents), Some(instance_path)) => match fme::Lockfile::parse(lock_contents) {
+                        Ok(lock) => {
+                            let issues = lock.verify_files(Path::new(instance_path));
+                            Outcome::Success(json!({
+                                "valid": issues.is_empty(),
+                                "verified_file_count": if issues.is_empty() { lock.entries.len() } else { 0 },
+                                "issues": issues.into_iter().map(|issue| json!({
+                                    "field": issue.field,
+                                    "message": issue.message
+                                })).collect::<Vec<_>>()
+                            }))
+                        }
+                        Err(issues) => Outcome::Success(json!({
+                            "valid": false,
+                            "issues": issues.into_iter().map(|issue| json!({
+                                "field": issue.field,
+                                "message": issue.message
+                            })).collect::<Vec<_>>()
+                        })),
+                    },
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "lock_contents and instance_path are required".into(),
                     }),
                 }
             }
