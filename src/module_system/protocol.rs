@@ -87,7 +87,7 @@ pub enum UiNode {
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String> },
-    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String> },
+    DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Dialog { id: String, label: String, children: Vec<UiNode> },
     Status { id: String, key: String },
@@ -180,10 +180,12 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::DataList { id, key, collection, primary_field, secondary_fields } => {
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label } => {
                 if key.trim().is_empty() || key.len() > 120 || !valid_ui_id(collection)
                     || !valid_ui_id(primary_field) || secondary_fields.len() > 12
-                    || secondary_fields.iter().any(|field| !valid_ui_id(field)) {
+                    || secondary_fields.iter().any(|field| !valid_ui_id(field))
+                    || row_action.as_ref().is_some_and(|action| action.method.trim().is_empty() || action.method.len() > 160)
+                    || row_action_label.as_ref().is_some_and(|label| label.trim().is_empty() || label.len() > 120) {
                     return Err("invalid data list control");
                 }
                 (id, None)
