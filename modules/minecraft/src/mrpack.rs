@@ -255,7 +255,7 @@ fn valid_hex(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-pub(crate) fn validate_archive_path(path: &str) -> Result<(), String> {
+pub fn validate_archive_path(path: &str) -> Result<(), String> {
     if path.is_empty() || path.starts_with('/') || path.starts_with('\\') || path.contains('\\') {
         return Err("mrpack contains an unsafe archive path".into());
     }
