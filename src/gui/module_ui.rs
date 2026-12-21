@@ -101,7 +101,15 @@ fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
             }
         }
     }
-    ui.label("Scan with your phone camera to open Microsoft's sign-in page.");
+    ui.label("Scan to open Microsoft's sign-in page with the code pre-filled.");
+    if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
+        ui.add_space(8.0);
+        ui.label("YOUR MICROSOFT SIGN-IN CODE");
+        ui.heading(egui::RichText::new(code).size(30.0).strong().monospace());
+        if ui.button("Copy sign-in code").clicked() {
+            ui.ctx().copy_text(code.to_owned());
+        }
+    }
 }
 
 fn format_count(value: u64) -> String {
@@ -129,6 +137,34 @@ fn dialog_result_signature(nodes: &[UiNode], status_values: &HashMap<String, Str
         }
     }
     signature
+}
+
+fn pending_device_login(nodes: &[UiNode], status_values: &HashMap<String, String>) -> Option<(String, UiAction)> {
+    let mut code = None;
+    let mut completion = None;
+    fn visit(nodes: &[UiNode], status_values: &HashMap<String, String>, code: &mut Option<String>, completion: &mut Option<UiAction>) {
+        for node in nodes {
+            match node {
+                UiNode::Status { key, .. } => {
+                    if let Some(value) = status_values.get(key)
+                        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok()) {
+                        if let Some(user_code) = value.get("user_code").and_then(serde_json::Value::as_str) {
+                            *code = Some(user_code.to_owned());
+                        }
+                    }
+                }
+                UiNode::Action { action, .. } if action.method == "minecraft.account.complete_login" => {
+                    *completion = Some(action.clone());
+                }
+                UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                    visit(children, status_values, code, completion);
+                }
+                _ => {}
+            }
+        }
+    }
+    visit(nodes, status_values, &mut code, &mut completion);
+    Some((code?, completion?))
 }
 
 fn dialog_has_signed_in_result(nodes: &[UiNode], status_values: &HashMap<String, String>) -> bool {
@@ -308,6 +344,14 @@ fn render_nodes(
             UiNode::Dialog { id, label, children } => {
                 let state_id = egui::Id::new(("module-ui-dialog", module_id, id));
                 let result_state_id = egui::Id::new(("module-ui-dialog-result", module_id, id));
+                if let Some((device_code, action)) = pending_device_login(children, status_values) {
+                    let auto_state_id = egui::Id::new(("module-ui-device-login-auto", module_id, id));
+                    let previous_code = ui.ctx().data(|data| data.get_temp::<String>(auto_state_id));
+                    if previous_code.as_deref() != Some(device_code.as_str()) {
+                        selected.push(("microsoft-sign-in-auto-complete".to_owned(), action));
+                        ui.ctx().data_mut(|data| data.insert_temp(auto_state_id, device_code));
+                    }
+                }
                 let result_signature = dialog_result_signature(children, status_values);
                 let previous_signature = ui.ctx().data(|data| data.get_temp::<String>(result_state_id)).unwrap_or_default();
                 let mut open = ui.ctx().data(|data| data.get_temp::<bool>(state_id)).unwrap_or(false);
@@ -448,11 +492,29 @@ fn render_nodes(
                 let raw = status_values.get(key);
                 let value = raw.map(|raw| format_status_value(raw))
                     .unwrap_or_else(|| "Not available".to_owned());
-                ui.horizontal_wrapped(|ui| {
-                    ui.weak(key.replace('_', " "));
-                    ui.label(value);
-                });
-                if let Some(raw) = raw { render_microsoft_qr(ui, raw); }
+                if let Some(raw) = raw {
+                    if let Ok(data) = serde_json::from_str::<serde_json::Value>(raw) {
+                        if data.get("user_code").and_then(serde_json::Value::as_str).is_some() {
+                            ui.label(value);
+                            render_microsoft_qr(ui, raw);
+                        } else {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.weak(key.replace('_', " "));
+                                ui.label(value);
+                            });
+                        }
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak(key.replace('_', " "));
+                            ui.label(value);
+                        });
+                    }
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.weak(key.replace('_', " "));
+                        ui.label(value);
+                    });
+                }
             }
         }
     }
