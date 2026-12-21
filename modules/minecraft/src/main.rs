@@ -1,0 +1,1930 @@
+//! First-party Minecraft module: instance management and vanilla game installation.
+#![recursion_limit = "512"]
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    io::{self, BufRead, Write},
+    path::{Component, Path, PathBuf},
+};
+
+mod auth;
+mod skin;
+mod installer;
+mod loaders;
+mod mrpack;
+mod packwiz;
+
+const ID: &str = "io.github.waddon1.minecraft";
+const VERSION: &str = "0.1.5";
+const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
+const MAX_LINE: usize = 1024 * 1024;
+const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
+
+#[derive(Deserialize)]
+struct InitializeRequest {
+    module_id: String,
+    module_version: String,
+    supported_protocols: Vec<ProtocolRange>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct ProtocolRange {
+    major: u16,
+    min_minor: u16,
+    max_minor: u16,
+}
+
+#[derive(Serialize)]
+struct InitializeResponse {
+    module_id: String,
+    module_version: String,
+    protocol: ProtocolVersion,
+    capabilities: Vec<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct ProtocolVersion {
+    major: u16,
+    minor: u16,
+}
+
+#[derive(Deserialize)]
+struct Request {
+    protocol: ProtocolVersion,
+    id: u64,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Serialize)]
+struct Response {
+    protocol: ProtocolVersion,
+    id: u64,
+    outcome: Outcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", content = "data", rename_all = "snake_case")]
+enum Outcome {
+    Success(Value),
+    Error(ProtocolError),
+}
+
+#[derive(Serialize)]
+struct ProtocolError {
+    code: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct InstanceMetadata {
+    name: String,
+    #[serde(default)]
+    pack_name: String,
+    #[serde(default)]
+    pack_version: String,
+    #[serde(default)]
+    mc_version: String,
+    version_id: String,
+    #[serde(default)]
+    loader: String,
+    #[serde(default)]
+    loader_version: Option<String>,
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    source_version: Option<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
+}
+
+fn default_root() -> Result<PathBuf, String> {
+    if let Some(path) = env::var_os("WADDON1_LAUNCHER_DIR")
+        .filter(|value| !value.is_empty())
+        .or_else(|| env::var_os("RUSTLAUNCH_DIR").filter(|value| !value.is_empty()))
+    {
+        return Ok(path.into());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let base = env::var_os("LOCALAPPDATA")
+            .or_else(|| env::var_os("APPDATA"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        Ok(base.join("Waddon1Launcher"))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let base = env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let current = base.join("waddon1-launcher");
+        let legacy = base.join("rustlaunch");
+        if !current.exists() && legacy.exists() {
+            let _ = fs::rename(&legacy, &current);
+        }
+        Ok(current)
+    }
+}
+
+fn data_root() -> Result<PathBuf, String> {
+    let mut args = env::args_os().skip(1);
+    match (args.next(), args.next(), args.next()) {
+        (None, None, None) => default_root(),
+        (Some(flag), Some(path), None) if flag == "--data-root" => Ok(path.into()),
+        _ => Err("usage: ferrum-minecraft-module [--data-root PATH]".into()),
+    }
+}
+
+
+/// Resolve the module data root for module-owned account and skin storage.
+pub(crate) fn module_root() -> PathBuf {
+    data_root().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn valid_instance_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name == name.trim()
+        && name == name.trim_end_matches(['.', ' '])
+        && name != "."
+        && name != ".."
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+}
+
+fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
+    if !valid_instance_name(name)
+        || name
+            .chars()
+            .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || name.ends_with('.')
+        || name.ends_with(' ')
+    {
+        return Err("invalid instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let target = instances.join(name);
+    let target_metadata = fs::symlink_metadata(&target).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            "instance does not exist".to_owned()
+        } else {
+            format!("could not inspect instance directory: {error}")
+        }
+    })?;
+    if target_metadata.file_type().is_symlink() || !target_metadata.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    let metadata_path = target.join("instance.json");
+    let metadata = fs::symlink_metadata(&metadata_path)
+        .map_err(|error| format!("could not inspect instance metadata: {error}"))?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.len() > MAX_INSTANCE_METADATA
+    {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let bytes = fs::read(&metadata_path)
+        .map_err(|error| format!("could not read instance metadata: {error}"))?;
+    let instance: InstanceMetadata =
+        serde_json::from_slice(&bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if instance.name != name {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    fs::remove_dir_all(&target).map_err(|error| format!("could not remove instance: {error}"))?;
+    Ok(json!({ "removed": name }))
+}
+
+fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value, String> {
+    if !valid_instance_name(old_name)
+        || !valid_instance_name(new_name)
+        || [old_name, new_name].iter().any(|name| {
+            name.chars()
+                .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+                || name.ends_with('.')
+                || name.ends_with(' ')
+                || matches!(
+                    name.split('.')
+                        .next()
+                        .unwrap_or("")
+                        .to_ascii_uppercase()
+                        .as_str(),
+                    "CON"
+                        | "PRN"
+                        | "AUX"
+                        | "NUL"
+                        | "COM1"
+                        | "COM2"
+                        | "COM3"
+                        | "COM4"
+                        | "COM5"
+                        | "COM6"
+                        | "COM7"
+                        | "COM8"
+                        | "COM9"
+                        | "LPT1"
+                        | "LPT2"
+                        | "LPT3"
+                        | "LPT4"
+                        | "LPT5"
+                        | "LPT6"
+                        | "LPT7"
+                        | "LPT8"
+                        | "LPT9"
+                )
+        })
+    {
+        return Err("invalid instance identifier".into());
+    }
+    if old_name == new_name {
+        return Err("new instance name is unchanged".into());
+    }
+    let instances = root.join("instances");
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let source = instances.join(old_name);
+    let target = instances.join(new_name);
+    let source_metadata = fs::symlink_metadata(&source).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            "instance does not exist".to_owned()
+        } else {
+            format!("could not inspect instance directory: {error}")
+        }
+    })?;
+    if source_metadata.file_type().is_symlink() || !source_metadata.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("an instance with the requested name already exists".into());
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path)
+        .map_err(|error| format!("could not inspect instance metadata: {error}"))?;
+    if metadata_info.file_type().is_symlink()
+        || !metadata_info.is_file()
+        || metadata_info.len() > MAX_INSTANCE_METADATA
+    {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let bytes = fs::read(&metadata_path)
+        .map_err(|error| format!("could not read instance metadata: {error}"))?;
+    let mut metadata: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(old_name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    let object = metadata
+        .as_object_mut()
+        .ok_or_else(|| "instance metadata must be a JSON object".to_owned())?;
+    object.insert("name".into(), Value::String(new_name.into()));
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    let suffix = format!("{}.{}", std::process::id(), nonce);
+    let temporary = source.join(format!(".instance.json.rename-{suffix}.tmp"));
+    let backup = source.join(format!(".instance.json.rename-{suffix}.bak"));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| format!("could not stage updated metadata: {error}"))?;
+    let staged = (|| -> Result<(), String> {
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        fs::rename(&metadata_path, &backup)
+            .map_err(|error| format!("could not stage original metadata: {error}"))?;
+        if let Err(error) = fs::rename(&temporary, &metadata_path) {
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not publish updated metadata: {error}"));
+        }
+        if let Err(error) = fs::rename(&source, &target) {
+            let _ = fs::remove_file(&metadata_path);
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not rename instance directory: {error}"));
+        }
+        let _ = fs::remove_file(target.join(backup.file_name().unwrap_or_default()));
+        Ok(())
+    })();
+    if staged.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    staged?;
+    Ok(json!({ "old_name": old_name, "new_name": new_name }))
+}
+
+async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "name must be a string".to_owned())?;
+    let minecraft_version = params
+        .get("minecraft_version")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "minecraft_version must be a string".to_owned())?;
+    let version_id = params
+        .get("version_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "version_id must be a string".to_owned())?;
+    let loader = params
+        .get("loader")
+        .and_then(Value::as_str)
+        .unwrap_or("vanilla");
+    let loader_version = params.get("loader_version").and_then(Value::as_str);
+    if !valid_instance_name(name)
+        || name
+            .chars()
+            .any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || matches!(
+            name.split('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase()
+                .as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
+    {
+        return Err("invalid instance name".into());
+    }
+    for (field, value) in [
+        ("minecraft_version", minecraft_version),
+        ("version_id", version_id),
+    ] {
+        if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
+            return Err(format!("{field} must be 1-128 non-control characters"));
+        }
+    }
+    if !matches!(loader, "vanilla" | "fabric" | "quilt" | "forge" | "neoforge") {
+        return Err(format!("unsupported Minecraft loader: {loader}"));
+    }
+    if loader != "vanilla" && loader_version.is_none() {
+        return Err(format!("{loader} version is required"));
+    }
+    if loader_version.is_some_and(|value| {
+        value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+    }) {
+        return Err("loader_version must be 1-128 non-control characters".into());
+    }
+    if !valid_instance_name(version_id)
+        || version_id.chars().any(|character| matches!(character, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return Err("invalid Minecraft version profile ID".into());
+    }
+
+    fs::create_dir_all(root).map_err(|error| format!("could not create data root: {error}"))?;
+    let root_metadata = fs::symlink_metadata(root)
+        .map_err(|error| format!("could not inspect data root: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("data root must be a real directory, not a symbolic link".into());
+    }
+    let instances = root.join("instances");
+    match fs::create_dir(&instances) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(format!("could not create instances directory: {error}")),
+    }
+    let root_metadata = fs::symlink_metadata(&instances)
+        .map_err(|error| format!("could not inspect instances directory: {error}"))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let target = instances.join(name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("could not inspect target instance path: {error}")),
+    }
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    let staging = instances.join(format!(".create-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging).map_err(|error| format!("could not stage new instance: {error}"))?;
+    let metadata = json!({
+        "name": name,
+        "pack_name": "",
+        "pack_version": "",
+        "mc_version": minecraft_version,
+        "loader": loader,
+        "loader_version": loader_version,
+        "version_id": version_id,
+        "game_directory": ".minecraft",
+        "project": null,
+        "source_version": null,
+        "icon_url": null,
+        "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
+        "pack_files": []
+    });
+    let result = async {
+        let game_dir = staging.join(".minecraft");
+        let base_version_id = if loader == "vanilla" { version_id } else { minecraft_version };
+        installer::install_vanilla(&game_dir, minecraft_version, base_version_id).await?;
+        let installed_version_id = if loader == "vanilla" {
+            version_id.to_owned()
+        } else {
+            loaders::install_loader(
+                &game_dir,
+                loader,
+                loader_version,
+                minecraft_version,
+            ).await?
+        };
+        let mut metadata = metadata.clone();
+        metadata["version_id"] = json!(installed_version_id);
+        let path = staging.join("instance.json");
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| format!("could not create instance metadata: {error}"))?;
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        // Windows cannot rename a directory while a file handle inside it remains open.
+        drop(file);
+        fs::rename(&staging, &target)
+            .map_err(|error| format!("could not publish new instance: {error}"))?;
+        Ok::<String, String>(installed_version_id)
+    }.await;
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    let installed_version_id = result?;
+    Ok(json!({
+        "instance": {
+            "name": name,
+            "minecraft_version": minecraft_version,
+            "version_id": installed_version_id,
+            "game_directory": ".minecraft",
+            "loader": loader,
+            "loader_version": loader_version
+        }
+    }))
+}
+
+
+
+const MAX_ARCHIVE_ENTRIES: usize = 50_000;
+const MAX_ARCHIVE_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_COMPRESSED_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+
+fn validate_archive_instance(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if !valid_instance_name(name) || name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
+        return Err("invalid instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_info = fs::symlink_metadata(&instances).map_err(|e| format!("could not inspect instances directory: {e}"))?;
+    if root_info.file_type().is_symlink() || !root_info.is_dir() {
+        return Err("instances path must be a real directory".into());
+    }
+    let source = instances.join(name);
+    let info = fs::symlink_metadata(&source).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect instance: {e}") })?;
+    if info.file_type().is_symlink() || !info.is_dir() {
+        return Err("instance path must be a real directory".into());
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if metadata_info.file_type().is_symlink() || !metadata_info.is_file() || metadata_info.len() > MAX_INSTANCE_METADATA {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let metadata: Value = serde_json::from_slice(&fs::read(&metadata_path).map_err(|e| e.to_string())?)
+        .map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    Ok(source)
+}
+
+fn ensure_archive_tree_safe(path: &Path, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    for item in fs::read_dir(path).map_err(|e| e.to_string())? {
+        let item = item.map_err(|e| e.to_string())?;
+        *entries = entries.saturating_add(1);
+        if *entries > MAX_ARCHIVE_ENTRIES { return Err("instance contains too many entries to archive".into()); }
+        let child = item.path();
+        let info = fs::symlink_metadata(&child).map_err(|e| e.to_string())?;
+        if info.file_type().is_symlink() { return Err("instance contains a symbolic link; refusing to archive it".into()); }
+        if info.is_dir() {
+            ensure_archive_tree_safe(&child, entries, bytes)?;
+        } else if info.is_file() {
+            *bytes = bytes.saturating_add(info.len());
+            if *bytes > MAX_ARCHIVE_BYTES { return Err("instance exceeds the 50 GiB archive limit".into()); }
+        } else { return Err("instance contains an unsupported filesystem entry".into()); }
+    }
+    Ok(())
+}
+
+fn append_archive_tree<W: Write>(
+    archive: &mut tar::Builder<W>,
+    source: &Path,
+    current: &Path,
+) -> Result<(), String> {
+    for item in fs::read_dir(current).map_err(|error| error.to_string())? {
+        let item = item.map_err(|error| error.to_string())?;
+        let path = item.path();
+        let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if metadata.file_type().is_symlink() {
+            return Err("instance contains a symbolic link; refusing to archive it".into());
+        }
+        let relative = path.strip_prefix(source).map_err(|_| "instance archive path escaped its root".to_owned())?;
+        if relative.as_os_str().is_empty() || relative.components().any(|component| !matches!(component, Component::Normal(_))) {
+            return Err("instance contains an unsafe archive path".into());
+        }
+        if metadata.is_dir() {
+            archive.append_dir(relative, &path).map_err(|error| format!("could not add archive directory: {error}"))?;
+            append_archive_tree(archive, source, &path)?;
+        } else if metadata.is_file() {
+            archive.append_path_with_name(&path, relative).map_err(|error| format!("could not add archive file: {error}"))?;
+        } else {
+            return Err("instance contains an unsupported filesystem entry".into());
+        }
+    }
+    Ok(())
+}
+fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result<Value, String> {
+    let source = validate_archive_instance(root, instance_id)?;
+    let destination = PathBuf::from(archive_path);
+    if !destination.is_absolute() || destination == source || destination.starts_with(&source) {
+        return Err("archive destination must be an absolute path outside the instance".into());
+    }
+    let mut entries = 0usize;
+    let mut bytes = 0u64;
+    ensure_archive_tree_safe(&source, &mut entries, &mut bytes)?;
+    let file = fs::OpenOptions::new().write(true).create_new(true).open(&destination)
+        .map_err(|e| format!("could not create archive destination: {e}"))?;
+    let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut archive = tar::Builder::new(encoder);
+    let result = append_archive_tree(&mut archive, &source, &source)
+        .and_then(|_| archive.finish().map_err(|e| format!("could not finish instance archive: {e}")));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&destination);
+        return Err(error);
+    }
+    let encoder = archive.into_inner().map_err(|e| format!("could not finalize compressed archive: {e}"))?;
+    let output = encoder.finish().map_err(|e| format!("could not finish compressed archive: {e}"))?;
+    let size = output.metadata().map_err(|e| e.to_string())?.len();
+    if size > MAX_ARCHIVE_COMPRESSED_BYTES {
+        let _ = fs::remove_file(&destination);
+        return Err("compressed archive exceeds the 50 GiB limit".into());
+    }
+    Ok(json!({"instance_id":instance_id,"archive_path":destination.to_string_lossy(),"archive_bytes":size}))
+}
+
+fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Value, String> {
+    if !valid_instance_name(new_name)
+        || new_name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || new_name.ends_with('.') || new_name.ends_with(' ')
+    {
+        return Err("invalid destination instance identifier".into());
+    }
+    let archive_path = PathBuf::from(archive_path);
+    if !archive_path.is_absolute() { return Err("archive source must be an absolute path".into()); }
+    let archive_info = fs::symlink_metadata(&archive_path).map_err(|e| format!("could not inspect archive: {e}"))?;
+    if archive_info.file_type().is_symlink() || !archive_info.is_file() || archive_info.len() > MAX_ARCHIVE_COMPRESSED_BYTES {
+        return Err("archive source must be a regular file no larger than 50 GiB".into());
+    }
+    let instances = root.join("instances");
+    fs::create_dir_all(&instances).map_err(|e| format!("could not create instances directory: {e}"))?;
+    let instances_info = fs::symlink_metadata(&instances).map_err(|e| e.to_string())?;
+    if instances_info.file_type().is_symlink() || !instances_info.is_dir() { return Err("instances path must be a real directory".into()); }
+    let target = instances.join(new_name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not inspect destination: {e}")),
+    }
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let staging = instances.join(format!(".import-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging).map_err(|e| format!("could not create import staging directory: {e}"))?;
+    let result = (|| -> Result<u64, String> {
+        let file = fs::File::open(&archive_path).map_err(|e| format!("could not open archive: {e}"))?;
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let items = archive.entries().map_err(|e| format!("invalid tar.gz archive: {e}"))?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut count = 0usize;
+        let mut total = 0u64;
+        for item in items {
+            let mut entry = item.map_err(|e| format!("invalid archive entry: {e}"))?;
+            count += 1;
+            if count > MAX_ARCHIVE_ENTRIES { return Err("archive contains too many entries".into()); }
+            let entry_type = entry.header().entry_type();
+            if !entry_type.is_file() && !entry_type.is_dir() { return Err("archive contains a link or unsupported filesystem entry".into()); }
+            let raw_path = entry.path().map_err(|e| format!("invalid archive path: {e}"))?.into_owned();
+            let mut clean = PathBuf::new();
+            for component in raw_path.components() {
+                match component {
+                    Component::CurDir => {}
+                    Component::Normal(part) => clean.push(part),
+                    _ => return Err("archive contains an unsafe path".into()),
+                }
+            }
+            if clean.as_os_str().is_empty() { continue; }
+            if !seen.insert(clean.clone()) { return Err("archive contains duplicate paths".into()); }
+            if entry_type.is_file() {
+                total = total.saturating_add(entry.size());
+                if total > MAX_ARCHIVE_BYTES { return Err("archive expands beyond the 50 GiB limit".into()); }
+            }
+            let output = staging.join(&clean);
+            if !output.starts_with(&staging) { return Err("archive path escapes the staging directory".into()); }
+            if let Some(parent) = output.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            if entry_type.is_dir() {
+                fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+            } else {
+                if output.exists() { return Err("archive contains conflicting paths".into()); }
+                entry.unpack(&output).map_err(|e| format!("could not extract archive entry: {e}"))?;
+            }
+        }
+        let metadata_path = staging.join("instance.json");
+        let info = fs::symlink_metadata(&metadata_path).map_err(|_| "archive does not contain instance.json".to_owned())?;
+        if info.file_type().is_symlink() || !info.is_file() || info.len() > MAX_INSTANCE_METADATA {
+            return Err("archive instance metadata is not a safe regular file".into());
+        }
+        let mut metadata: Value = serde_json::from_slice(&fs::read(&metadata_path).map_err(|e| e.to_string())?)
+            .map_err(|_| "archive instance metadata is invalid".to_owned())?;
+        let parsed: InstanceMetadata = serde_json::from_value(metadata.clone())
+            .map_err(|_| "archive instance metadata is missing required fields".to_owned())?;
+        if !valid_instance_name(&parsed.name) || parsed.version_id.is_empty() {
+            return Err("archive instance metadata contains invalid identifiers".into());
+        }
+        metadata.as_object_mut().ok_or("archive instance metadata must be a JSON object")?
+            .insert("name".into(), Value::String(new_name.into()));
+        let mut output = fs::OpenOptions::new().write(true).truncate(true).open(&metadata_path).map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(&mut output, &metadata).map_err(|e| e.to_string())?;
+        output.sync_all().map_err(|e| e.to_string())?;
+        drop(output);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => return Err("an instance with the requested name already exists".into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("could not inspect destination: {e}")),
+        }
+        fs::rename(&staging, &target).map_err(|e| format!("could not publish imported instance: {e}"))?;
+        Ok(total)
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&staging); }
+    let total = result?;
+    Ok(json!({"instance_id":new_name,"archive_path":archive_path.to_string_lossy(),"uncompressed_bytes":total}))
+}
+
+const MAX_DUPLICATE_ENTRIES: usize = 50_000;
+const MAX_DUPLICATE_BYTES: u64 = 50 * 1024 * 1024 * 1024;
+
+fn copy_instance_tree(source: &Path, destination: &Path, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    fs::create_dir(destination).map_err(|e| format!("could not create staged directory: {e}"))?;
+    for entry in fs::read_dir(source).map_err(|e| format!("could not read source instance: {e}"))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        *entries = entries.saturating_add(1);
+        if *entries > MAX_DUPLICATE_ENTRIES { return Err("instance contains too many filesystem entries to duplicate".into()); }
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        let info = fs::symlink_metadata(&from).map_err(|e| e.to_string())?;
+        if info.file_type().is_symlink() { return Err("instance contains a symbolic link; refusing to duplicate it".into()); }
+        if info.is_dir() {
+            copy_instance_tree(&from, &to, entries, bytes)?;
+        } else if info.is_file() {
+            *bytes = bytes.saturating_add(info.len());
+            if *bytes > MAX_DUPLICATE_BYTES { return Err("instance exceeds the 50 GiB duplication limit".into()); }
+            fs::copy(&from, &to).map_err(|e| format!("could not copy instance file: {e}"))?;
+        } else { return Err("instance contains an unsupported filesystem entry".into()); }
+    }
+    Ok(())
+}
+
+fn duplicate_instance(root: &Path, source_name: &str, new_name: &str) -> Result<Value, String> {
+    let valid_portable = |name: &str| {
+        valid_instance_name(name)
+            && !name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+            && !name.ends_with('.') && !name.ends_with(' ')
+            && !matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" |
+                "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" |
+                "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+    };
+    if !valid_portable(source_name) || !valid_portable(new_name) || source_name == new_name {
+        return Err("invalid source or destination instance identifier".into());
+    }
+    let instances = root.join("instances");
+    let root_info = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect instances directory: {e}") })?;
+    if root_info.file_type().is_symlink() || !root_info.is_dir() { return Err("instances path must be a real directory".into()); }
+    let source = instances.join(source_name);
+    let source_info = fs::symlink_metadata(&source).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "instance does not exist".to_owned()
+    } else { format!("could not inspect source instance: {e}") })?;
+    if source_info.file_type().is_symlink() || !source_info.is_dir() { return Err("source instance must be a real directory".into()); }
+    let target = instances.join(new_name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err("an instance with the requested name already exists".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not inspect destination: {e}")),
+    }
+    let metadata_path = source.join("instance.json");
+    let metadata_info = fs::symlink_metadata(&metadata_path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if metadata_info.file_type().is_symlink() || !metadata_info.is_file() || metadata_info.len() > MAX_INSTANCE_METADATA {
+        return Err("instance metadata is not a safe regular file".into());
+    }
+    let metadata_bytes = fs::read(&metadata_path).map_err(|e| e.to_string())?;
+    let mut metadata: Value = serde_json::from_slice(&metadata_bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if metadata.get("name").and_then(Value::as_str) != Some(source_name) {
+        return Err("instance metadata name does not match its directory".into());
+    }
+    metadata.as_object_mut().ok_or("instance metadata must be a JSON object")?
+        .insert("name".into(), Value::String(new_name.into()));
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let staging = instances.join(format!(".duplicate-{}-{nonce}", std::process::id()));
+    let result = (|| -> Result<(), String> {
+        let mut entries = 0usize;
+        let mut bytes = 0u64;
+        copy_instance_tree(&source, &staging, &mut entries, &mut bytes)?;
+        let staged_metadata = staging.join("instance.json");
+        let mut file = fs::OpenOptions::new().write(true).truncate(true).open(&staged_metadata)
+            .map_err(|e| format!("could not update duplicated metadata: {e}"))?;
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => return Err("an instance with the requested name already exists".into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("could not inspect destination: {e}")),
+        }
+        fs::rename(&staging, &target).map_err(|e| format!("could not publish duplicated instance: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(&staging); }
+    result?;
+    Ok(json!({ "source_instance_id": source_name, "instance_id": new_name }))
+}
+
+fn read_instance_metadata(root: &Path, name: &str) -> Result<(PathBuf, Value), String> {
+    if !valid_instance_name(name) { return Err("invalid instance identifier".into()); }
+    let instances = root.join("instances");
+    let im = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound { "instance does not exist".to_owned() } else { format!("could not inspect instances directory: {e}") })?;
+    if im.file_type().is_symlink() || !im.is_dir() { return Err("instances path must be a real directory".into()); }
+    let directory = instances.join(name);
+    let dm = fs::symlink_metadata(&directory).map_err(|e| if e.kind() == io::ErrorKind::NotFound { "instance does not exist".to_owned() } else { format!("could not inspect instance directory: {e}") })?;
+    if dm.file_type().is_symlink() || !dm.is_dir() { return Err("instance path must be a real directory".into()); }
+    let path = directory.join("instance.json");
+    let meta = fs::symlink_metadata(&path).map_err(|e| format!("could not inspect instance metadata: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_INSTANCE_METADATA { return Err("instance metadata is not a safe regular file".into()); }
+    let bytes = fs::read(&path).map_err(|e| format!("could not read instance metadata: {e}"))?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "instance metadata is invalid".to_owned())?;
+    if value.get("name").and_then(Value::as_str) != Some(name) { return Err("instance metadata name does not match its directory".into()); }
+    Ok((path, value))
+}
+
+fn validate_launch_settings(settings: &Value) -> Result<(), String> {
+    let object = settings.as_object().ok_or("settings must be a JSON object")?;
+    const ALLOWED: [&str; 5] = ["java_path", "memory_mb", "min_memory_mb", "jvm_args", "game_args"];
+    if object.keys().any(|key| !ALLOWED.contains(&key.as_str())) {
+        return Err("settings contain an unsupported field".into());
+    }
+    let java_path = object.get("java_path").and_then(Value::as_str)
+        .ok_or("java_path must be a string")?;
+    let jvm_args = object.get("jvm_args").and_then(Value::as_str)
+        .ok_or("jvm_args must be a string")?;
+    let game_args = object.get("game_args").and_then(Value::as_str)
+        .ok_or("game_args must be a string")?;
+    if java_path.len() > 4096 || jvm_args.len() > 16384 || game_args.len() > 16384
+        || [java_path, jvm_args, game_args].iter().any(|v| v.chars().any(char::is_control)) {
+        return Err("Java path and launch arguments contain invalid or oversized values".into());
+    }
+    for key in ["memory_mb", "min_memory_mb"] {
+        if let Some(value) = object.get(key).filter(|v| !v.is_null()) {
+            let memory = value.as_u64().ok_or_else(|| format!("{key} must be an integer or null"))?;
+            if !(256..=131072).contains(&memory) { return Err(format!("{key} must be between 256 and 131072 MiB")); }
+        }
+    }
+    let max = object.get("memory_mb").and_then(Value::as_u64);
+    let min = object.get("min_memory_mb").and_then(Value::as_u64);
+    if max.zip(min).is_some_and(|(max, min)| min > max) { return Err("minimum memory cannot exceed maximum memory".into()); }
+    Ok(())
+}
+
+fn get_instance_settings(root: &Path, name: &str) -> Result<Value, String> {
+    let (_, metadata) = read_instance_metadata(root, name)?;
+    let settings = metadata.get("launch").cloned().unwrap_or_else(|| json!({
+        "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": ""
+    }));
+    validate_launch_settings(&settings)?;
+    Ok(json!({ "instance_id": name, "settings": settings }))
+}
+
+fn update_instance_settings(root: &Path, name: &str, settings: &Value) -> Result<Value, String> {
+    validate_launch_settings(settings)?;
+    let (metadata_path, mut metadata) = read_instance_metadata(root, name)?;
+    metadata.as_object_mut().ok_or("instance metadata must be a JSON object")?.insert("launch".into(), settings.clone());
+    let directory = metadata_path.parent().ok_or("invalid instance metadata path")?;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let suffix = format!("{}.{}", std::process::id(), nonce);
+    let temporary = directory.join(format!(".instance.json.settings-{suffix}.tmp"));
+    let backup = directory.join(format!(".instance.json.settings-{suffix}.bak"));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|e| format!("could not stage instance settings: {e}"))?;
+    let result = (|| -> Result<(), String> {
+        serde_json::to_writer_pretty(&mut file, &metadata).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        fs::rename(&metadata_path, &backup).map_err(|e| format!("could not stage existing instance metadata: {e}"))?;
+        if let Err(e) = fs::rename(&temporary, &metadata_path) {
+            let _ = fs::rename(&backup, &metadata_path);
+            return Err(format!("could not publish instance settings: {e}"));
+        }
+        let _ = fs::remove_file(&backup);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+        if backup.exists() && !metadata_path.exists() { let _ = fs::rename(&backup, &metadata_path); }
+    }
+    result?;
+    Ok(json!({ "instance_id": name, "settings": settings }))
+}
+
+fn list_instances(root: &Path) -> Result<Value, String> {
+    let directory = root.join("instances");
+    let directory_metadata = match fs::symlink_metadata(&directory) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(json!({ "instances": [] }));
+        }
+        Err(error) => return Err(format!("could not inspect instances directory: {error}")),
+    };
+    if directory_metadata.file_type().is_symlink() || !directory_metadata.is_dir() {
+        return Err("instances path must be a real directory, not a symbolic link".into());
+    }
+    let entries = match fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(json!({ "instances": [] }));
+        }
+        Err(error) => return Err(format!("could not read instances directory: {error}")),
+    };
+
+    let mut instances = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        if !file_type.is_dir() || file_type.is_symlink() {
+            continue;
+        }
+
+        let metadata_path = entry.path().join("instance.json");
+        let metadata_type = match fs::symlink_metadata(&metadata_path) {
+            Ok(metadata) => metadata.file_type(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if !metadata_type.is_file() || metadata_type.is_symlink() {
+            continue;
+        }
+        let metadata_info = match fs::metadata(&metadata_path) {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        if metadata_info.len() > MAX_INSTANCE_METADATA {
+            continue;
+        }
+
+        let bytes = match fs::read(&metadata_path) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let metadata: InstanceMetadata = match serde_json::from_slice(&bytes) {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
+        let folder_name = entry.file_name().to_string_lossy().into_owned();
+        if !valid_instance_name(&metadata.name) || metadata.name != folder_name {
+            continue;
+        }
+
+        instances.push(json!({
+            "id": metadata.name,
+            "name": metadata.name,
+            "minecraft_version": metadata.mc_version,
+            "version_id": metadata.version_id,
+            "loader": metadata.loader,
+            "loader_version": metadata.loader_version,
+            "pack_name": metadata.pack_name,
+            "pack_version": metadata.pack_version,
+            "project": metadata.project,
+            "source_version": metadata.source_version,
+            "icon_url": metadata.icon_url
+        }));
+    }
+
+    instances.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(json!({ "instances": instances }))
+}
+
+fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut bytes = Vec::new();
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let count = available
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(available.len(), |index| index + 1);
+        if bytes.len().saturating_add(count) > MAX_LINE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "protocol line exceeds 1 MiB",
+            ));
+        }
+        let has_newline = available[count - 1] == b'\n';
+        bytes.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if has_newline {
+            break;
+        }
+    }
+
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn write_line(writer: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
+    serde_json::to_writer(&mut *writer, value)?;
+    writer.write_all(b"\n")?;
+    writer.flush()
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let root = data_root().map_err(io::Error::other)?;
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    let first_line = read_bounded_line(&mut input)?.ok_or("host closed stdin before handshake")?;
+    let initialize: InitializeRequest = serde_json::from_str(&first_line)?;
+
+    if initialize.module_id != ID || initialize.module_version != VERSION {
+        return Err("host requested a different module identity or version".into());
+    }
+    let compatible = initialize.supported_protocols.iter().any(|range| {
+        range.major == PROTOCOL.major
+            && range.min_minor <= PROTOCOL.minor
+            && range.max_minor >= PROTOCOL.minor
+    });
+    if !compatible {
+        return Err("host does not support protocol 1.0".into());
+    }
+
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    write_line(
+        &mut output,
+        &InitializeResponse {
+            module_id: ID.into(),
+            module_version: VERSION.into(),
+            protocol: PROTOCOL,
+            capabilities: vec![
+                "module.describe".into(),
+                "module.ui.describe".into(),
+                "minecraft.account.status".into(),
+                "minecraft.account.launch_session".into(),
+                "minecraft.account.begin_login".into(),
+                "minecraft.account.complete_login".into(),
+                "minecraft.account.logout".into(),
+                "minecraft.skin.profile".into(),
+                "minecraft.skin.library.list".into(),
+                "minecraft.skin.library.import_url".into(),
+                "minecraft.skin.library.import_username".into(),
+                "minecraft.skin.library.upload".into(),
+                "minecraft.skin.upload".into(),
+                "minecraft.skin.reset".into(),
+                "minecraft.skin.preview_assets".into(),
+                "minecraft.skin.remove_cape".into(),
+                "minecraft.skin.set_cape".into(),
+                "minecraft.skin.set_cape".into(),
+                "minecraft.skin.remove_cape".into(),
+                "minecraft.skin.preview_assets".into(),
+                "minecraft.instances.list".into(),
+                "minecraft.instances.remove".into(),
+                "minecraft.instances.rename".into(),
+                "minecraft.instances.create".into(),
+                "minecraft.loaders.available_versions".into(),
+                "minecraft.instances.settings.get".into(),
+                "minecraft.instances.settings.update".into(),
+                "minecraft.instances.duplicate".into(),
+                "minecraft.instances.export".into(),
+                "minecraft.instances.import".into(),
+                "minecraft.modpacks.inspect".into(),
+                "minecraft.modpacks.install".into(),
+                "minecraft.studio.ui.describe".into(),
+                "minecraft.studio.project.open".into(),
+                "minecraft.studio.project.create".into(),
+                "minecraft.studio.project.validate".into(),
+                "minecraft.studio.project.refresh".into(),
+                "minecraft.studio.project.update_metadata".into(),
+                "minecraft.studio.mods.list".into(),
+                "minecraft.studio.modrinth.search".into(),
+                "minecraft.studio.modrinth.versions".into(),
+                "minecraft.studio.modrinth.check_updates".into(),
+                "minecraft.studio.modrinth.apply_update".into(),
+                "minecraft.studio.modrinth.set_pin".into(),
+                "minecraft.studio.modrinth.add".into(),
+                "minecraft.studio.curseforge.search".into(),
+                "minecraft.studio.curseforge.versions".into(),
+                "minecraft.studio.curseforge.add".into(),
+                "minecraft.studio.curseforge.check_updates".into(),
+                "minecraft.studio.curseforge.apply_update".into(),
+                "minecraft.studio.curseforge.set_pin".into(),
+                "minecraft.studio.direct_url.apply_update".into(),
+                "minecraft.studio.export.packwiz_archive".into(),
+            ],
+        },
+    )?;
+
+    while let Some(line) = read_bounded_line(&mut input)? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let request: Request = serde_json::from_str(&line)?;
+        if request.protocol.major != PROTOCOL.major || request.protocol.minor != PROTOCOL.minor {
+            return Err("request protocol changed after handshake".into());
+        }
+
+        let outcome = match request.method.as_str() {
+            
+            "minecraft.instances.settings.get" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(name) => match get_instance_settings(&root, name) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id must be a string".into() }),
+                }
+            }
+            "minecraft.instances.settings.update" => {
+                let name = request.params.get("instance_id").and_then(Value::as_str);
+                let settings = request.params.get("settings");
+                match (name, settings) {
+                    (Some(name), Some(settings)) => match update_instance_settings(&root, name, settings) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" { "not_found" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and settings are required".into() }),
+                }
+            },
+
+            "module.ui.describe" | "minecraft.studio.ui.describe" => {
+                Outcome::Success(json!({
+                    "schema_version": 1,
+                    "module_id": ID,
+                    "screens": [
+                        {
+                            "id": "featured",
+                            "title": "Featured",
+                            "nodes": [
+                                { "type": "text", "id": "featured-intro", "text": "Minecraft content discovery belongs to this module. Featured modpacks and curated releases will be presented here." },
+                                { "type": "status", "id": "featured-status", "key": "featured_status" }
+                            ]
+                        },
+                        {
+                            "id": "account",
+                            "title": "Account & Skins",
+                            "nodes": [
+                                { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
+                                { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
+                                { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
+                                { "type": "text", "id": "microsoft-sign-in-instructions", "text": "After starting sign-in, open the verification link and enter the displayed code. Then select Complete Microsoft sign-in." },
+                                { "type": "action", "id": "microsoft-sign-in-complete", "label": "Complete Microsoft sign-in", "action": { "method": "minecraft.account.complete_login", "params": {} } },
+                                { "type": "action", "id": "microsoft-sign-out", "label": "Sign out", "action": { "method": "minecraft.account.logout", "params": {} } },
+                                { "type": "status", "id": "account-status-result", "key": "account-status" },
+                                { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
+                                { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
+                                { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
+                                { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
+                                    { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                    { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
+                                    { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
+                                    { "type": "action", "id": "skin-library-import-url", "label": "Import skin from URL", "action": { "method": "minecraft.skin.library.import_url", "params": { "url": { "$input": "skin-library-url" }, "name": { "$input": "skin-library-url-name" } } } },
+                                    { "type": "text_input", "id": "skin-library-username", "label": "Minecraft username", "placeholder": "Player name" },
+                                    { "type": "action", "id": "skin-library-import-username", "label": "Import skin by username", "action": { "method": "minecraft.skin.library.import_username", "params": { "username": { "$input": "skin-library-username" } } } },
+                                    { "type": "action", "id": "skin-library-list", "label": "Refresh local skin library", "action": { "method": "minecraft.skin.library.list", "params": {} } },
+                                    { "type": "data_list", "id": "skin-library-items", "key": "skin-library-list", "collection": "skins", "primary_field": "name", "secondary_fields": ["path"] },
+                                    { "type": "status", "id": "skin-library-url-result", "key": "skin-library-import-url" },
+                                    { "type": "status", "id": "skin-library-username-result", "key": "skin-library-import-username" },
+                                    { "type": "text_input", "id": "skin-file-path", "label": "PNG skin file path", "placeholder": "/path/to/skin.png" },
+                                    { "type": "select", "id": "skin-model", "label": "Player model", "options": ["CLASSIC", "SLIM"], "default": "CLASSIC" },
+                                    { "type": "action", "id": "skin-upload", "label": "Upload skin", "action": { "method": "minecraft.skin.upload", "params": { "path": { "$input": "skin-file-path" }, "model": { "$input": "skin-model" } } } },
+                                    { "type": "action", "id": "skin-reset", "label": "Reset active skin", "action": { "method": "minecraft.skin.reset", "params": {} } },
+                                    { "type": "text", "id": "cape-instructions", "text": "Available capes are listed in your profile. Copy a cape ID below to equip it, or remove the active cape." },
+                                    { "type": "action", "id": "cape-profile", "label": "Refresh profile and cape list", "action": { "method": "minecraft.skin.profile", "params": {} } },
+                                    { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "id", "secondary_fields": ["alias", "state"] },
+                                    { "type": "text_input", "id": "cape-id", "label": "Cape ID", "placeholder": "Paste an ID from the cape list" },
+                                    { "type": "action", "id": "cape-equip", "label": "Equip selected cape", "action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$input": "cape-id" } } } },
+                                    { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
+                                    { "type": "action", "id": "skin-preview-assets", "label": "Load rotating 3D preview", "action": { "method": "minecraft.skin.preview_assets", "params": {} } },
+                                    { "type": "status", "id": "cape-equip-result", "key": "cape-equip" },
+                                    { "type": "status", "id": "cape-remove-result", "key": "cape-remove" },
+                                    { "type": "avatar_preview", "id": "rotating-player-preview", "key": "skin-preview-assets" },
+                                    { "type": "status", "id": "skin-profile-result", "key": "skin-profile" },
+                                    { "type": "status", "id": "skin-upload-result", "key": "skin-upload" },
+                                    { "type": "status", "id": "skin-reset-result", "key": "skin-reset" }
+                                ] }
+                            ]
+                        },
+                        {
+                            "id": "settings",
+                            "title": "Minecraft Settings",
+                            "nodes": [
+                                { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
+                                { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
+                                { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
+                                { "type": "action", "id": "curseforge-save-key", "label": "Save API key securely", "action": { "method": "minecraft.settings.curseforge.save", "params": { "api_key": { "$input": "curseforge-api-key" } } } },
+                                { "type": "action", "id": "curseforge-remove-key", "label": "Remove saved API key", "action": { "method": "minecraft.settings.curseforge.remove", "params": {} } },
+                                { "type": "status", "id": "curseforge-save-result", "key": "curseforge-save-key" },
+                                { "type": "status", "id": "curseforge-remove-result", "key": "curseforge-remove-key" },
+                                { "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
+                            ]
+                        },
+                        {
+                            "id": "instances",
+                            "title": "Instances",
+                            "nodes": [
+                                { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
+                                { "type": "group", "id": "create-instance-group", "label": "Install Minecraft instance", "children": [
+                                    { "type": "text", "id": "create-instance-note", "text": "Installs a vanilla or modded Minecraft instance. Choose a loader and discover compatible versions before installation." },
+                                    { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
+                                    { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
+                                    { "type": "text_input", "id": "new-instance-version-id", "label": "Version profile ID", "placeholder": "Usually the Minecraft version" },
+                                    { "type": "select", "id": "new-instance-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "vanilla" },
+                                    { "type": "text_input", "id": "new-instance-loader-version", "label": "Loader version (required except Vanilla)", "placeholder": "e.g. 0.16.10" },
+                                    { "type": "action", "id": "find-loader-versions", "label": "Find compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
+                                    { "type": "action", "id": "create-instance", "label": "Install instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } }
+                                ] },
+                                { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
+                                    { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance, including its declared Fabric, Quilt, Forge or NeoForge loader." },
+                                    { "type": "text_input", "id": "modrinth-pack-path", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack" },
+                                    { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
+                                    { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
+                                ] },
+                                { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
+                                { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
+                                    { "type": "text_input", "id": "manage-instance-id", "label": "Instance name / ID", "placeholder": "Enter the exact instance folder name" },
+                                    { "type": "text_input", "id": "manage-instance-new-name", "label": "New instance name", "placeholder": "New name or duplicate destination" },
+                                    { "type": "action", "id": "rename-instance", "label": "Rename instance", "action": { "method": "minecraft.instances.rename", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
+                                    { "type": "action", "id": "duplicate-instance", "label": "Duplicate instance", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
+                                    { "type": "action", "id": "get-instance-settings", "label": "Load instance settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "manage-instance-id" } } } }
+                                ] },
+                                { "type": "group", "id": "instance-archive-group", "label": "Import and export", "children": [
+                                    { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.zip" },
+                                    { "type": "text_input", "id": "import-instance-name", "label": "Imported instance name", "placeholder": "Name for imported instance" },
+                                    { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
+                                    { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
+                                ] },
+                                { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
+                                { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
+                                { "type": "status", "id": "instance-create-status", "key": "create-instance" },
+                                { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
+                                { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
+                                { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
+                                { "type": "status", "id": "instance-export-status", "key": "export-instance" },
+                                { "type": "status", "id": "instance-import-status", "key": "import-instance" }
+                            ]
+                        },
+                        {
+                            "id": "modpack-studio",
+                            "title": "Modpack Studio",
+                            "nodes": [
+                                { "type": "text", "id": "studio-intro", "text": "Create and manage Packwiz modpacks, browse mods, review updates and export modpack archives." },
+                                { "type": "status", "id": "studio-status", "key": "studio_status" }
+                            ]
+                        },
+                        {
+                            "id": "studio-workspace",
+                            "title": "Project workspace",
+                            "nodes": [
+                                { "type": "text", "id": "workspace-intro", "text": "Create or open a Packwiz project to manage its metadata, mods, updates and exports." },
+                                { "type": "status", "id": "active-project", "key": "active_project" },
+                                { "type": "status", "id": "project-validation", "key": "validation" }
+                            ]
+                        },
+                        {
+                            "id": "studio-inventory",
+                            "title": "Mod inventory",
+                            "nodes": [
+                                { "type": "text", "id": "inventory-intro", "text": "Installed project mods, source details, pinned versions and update status will appear here after a project is opened." },
+                                { "type": "status", "id": "inventory-count", "key": "mod_count" }
+                            ]
+                        }
+                    ]
+                }))
+            },
+            "minecraft.studio.project.open" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::open(Path::new(path)) {
+                        Ok(pack) => {
+                            let (loader, loader_version) = [
+                                ("fabric", pack.versions.fabric),
+                                ("quilt", pack.versions.quilt),
+                                ("forge", pack.versions.forge),
+                                ("neoforge", pack.versions.neoforge),
+                                ("liteloader", pack.versions.liteloader),
+                            ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
+                            let count = packwiz::validate(Path::new(path)).unwrap_or(0);
+                            Outcome::Success(json!({
+                                "name": pack.name, "pack_format": pack.pack_format,
+                                "minecraft_version": pack.versions.minecraft,
+                                "loader": if loader.is_empty() { None } else { Some(loader) },
+                                "loader_version": if loader_version.is_empty() { None } else { Some(loader_version) },
+                                "author": pack.author, "description": pack.description,
+                                "version": pack.version, "mod_count": count
+                            }))
+                        },
+                        Err(error) => Outcome::Error(ProtocolError { code: "invalid_project".into(), message: format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.project.create" => {
+                let path=request.params.get("project_path").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                let mc=request.params.get("minecraft_version").and_then(Value::as_str);
+                let loader=request.params.get("loader").and_then(Value::as_str);
+                let loader_version=request.params.get("loader_version").and_then(Value::as_str);
+                let author=request.params.get("author").and_then(Value::as_str);
+                match (path,name,mc) {
+                    (Some(path),Some(name),Some(mc)) => match packwiz::create(Path::new(path),name,mc,loader.zip(loader_version),author) {
+                        Ok(()) => match packwiz::open(Path::new(path)) {
+                            Ok(pack) => {
+                                let (loader, loader_version) = [
+                                    ("fabric", pack.versions.fabric),
+                                    ("quilt", pack.versions.quilt),
+                                    ("forge", pack.versions.forge),
+                                    ("neoforge", pack.versions.neoforge),
+                                    ("liteloader", pack.versions.liteloader),
+                                ].into_iter().find_map(|(name, version)| version.map(|v| (name.to_string(), v))).unwrap_or_default();
+                                Outcome::Success(json!({
+                                    "name":pack.name,"pack_format":pack.pack_format,
+                                    "minecraft_version":pack.versions.minecraft,
+                                    "loader":if loader.is_empty(){None}else{Some(loader)},
+                                    "loader_version":if loader_version.is_empty(){None}else{Some(loader_version)},
+                                    "author":pack.author,"description":pack.description,
+                                    "version":pack.version,"mod_count":0
+                                }))
+                            },
+                            Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
+                        },
+                        Err(error) => Outcome::Error(ProtocolError { code:"project_create_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into() }),
+                }
+            },
+            "minecraft.studio.project.update_metadata" => {
+                let path=request.params.get("project_path").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                let mc=request.params.get("minecraft_version").and_then(Value::as_str);
+                let loader=request.params.get("loader").and_then(Value::as_str);
+                let loader_version=request.params.get("loader_version").and_then(Value::as_str);
+                let author=request.params.get("author").and_then(Value::as_str);
+                let description=request.params.get("description").and_then(Value::as_str);
+                let version=request.params.get("version").and_then(Value::as_str);
+                match (path,name,mc) {
+                    (Some(path),Some(name),Some(mc)) => {
+                        let loader_pair=match (loader,loader_version) {
+                            (None,None)=>Ok(None),
+                            (Some(kind),Some(ver))=>Ok(Some((kind,ver))),
+                            _=>Err("loader and loader_version must both be supplied or both be null".to_owned()),
+                        };
+                        match loader_pair {
+                            Ok(loader_pair)=>match packwiz::update_metadata(Path::new(path),name,mc,loader_pair,author,description,version) {
+                                Ok(())=>match packwiz::open(Path::new(path)) {
+                                    Ok(pack)=>{
+                                        let (loader,loader_version)=[
+                                            ("fabric",pack.versions.fabric),("quilt",pack.versions.quilt),
+                                            ("forge",pack.versions.forge),("neoforge",pack.versions.neoforge),
+                                            ("liteloader",pack.versions.liteloader),
+                                        ].into_iter().find_map(|(kind,value)|value.map(|v|(kind.to_owned(),v))).unwrap_or_default();
+                                        Outcome::Success(json!({
+                                            "name":pack.name,"pack_format":pack.pack_format,
+                                            "minecraft_version":pack.versions.minecraft,
+                                            "loader":if loader.is_empty(){None}else{Some(loader)},
+                                            "loader_version":if loader_version.is_empty(){None}else{Some(loader_version)},
+                                            "author":pack.author,"description":pack.description,
+                                            "version":pack.version,"mod_count":packwiz::validate(Path::new(path)).unwrap_or(0)
+                                        }))
+                                    },
+                                    Err(error)=>Outcome::Error(ProtocolError{code:"project_update_failed".into(),message:format!("{error:#}")}),
+                                },
+                                Err(error)=>Outcome::Error(ProtocolError{code:"project_update_failed".into(),message:format!("{error:#}")}),
+                            },
+                            Err(message)=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message}),
+                        }
+                    },
+                    _=>Outcome::Error(ProtocolError{code:"invalid_argument".into(),message:"project_path, name and minecraft_version are required".into()}),
+                }
+            },
+            "minecraft.studio.project.validate" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::validate(Path::new(path)) {
+                        Ok(count) => Outcome::Success(json!({"valid":true,"indexed_file_count":count,"message":null})),
+                        Err(error) => Outcome::Success(json!({"valid":false,"indexed_file_count":0,"message":format!("{error:#}")})),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.versions" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match (path, project_id) {
+                    (Some(path), Some(project_id)) => match runtime.block_on(packwiz::list_modrinth_versions(Path::new(path), project_id, limit)) {
+                        Ok(versions) => Outcome::Success(json!({"versions":versions})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_versions_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and project_id are required".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.check_updates" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match runtime.block_on(packwiz::check_modrinth_updates(Path::new(path))) {
+                        Ok(updates) => Outcome::Success(json!({"updates":updates})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_update_check_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
+                match (path, metafile, project_id, version_id) {
+                    (Some(path), Some(metafile), Some(project_id), Some(version_id)) =>
+                        match runtime.block_on(packwiz::apply_modrinth_update(Path::new(path), metafile, project_id, version_id)) {
+                            Ok((previous, updated)) => Outcome::Success(json!({
+                                "message": format!("Updated {metafile} from {previous} to {updated}."),
+                                "previous_version_id": previous,
+                                "updated_version_id": updated
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"modrinth_update_apply_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id and version_id are required".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.set_pin" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let pinned = request.params.get("pinned").and_then(Value::as_bool);
+                match (path, metafile, pinned) {
+                    (Some(path), Some(metafile), Some(pinned)) => match packwiz::set_modrinth_pin(Path::new(path), metafile, pinned) {
+                        Ok(()) => Outcome::Success(json!({
+                            "metafile_path": metafile,
+                            "pinned": pinned,
+                            "message": if pinned { "Mod pinned; automatic update discovery will skip it." } else { "Mod unpinned; it will be included in update discovery." }
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_pin_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path and pinned are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.search" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let query = request.params.get("query").and_then(Value::as_str);
+                let key = auth::curseforge_api_key().ok();
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match (path, query, key.as_deref()) {
+                    (Some(path), Some(query), Some(key)) => match runtime.block_on(packwiz::search_curseforge_mods(Path::new(path), query, limit, key)) {
+                        Ok(projects) => Outcome::Success(json!({"projects":projects.into_iter().map(|p|json!({
+                            "project_id":p.id,"name":p.name,"summary":p.summary,"downloads":p.downloads,
+                            "logo_url":p.logo.and_then(|logo|logo.url)
+                        })).collect::<Vec<_>>()})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_search_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, query and saved CurseForge API key configured in Minecraft Settings are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.versions" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let key = auth::curseforge_api_key().ok();
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match (path, project_id, key.as_deref()) {
+                    (Some(path), Some(project_id), Some(key)) => match runtime.block_on(packwiz::list_curseforge_versions(Path::new(path), project_id, limit, key)) {
+                        Ok(versions) => Outcome::Success(json!({"versions":versions.into_iter().map(|v|json!({
+                            "file_id":v.id,"display_name":v.display_name.unwrap_or_else(||v.file_name.clone()),
+                            "file_name":v.file_name,"release_type":v.release_type,"date_published":v.date_published
+                        })).collect::<Vec<_>>()})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_versions_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.add" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let file_id = request.params.get("file_id").and_then(Value::as_u64);
+                let key = auth::curseforge_api_key().ok();
+                match (path, project_id, file_id, key) {
+                    (Some(path), Some(project_id), Some(file_id), Some(key)) =>
+                        match runtime.block_on(packwiz::add_curseforge_file(Path::new(path), project_id, file_id, &key)) {
+                            Ok(message) => Outcome::Success(json!({"message":message,"project_id":project_id,"file_id":file_id})),
+                            Err(error) => Outcome::Error(ProtocolError { code:"curseforge_add_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, project_id, file_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
+                }
+            },
+            "minecraft.studio.export.packwiz_archive" => {
+                let project = request.params.get("project_path").and_then(Value::as_str);
+                let destination = request.params.get("destination_path").and_then(Value::as_str);
+                match (project, destination) {
+                    (Some(project), Some(destination)) => match packwiz::export_packwiz_archive(Path::new(project), Path::new(destination)) {
+                        Ok((path, count)) => Outcome::Success(json!({
+                            "destination_path": path.to_string_lossy(),
+                            "exported_file_count": count,
+                            "message": format!("Exported Packwiz project archive with {count} indexed files.")
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"packwiz_export_failed".into(), message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path and destination_path are required".into() }),
+                }
+            },
+            "minecraft.studio.direct_url.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let expected = request.params.get("expected_current_url").and_then(Value::as_str);
+                let replacement = request.params.get("replacement_url").and_then(Value::as_str);
+                match (path, metafile, expected, replacement) {
+                    (Some(path), Some(metafile), Some(expected), Some(replacement)) =>
+                        match packwiz::apply_direct_url_update(Path::new(path), metafile, expected, replacement) {
+                            Ok((previous_url, replacement_url)) => Outcome::Success(json!({
+                                "metafile_path":metafile,
+                                "previous_url":previous_url,
+                                "replacement_url":replacement_url,
+                                "message":"Updated the selected direct-source URL. The previous download checksum was cleared because it does not apply to the replacement file."
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"direct_url_update_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, expected_current_url and replacement_url are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.set_pin" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let pinned = request.params.get("pinned").and_then(Value::as_bool);
+                match (path, metafile, pinned) {
+                    (Some(path), Some(metafile), Some(pinned)) => match packwiz::set_curseforge_pin(Path::new(path), metafile, pinned) {
+                        Ok(()) => Outcome::Success(json!({
+                            "metafile_path":metafile,"pinned":pinned,
+                            "message":if pinned {"CurseForge mod pinned; automatic update discovery will skip it."} else {"CurseForge mod unpinned; it will be included in update discovery."}
+                        })),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_pin_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path and pinned are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.check_updates" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let key = auth::curseforge_api_key().ok();
+                match (path, key.as_deref()) {
+                    (Some(path), Some(key)) => match runtime.block_on(packwiz::check_curseforge_updates(Path::new(path), key)) {
+                        Ok(updates) => Outcome::Success(json!({"updates":updates})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_check_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and saved CurseForge API key configured in Minecraft Settings are required".into() }),
+                }
+            },
+            "minecraft.studio.curseforge.apply_update" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let metafile = request.params.get("metafile_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_u64);
+                let file_id = request.params.get("file_id").and_then(Value::as_u64);
+                let key = auth::curseforge_api_key().ok();
+                match (path, metafile, project_id, file_id, key.as_deref()) {
+                    (Some(path), Some(metafile), Some(project_id), Some(file_id), Some(key)) =>
+                        match runtime.block_on(packwiz::apply_curseforge_update(Path::new(path), metafile, project_id, file_id, key)) {
+                            Ok(previous) => Outcome::Success(json!({
+                                "message":format!("Updated {metafile} from CurseForge file {previous} to {file_id}."),
+                                "previous_file_id":previous,
+                                "updated_file_id":file_id
+                            })),
+                            Err(error) => Outcome::Error(ProtocolError { code:"curseforge_update_apply_failed".into(),message:format!("{error:#}") }),
+                        },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path, metafile_path, project_id, file_id and saved CurseForge API key configured in Minecraft Settings are required".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.add" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let version_id = request.params.get("version_id").and_then(Value::as_str);
+                match (path, project_id) {
+                    (Some(path), Some(project_id)) => match runtime.block_on(packwiz::add_modrinth_project(Path::new(path), project_id, version_id)) {
+                        Ok(message) => Outcome::Success(json!({"message":message})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_install_failed".into(),message:format!("{error:#}") }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path and project_id are required".into() }),
+                }
+            },
+            "minecraft.studio.modrinth.search" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).min(50) as u32;
+                match path {
+                    Some(path) => match runtime.block_on(packwiz::search_modrinth_mods(Path::new(path), query, limit)) {
+                        Ok(results) => Outcome::Success(json!({"results":results})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"modrinth_search_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.mods.list" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::list_mods(Path::new(path)) {
+                        Ok(entries) => Outcome::Success(json!({"mods":entries})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"studio_inventory_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.studio.project.refresh" => {
+                match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) => match packwiz::refresh(Path::new(path)) {
+                        Ok(count) => Outcome::Success(json!({"updated_file_count":count,"message":"Packwiz index refreshed"})),
+                        Err(error) => Outcome::Error(ProtocolError { code:"project_refresh_failed".into(),message:format!("{error:#}") }),
+                    },
+                    None => Outcome::Error(ProtocolError { code:"invalid_argument".into(),message:"project_path must be a string".into() }),
+                }
+            },
+            "minecraft.modpacks.install" => {
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                let name = request.params.get("instance_name").and_then(Value::as_str);
+                match (path, name) {
+                    (Some(path), Some(name)) => match runtime.block_on(installer::install_modrinth_pack(&root, Path::new(path), name)) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message.contains("already exists") { "already_exists" } else { "modpack_install_failed" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "archive_path and instance_name must be strings".into() }),
+                }
+            },
+            "minecraft.modpacks.inspect" => {
+                match request.params.get("archive_path").and_then(Value::as_str) {
+                    Some(path) => match mrpack::inspect_file(Path::new(path)) {
+                        Ok(summary) => Outcome::Success(serde_json::to_value(summary)?),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: "invalid_mrpack".into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "archive_path must be a string".into(),
+                    }),
+                }
+            },
+            "minecraft.instances.export" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                match (id, path) {
+                    (Some(id), Some(path)) => match export_instance(&root, id, path) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and archive_path must be strings".into() }),
+                }
+            },
+            "minecraft.instances.import" => {
+                let path = request.params.get("archive_path").and_then(Value::as_str);
+                let name = request.params.get("new_name").and_then(Value::as_str);
+                match (path, name) {
+                    (Some(path), Some(name)) => match import_instance(&root, path, name) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message.contains("already exists") { "already_exists" } else { "invalid_argument" }.into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "archive_path and new_name must be strings".into() }),
+                }
+            },
+            "minecraft.instances.duplicate" => {
+                let source = request.params.get("instance_id").and_then(Value::as_str);
+                let destination = request.params.get("new_name").and_then(Value::as_str);
+                match (source, destination) {
+                    (Some(source), Some(destination)) => match duplicate_instance(&root, source, destination) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: (if message == "instance does not exist" { "not_found" }
+                                else if message.contains("already exists") { "already_exists" }
+                                else { "invalid_argument" }).into(),
+                            message,
+                        }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and new_name must be strings".into() }),
+                }
+            },
+            "minecraft.settings.curseforge.save" => match request.params.get("api_key").and_then(Value::as_str) {
+                Some(key) => match auth::set_curseforge_api_key(key) {
+                    Ok(result) => Outcome::Success(result),
+                    Err(message) => Outcome::Error(ProtocolError { code: "credential_error".into(), message }),
+                },
+                None => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "api_key must be a string".into() }),
+            },
+            "minecraft.settings.curseforge.remove" => match auth::delete_curseforge_api_key() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "credential_error".into(), message }),
+            },
+            "minecraft.account.launch_session" => match runtime.block_on(auth::launch_session()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
+            "minecraft.account.status" => match auth::status() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
+            },
+            "minecraft.account.begin_login" => match runtime.block_on(auth::begin_login()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
+            "minecraft.account.complete_login" => match runtime.block_on(auth::complete_login()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "authentication_error".into(), message }),
+            },
+            "minecraft.account.logout" => match auth::logout() {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "account_error".into(), message }),
+            },
+            "minecraft.skin.library.list" => match skin::list_library() {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+            },
+            "minecraft.skin.library.import_url" => {
+                let url=request.params.get("url").and_then(Value::as_str);
+                let name=request.params.get("name").and_then(Value::as_str);
+                match (url,name) {
+                    (Some(url),Some(name)) => match runtime.block_on(skin::import_url(url,name)) {
+                        Ok(result)=>Outcome::Success(result),
+                        Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+                    },
+                    _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"url and name are required".into()}),
+                }
+            },
+            "minecraft.skin.library.import_username" => match request.params.get("username").and_then(Value::as_str) {
+                Some(username)=>match runtime.block_on(skin::import_username(username)) {
+                    Ok(result)=>Outcome::Success(result),
+                    Err(message)=>Outcome::Error(ProtocolError {code:"skin_library_error".into(),message}),
+                },
+                None=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"username is required".into()}),
+            },
+            "minecraft.skin.profile" => match runtime.block_on(skin::profile()) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError { code: "skin_error".into(), message }),
+            },
+            "minecraft.skin.upload" => {
+                let path=request.params.get("path").and_then(Value::as_str);
+                let model=request.params.get("model").and_then(Value::as_str).unwrap_or("CLASSIC");
+                match path {
+                    Some(path) if model=="CLASSIC" || model=="SLIM" => match runtime.block_on(skin::upload(path,model=="SLIM")) {
+                        Ok(result)=>Outcome::Success(result),
+                        Err(message)=>Outcome::Error(ProtocolError {code:"skin_error".into(),message}),
+                    },
+                    _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"path and a CLASSIC or SLIM model are required".into()}),
+                }
+            },
+            "minecraft.skin.set_cape" => match request.params.get("cape_id").and_then(Value::as_str) {
+                Some(cape_id) => match runtime.block_on(skin::set_cape(cape_id)) {
+                    Ok(result)=>Outcome::Success(result),
+                    Err(message)=>Outcome::Error(ProtocolError {code:"cape_error".into(),message}),
+                },
+                None=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"cape_id must be a string".into()}),
+            },
+            "minecraft.skin.remove_cape" => match runtime.block_on(skin::remove_cape()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"cape_error".into(),message}),
+            },
+            "minecraft.skin.preview_assets" => match runtime.block_on(skin::preview_assets()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_preview_error".into(),message}),
+            },
+            "minecraft.skin.reset" => match runtime.block_on(skin::reset()) {
+                Ok(result)=>Outcome::Success(result),
+                Err(message)=>Outcome::Error(ProtocolError {code:"skin_error".into(),message}),
+            },
+            "minecraft.loaders.available_versions" => {
+                let loader = request.params.get("loader").and_then(Value::as_str);
+                let minecraft_version = request.params.get("minecraft_version").and_then(Value::as_str);
+                match (loader, minecraft_version) {
+                    (Some(loader), Some(minecraft_version)) => match runtime.block_on(loaders::available_versions(loader, minecraft_version)) {
+                        Ok(versions) => Outcome::Success(json!({
+                            "loader": loader,
+                            "minecraft_version": minecraft_version,
+                            "versions": versions,
+                            "count": versions.len()
+                        })),
+                        Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "loader and minecraft_version must be strings".into() }),
+                }
+            },
+            "minecraft.instances.create" => match runtime.block_on(create_instance(&root, &request.params)) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: if message.contains("already exists") {
+                        "already_exists"
+                    } else {
+                        "invalid_argument"
+                    }
+                    .into(),
+                    message,
+                }),
+            },
+            "minecraft.instances.rename" => {
+                let old_name = request.params.get("instance_id").and_then(Value::as_str);
+                let new_name = request.params.get("new_name").and_then(Value::as_str);
+                match (old_name, new_name) {
+                    (Some(old_name), Some(new_name)) => {
+                        match rename_instance(&root, old_name, new_name) {
+                            Ok(result) => Outcome::Success(result),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: if message == "instance does not exist" {
+                                    "not_found"
+                                } else {
+                                    "invalid_argument"
+                                }
+                                .into(),
+                                message,
+                            }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "instance_id and new_name must be strings".into(),
+                    }),
+                }
+            }
+            "minecraft.instances.remove" => {
+                match request.params.get("instance_id").and_then(Value::as_str) {
+                    Some(instance_id) => match remove_instance(&root, instance_id) {
+                        Ok(result) => Outcome::Success(result),
+                        Err(message) => Outcome::Error(ProtocolError {
+                            code: if message == "instance does not exist" {
+                                "not_found"
+                            } else {
+                                "invalid_argument"
+                            }
+                            .into(),
+                            message,
+                        }),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "instance_id must be a string".into(),
+                    }),
+                }
+            }
+            "module.describe" => Outcome::Success(json!({
+                "id": ID,
+                "name": "Ferrum Minecraft",
+                "version": VERSION,
+                "game_ids": ["minecraft"],
+                "capabilities": [
+                    "minecraft.instances.list",
+                    "minecraft.instances.remove",
+                    "minecraft.instances.rename",
+                    "minecraft.instances.create",
+                    "minecraft.instances.settings.get",
+                    "minecraft.instances.settings.update",
+                    "minecraft.instances.duplicate",
+                    "minecraft.instances.export",
+                    "minecraft.instances.import",
+                    "minecraft.modpacks.inspect"
+                ,
+                    "minecraft.studio.project.open",
+                    "minecraft.studio.project.create",
+                    "minecraft.studio.project.validate",
+                    "minecraft.studio.project.refresh",
+                    "minecraft.studio.project.update_metadata",
+                    "minecraft.studio.mods.list",
+                    "minecraft.studio.modrinth.search",
+                    "minecraft.studio.modrinth.versions",
+                    "minecraft.studio.modrinth.check_updates",
+                    "minecraft.studio.modrinth.apply_update",
+                    "minecraft.studio.modrinth.set_pin",
+                    "minecraft.studio.modrinth.add",
+                    "minecraft.studio.curseforge.search",
+                    "minecraft.studio.curseforge.versions",
+                    "minecraft.studio.curseforge.add",
+                    "minecraft.studio.curseforge.check_updates",
+                    "minecraft.studio.curseforge.apply_update",
+                    "minecraft.studio.curseforge.set_pin",
+                    "minecraft.studio.direct_url.apply_update",
+                    "minecraft.account.status",
+                    "minecraft.account.launch_session",
+                    "minecraft.account.begin_login",
+                    "minecraft.account.complete_login",
+                    "minecraft.account.logout",
+                    "minecraft.skin.profile",
+                    "minecraft.skin.upload",
+                    "minecraft.skin.reset",
+                    "minecraft.skin.set_cape",
+                    "minecraft.skin.remove_cape",
+                    "minecraft.skin.preview_assets",
+                    "minecraft.loaders.available_versions",]
+            })),
+            "minecraft.instances.list"
+                if request.params.is_object() || request.params.is_null() =>
+            {
+                match list_instances(&root) {
+                    Ok(instances) => Outcome::Success(instances),
+                    Err(message) => Outcome::Error(ProtocolError {
+                        code: "instance_discovery_failed".into(),
+                        message,
+                    }),
+                }
+            }
+            "minecraft.instances.list" => match list_instances(&root) {
+                Ok(result) => Outcome::Success(result),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: "invalid_argument".into(),
+                    message,
+                }),
+            },
+            _ => Outcome::Error(ProtocolError {
+                code: "unsupported_method".into(),
+                message: "The Minecraft module does not implement this method yet".into(),
+            }),
+        };
+
+        write_line(
+            &mut output,
+            &Response {
+                protocol: PROTOCOL,
+                id: request.id,
+                outcome,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("Ferrum Minecraft module: {error}");
+        std::process::exit(1);
+    }
+}

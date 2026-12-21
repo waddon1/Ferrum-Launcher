@@ -1,11 +1,12 @@
-//! Secure GitHub Releases updater for the launcher itself.
+//! Secure GitHub Actions / GitHub Releases updater for the launcher itself.
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Waddon1-s-Modpack-Launcher/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/releases/latest";
+const ACTIONS_MANIFEST: &str = "https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/latest.json";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -27,16 +28,18 @@ struct GithubAsset {
     name: String,
     browser_download_url: String,
 }
+#[derive(Deserialize)]
+struct ActionsManifest { build_commit: String, run_number: u64, asset: String, checksum: String }
 
 fn asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
-    { "waddon1-launcher-windows-x86_64.exe" }
+    { "Ferrum-Launcher-Windows-x86_64.zip" }
     #[cfg(target_os = "linux")]
     {
         if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
-            "waddon1-launcher-linux-vulkan-x86_64.AppImage"
+            "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage"
         } else {
-            "waddon1-launcher-linux-x86_64.AppImage"
+            "ferrum-launcher-linux-x86_64.AppImage"
         }
     }
 }
@@ -45,7 +48,7 @@ fn trusted_release_url(raw: &str) -> bool {
     reqwest::Url::parse(raw).ok().is_some_and(|u| {
         u.scheme() == "https"
             && u.host_str() == Some("github.com")
-            && u.path().starts_with("/waddon1/Waddon1-s-Modpack-Launcher/releases/download/")
+            && u.path().starts_with("/waddon1/Ferrum-Launcher/releases/download/")
     })
 }
 
@@ -79,8 +82,12 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
         bail!("launcher self-updates are managed by Flatpak");
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
+    #[cfg(target_os = "linux")]
+    if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
+        return check_actions_build(&client).await;
+    }
     let release: GithubRelease = client.get(RELEASE_API).send().await?
         .error_for_status()?.json().await.context("Invalid GitHub release response")?;
     let version = release.tag_name.trim_start_matches(|c| c == 'v' || c == 'V').to_string();
@@ -107,16 +114,16 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
 
 pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
     let client = reqwest::Client::builder()
-        .user_agent(concat!("Waddon1-Modpack-Launcher/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let checksum_text = client.get(&info.checksum_url).send().await?
         .error_for_status()?.text().await?;
     let expected = checksum_text.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("The release checksum file is invalid");
-    }
     let bytes = client.get(&info.download_url).send().await?
-        .error_for_status()?.bytes().await?;
+        .error_for_status()?.bytes().await?.to_vec();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("The update SHA-256 checksum is invalid");
+    }
     let actual = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
     if actual != expected {
         bail!("The downloaded update failed SHA-256 verification");
@@ -128,9 +135,59 @@ pub async fn stage_and_launch(info: ReleaseInfo) -> Result<String> {
         std::process::id(),
         if cfg!(target_os = "windows") { ".exe" } else { ".AppImage" }
     ));
-    std::fs::write(&staged, &bytes).context("Could not save the downloaded update")?;
+    prepare_staged_update(&bytes, &staged)?;
     launch_replacer(&staged, &target)?;
     Ok(format!("Update {} verified. Restarting launcher...", info.version))
+}
+
+#[cfg(target_os = "linux")]
+async fn check_actions_build(client: &reqwest::Client) -> Result<Option<ReleaseInfo>> {
+    let manifest: ActionsManifest = client.get(ACTIONS_MANIFEST).send().await?
+        .error_for_status()?.json().await.context("Invalid GitHub Actions update manifest")?;
+    let current_commit = option_env!("FERRUM_BUILD_COMMIT").unwrap_or("");
+    if manifest.build_commit.len() != 40 && manifest.build_commit.len() != 64 {
+        bail!("The GitHub Actions update manifest has an invalid commit identifier");
+    }
+    if !manifest.build_commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("The GitHub Actions update manifest has an invalid commit identifier");
+    }
+    if !current_commit.is_empty() && manifest.build_commit == current_commit { return Ok(None); }
+    let expected_asset = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage";
+    let expected_checksum = "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage.sha256";
+    if manifest.asset != expected_asset || manifest.checksum != expected_checksum {
+        bail!("The GitHub Actions update manifest contains unexpected file names");
+    }
+    Ok(Some(ReleaseInfo {
+        version: format!("Actions build #{} ({})", manifest.run_number, &manifest.build_commit[..7.min(manifest.build_commit.len())]),
+        notes: format!("Latest successful build from modular-architecture. Commit: {}", manifest.build_commit),
+        asset_name: expected_asset.into(),
+        download_url: format!("https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/{}", expected_asset),
+        checksum_url: format!("https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/appimage-updates/{}", expected_checksum),
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_staged_update(bytes: &[u8], staged: &Path) -> Result<()> {
+    std::fs::write(staged, bytes).context("Could not save the downloaded AppImage update")
+}
+
+#[cfg(target_os = "windows")]
+fn prepare_staged_update(bytes: &[u8], staged: &Path) -> Result<()> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .context("Could not open the Windows update archive")?;
+    let mut executable = archive.by_name("ferrum-launcher.exe")
+        .context("Windows update archive does not contain ferrum-launcher.exe")?;
+    if executable.size() > 512 * 1024 * 1024 {
+        bail!("Windows launcher update exceeds the 512 MiB size limit");
+    }
+    let mut output = Vec::with_capacity(executable.size() as usize);
+    executable.read_to_end(&mut output)
+        .context("Could not extract the Windows launcher update")?;
+    if output.is_empty() {
+        bail!("Windows launcher update executable is empty");
+    }
+    std::fs::write(staged, output).context("Could not save the extracted launcher update")
 }
 
 fn update_target() -> Result<PathBuf> {

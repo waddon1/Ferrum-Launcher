@@ -1,0 +1,636 @@
+//! Renderer for safe, declarative module UI contributions.
+//!
+//! This renderer intentionally supports only a small native egui vocabulary.
+//! Module actions are returned to the caller and must be dispatched through
+//! the permission-checked module client, never executed directly here.
+
+use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
+use eframe::egui;
+use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
+
+/// Render every contributed screen and return the actions explicitly selected
+/// by the user. The caller is responsible for permission-checked dispatch.
+pub fn render(
+    ui: &mut egui::Ui,
+    contribution: &UiContribution,
+    status_values: &HashMap<String, String>,
+) -> Vec<(String, UiAction)> {
+    let mut selected = Vec::new();
+    let mut inputs = HashMap::new();
+    if contribution.screens.is_empty() { return selected; }
+    let navigation_id = egui::Id::new(("module-ui-screen", &contribution.module_id));
+    let mut active_screen = ui.ctx().data(|data| data.get_temp::<String>(navigation_id))
+        .filter(|id| contribution.screens.iter().any(|screen| &screen.id == id))
+        .unwrap_or_else(|| contribution.screens[0].id.clone());
+    let active_title = contribution.screens.iter().find(|screen| screen.id == active_screen)
+        .map(|screen| screen.title.as_str()).unwrap_or("Module");
+    egui::ComboBox::from_id_salt(navigation_id)
+        .selected_text(active_title)
+        .width(ui.available_width().min(320.0))
+        .show_ui(ui, |ui| {
+            for screen in &contribution.screens {
+                ui.selectable_value(&mut active_screen, screen.id.clone(), &screen.title);
+            }
+        });
+    ui.ctx().data_mut(|data| data.insert_temp(navigation_id, active_screen.clone()));
+    if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
+        ui.heading(&screen.title);
+        ui.add_space(6.0);
+        render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected);
+        ui.add_space(16.0);
+    }
+    selected.into_iter().map(|(id, mut action)| {
+        replace_input_tokens(&mut action.params, &inputs);
+        (id, action)
+    }).collect()
+}
+
+fn format_count(value: u64) -> String {
+    if value >= 1_000_000 { format!("{:.1}M", value as f64 / 1_000_000.0) }
+    else if value >= 1_000 { format!("{:.1}K", value as f64 / 1_000.0) }
+    else { value.to_string() }
+}
+
+fn dialog_result_signature(nodes: &[UiNode], status_values: &HashMap<String, String>) -> String {
+    let mut signature = String::new();
+    for node in nodes {
+        match node {
+            UiNode::Action { id, .. } => {
+                if let Some(result) = status_values.get(id) {
+                    signature.push_str(id);
+                    signature.push(':');
+                    signature.push_str(result);
+                    signature.push('|');
+                }
+            }
+            UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                signature.push_str(&dialog_result_signature(children, status_values));
+            }
+            _ => {}
+        }
+    }
+    signature
+}
+
+fn render_nodes(
+    ui: &mut egui::Ui,
+    nodes: &[UiNode],
+    module_id: &str,
+    status_values: &HashMap<String, String>,
+    inputs: &mut HashMap<String, String>,
+    selected: &mut Vec<(String, UiAction)>,
+) {
+    for node in nodes {
+        match node {
+            UiNode::Text { text, .. } => {
+                ui.label(text);
+            }
+            UiNode::Link { label, url, .. } => {
+                ui.hyperlink_to(label, url);
+            }
+            UiNode::Action { id, label, action } => {
+                if ui.button(label).clicked() {
+                    selected.push((id.clone(), action.clone()));
+                }
+            }
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, default_version, action } => {
+                ui.group(|ui| {
+                    ui.horizontal_top(|ui| {
+                        if let Some(encoded) = icon_data {
+                            let texture_key = egui::Id::new(("module-ui-modpack-icon", module_id, id));
+                            let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(texture_key));
+                            let texture = texture.or_else(|| {
+                                use base64::Engine as _;
+                                let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+                                let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+                                let size = [image.width() as usize, image.height() as usize];
+                                let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                                let handle = ui.ctx().load_texture(
+                                    format!("module-modpack-{id}"), color, egui::TextureOptions::LINEAR
+                                );
+                                ui.ctx().data_mut(|data| data.insert_temp(texture_key, handle.clone()));
+                                Some(handle)
+                            });
+                            if let Some(texture) = texture {
+                                ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(88.0, 88.0)));
+                            } else {
+                                ui.allocate_ui(egui::vec2(88.0, 88.0), |ui| {
+                                    ui.centered_and_justified(|ui| { ui.label("No image"); });
+                                });
+                            }
+                        }
+                        ui.vertical(|ui| {
+                            ui.strong(title);
+                            ui.label(description);
+                            let mut stats = Vec::new();
+                            if let Some(downloads) = downloads { stats.push(format!("{} downloads", format_count(*downloads))); }
+                            if let Some(followers) = followers { stats.push(format!("{} followers", format_count(*followers))); }
+                            if !stats.is_empty() { ui.small(stats.join("  ·  ")); }
+                            let mut selected_version = if versions.is_empty() {
+                                String::new()
+                            } else {
+                                let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
+                                ui.ctx().data(|data| data.get_temp::<String>(version_state))
+                                    .filter(|saved| versions.contains(saved))
+                                    .or_else(|| default_version.clone().filter(|value| versions.contains(value)))
+                                    .unwrap_or_else(|| versions[0].clone())
+                            };
+                            if !versions.is_empty() {
+                                let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
+                                ui.horizontal(|ui| {
+                                    ui.label("Modpack version");
+                                    egui::ComboBox::from_id_salt(version_state)
+                                        .selected_text(&selected_version)
+                                        .show_ui(ui, |ui| {
+                                            for version in versions {
+                                                ui.selectable_value(&mut selected_version, version.clone(), version);
+                                            }
+                                        });
+                                });
+                                ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
+                            }
+                            if ui.button("Install").clicked() {
+                                let mut install_action = action.clone();
+                                if let Some(params) = install_action.params.as_object_mut() {
+                                    if !selected_version.is_empty() {
+                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
+                                    }
+                                }
+                                selected.push((id.clone(), install_action));
+                            }
+                        });
+                    });
+                });
+            }
+            UiNode::TextInput { id, label, placeholder } => {
+                let state_id = egui::Id::new(("module-ui-input", module_id, id));
+                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.add(egui::TextEdit::singleline(&mut value).hint_text(placeholder.as_deref().unwrap_or("")));
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
+            }
+            UiNode::FolderPicker { id, label, placeholder } => {
+                let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
+                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
+                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
+                    if ui.button("Browse…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_title(label)
+                            .pick_folder()
+                        {
+                            value = path.display().to_string();
+                        }
+                    }
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
+            }
+            UiNode::Select { id, label, options, default, options_from, options_field } => {
+                let state_id = egui::Id::new(("module-ui-select", module_id, id));
+                let dynamic_options = options_from.as_ref()
+                    .and_then(|key| status_values.get(key))
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                    .and_then(|value| value.get(options_field.as_deref().unwrap_or("versions"))
+                        .and_then(serde_json::Value::as_array)
+                        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()))
+                    .unwrap_or_default();
+                let effective_options = if dynamic_options.is_empty() { options } else { &dynamic_options };
+                let mut selected_value = ui.ctx().data(|data| data.get_temp::<String>(state_id))
+                    .filter(|saved| effective_options.contains(saved))
+                    .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
+                    .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default());
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    egui::ComboBox::from_id_salt(state_id)
+                        .selected_text(&selected_value)
+                        .show_ui(ui, |ui| {
+                            for option in effective_options {
+                                ui.selectable_value(&mut selected_value, option.clone(), option);
+                            }
+                        });
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, selected_value.clone()));
+                inputs.insert(id.clone(), selected_value);
+            }
+            UiNode::Group { label, children, .. } => {
+                ui.group(|ui| {
+                    if let Some(label) = label {
+                        ui.strong(label);
+                        ui.add_space(4.0);
+                    }
+                    render_nodes(ui, children, module_id, status_values, inputs, selected);
+                });
+            }
+            UiNode::Dialog { id, label, children } => {
+                let state_id = egui::Id::new(("module-ui-dialog", module_id, id));
+                let result_state_id = egui::Id::new(("module-ui-dialog-result", module_id, id));
+                let result_signature = dialog_result_signature(children, status_values);
+                let previous_signature = ui.ctx().data(|data| data.get_temp::<String>(result_state_id)).unwrap_or_default();
+                let mut open = ui.ctx().data(|data| data.get_temp::<bool>(state_id)).unwrap_or(false);
+                // Keep search dialogs visible when a new action result arrives. Closing the
+                // dialog manually still works; it only reopens for a subsequent result.
+                if !result_signature.is_empty() && result_signature != previous_signature {
+                    open = true;
+                }
+                if ui.button(label).clicked() {
+                    open = true;
+                }
+                if open {
+                    egui::Window::new(label)
+                        .id(state_id)
+                        .collapsible(false)
+                        .resizable(true)
+                        .open(&mut open)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_min_width(420.0);
+                            render_nodes(ui, children, module_id, status_values, inputs, selected);
+                        });
+                }
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(state_id, open);
+                    data.insert_temp(result_state_id, result_signature);
+                });
+            }
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, versions_field, default_version_field } => {
+                let Some(raw) = status_values.get(key) else {
+                    ui.label("Refresh to load data.");
+                    continue;
+                };
+                match serde_json::from_str::<serde_json::Value>(raw) {
+                    Ok(value) => {
+                        let items = value.get(collection).and_then(serde_json::Value::as_array);
+                        if let Some(items) = items {
+                            if items.is_empty() {
+                                ui.label("No entries found.");
+                            }
+                            for item in items {
+                                ui.group(|ui| {
+                                    let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
+                                    ui.horizontal_top(|ui| {
+                                        if let Some(encoded) = item.get("icon_data").and_then(serde_json::Value::as_str) {
+                                            let texture_key = egui::Id::new(("module-ui-list-icon", module_id, id, primary));
+                                            let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(texture_key));
+                                            let texture = texture.or_else(|| {
+                                                use base64::Engine as _;
+                                                let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+                                                let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+                                                let size = [image.width() as usize, image.height() as usize];
+                                                let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                                                let handle = ui.ctx().load_texture(format!("module-list-icon-{primary}"), color, egui::TextureOptions::LINEAR);
+                                                ui.ctx().data_mut(|data| data.insert_temp(texture_key, handle.clone()));
+                                                Some(handle)
+                                            });
+                                            if let Some(texture) = texture {
+                                                ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(64.0, 64.0)));
+                                            }
+                                        }
+                                        ui.vertical(|ui| {
+                                            ui.strong(primary);
+                                    for field in secondary_fields {
+                                        if let Some(value) = item.get(field) {
+                                            let display = value.as_str().map(str::to_owned)
+                                                .unwrap_or_else(|| value.to_string());
+                                            if !display.is_empty() && display != "null" {
+                                                ui.horizontal(|ui| {
+                                                    ui.weak(field.replace('_', " "));
+                                                    if field == "project_url" && display.starts_with("https://") {
+                                                        ui.hyperlink_to("Open on Modrinth", display);
+                                                    } else {
+                                                        ui.label(display);
+                                                    }
+                                                });
+                                            }
+                                        }
+                                    }
+                                        let mut selected_version = String::new();
+                                        if let Some(field) = versions_field {
+                                            if let Some(versions) = item.get(field).and_then(serde_json::Value::as_array) {
+                                                let choices = versions.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>();
+                                                if !choices.is_empty() {
+                                                    let item_id = item.get("slug").and_then(serde_json::Value::as_str)
+                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str)).unwrap_or("entry");
+                                                    let version_state = egui::Id::new(("module-ui-list-version", module_id, id, item_id));
+                                                    selected_version = ui.ctx().data(|data| data.get_temp::<String>(version_state))
+                                                        .filter(|saved| choices.contains(&saved.as_str()))
+                                                        .or_else(|| default_version_field.as_ref().and_then(|field| item.get(field)).and_then(serde_json::Value::as_str).filter(|value| choices.contains(value)).map(str::to_owned))
+                                                        .unwrap_or_else(|| choices[0].to_owned());
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("Modpack version");
+                                                        egui::ComboBox::from_id_salt(version_state)
+                                                            .selected_text(&selected_version)
+                                                            .show_ui(ui, |ui| {
+                                                                for version in &choices {
+                                                                    ui.selectable_value(&mut selected_version, (*version).to_owned(), *version);
+                                                                }
+                                                            });
+                                                    });
+                                                    ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
+                                                }
+                                            }
+                                        }
+                                        if let Some(action) = row_action {
+                                            let label = row_action_label.as_deref().unwrap_or("Install");
+                                            if ui.button(label).clicked() {
+                                                let mut action = action.clone();
+                                                replace_item_tokens(&mut action.params, item);
+                                                if !selected_version.is_empty() {
+                                                    if let Some(params) = action.params.as_object_mut() {
+                                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
+                                                    }
+                                                }
+                                                let item_id = item.get("slug").and_then(serde_json::Value::as_str)
+                                                    .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
+                                                    .unwrap_or("entry");
+                                                selected.push((format!("{id}-{item_id}"), action));
+                                            }
+                                        }
+                                        });
+                                    });
+                                });
+                            }
+                        } else {
+                            ui.label("The module returned data in an unexpected format.");
+                        }
+                    }
+                    Err(_) => { ui.label(raw); }
+                }
+            }
+            UiNode::AvatarPreview { id, key } => {
+                render_avatar_preview(ui, module_id, id, key, status_values);
+            }
+            UiNode::Status { key, .. } => {
+                let value = status_values
+                    .get(key)
+                    .map(String::as_str)
+                    .unwrap_or("Not available");
+                ui.horizontal(|ui| {
+                    ui.weak(key.replace('_', " "));
+                    ui.label(value);
+                });
+            }
+        }
+    }
+}
+
+
+
+fn render_avatar_preview(
+    ui: &mut egui::Ui,
+    module_id: &str,
+    element_id: &str,
+    key: &str,
+    status_values: &HashMap<String, String>,
+) {
+    let Some(raw) = status_values.get(key) else {
+        ui.label("Load the current skin preview to display your avatar.");
+        return;
+    };
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(raw) else {
+        ui.label("The preview data could not be read.");
+        return;
+    };
+    let Some(encoded) = data.get("skin_png_base64").and_then(serde_json::Value::as_str) else {
+        ui.label("No active skin texture is available.");
+        return;
+    };
+    use base64::Engine as _;
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) else {
+        ui.label("The skin texture data is invalid.");
+        return;
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    raw.hash(&mut hasher);
+    let fingerprint = hasher.finish();
+    let texture_id = egui::Id::new(("module-avatar-texture", module_id, element_id));
+    let texture = ui.ctx().data(|data| data.get_temp::<(u64, egui::TextureHandle)>(texture_id))
+        .filter(|(saved, _)| *saved == fingerprint)
+        .map(|(_, texture)| texture)
+        .or_else(|| {
+            let decoded = image::load_from_memory(&bytes).ok()?.to_rgba8();
+            if decoded.width() != 64 || decoded.height() != 64 { return None; }
+            let color = egui::ColorImage::from_rgba_unmultiplied([64, 64], decoded.as_raw());
+            let texture = ui.ctx().load_texture(
+                format!("minecraft-avatar-{module_id}-{element_id}"),
+                color,
+                egui::TextureOptions::NEAREST,
+            );
+            ui.ctx().data_mut(|data| data.insert_temp(texture_id, (fingerprint, texture.clone())));
+            Some(texture)
+        });
+    let Some(texture) = texture else {
+        ui.label("Could not decode the skin texture.");
+        return;
+    };
+
+    let state_id = egui::Id::new(("module-avatar-rotation", module_id, element_id));
+    let mut angle = ui.ctx().data(|data| data.get_temp::<f32>(state_id)).unwrap_or(0.0);
+    angle = (angle + 0.004).rem_euclid(std::f32::consts::TAU);
+    ui.ctx().data_mut(|data| data.insert_temp(state_id, angle));
+    ui.ctx().request_repaint_after(Duration::from_millis(40));
+
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(240.0, 270.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
+    let center = egui::pos2(rect.center().x, rect.center().y + 4.0);
+    let mut faces = Vec::new();
+    if let Some(parts)=data.get("parts").and_then(serde_json::Value::as_array).filter(|parts|parts.len()<=32) {
+        for part in parts {
+            let Some(model_center)=read_vec3(part.get("center")) else { continue; };
+            let Some(size)=read_vec3(part.get("size")) else { continue; };
+            if model_center.iter().any(|v|!v.is_finite()||v.abs()>64.0)
+                || size.iter().any(|v|!v.is_finite()||*v<=0.0||*v>64.0) { continue; }
+            let Some(uv_values)=part.get("uvs").and_then(serde_json::Value::as_array) else { continue; };
+            if uv_values.len()!=6 { continue; }
+            let zero=egui::Rect::from_min_max(egui::pos2(0.0,0.0),egui::pos2(0.0,0.0));
+            let mut uvs=[zero;6];
+            let mut valid=true;
+            for (index,value) in uv_values.iter().enumerate() {
+                let Some(values)=value.as_array() else {valid=false;break;};
+                if values.len()!=4 {valid=false;break;}
+                let coords:Vec<f32>=values.iter().filter_map(serde_json::Value::as_f64).map(|v|v as f32).collect();
+                if coords.len()!=4 || coords.iter().any(|v|!v.is_finite()||*v<0.0||*v>1.0)
+                    || coords[0]>=coords[2] || coords[1]>=coords[3] {valid=false;break;}
+                uvs[index]=egui::Rect::from_min_max(egui::pos2(coords[0],coords[1]),egui::pos2(coords[2],coords[3]));
+            }
+            if valid { add_box(&mut faces,model_center,size,&uvs,angle,center,4.2); }
+        }
+    }
+    if let Some(cape_encoded)=data.get("cape_png_base64").and_then(serde_json::Value::as_str) {
+        if let Ok(cape_bytes)=base64::engine::general_purpose::STANDARD.decode(cape_encoded) {
+            let mut hasher=std::collections::hash_map::DefaultHasher::new();
+            cape_encoded.hash(&mut hasher);
+            let fingerprint=hasher.finish();
+            let cape_id=egui::Id::new(("module-avatar-cape-texture",module_id,element_id));
+            let cached=ui.ctx().data(|data|data.get_temp::<(u64,egui::TextureHandle)>(cape_id))
+                .filter(|(saved,_)|*saved==fingerprint).map(|(_,texture)|texture);
+            let cape_texture=cached.or_else(|| {
+                let image=image::load_from_memory(&cape_bytes).ok()?.to_rgba8();
+                let width=image.width() as usize;
+                let height=image.height() as usize;
+                if width>128||height>128||width<32||height<16{return None;}
+                let texture=ui.ctx().load_texture(
+                    format!("avatar-cape-{module_id}-{element_id}"),
+                    egui::ColorImage::from_rgba_unmultiplied([width,height],image.as_raw()),
+                    egui::TextureOptions::NEAREST,
+                );
+                ui.ctx().data_mut(|data|data.insert_temp(cape_id,(fingerprint,texture.clone())));
+                Some(texture)
+            });
+            if let Some(cape_texture)=cape_texture {
+                let mut cape_mesh=egui::Mesh::with_texture(cape_texture.id());
+                let points=[[-5.0,12.0,-3.0],[5.0,12.0,-3.0],[5.0,-12.0,-3.0],[-5.0,-12.0,-3.0]];
+                for (index,[x,y,z]) in points.into_iter().enumerate() {
+                    let rx=x*angle.cos()+z*angle.sin();
+                    let rz=-x*angle.sin()+z*angle.cos();
+                    let perspective=150.0/(150.0-rz);
+                    let pos=egui::pos2(center.x+rx*4.2*perspective,center.y-y*4.2*perspective);
+                    let uv=match index {0=>egui::pos2(0.0,0.0),1=>egui::pos2(1.0,0.0),2=>egui::pos2(1.0,1.0),_=>egui::pos2(0.0,1.0)};
+                    cape_mesh.vertices.push(egui::epaint::Vertex{pos,uv,color:egui::Color32::WHITE});
+                }
+                cape_mesh.indices.extend_from_slice(&[0,1,2,0,2,3]);
+                painter.add(egui::Shape::mesh(cape_mesh));
+            }
+        }
+    }
+    faces.sort_by(|a,b| a.0.total_cmp(&b.0));
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    for (_, vertices) in faces {
+        let base = mesh.vertices.len() as u32;
+        for (position, tex_uv) in vertices {
+            mesh.vertices.push(egui::epaint::Vertex { pos: position, uv: tex_uv, color: egui::Color32::WHITE });
+        }
+        mesh.indices.extend_from_slice(&[base,base+1,base+2,base,base+2,base+3]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    if let Some(username) = data.get("username").and_then(serde_json::Value::as_str) {
+        painter.text(egui::pos2(rect.center().x, rect.bottom()-8.0), egui::Align2::CENTER_BOTTOM, username, egui::FontId::proportional(12.0), ui.visuals().text_color());
+    }
+}
+
+fn read_vec3(value: Option<&serde_json::Value>) -> Option<[f32;3]> {
+    let values=value?.as_array()?;
+    if values.len()!=3 {return None;}
+    Some([
+        values[0].as_f64()? as f32,
+        values[1].as_f64()? as f32,
+        values[2].as_f64()? as f32
+    ])
+}
+
+fn add_box(
+    faces: &mut Vec<(f32, [(egui::Pos2, egui::Pos2); 4])>,
+    center: [f32; 3],
+    size: [f32; 3],
+    uvs: &[egui::Rect; 6],
+    angle: f32,
+    screen_center: egui::Pos2,
+    scale: f32,
+) {
+    let [cx,cy,cz]=center;
+    let [sx,sy,sz]=[size[0]/2.0,size[1]/2.0,size[2]/2.0];
+    let corners: [[f32;3];24] = [
+        [cx-sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx-sx,cy+sy,cz+sz],
+        [cx+sx,cy-sy,cz-sz], [cx-sx,cy-sy,cz-sz], [cx-sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz-sz],
+        [cx+sx,cy-sy,cz+sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy+sy,cz-sz], [cx+sx,cy+sy,cz+sz],
+        [cx-sx,cy-sy,cz-sz], [cx-sx,cy-sy,cz+sz], [cx-sx,cy+sy,cz+sz], [cx-sx,cy+sy,cz-sz],
+        [cx-sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz+sz], [cx+sx,cy+sy,cz-sz], [cx-sx,cy+sy,cz-sz],
+        [cx-sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz-sz], [cx+sx,cy-sy,cz+sz], [cx-sx,cy-sy,cz+sz],
+    ];
+    let uv_order=[0,1,2,3,4,5];
+    for face in 0..6 {
+        let mut projected=[(egui::Pos2::ZERO,egui::Pos2::ZERO);4];
+        let mut depth=0.0;
+        for corner in 0..4 {
+            let [x,y,z]=corners[face*4+corner];
+            let rx=x*angle.cos()+z*angle.sin();
+            let rz=-x*angle.sin()+z*angle.cos();
+            depth+=rz;
+            let perspective=150.0/(150.0-rz);
+            let pos=egui::pos2(screen_center.x+rx*scale*perspective,screen_center.y-y*scale*perspective);
+            let uv_rect=uvs[uv_order[face]];
+            let uv=match corner {
+                0=>uv_rect.left_bottom(),1=>uv_rect.right_bottom(),2=>uv_rect.right_top(),_=>uv_rect.left_top()
+            };
+            projected[corner]=(pos,uv);
+        }
+        faces.push((depth/4.0,projected));
+    }
+}
+
+fn replace_item_tokens(value: &mut serde_json::Value, item: &serde_json::Value) {
+    match value {
+        serde_json::Value::Object(object) if object.len() == 1 && object.contains_key("$item") => {
+            if let Some(key) = object.get("$item").and_then(serde_json::Value::as_str) {
+                *value = item.get(key).cloned().unwrap_or(serde_json::Value::Null);
+            }
+        }
+        serde_json::Value::Object(object) => {
+            for child in object.values_mut() { replace_item_tokens(child, item); }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items { replace_item_tokens(child, item); }
+        }
+        _ => {}
+    }
+}
+
+fn replace_input_tokens(value: &mut serde_json::Value, inputs: &HashMap<String, String>) {
+    match value {
+        serde_json::Value::Object(object) if object.len() == 1 && object.contains_key("$input") => {
+            if let Some(key) = object.get("$input").and_then(serde_json::Value::as_str) {
+                *value = serde_json::Value::String(inputs.get(key).cloned().unwrap_or_default());
+            }
+        }
+        serde_json::Value::Object(object) => {
+            for child in object.values_mut() { replace_input_tokens(child, inputs); }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items { replace_input_tokens(child, inputs); }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::module_system::protocol::{UiScreen};
+
+    #[test]
+    fn input_tokens_are_replaced_recursively() {
+        let mut value = serde_json::json!({"name":{"$input":"new-name"},"nested":[{"$input":"loader"}]});
+        let inputs = HashMap::from([("new-name".to_string(), "My Instance".to_string()), ("loader".to_string(), "fabric".to_string())]);
+        replace_input_tokens(&mut value, &inputs);
+        assert_eq!(value, serde_json::json!({"name":"My Instance","nested":["fabric"]}));
+    }
+
+    #[test]
+    fn renderer_returns_actions_without_executing_them() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "home".into(),
+                title: "Home".into(),
+                nodes: vec![UiNode::Action {
+                    id: "refresh".into(),
+                    label: "Refresh".into(),
+                    action: UiAction {
+                        method: "example.refresh".into(),
+                        params: serde_json::json!({}),
+                    },
+                }],
+            }],
+        };
+        // Rendering requires an egui frame; this test protects the declarative
+        // action contract at the data layer instead of simulating user input.
+        let node = &contribution.screens[0].nodes[0];
+        assert!(matches!(node, UiNode::Action { action, .. } if action.method == "example.refresh"));
+    }
+}

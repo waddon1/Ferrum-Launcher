@@ -60,11 +60,24 @@ pub enum Event {
         loader: String,
         error: Option<String>,
     },
-    /// Owned official capes returned by the authenticated Minecraft profile.
-    CapeList(Result<Vec<crate::skin::Cape>, String>),
     GameExited(Result<(), String>),
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
+    ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
+    ModuleUiAction(Result<(String, serde_json::Value), String>),
+    ModuleUiActionProgress(String),
+    ModuleUiDiscovered(Result<(crate::module_system::ui_registry::UiContributionRegistry, crate::module_system::module_client::UiDiscoveryReport), String>),
+    ModuleInstalled(Result<String, String>),
+    MinecraftStudioUi(Result<crate::module_system::protocol::UiContribution, String>),
+    MinecraftStudioProject(Result<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation, crate::module_system::minecraft::StudioModsListResponse), String>),
+    MinecraftStudioModrinthSearch(Result<crate::module_system::minecraft::StudioModrinthSearchResponse, String>),
+    MinecraftStudioCurseForgeSearch(Result<crate::module_system::minecraft::StudioCurseForgeSearchResponse, String>),
+    MinecraftStudioModrinthVersions(Result<crate::module_system::minecraft::StudioModrinthVersionsResponse, String>),
+    MinecraftStudioCurseForgeVersions(Result<crate::module_system::minecraft::StudioCurseForgeVersionsResponse, String>),
+    MinecraftStudioModAdded(Result<String, String>),
+    MinecraftStudioModrinthUpdates(Result<crate::module_system::minecraft::StudioModrinthCheckUpdatesResponse, String>),
+    MinecraftStudioCurseForgeUpdates(Result<crate::module_system::minecraft::StudioCurseForgeCheckUpdatesResponse, String>),
+    ModuleReleasePreview(Result<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest), String>),
 }
 
 static SINK: Mutex<Option<Sender<Event>>> = Mutex::new(None);

@@ -13,9 +13,10 @@ mod modrinth;
 mod mods;
 mod packwiz;
 mod mojang;
+#[allow(dead_code)]
+pub mod module_system;
 mod sandbox;
 mod secrets;
-mod skin;
 mod settings;
 mod storage;
 mod util;

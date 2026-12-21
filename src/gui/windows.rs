@@ -840,6 +840,20 @@ pub(super) struct PackwizStudioState {
     pub(super) update_checking: bool,
     pub(super) update_errors: Vec<String>,
     pub(super) migration_ids: std::collections::HashMap<String, String>,
+    pub(super) module_modrinth_results: Vec<crate::module_system::minecraft::StudioModrinthSearchResult>,
+    pub(super) module_curseforge_results: Vec<crate::module_system::minecraft::StudioCurseForgeProject>,
+    pub(super) module_modrinth_versions: Vec<crate::module_system::minecraft::StudioModrinthVersion>,
+    pub(super) module_curseforge_versions: Vec<crate::module_system::minecraft::StudioCurseForgeVersion>,
+    pub(super) module_selected_project: Option<String>,
+    pub(super) module_selected_cf_project: Option<u64>,
+    pub(super) module_selected_version: Option<String>,
+    pub(super) module_selected_cf_version: Option<u64>,
+    pub(super) module_searching: bool,
+    pub(super) module_loading_versions: bool,
+    pub(super) module_adding: bool,
+    pub(super) module_modrinth_updates: Vec<crate::module_system::minecraft::StudioModrinthUpdateProposal>,
+    pub(super) module_curseforge_updates: Vec<crate::module_system::minecraft::StudioCurseForgeUpdateProposal>,
+    pub(super) module_checking_updates: bool,
 }
 
 impl Default for PackwizStudioState {
@@ -866,6 +880,20 @@ impl Default for PackwizStudioState {
             update_checking: false,
             update_errors: Vec::new(),
             migration_ids: std::collections::HashMap::new(),
+            module_modrinth_results: Vec::new(),
+            module_curseforge_results: Vec::new(),
+            module_modrinth_versions: Vec::new(),
+            module_curseforge_versions: Vec::new(),
+            module_selected_project: None,
+            module_selected_cf_project: None,
+            module_selected_version: None,
+            module_selected_cf_version: None,
+            module_searching: false,
+            module_loading_versions: false,
+            module_adding: false,
+            module_modrinth_updates: Vec::new(),
+            module_curseforge_updates: Vec::new(),
+            module_checking_updates: false,
         }
     }
 }

@@ -521,73 +521,15 @@ impl App {
     }
 
     pub(super) fn account_tab(&mut self, ui: &mut egui::Ui) {
-        let acct = self.account.clone();
-        let dev = self.device.clone();
         page_header(
             ui,
             "Account & Settings",
-            "Sign in and set the defaults for playing",
+            "Configure Ferrum Launcher updates, appearance and general play preferences",
             |_| {},
         );
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
  gutter(ui);
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section_title(ui, "Microsoft account");
-                match &acct {
-                    Some(a) => {
-                        ui.horizontal(|ui| {
-                            chip(ui, "Signed in", accent());
-                            ui.label(RichText::new(&a.username).strong());
-                        });
-                    }
-                    None => {
-                        ui.horizontal(|ui| {
-                            chip(ui, "Not signed in", WARN);
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.busy, primary("Sign in with Microsoft")).clicked() {
-                        self.start_login();
-                    }
-                    if acct.is_some() && ui.button("Sign out").clicked() {
-                        let _ = auth::logout();
-                        self.account = None;
-                        self.status = "Signed out.".into();
-                    }
-                });
-                if let Some((uri, code)) = dev {
-                    egui::Frame::NONE
-                        .fill(BG)
-                        .corner_radius(10)
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.label(dim(&format!("Open {uri} and enter this code:")));
-                            ui.label(
-                                RichText::new(&code)
-                                    .monospace()
-                                    .size(30.0)
-                                    .strong()
-                                    .color(accent()),
-                            );
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button("Open sign-in page").clicked() {
-                                    open_url(&uri);
-                                }
-                                if ui.button("Copy link").clicked() {
-                                    ui.ctx().copy_text(uri.clone());
-                                }
-                                if ui.button("Copy code").clicked() {
-                                    ui.ctx().copy_text(code.clone());
-                                }
-                            });
-                        });
-                }
-            });
-            ui.add_space(8.0);
-
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Launcher updates");
@@ -621,111 +563,6 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                section_title(ui, "Minecraft Skin Manager");
-                if let Some(a) = &acct {
-                    ui.horizontal(|ui| { chip(ui, "Minecraft account", accent()); ui.label(RichText::new(&a.username).strong()); });
-                    ui.label(dim("Upload a 64 × 64 PNG skin to your signed-in Minecraft Java profile."));
-                    ui.checkbox(&mut self.skin_slim, "Use Slim (Alex) arm model");
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(!self.busy && !self.playing, primary("Choose PNG and upload")).clicked() {
-                            if let Some(file) = rfd::FileDialog::new().add_filter("Minecraft skin (PNG)", &["png"]).pick_file() { self.start_skin_upload(file.display().to_string()); }
-                        }
-                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Reset current skin")).clicked() { self.reset_skin(); }
-                    });
-                    ui.separator();
-                    ui.label(RichText::new("Skin Library").strong());
-                    let saved_skins = crate::skin::list_saved();
-                    if !saved_skins.is_empty() {
-                        let selected = self.selected_saved_skin.clone().filter(|s| saved_skins.contains(s)).unwrap_or_else(|| saved_skins[0].clone());
-                        self.selected_saved_skin = Some(selected);
-                        egui::ComboBox::from_id_salt("saved_minecraft_skins")
-                            .selected_text(self.selected_saved_skin.as_deref().unwrap_or("Select a saved skin"))
-                            .show_ui(ui, |ui| {
-                                for name in &saved_skins {
-                                    ui.selectable_value(&mut self.selected_saved_skin, Some(name.clone()), name);
-                                }
-                            });
-                        let preview_path = self.selected_saved_skin.as_deref()
-                            .and_then(|name| crate::skin::saved_path(name).ok());
-                        self.skin_preview.show(ui, preview_path);
-                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Upload selected saved skin")).clicked() {
-                            if let Some(name) = self.selected_saved_skin.clone() {
-                                match crate::skin::saved_path(&name) {
-                                    Ok(path) => self.start_skin_upload(path.display().to_string()),
-                                    Err(e) => self.status = format!("{e:#}"),
-                                }
-                            }
-                        }
-                    } else {
-                        ui.label(dim("Your skin library is empty. Import a skin by URL or username below."));
-                    }
-                    ui.label(dim("Import from HTTPS URL"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.skin_import_url).hint_text("https://example.com/skin.png").desired_width(ui.available_width() * 0.62));
-                        ui.add(egui::TextEdit::singleline(&mut self.skin_import_name).hint_text("Library name").desired_width(110.0));
-                    });
-                    if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Download into skin library")).clicked() {
-                        self.import_skin_url();
-                    }
-                    ui.label(dim("Import another player's public skin"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.skin_lookup_username).hint_text("Minecraft username").desired_width(190.0));
-                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Look up skin")).clicked() {
-                            self.import_skin_username();
-                        }
-                    });
-                    ui.label(dim("Imported skins are saved locally in the launcher's skins folder. Username lookup uses mc-heads.net."));
-                    ui.label(dim("Changes apply to your Microsoft/Minecraft account everywhere, not to one modpack."));
-                    ui.separator();
-                    ui.label(RichText::new("Official Cape Manager").strong());
-                    ui.label(dim("View and switch capes already owned by this Minecraft account. Custom cape uploads are not supported by Minecraft Java."));
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Refresh owned capes")).clicked() {
-                            self.refresh_capes();
-                        }
-                        if ui.add_enabled(!self.busy && !self.playing && self.selected_cape.is_some(), primary("Wear selected cape")).clicked() {
-                            self.activate_selected_cape();
-                        }
-                        if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Hide cape")).clicked() {
-                            self.hide_active_cape();
-                        }
-                    });
-                    if !self.owned_capes.is_empty() {
-                        let capes = &self.owned_capes;
-                        let icons = &mut self.icons;
-                        let mut selected = self.selected_cape.clone();
-                        ui.horizontal_wrapped(|ui| {
-                            for cape in capes {
-                                ui.vertical(|ui| {
-                                    icons.show_cape(ui, &cape.url, 76.0);
-                                    let name = if cape.alias.is_empty() { "Unnamed cape" } else { &cape.alias };
-                                    let label = if cape.state == "ACTIVE" {
-                                        format!("{name} (active)")
-                                    } else {
-                                        name.to_string()
-                                    };
-                                    if ui.selectable_label(selected.as_deref() == Some(&cape.id), label).clicked() {
-                                        selected = Some(cape.id.clone());
-                                    }
-                                });
-                            }
-                        });
-                        self.selected_cape = selected;
-                        if let Some(cape) = self.owned_capes.iter().find(|c| Some(&c.id) == self.selected_cape.as_ref()) {
-                            ui.label(dim(if cape.state == "ACTIVE" { "This cape is currently active." } else { "This cape is owned but not currently active. Select it, then choose Wear selected cape to equip it." }));
-                        }
-                    } else {
-                        ui.label(dim("No owned capes loaded. Select Refresh owned capes to check this account."));
-                    }
-                } else {
-                    ui.label(dim("Sign in with Microsoft to manage your Minecraft Java skin."));
-                    if ui.button("Sign in with Microsoft").clicked() { self.start_login(); }
-                }
-            });
-            ui.add_space(8.0);
-
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
                 section_title(ui, "Appearance");
                 ui.label(dim("Accent colour"));
                 ui.horizontal(|ui| {
@@ -745,43 +582,6 @@ impl App {
                         }
                     }
                 });
-            });
-            ui.add_space(8.0);
-
-            card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                section_title(ui, "CurseForge");
-                ui.label(dim("Add your CurseForge API key to enable CurseForge mod searches and Packwiz imports. The key is stored in your operating system's secure credential store."));
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.packwiz_studio.curseforge_api_key_input)
-                        .password(true)
-                        .hint_text("Paste CurseForge API key")
-                        .desired_width(320.0));
-                    if ui.add_enabled(!self.packwiz_studio.curseforge_api_key_input.trim().is_empty(), primary("Save securely")).clicked() {
-                        match crate::secrets::set_curseforge_api_key(&self.packwiz_studio.curseforge_api_key_input) {
-                            Ok(()) => {
-                                self.packwiz_studio.curseforge_api_key_input.clear();
-                                self.packwiz_studio.curseforge_key_configured = true;
-                                self.status = "CurseForge API key saved securely.".into();
-                            }
-                            Err(error) => self.status = format!("Could not save CurseForge API key: {error:#}"),
-                        }
-                    }
-                    if self.packwiz_studio.curseforge_key_configured && ui.button("Remove saved key").clicked() {
-                        match crate::secrets::delete_curseforge_api_key() {
-                            Ok(()) => {
-                                self.packwiz_studio.curseforge_key_configured = false;
-                                self.status = "Saved CurseForge API key removed.".into();
-                            }
-                            Err(error) => self.status = format!("Could not remove CurseForge API key: {error:#}"),
-                        }
-                    }
-                });
-                ui.label(dim(if self.packwiz_studio.curseforge_key_configured {
-                    "A CurseForge API key is saved in the secure credential store."
-                } else {
-                    "No saved CurseForge API key. Paste one above to configure CurseForge."
-                }));
             });
             ui.add_space(8.0);
 
@@ -829,6 +629,566 @@ impl App {
         });
     }
 
+    pub(super) fn load_minecraft_studio_ui(&mut self) {
+        if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() {
+            return;
+        }
+        self.minecraft_studio_ui_loading = true;
+        self.minecraft_studio_ui_error = None;
+        let handle = self.handle.clone();
+        let root = crate::util::root();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::minecraft_client::describe_studio_ui(&root))
+                .map_err(|error| format!("{error:#}"))
+                .and_then(|value| value.ok_or_else(|| "Minecraft module is not installed or its required permission has not been approved.".to_owned()));
+            events::emit(Event::MinecraftStudioUi(result));
+        });
+    }
+
+    pub(super) fn refresh_module_inventory(&mut self) {
+        match crate::module_system::manager::installed_modules(&crate::util::root()) {
+            Ok(report) => {
+                let count = report.modules.len();
+                let issues = report.issues.len();
+                self.module_report = Some(report);
+                self.module_status = if issues == 0 {
+                    format!("{count} installed module version(s).")
+                } else {
+                    format!("{count} installed module version(s); {issues} issue(s) need attention.")
+                };
+            }
+            Err(error) => {
+                self.module_report = None;
+                self.module_status = format!("Could not scan installed modules: {error:#}");
+            }
+        }
+        self.module_ui_report = None;
+        self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+        self.refresh_module_ui();
+    }
+
+    /// Refresh all enabled modules' declarative UI through the generic host
+    /// protocol. Individual module failures are retained in the discovery report.
+    pub(super) fn refresh_module_ui(&mut self) {
+        if self.module_ui_loading {
+            return;
+        }
+        self.module_ui_loading = true;
+        let handle = self.handle.clone();
+        let root = crate::util::root();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::module_client::discover_ui_contributions(&root))
+                .map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleUiDiscovered(result));
+        });
+    }
+
+    pub(super) fn refresh_module_catalogue(&mut self) {
+        if self.module_catalogue_loading {
+            return;
+        }
+        self.module_catalogue_loading = true;
+        self.module_status = "Loading the official module catalogue…".into();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(crate::module_system::catalogue::fetch_official_catalogue())
+                .map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleCatalogue(result));
+        });
+    }
+
+    pub(super) fn preview_module_release(&mut self, module_id: String, version: String, metadata_url: String) {
+        if self.module_preview_loading {
+            return;
+        }
+        self.module_preview_loading = true;
+        self.module_preview = None;
+        self.module_status = format!("Fetching {module_id} {version} metadata…");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async move {
+                let release = crate::module_system::release::fetch_release(&metadata_url).await?;
+                if release.module_id != module_id || release.version != version {
+                    anyhow::bail!("catalogue entry and release metadata identity/version do not match");
+                }
+                let (os, architecture) = crate::module_system::release::current_platform();
+                if release.asset_for(os, architecture).is_none() {
+                    anyhow::bail!("this release has no package for the current platform");
+                }
+                let bytes = crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024).await?;
+                let manifest: crate::module_system::manifest::ModuleManifest =
+                    serde_json::from_slice(&bytes).map_err(|error| anyhow::anyhow!("module manifest is invalid JSON: {error}"))?;
+                manifest.validate().map_err(anyhow::Error::msg)?;
+                if manifest.id != release.module_id || manifest.version != release.version {
+                    anyhow::bail!("release metadata and manifest identity/version do not match");
+                }
+                if !manifest.targets.iter().any(|target| target.os == os && target.architecture == architecture) {
+                    anyhow::bail!("module manifest does not declare support for the current platform");
+                }
+                Ok((release, manifest))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleReleasePreview(result));
+        });
+    }
+
+    pub(super) fn install_module_release(
+        &mut self,
+        release: crate::module_system::release::ModuleRelease,
+        manifest: crate::module_system::manifest::ModuleManifest,
+        selected: Vec<crate::module_system::manifest::ModulePermission>,
+    ) {
+        if self.module_install_loading {
+            return;
+        }
+        let root = crate::util::root();
+        if let Err(error) = crate::module_system::permissions::PermissionStore::load(&root)
+            .and_then(|mut store| store.set_permissions(&manifest, &selected, &root))
+        {
+            self.module_status = format!("Could not save permission approvals: {error:#}");
+            self.push_log(format!("Module permission approval error: {error:#}"));
+            return;
+        }
+        self.module_install_loading = true;
+        self.module_status = format!("Downloading and verifying {} {}…", release.module_id, release.version);
+        let handle = self.handle.clone();
+        let module_id = manifest.id.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                let path = crate::module_system::installer::install_module(&release, &root).await?;
+                // A successful installation is enabled immediately. Activation is
+                // host-owned state and must be persisted before refreshing module UI.
+                crate::module_system::manager::set_module_enabled(&root, &module_id, true)?;
+                crate::module_system::manager::set_active_module_version(&root, &module_id, &release.version)?;
+                // Keep only the newly installed version. Activation is switched
+                // first so the running UI never points at a version being removed.
+                crate::module_system::manager::remove_other_module_versions(
+                    &root, &module_id, &release.version
+                )?;
+                Ok::<_, anyhow::Error>(path.display().to_string())
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::ModuleInstalled(result));
+        });
+    }
+
+    pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui) {
+        let mut refresh_catalogue = false;
+        page_header(ui, "Modules", "Discover and manage independently installed game modules", |ui| {
+            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
+                refresh_catalogue = true;
+            }
+            if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for module updates")).clicked() {
+                refresh_catalogue = true;
+            }
+            if ui.button("Refresh installed").clicked() {
+                self.refresh_module_inventory();
+            }
+        });
+        if refresh_catalogue {
+            self.refresh_module_catalogue();
+        }
+        if self.module_ui_report.is_none() && !self.module_ui_loading {
+            self.refresh_module_ui();
+        }
+        ui.label(dim("Modules extend Ferrum with support for individual games. The host remains usable without any modules installed."));
+        ui.add_space(10.0);
+
+        if self.module_catalogue_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Fetching the official catalogue…");
+            });
+        }
+        if let Some(catalogue) = self.module_catalogue.as_ref() {
+            let catalogue_name = catalogue.name.clone();
+            let catalogue_description = catalogue.description.clone();
+            if catalogue.modules.is_empty() {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("No modules have been published yet").strong());
+                    ui.label(dim("The official repository is connected, but its catalogue is currently empty. Minecraft will be the first official module."));
+                });
+            }
+            let modules: Vec<_> = catalogue.modules.iter().map(|module| {
+                let versions: Vec<(String, String)> = catalogue.available_versions(&module.id)
+                    .map(|version| (version.version.clone(), version.release_metadata.clone())).collect();
+                (module.id.clone(), module.name.clone(), module.description.clone(),
+                 module.homepage.clone(), module.source.clone(), versions)
+            }).collect();
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(catalogue_name).strong());
+                if !catalogue_description.is_empty() {
+                    ui.label(dim(&catalogue_description));
+                }
+            });
+            let mut preview_request: Option<(String, String, String)> = None;
+            for (id, name, description, homepage, source, versions) in modules {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(name).size(17.0).strong());
+                    ui.label(dim(&id));
+                    ui.label(&description);
+                    if versions.is_empty() {
+                        ui.label(dim("No currently available versions."));
+                    } else {
+                        let latest = versions.iter()
+                            .max_by(|a, b| compare_module_versions(&a.0, &b.0))
+                            .map(|(version, _)| version.clone())
+                            .unwrap_or_default();
+                        let selection_id = egui::Id::new(("module-catalogue-version", &id));
+                        let mut selected_version = ui.ctx().data(|data| data.get_temp::<String>(selection_id))
+                            .filter(|saved| versions.iter().any(|(version, _)| version == saved))
+                            .unwrap_or_else(|| latest.clone());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Version").strong());
+                            egui::ComboBox::from_id_salt(selection_id)
+                                .selected_text(if selected_version == latest {
+                                    format!("{selected_version} (Latest)")
+                                } else {
+                                    selected_version.clone()
+                                })
+                                .show_ui(ui, |ui| {
+                                    for (version, _) in &versions {
+                                        ui.selectable_value(&mut selected_version, version.clone(),
+                                            if version == &latest { format!("{version} (Latest)") } else { version.clone() });
+                                    }
+                                });
+                            if ui.button("Review selected version").clicked() {
+                                if let Some((version, metadata_url)) = versions.iter()
+                                    .find(|(version, _)| version == &selected_version)
+                                {
+                                    preview_request = Some((id.clone(), version.clone(), metadata_url.clone()));
+                                }
+                            }
+                        });
+                        ui.ctx().data_mut(|data| data.insert_temp(selection_id, selected_version));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(url) = homepage.as_deref()
+                            && ui.link("Homepage").clicked()
+                        {
+                            open_url(url);
+                        }
+                        if let Some(url) = source.as_deref()
+                            && ui.link("Source").clicked()
+                        {
+                            open_url(url);
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            if let Some((id, version, url)) = preview_request {
+                self.preview_module_release(id, version, url);
+            }
+        } else if !self.module_catalogue_loading {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label("The module catalogue has not been loaded.");
+                if ui.button("Load official catalogue").clicked() {
+                    refresh_catalogue = true;
+                }
+            });
+        }
+        if refresh_catalogue && !self.module_catalogue_loading {
+            self.refresh_module_catalogue();
+        }
+
+        if self.module_preview_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Validating release metadata and manifest…");
+            });
+        }
+        let mut install_request: Option<(
+            crate::module_system::release::ModuleRelease,
+            crate::module_system::manifest::ModuleManifest,
+            Vec<crate::module_system::manifest::ModulePermission>,
+        )> = None;
+        if let Some((release, manifest)) = self.module_preview.as_ref() {
+            let release_version = release.version.clone();
+            let module_name = manifest.name.clone();
+            let module_id = manifest.id.clone();
+            let module_description = manifest.description.clone();
+            let minimum_core = manifest.core_compatibility.minimum_version.clone();
+            let maximum_core = manifest.core_compatibility.maximum_version.clone();
+            let entrypoint = manifest.entrypoint.clone();
+            let permissions: Vec<_> = manifest.permissions.iter().map(|declaration| {
+                (declaration.permission, declaration.reason.clone())
+            }).collect();
+            let has_signature = release.asset_for(
+                crate::module_system::release::current_platform().0,
+                crate::module_system::release::current_platform().1
+            ).and_then(|asset| asset.signature_url.as_ref()).is_some();
+            let mut save_permission_choices = false;
+            let mut install_release = false;
+            let mut dismiss_preview = false;
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(format!("Release review: {module_name} {release_version}")).strong());
+                ui.label(dim(&module_id));
+                if !module_description.is_empty() {
+                    ui.label(&module_description);
+                }
+                ui.label(format!("Ferrum Core compatibility: {} to {}", minimum_core,
+                    maximum_core.as_deref().unwrap_or("no upper limit")));
+                ui.label(format!("Entrypoint: {entrypoint}"));
+                ui.label(if has_signature {
+                    "A signature URL is supplied, but signature verification is not implemented."
+                } else {
+                    "No package signature is supplied. SHA-256 verifies integrity, not publisher identity."
+                });
+                ui.separator();
+                ui.label(RichText::new("Permission approvals").strong());
+                if permissions.is_empty() {
+                    ui.label("This release declares no permissions.");
+                } else {
+                    ui.label(dim("Select only the access this module needs. Unchecked permissions will not be approved."));
+                    for (permission, reason) in &permissions {
+                        let label = match permission {
+                            crate::module_system::manifest::ModulePermission::ReadGameDirectory => "Read game directory",
+                            crate::module_system::manifest::ModulePermission::WriteGameDirectory => "Write game directory",
+                            crate::module_system::manifest::ModulePermission::ReadModuleData => "Read module data",
+                            crate::module_system::manifest::ModulePermission::WriteModuleData => "Write module data",
+                            crate::module_system::manifest::ModulePermission::NetworkAccess => "Network access",
+                            crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game process",
+                            crate::module_system::manifest::ModulePermission::UseStoredCredentials => "Use stored credentials",
+                        };
+                        let mut selected = self.module_permission_selection.contains(permission);
+                        if ui.checkbox(&mut selected, label).changed() {
+                            if selected {
+                                self.module_permission_selection.insert(*permission);
+                            } else {
+                                self.module_permission_selection.remove(permission);
+                            }
+                        }
+                        ui.label(dim(reason));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Save permission choices").clicked() {
+                        save_permission_choices = true;
+                    }
+                    if ui.add_enabled(!self.module_install_loading, egui::Button::new("Approve selected permissions and install")).clicked() {
+                        install_release = true;
+                    }
+                    if ui.button("Dismiss review").clicked() {
+                        dismiss_preview = true;
+                    }
+                });
+                ui.label(dim("Installation verifies the package SHA-256 and packaged manifest before publishing files. Publisher signature verification is not implemented; review the publisher and source before installing."));
+            });
+            if install_release {
+                install_request = Some((
+                    release.clone(),
+                    manifest.clone(),
+                    self.module_permission_selection.iter().copied().collect(),
+                ));
+            }
+            if save_permission_choices {
+                let selected: Vec<_> = self.module_permission_selection.iter().copied().collect();
+                match crate::module_system::permissions::PermissionStore::load(&crate::util::root())
+                    .and_then(|mut store| store.set_permissions(manifest, &selected, &crate::util::root()))
+                {
+                    Ok(()) => self.module_status = format!(
+                        "Saved {} permission approval(s) for {module_id} {release_version}. No files were installed.",
+                        selected.len()
+                    ),
+                    Err(error) => {
+                        self.module_status = format!("Could not save permission choices: {error:#}");
+                        self.push_log(format!("Module permission approval error: {error:#}"));
+                    }
+                }
+            }
+            if dismiss_preview {
+                self.module_preview = None;
+                self.module_permission_selection.clear();
+            }
+        }
+        if let Some((release, manifest, selected)) = install_request {
+            self.install_module_release(release, manifest, selected);
+        }
+        if self.module_install_loading {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label("Installing module package…");
+            });
+        }
+        if !self.module_status.is_empty() {
+            ui.label(&self.module_status);
+        }
+
+        if let Some((module_id, version)) = self.module_remove_confirm.clone() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("Remove module version?").strong());
+                ui.label(format!("{module_id} · {version}"));
+                ui.label(dim("This deletes only the selected installed version. Other versions are kept."));
+                ui.horizontal(|ui| {
+                    if ui.add(danger("Remove version")).clicked() {
+                        match crate::module_system::manager::remove_module_version(
+                            &crate::util::root(), &module_id, &version
+                        ) {
+                            Ok(()) => self.module_status = format!("Removed {module_id} {version}."),
+                            Err(error) => self.module_status = format!("Removal failed: {error:#}"),
+                        }
+                        self.module_remove_confirm = None;
+                        self.refresh_module_inventory();
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.module_remove_confirm = None;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
+
+        let Some(report) = self.module_report.as_ref() else {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label("Module inventory is not available.");
+                if ui.button("Try again").clicked() {
+                    self.refresh_module_inventory();
+                }
+            });
+            return;
+        };
+
+        if report.modules.is_empty() && report.issues.is_empty() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("No modules installed").strong());
+                ui.label(dim("Browse the official catalogue above, review a release and install a module. Ferrum Core also works with no modules installed."));
+            });
+        }
+
+        let lifecycle_root = crate::util::root();
+        let mut lifecycle = match crate::module_system::lifecycle::ModuleLifecycleStore::load(&lifecycle_root) {
+            Ok(store) => store,
+            Err(error) => {
+                self.module_status = format!("Could not load module activation state: {error:#}");
+                return;
+            }
+        };
+        let modules: Vec<_> = report.modules.iter().map(|module| {
+            let update = self.module_catalogue.as_ref().and_then(|catalogue| {
+                catalogue.available_versions(&module.manifest.id)
+                    .filter(|candidate| module_version_is_newer(&candidate.version, &module.manifest.version))
+                    .max_by(|a, b| compare_module_versions(&a.version, &b.version))
+                    .map(|candidate| (candidate.version.clone(), candidate.release_metadata.clone()))
+            });
+            (
+                module.manifest.id.clone(),
+                module.manifest.name.clone(),
+                module.manifest.version.clone(),
+                module.manifest.description.clone(),
+                lifecycle.is_enabled(&module.manifest.id).unwrap_or(true),
+                module.manifest.permissions.iter().map(|permission| {
+                    format!("{:?}: {}", permission.permission, permission.reason)
+                }).collect::<Vec<_>>(),
+                update,
+            )
+        }).collect();
+        let mut activation_change: Option<(String, bool)> = None;
+        let mut update_request: Option<(String, String, String)> = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            gutter(ui);
+            for (id, name, version, description, mut enabled, permissions, update) in modules {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(name).size(17.0).strong());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(dim(&format!("v{version}")));
+                        });
+                    });
+                    ui.label(dim(&id));
+                    if !description.is_empty() {
+                        ui.label(&description);
+                    }
+                    if let Some((available_version, metadata_url)) = update.as_ref() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(format!("Update available: {available_version}")).color(accent()).strong());
+                            if ui.button("Review update").clicked() {
+                                update_request = Some((id.clone(), available_version.clone(), metadata_url.clone()));
+                            }
+                        });
+                    }
+                    if ui.checkbox(&mut enabled, "Module enabled").changed() {
+                        activation_change = Some((id.clone(), enabled));
+                    }
+                    if !enabled {
+                        ui.label(dim("Disabled modules cannot receive RPC requests or contribute active module UI."));
+                    }
+                    if !permissions.is_empty() {
+                        ui.collapsing("Declared permissions", |ui| {
+                            for permission in &permissions {
+                                ui.label(permission);
+                            }
+                        });
+                    } else {
+                        ui.label(dim("No permissions declared."));
+                    }
+                    ui.add_space(5.0);
+                    if ui.add(danger("Uninstall version")).clicked() {
+                        self.module_remove_confirm = Some((id.clone(), version.clone()));
+                    }
+                });
+                ui.add_space(8.0);
+            }
+            if let Some(report) = self.module_report.as_ref() {
+                for issue in &report.issues {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Installation issue").color(WARN).strong());
+                        ui.label(issue.path.display().to_string());
+                        ui.label(dim(&issue.message));
+                    });
+                    ui.add_space(6.0);
+                }
+            }
+            if self.module_ui_loading {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.label(dim("Checking installed module interfaces…"));
+                });
+            }
+            if let Some(ui_report) = self.module_ui_report.as_ref() {
+                for issue in &ui_report.issues {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Module interface loading issue").color(WARN).strong());
+                        ui.label(issue.as_str());
+                    });
+                    ui.add_space(6.0);
+                }
+                if ui_report.issues.is_empty() && ui_report.disabled > 0 {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(dim(&format!("{} installed module(s) are disabled and will not load an interface.", ui_report.disabled)));
+                    });
+                }
+            }
+        });
+        if let Some((module_id, version, metadata_url)) = update_request {
+            self.preview_module_release(module_id, version, metadata_url);
+        }
+        if let Some((module_id, enabled)) = activation_change {
+            match crate::module_system::manager::set_module_enabled(&lifecycle_root, &module_id, enabled) {
+                Ok(()) => self.module_status = format!(
+                    "{} {module_id}.",
+                    if enabled { "Enabled" } else { "Disabled" }
+                ),
+                Err(error) => self.module_status = format!("Could not change module state: {error:#}"),
+            }
+            self.module_ui_report = None;
+            self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+            self.refresh_module_inventory();
+        }
+
+
+    }
+
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
@@ -841,87 +1201,676 @@ impl App {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("FERRUM").size(12.0).color(DIM).strong());
+                ui.label(RichText::new("Ferrum").size(16.0).strong());
                 ui.label(RichText::new("Launcher").size(16.0).strong());
             });
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        if nav_item(ui, self.tab == Tab::Featured, "Featured", 0).clicked() {
-            self.tab = Tab::Featured;
-            if self.featured.is_empty() && !self.featured_loading {
-                self.load_featured(false);
+        ui.label(RichText::new("MODULES").size(10.0).color(DIM).strong());
+        let available_modules: Vec<String> = self.module_ui_registry.iter()
+            .map(|(id, _)| id.to_owned()).collect();
+        if self.active_module.as_ref().is_none_or(|id| !available_modules.contains(id)) {
+            self.active_module = available_modules.first().cloned();
+            self.active_module_screen = None;
+        }
+        if available_modules.is_empty() {
+            ui.label(dim("No module interfaces loaded"));
+            if let Some(report) = &self.module_ui_report {
+                if !report.issues.is_empty() {
+                    ui.colored_label(WARN, format!("{} module load issue(s) — open Modules for details.", report.issues.len()));
+                } else if report.disabled > 0 {
+                    ui.label(RichText::new(format!("{} module(s) are installed but disabled.", report.disabled)).color(DIM));
+                } else {
+                    ui.label(dim("Install a module from Modules, then refresh its interface."));
+                }
+            }
+        } else {
+            for module_id in &available_modules {
+                let selected = self.active_module.as_ref() == Some(module_id);
+                let module_label = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
+                    "Minecraft"
+                } else {
+                    module_id.as_str()
+                };
+                if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_label, 0).clicked() {
+                    self.active_module = Some(module_id.clone());
+                    self.active_module_screen = None;
+                    self.tab = Tab::ActiveModule;
+                }
             }
         }
-        if nav_item(ui, self.tab == Tab::Library, "Library", self.updates.len()).clicked() {
-            self.tab = Tab::Library;
+        ui.add_space(12.0);
+        ui.separator();
+        if nav_item(ui, self.tab == Tab::Modules, "Modules", 0).clicked() {
+            self.tab = Tab::Modules;
+            if self.module_report.is_none() { self.refresh_module_inventory(); }
+            if self.module_catalogue.is_none() && !self.module_catalogue_loading {
+                self.refresh_module_catalogue();
+            }
         }
-        if nav_item(ui, self.tab == Tab::Browse, "Browse", 0).clicked() {
-            self.tab = Tab::Browse;
-        }
-        if nav_item(ui, self.tab == Tab::Studio, "Modpack Studio", 0).clicked() {
-            self.tab = Tab::Studio;
-        }
-        if nav_item(ui, self.tab == Tab::Account, "Account & Settings", 0).clicked() {
+        if nav_item(ui, self.tab == Tab::Account, "Launcher Settings", 0).clicked() {
             self.tab = Tab::Account;
         }
 
-        // Push the account box to the bottom of the sidebar.
-        ui.add_space((ui.available_height() - 76.0).max(8.0));
-        {
-            let (line1, line2, color) = if self.settings.offline {
-                (
-                    "Offline mode".to_string(),
-                    self.settings.offline_name.clone(),
-                    WARN,
-                )
-            } else if let Some(a) = &self.account {
-                ("Signed in".to_string(), a.username.clone(), accent())
-            } else {
-                (
-                    "Not signed in".to_string(),
-                    "Click to sign in".to_string(),
-                    DIM,
-                )
-            };
-            let skin_url = if !self.settings.offline {
-                self.account
-                    .as_ref()
-                    .map(|a| format!("https://mc-heads.net/avatar/{}/64", a.uuid))
-            } else {
-                None
-            };
-            let resp = egui::Frame::NONE
-                .fill(CARD)
-                .corner_radius(10)
-                .inner_margin(Margin::symmetric(10, 8))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        if let Some(url) = skin_url.as_deref() {
-                            self.icons.show(ui, Some(url), &line2, 36.0);
-                        }
-                        ui.vertical(|ui| {
-                            ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(line1).size(12.0).color(color));
-                            // Keep long usernames on one line; the full name remains
-                            // available on the Account page.
-                            ui.add(egui::Label::new(RichText::new(line2).strong()).truncate());
-                        });
-                    });
-                })
-                .response
-                .interact(egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if resp.clicked() {
-                self.tab = Tab::Account;
-            }
+        // Keep a compact launcher-settings shortcut at the bottom of the sidebar.
+        ui.add_space((ui.available_height() - 58.0).max(8.0));
+        let resp = egui::Frame::NONE
+            .fill(CARD)
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Ferrum Launcher").size(12.0).color(DIM));
+                    ui.label(RichText::new("General settings").strong());
+                });
+            })
+            .response
+            .interact(egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() {
+            self.tab = Tab::Account;
         }
+    }
+
+    pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
+        let Some(module_id) = self.active_module.clone() else {
+            page_header(ui, "No active module", "Install and enable a module from the Modules page", |_| {});
+            return;
+        };
+        let Some(contribution) = self.module_ui_registry.get(&module_id).cloned() else {
+            page_header(ui, "Module unavailable", &module_id, |_| {});
+            ui.label(dim("Refresh the module list or enable an installed module."));
+            return;
+        };
+        if contribution.screens.is_empty() {
+            page_header(ui, &module_id, "This module has not contributed any screens yet", |_| {});
+            return;
+        }
+        let module_title = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
+            "Minecraft"
+        } else {
+            module_id.as_str()
+        };
+        page_header(ui, module_title, "Choose a module page from the dropdown", |_| {});
+        // The module owns its page list. Keep it in the content area rather than
+        // duplicating every page as a nested sidebar entry.
+        let actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
+        if let Some((action_id, action)) = actions.into_iter().next() {
+            self.module_status = if action.method.contains("modpacks.install") {
+                "Installing modpack: downloading files and preparing the Minecraft instance…".into()
+            } else if action.method.contains("modrinth.search") {
+                "Searching Modrinth…".into()
+            } else {
+                format!("Running module action: {}", action.method)
+            };
+            let root = crate::util::root();
+            let handle = self.handle.clone();
+            let selected_contribution = contribution.clone();
+            std::thread::spawn(move || {
+                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
+                    &root, &selected_contribution, &action,
+                    |progress| {
+                        let stage = progress.get("stage").and_then(serde_json::Value::as_str).unwrap_or("Working");
+                        let file = progress.get("current_file").and_then(serde_json::Value::as_str);
+                        let completed = progress.get("completed_files").and_then(serde_json::Value::as_u64);
+                        let total = progress.get("total_files").and_then(serde_json::Value::as_u64);
+                        let received = progress.get("bytes_received").and_then(serde_json::Value::as_u64);
+                        let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
+                        let mut status = format!("Installing modpack: {stage}");
+                        if let (Some(done), Some(all)) = (completed, total) {
+                            status.push_str(&format!("\nFiles completed: {done} of {all}"));
+                        }
+                        if let (Some(done), Some(all)) = (received, bytes_total) {
+                            if all > 0 { status.push_str(&format!("\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
+                        }
+                        if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
+                        events::emit(Event::ModuleUiActionProgress(status));
+                    }
+                )).map_err(|error| format!("{error:#}"));
+                events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
+            });
+        }
+        if self.module_status.starts_with("Installing modpack:") {
+            egui::Window::new("Installing Modpack")
+                .id(egui::Id::new("ferrum-modpack-install-progress"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ui.ctx(), |ui| {
+                    ui.set_min_width(360.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new());
+                        ui.strong("Installing modpack");
+                    });
+                    let details = self.module_status.strip_prefix("Installing modpack:").unwrap_or(&self.module_status).trim();
+                    ui.label("Preparing the instance, downloading files, and installing the required Minecraft mod loader.");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(details).monospace());
+                    if let Some(line) = details.lines().find(|line| line.starts_with("Current file:")) {
+                        if let Some(value) = line.split_whitespace().last().and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()) {
+                            ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0)).text(format!("{value:.1}% of current file")));
+                        }
+                    }
+                    ui.add_space(4.0);
+                    ui.label(dim("Installation continues in the background. This window updates as each stage progresses."));
+                });
+        }
+        if !self.module_status.is_empty() {
+            ui.add_space(10.0);
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if self.module_status.starts_with("Searching Modrinth…")
+                        || self.module_status.starts_with("Running module action:") {
+                        ui.add(egui::Spinner::new());
+                    }
+                    ui.label(&self.module_status);
+                });
+            });
+        }
+    }
+
+    pub(super) fn reload_minecraft_studio_project(&mut self) {
+        let Some(path_text) = self.minecraft_studio_project_path.clone() else { return; };
+        if self.minecraft_studio_project_loading { return; }
+        self.minecraft_studio_project_loading = true;
+        let handle = self.handle.clone();
+        let root = crate::util::root();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async move {
+                let request = crate::module_system::minecraft::StudioProjectPathRequest { project_path: path_text.clone() };
+                let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone()).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                let inventory = crate::module_system::minecraft_client::list_studio_mods(&root,
+                    crate::module_system::minecraft::StudioModsListRequest { project_path: path_text }).await?
+                    .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                Ok::<_, anyhow::Error>((opened, validation, inventory))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::MinecraftStudioProject(result));
+        });
+    }
+
+    /// Module-backed mod discovery and exact-version installation for the active Packwiz project.
+    fn module_studio_sources(&mut self, ui: &mut egui::Ui) {
+        let Some(project_path) = self.minecraft_studio_project_path.clone() else { return; };
+        let studio = &mut self.packwiz_studio;
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Discover mods through the Minecraft module");
+            ui.label(dim("Searches are filtered against this project's Minecraft version and loader. Adding a mod resolves required dependencies in the module."));
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut studio.source, "Modrinth".to_owned(), "Modrinth");
+                ui.selectable_value(&mut studio.source, "CurseForge".to_owned(), "CurseForge");
+            });
+            let mut do_search = false;
+            if studio.source == "Modrinth" {
+                ui.horizontal(|ui| {
+                    ui.label("Search");
+                    ui.text_edit_singleline(&mut studio.query);
+                    if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search Modrinth")).clicked() { do_search = true; }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Search");
+                    ui.text_edit_singleline(&mut studio.curseforge_query);
+                    if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search CurseForge")).clicked() { do_search = true; }
+                });
+                if !studio.curseforge_key_configured {
+                    ui.label(dim("CurseForge requires an API key saved in Account & Settings. The key is supplied by Core and is not shown to the module UI."));
+                }
+            }
+            let mut check_updates = false;
+            if ui.button("Check managed-mod updates").clicked() && !studio.module_checking_updates && !studio.module_adding {
+                check_updates = true;
+            }
+            if check_updates {
+                studio.module_checking_updates = true;
+                studio.module_modrinth_updates.clear();
+                studio.module_curseforge_updates.clear();
+                let source = studio.source.clone();
+                let handle = self.handle.clone();
+                let root = crate::util::root();
+                let update_path = project_path.clone();
+                std::thread::spawn(move || {
+                    if source == "Modrinth" {
+                        let result = handle.block_on(crate::module_system::minecraft_client::check_studio_modrinth_updates(&root,
+                            crate::module_system::minecraft::StudioModrinthCheckUpdatesRequest { project_path: update_path }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or update/network permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioModrinthUpdates(result));
+                    } else {
+                        let result = handle.block_on(crate::module_system::minecraft_client::check_studio_curseforge_updates(&root,
+                            crate::module_system::minecraft::StudioCurseForgeCheckUpdatesRequest { project_path: update_path, api_key: String::new() }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/network permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioCurseForgeUpdates(result));
+                    }
+                });
+            }
+            if studio.module_checking_updates { ui.horizontal(|ui| { ui.spinner(); ui.label("Checking for compatible updates…"); }); }
+            if studio.source == "Modrinth" {
+                for proposal in studio.module_modrinth_updates.clone() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{}: {} → {}", proposal.project_title, proposal.current_version_number.as_deref().unwrap_or(&proposal.current_version_id), proposal.available_version_number));
+                        if ui.add_enabled(!studio.module_adding, egui::Button::new("Apply this update")).clicked() {
+                            studio.module_adding = true;
+                            let handle = self.handle.clone();
+                            let root = crate::util::root();
+                            let path = project_path.clone();
+                            std::thread::spawn(move || {
+                                let result = handle.block_on(crate::module_system::minecraft_client::apply_studio_modrinth_update(&root,
+                                    crate::module_system::minecraft::StudioModrinthApplyUpdateRequest {
+                                        project_path: path, metafile_path: proposal.metafile_path, project_id: proposal.project_id, version_id: proposal.available_version_id
+                                    }))
+                                    .map_err(|error| format!("{error:#}"))
+                                    .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or write/network permissions are not approved".to_owned()));
+                                events::emit(Event::MinecraftStudioModAdded(result));
+                            });
+                        }
+                    });
+                }
+            } else {
+                for proposal in studio.module_curseforge_updates.clone() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("{}: {} → {}", proposal.project_name, proposal.current_file_name, proposal.available_display_name));
+                        if ui.add_enabled(!studio.module_adding, egui::Button::new("Apply this update")).clicked() {
+                            studio.module_adding = true;
+                            let handle = self.handle.clone();
+                            let root = crate::util::root();
+                            let path = project_path.clone();
+                            std::thread::spawn(move || {
+                                let result = handle.block_on(crate::module_system::minecraft_client::apply_studio_curseforge_update(&root,
+                                    crate::module_system::minecraft::StudioCurseForgeApplyUpdateRequest {
+                                        project_path: path, metafile_path: proposal.metafile_path, project_id: proposal.project_id, file_id: proposal.available_file_id, api_key: String::new()
+                                    }))
+                                    .map_err(|error| format!("{error:#}"))
+                                    .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));
+                                events::emit(Event::MinecraftStudioModAdded(result));
+                            });
+                        }
+                    });
+                }
+            }
+            if studio.module_searching || studio.module_loading_versions || studio.module_adding {
+                ui.horizontal(|ui| { ui.spinner(); ui.label(if studio.module_adding { "Adding mod and resolving dependencies…" } else if studio.module_loading_versions { "Loading compatible versions…" } else { "Searching…" }); });
+            }
+            if do_search {
+                studio.module_searching = true;
+                studio.module_modrinth_results.clear();
+                studio.module_curseforge_results.clear();
+                let handle = self.handle.clone();
+                let root = crate::util::root();
+                let query = if studio.source == "Modrinth" { studio.query.trim().to_owned() } else { studio.curseforge_query.trim().to_owned() };
+                let source = studio.source.clone();
+                let event_source = source.clone();
+                let search_path = project_path.clone();
+                std::thread::spawn(move || {
+                    if event_source == "Modrinth" {
+                        let result = handle.block_on(async move {
+                            crate::module_system::minecraft_client::search_studio_modrinth(&root,
+                                crate::module_system::minecraft::StudioModrinthSearchRequest { project_path: search_path, query, limit: 30 })
+                                .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or network/read permissions are not approved"))
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::MinecraftStudioModrinthSearch(result));
+                    } else {
+                        let result = handle.block_on(async move {
+                            crate::module_system::minecraft_client::search_studio_curseforge(&root,
+                                crate::module_system::minecraft::StudioCurseForgeSearchRequest { project_path: search_path, query, limit: 30, api_key: String::new() })
+                                .await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or CurseForge credential/network permissions are not approved"))
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::MinecraftStudioCurseForgeSearch(result));
+                    }
+                });
+            }
+            if studio.source == "Modrinth" {
+                let mut selected: Option<String> = None;
+                egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
+                    for item in &studio.module_modrinth_results {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&item.title).strong());
+                            ui.label(dim(&format!("{} downloads", compact(item.downloads))));
+                            if ui.small_button("Versions…").clicked() { selected = Some(item.project_id.clone()); }
+                        });
+                        ui.label(dim(&item.description));
+                        ui.separator();
+                    }
+                });
+                if let Some(project_id) = selected {
+                    studio.module_selected_project = Some(project_id.clone());
+                    studio.module_selected_version = None;
+                    studio.module_modrinth_versions.clear();
+                    studio.module_loading_versions = true;
+                    let handle = self.handle.clone();
+                    let root = crate::util::root();
+                    let versions_path = project_path.clone();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(crate::module_system::minecraft_client::list_studio_modrinth_versions(&root,
+                            crate::module_system::minecraft::StudioModrinthVersionsRequest { project_path: versions_path, project_id, limit: 50 }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or version lookup was not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioModrinthVersions(result));
+                    });
+                }
+                if let Some(project_id) = studio.module_selected_project.clone() {
+                    ui.label("Select an exact compatible version");
+                    egui::ComboBox::from_id_salt("module-studio-modrinth-version")
+                        .selected_text(studio.module_modrinth_versions.iter().find(|v| Some(&v.id) == studio.module_selected_version.as_ref()).map(|v| format!("{} · {}", v.version_number, v.version_type)).unwrap_or_else(|| "Choose version".into()))
+                        .show_ui(ui, |ui| for version in &studio.module_modrinth_versions {
+                            ui.selectable_value(&mut studio.module_selected_version, Some(version.id.clone()), format!("{} · {} · {}", version.version_number, version.version_type, version.game_versions.join(", ")));
+                        });
+                    if ui.add_enabled(studio.module_selected_version.is_some() && !studio.module_adding, egui::Button::new("Add selected Modrinth version")).clicked() {
+                        let version_id = studio.module_selected_version.clone().unwrap();
+                        studio.module_adding = true;
+                        let handle = self.handle.clone();
+                        let root = crate::util::root();
+                        let add_path = project_path.clone();
+                        std::thread::spawn(move || {
+                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_modrinth(&root,
+                                crate::module_system::minecraft::StudioModrinthAddRequest { project_path: add_path, project_id, version_id: Some(version_id) }))
+                                .map_err(|error| format!("{error:#}"))
+                                .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or write/network permissions are not approved".to_owned()));
+                            events::emit(Event::MinecraftStudioModAdded(result));
+                        });
+                    }
+                }
+            } else {
+                let mut selected: Option<u64> = None;
+                egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
+                    for item in &studio.module_curseforge_results {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&item.name).strong());
+                            ui.label(dim(&format!("{} downloads", compact(item.downloads))));
+                            if ui.small_button("Files…").clicked() { selected = Some(item.project_id); }
+                        });
+                        ui.label(dim(&item.summary));
+                        ui.separator();
+                    }
+                });
+                if let Some(project_id) = selected {
+                    studio.module_selected_cf_project = Some(project_id);
+                    studio.module_selected_cf_version = None;
+                    studio.module_curseforge_versions.clear();
+                    studio.module_loading_versions = true;
+                    let handle = self.handle.clone();
+                    let root = crate::util::root();
+                    let versions_path = project_path.clone();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(crate::module_system::minecraft_client::list_studio_curseforge_versions(&root,
+                            crate::module_system::minecraft::StudioCurseForgeVersionsRequest { project_path: versions_path, project_id, limit: 50, api_key: String::new() }))
+                            .map_err(|error| format!("{error:#}"))
+                            .and_then(|value| value.ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/version permissions are not approved".to_owned()));
+                        events::emit(Event::MinecraftStudioCurseForgeVersions(result));
+                    });
+                }
+                if let Some(project_id) = studio.module_selected_cf_project {
+                    ui.label("Select an exact compatible file");
+                    egui::ComboBox::from_id_salt("module-studio-curseforge-version")
+                        .selected_text(studio.module_curseforge_versions.iter().find(|v| Some(v.file_id) == studio.module_selected_cf_version).map(|v| v.display_name.clone()).unwrap_or_else(|| "Choose file".into()))
+                        .show_ui(ui, |ui| for version in &studio.module_curseforge_versions {
+                            ui.selectable_value(&mut studio.module_selected_cf_version, Some(version.file_id), format!("{} · {}", version.display_name, version.file_name));
+                        });
+                    if ui.add_enabled(studio.module_selected_cf_version.is_some() && !studio.module_adding, egui::Button::new("Add selected CurseForge file")).clicked() {
+                        let file_id = studio.module_selected_cf_version.unwrap();
+                        studio.module_adding = true;
+                        let handle = self.handle.clone();
+                        let root = crate::util::root();
+                        let add_path = project_path.clone();
+                        std::thread::spawn(move || {
+                            let result = handle.block_on(crate::module_system::minecraft_client::add_studio_curseforge_file(&root,
+                                crate::module_system::minecraft::StudioCurseForgeAddRequest { project_path: add_path, project_id, file_id, api_key: String::new() }))
+                                .map_err(|error| format!("{error:#}"))
+                                .and_then(|value| value.map(|r| r.message).ok_or_else(|| "Minecraft module is unavailable or CurseForge credential/write/network permissions are not approved".to_owned()));
+                            events::emit(Event::MinecraftStudioModAdded(result));
+                        });
+                    }
+                }
+            }
+            if let Some((success, message)) = &studio.message {
+                ui.colored_label(if *success { accent() } else { DANGER }, message);
+            }
+        });
     }
 
     /// Native Packwiz project workspace: create, search, maintain and validate local modpack projects.
     pub(super) fn packwiz_tab(&mut self, ui: &mut egui::Ui) {
+        if self.minecraft_studio_ui.is_none() && !self.minecraft_studio_ui_loading && self.minecraft_studio_ui_error.is_none() {
+            self.load_minecraft_studio_ui();
+        }
+        if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() || self.minecraft_studio_ui_error.is_some() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Minecraft module interface");
+                    if self.minecraft_studio_ui_loading { ui.spinner(); }
+                    if ui.small_button("Reload").clicked() {
+                        self.minecraft_studio_ui = None;
+                        self.minecraft_studio_ui_error = None;
+                        self.load_minecraft_studio_ui();
+                    }
+                });
+                if let Some(error) = &self.minecraft_studio_ui_error {
+                    ui.label(egui::RichText::new(error).color(egui::Color32::LIGHT_RED));
+                } else if let Some(contribution) = &self.minecraft_studio_ui {
+                    let statuses = std::collections::HashMap::new();
+                    let selected_actions = super::module_ui::render(ui, contribution, &statuses);
+                    if let Some((action_id, action)) = selected_actions.into_iter().next() {
+                        let contribution = contribution.clone();
+                        let root = crate::util::root();
+                        self.module_status = format!("Running module action: {}", action.method);
+                        self.handle.spawn(async move {
+                            let result = crate::module_system::module_client::dispatch_ui_action(
+                                &root, &contribution, &action
+                            ).await.map_err(|error| format!("{error:#}"));
+                            events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
+                        });
+                    }
+                    if !self.module_status.is_empty() {
+                        ui.label(dim(&self.module_status));
+                    }
+                    ui.separator();
+                    ui.strong("Project workspace");
+                    ui.horizontal(|ui| {
+                        if ui.button("Open Packwiz project…").clicked() && !self.minecraft_studio_project_loading {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_title("Open an existing Packwiz project")
+                                .pick_folder()
+                            {
+                                let path_text = path.display().to_string();
+                                self.minecraft_studio_project_path = Some(path_text.clone());
+                                self.minecraft_studio_project = None;
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let request_path = path_text.clone();
+                                        let request = crate::module_system::minecraft::StudioProjectPathRequest {
+                                            project_path: path_text,
+                                        };
+                                        let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone())
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: request_path },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        }
+                        if self.minecraft_studio_project_loading { ui.spinner(); }
+                        if let Some(path) = &self.minecraft_studio_project_path {
+                            ui.label(path);
+                        }
+                    });
+                    egui::CollapsingHeader::new("Create a new Packwiz project")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Destination");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.directory);
+                                if ui.button("Choose…").clicked() {
+                                    if let Some(path) = rfd::FileDialog::new()
+                                        .set_title("Choose project folder")
+                                        .pick_folder()
+                                    {
+                                        self.packwiz_studio.directory = path.display().to_string();
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Project name");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.name);
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Minecraft");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.minecraft);
+                                ui.label("Loader");
+                                egui::ComboBox::from_id_salt("module-studio-loader")
+                                    .selected_text(&self.packwiz_studio.loader)
+                                    .show_ui(ui, |ui| {
+                                        for loader in ["fabric", "quilt", "forge", "neoforge"] {
+                                            ui.selectable_value(&mut self.packwiz_studio.loader, loader.to_owned(), loader);
+                                        }
+                                    });
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Loader version");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.loader_version);
+                                ui.label("Author");
+                                ui.text_edit_singleline(&mut self.packwiz_studio.author);
+                            });
+                            if ui.add_enabled(!self.minecraft_studio_project_loading && !self.packwiz_studio.name.trim().is_empty(), egui::Button::new("Create project through Minecraft module")).clicked() {
+                                let path_text = self.packwiz_studio.directory.clone();
+                                let request = crate::module_system::minecraft::CreateStudioProjectRequest {
+                                    project_path: path_text.clone(),
+                                    name: self.packwiz_studio.name.trim().to_owned(),
+                                    minecraft_version: self.packwiz_studio.minecraft.trim().to_owned(),
+                                    loader: Some(self.packwiz_studio.loader.clone()),
+                                    loader_version: if self.packwiz_studio.loader_version.trim().is_empty() { None } else { Some(self.packwiz_studio.loader_version.trim().to_owned()) },
+                                    author: if self.packwiz_studio.author.trim().is_empty() { None } else { Some(self.packwiz_studio.author.trim().to_owned()) },
+                                };
+                                self.minecraft_studio_project_path = Some(path_text.clone());
+                                self.minecraft_studio_project = None;
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let opened = crate::module_system::minecraft_client::create_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                        let request_path = path_text.clone();
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(
+                                            &root,
+                                            crate::module_system::minecraft::StudioProjectPathRequest { project_path: request_path.clone() },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: request_path },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        });
+                    if self.minecraft_studio_project.is_some() {
+                        if ui.button("Refresh project inventory").clicked() && !self.minecraft_studio_project_loading {
+                            if let Some(path_text) = self.minecraft_studio_project_path.clone() {
+                                self.minecraft_studio_project_loading = true;
+                                let handle = self.handle.clone();
+                                let root = crate::util::root();
+                                std::thread::spawn(move || {
+                                    let result = handle.block_on(async move {
+                                        let request = crate::module_system::minecraft::StudioProjectPathRequest {
+                                            project_path: path_text.clone(),
+                                        };
+                                        let opened = crate::module_system::minecraft_client::open_studio_project(&root, request.clone())
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or read permission has not been approved"))?;
+                                        let validation = crate::module_system::minecraft_client::validate_studio_project(&root, request)
+                                            .await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return project validation"))?;
+                                        let inventory = crate::module_system::minecraft_client::list_studio_mods(
+                                            &root,
+                                            crate::module_system::minecraft::StudioModsListRequest { project_path: path_text },
+                                        ).await?
+                                            .ok_or_else(|| anyhow::anyhow!("Minecraft module did not return the project inventory"))?;
+                                        Ok::<_, anyhow::Error>((opened, validation, inventory))
+                                    }).map_err(|error| format!("{error:#}"));
+                                    events::emit(Event::MinecraftStudioProject(result));
+                                });
+                            }
+                        }
+                    }
+                    if let Some((project, validation, inventory)) = &self.minecraft_studio_project {
+                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                            ui.heading(&project.name);
+                            ui.label(format!("Minecraft {}", project.minecraft_version));
+                            ui.label(format!("Pack format: {}", project.pack_format));
+                            ui.label(format!("Indexed files: {}", project.mod_count));
+                            ui.label(format!("Index validation: {}", if validation.valid { "Valid" } else { "Invalid" }));
+                            if let Some(message) = &validation.message {
+                                ui.label(message);
+                            }
+                            ui.separator();
+                            ui.strong(format!("Tracked files ({})", inventory.mods.len()));
+                            egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                                let mut pin_change: Option<(String, String, bool)> = None;
+                                for item in &inventory.mods {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(if item.detail.is_empty() { &item.file } else { &item.detail }).strong());
+                                            ui.weak(format!("{} · {} · {} bytes", if item.exists { &item.source } else { "Missing" }, item.file, item.bytes));
+                                        });
+                                        if item.metafile && item.exists && (item.source == "Modrinth" || item.source == "CurseForge") {
+                                            if ui.small_button(if item.pinned { "Unpin" } else { "Pin" }).clicked() {
+                                                pin_change = Some((item.file.clone(), item.source.clone(), !item.pinned));
+                                            }
+                                        }
+                                    });
+                                    ui.separator();
+                                }
+                                if let Some((metafile_path, source, pinned)) = pin_change {
+                                    let handle = self.handle.clone();
+                                    let root = crate::util::root();
+                                    let pin_project_path = self.minecraft_studio_project_path.clone().unwrap_or_default();
+                                    std::thread::spawn(move || {
+                                        let result = handle.block_on(async move {
+                                            if source == "Modrinth" {
+                                                let response = crate::module_system::minecraft_client::set_studio_modrinth_pin(&root,
+                                                    crate::module_system::minecraft::StudioModrinthSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
+                                                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                                Ok::<String, anyhow::Error>(response.message)
+                                            } else {
+                                                let response = crate::module_system::minecraft_client::set_studio_curseforge_pin(&root,
+                                                    crate::module_system::minecraft::StudioCurseForgeSetPinRequest { project_path: pin_project_path, metafile_path, pinned }).await?
+                                                    .ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or write permission has not been approved"))?;
+                                                Ok::<String, anyhow::Error>(response.message)
+                                            }
+                                        }).map_err(|error| format!("{error:#}"));
+                                        events::emit(Event::MinecraftStudioModAdded(result));
+                                    });
+                                }
+                            });
+                        });
+                    }
+                } else {
+                    ui.label("Loading screens from the installed Minecraft module…");
+                }
+            });
+            ui.add_space(10.0);
+        }
+        if self.minecraft_studio_project.is_some() { self.module_studio_sources(ui); }
         page_header(ui, "Modpack Studio", "Build, manage and export your Packwiz modpack projects", |_| {});
         let mut action: Option<(u8, Option<String>)> = None;
         let is_busy = self.busy;
@@ -1038,38 +1987,7 @@ impl App {
                             }
                         });
                         ui.separator();
-                        ui.label(RichText::new("CurseForge API credentials").strong());
-                        ui.label(dim("Stored in your operating system's secure credential store, not in the project or launcher settings."));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add(egui::TextEdit::singleline(&mut studio.curseforge_api_key_input)
-                                .password(true)
-                                .hint_text("Paste CurseForge API key")
-                                .desired_width(320.0));
-                            if ui.add_enabled(!studio.curseforge_api_key_input.trim().is_empty(), primary("Save securely")).clicked() {
-                                match crate::secrets::set_curseforge_api_key(&studio.curseforge_api_key_input) {
-                                    Ok(()) => {
-                                        studio.curseforge_api_key_input.clear();
-                                        studio.curseforge_key_configured = true;
-                                        studio.message = Some((true, "CurseForge API key saved to the secure credential store.".into()));
-                                    }
-                                    Err(error) => studio.message = Some((false, format!("Could not save API key: {error:#}"))),
-                                }
-                            }
-                            if studio.curseforge_key_configured && ui.button("Remove saved key").clicked() {
-                                match crate::secrets::delete_curseforge_api_key() {
-                                    Ok(()) => {
-                                        studio.curseforge_key_configured = false;
-                                        studio.message = Some((true, "Saved CurseForge API key removed.".into()));
-                                    }
-                                    Err(error) => studio.message = Some((false, format!("Could not remove API key: {error:#}"))),
-                                }
-                            }
-                        });
-                        ui.label(dim(if studio.curseforge_key_configured {
-                            "A saved key is available. WADDON1_CURSEFORGE_API_KEY, if set, takes priority."
-                        } else {
-                            "No saved key detected. You can also provide WADDON1_CURSEFORGE_API_KEY in the launcher's environment."
-                        }));
+                        ui.label(dim("CurseForge credentials are configured in Minecraft → Minecraft Settings. This project workspace no longer stores or edits API keys."));
                     }
                 });
                 if studio.source == "Modrinth" {
@@ -1490,4 +2408,48 @@ impl App {
         }
     }
 
+}
+
+
+/// Compare dotted module versions numerically, ignoring prerelease/build suffixes.
+fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    let parts = |value: &str| -> Vec<u64> {
+        value.split(['-', '+']).next().unwrap_or(value)
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let a = parts(left);
+    let b = parts(right);
+    for index in 0..a.len().max(b.len()) {
+        match a.get(index).copied().unwrap_or(0).cmp(&b.get(index).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+fn module_version_is_newer(candidate: &str, installed: &str) -> bool {
+    compare_module_versions(candidate, installed) == std::cmp::Ordering::Greater
+}
+
+#[cfg(test)]
+mod module_update_version_tests {
+    use super::{compare_module_versions, module_version_is_newer};
+    use std::cmp::Ordering;
+
+    #[test]
+    fn compares_dotted_versions_numerically() {
+        assert_eq!(compare_module_versions("1.10.0", "1.9.9"), Ordering::Greater);
+        assert_eq!(compare_module_versions("2.0.0", "2.0"), Ordering::Equal);
+        assert_eq!(compare_module_versions("0.9.0", "1.0.0"), Ordering::Less);
+    }
+
+    #[test]
+    fn update_check_only_flags_newer_versions() {
+        assert!(module_version_is_newer("1.2.0", "1.1.9"));
+        assert!(!module_version_is_newer("1.1.0", "1.1.0"));
+        assert!(!module_version_is_newer("1.0.9", "1.1.0"));
+    }
 }

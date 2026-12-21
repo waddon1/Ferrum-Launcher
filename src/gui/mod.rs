@@ -1,6 +1,5 @@
 //! Graphical front end (egui). Long jobs run on background threads and report through `events`.
 
-use crate::auth::{self, Account};
 use crate::events::{self, Event};
 use crate::instance::{Instance, LaunchSettings};
 use crate::launch;
@@ -19,9 +18,9 @@ const TITLE: &str = "Ferrum Launcher";
 const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 
 mod browser;
+mod module_ui;
 mod icons;
 mod pages;
-mod skin_preview;
 mod theme;
 mod windows;
 
@@ -37,6 +36,8 @@ enum Tab {
     Browse,
     Studio,
     Account,
+    Modules,
+    ActiveModule,
 }
 
 pub struct App {
@@ -45,6 +46,8 @@ pub struct App {
     rx: Receiver<Event>,
     logo: Option<egui::TextureHandle>,
     tab: Tab,
+    active_module: Option<String>,
+    active_module_screen: Option<String>,
     featured: Vec<Featured>,
     featured_loading: bool,
     featured_sel: HashMap<String, usize>,
@@ -61,7 +64,6 @@ pub struct App {
     instance_dialog: Option<InstanceDialog>,
     java_test: Option<String>,
     settings: Settings,
-    account: Option<Account>,
     query: String,
     hits: Vec<Hit>,
     searched: bool,
@@ -81,14 +83,6 @@ pub struct App {
     launcher_update_installing: bool,
     launcher_update_message: String,
     launcher_update_popup: bool,
-    skin_slim: bool,
-    owned_capes: Vec<crate::skin::Cape>,
-    selected_cape: Option<String>,
-    skin_import_url: String,
-    skin_import_name: String,
-    skin_lookup_username: String,
-    selected_saved_skin: Option<String>,
-    skin_preview: skin_preview::SkinPreview,
     create_instance_open: bool,
     create_instance_name: String,
     create_instance_mc: String,
@@ -101,6 +95,25 @@ pub struct App {
     create_instance_choices_mc: String,
     create_instance_choices_loader: String,
     packwiz_studio: PackwizStudioState,
+    module_report: Option<crate::module_system::registry::DiscoveryReport>,
+    module_remove_confirm: Option<(String, String)>,
+    module_status: String,
+    module_catalogue: Option<crate::module_system::catalogue::RepositoryCatalogue>,
+    module_catalogue_loading: bool,
+    module_preview: Option<(crate::module_system::release::ModuleRelease, crate::module_system::manifest::ModuleManifest)>,
+    module_preview_loading: bool,
+    module_install_loading: bool,
+    module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
+    module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry,
+    module_ui_status: HashMap<String, String>,
+    module_ui_report: Option<crate::module_system::module_client::UiDiscoveryReport>,
+    module_ui_loading: bool,
+    minecraft_studio_ui: Option<crate::module_system::protocol::UiContribution>,
+    minecraft_studio_ui_loading: bool,
+    minecraft_studio_ui_error: Option<String>,
+    minecraft_studio_project: Option<(crate::module_system::minecraft::StudioProjectOpenResponse, crate::module_system::minecraft::StudioProjectValidation, crate::module_system::minecraft::StudioModsListResponse)>,
+    minecraft_studio_project_path: Option<String>,
+    minecraft_studio_project_loading: bool,
 }
 
 pub fn run(rt: Runtime) -> eframe::Result<()> {
@@ -202,7 +215,9 @@ impl App {
             _rt: rt,
             rx,
             logo,
-            tab: Tab::Featured,
+            tab: Tab::Modules,
+            active_module: None,
+            active_module_screen: None,
             featured: vec![],
             featured_loading: false,
             featured_sel: HashMap::new(),
@@ -219,7 +234,6 @@ impl App {
             instance_dialog: None,
             java_test: None,
             settings,
-            account: None,
             query: String::new(),
             hits: vec![],
             searched: false,
@@ -239,14 +253,6 @@ impl App {
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
             launcher_update_popup: false,
-            skin_slim: false,
-            owned_capes: Vec::new(),
-            selected_cape: None,
-            skin_import_url: String::new(),
-            skin_import_name: String::new(),
-            skin_lookup_username: String::new(),
-            selected_saved_skin: None,
-            skin_preview: skin_preview::SkinPreview::default(),
             create_instance_open: false,
             create_instance_name: String::new(),
             create_instance_mc: String::new(),
@@ -259,8 +265,28 @@ impl App {
             create_instance_choices_mc: String::new(),
             create_instance_choices_loader: String::new(),
             packwiz_studio: PackwizStudioState::default(),
+            module_report: None,
+            module_remove_confirm: None,
+            module_status: String::new(),
+            module_catalogue: None,
+            module_catalogue_loading: false,
+            module_preview: None,
+            module_preview_loading: false,
+            module_install_loading: false,
+            module_permission_selection: HashSet::new(),
+            module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry::default(),
+            module_ui_status: HashMap::new(),
+            module_ui_report: None,
+            module_ui_loading: false,
+            minecraft_studio_ui: None,
+            minecraft_studio_ui_loading: false,
+            minecraft_studio_ui_error: None,
+            minecraft_studio_project: None,
+            minecraft_studio_project_path: None,
+            minecraft_studio_project_loading: false,
         };
         app.refresh();
+        app.refresh_module_inventory(); // discover enabled module navigation at startup
         app.check_updates(); // look for modpack updates on every start
         app.check_launcher_update(); // notify when a launcher update is available
         app
@@ -268,7 +294,6 @@ impl App {
 
     fn refresh(&mut self) {
         self.instances = Instance::list().unwrap_or_default();
-        self.account = auth::load().ok().flatten();
     }
 
     fn push_log(&mut self, line: String) {
@@ -523,18 +548,6 @@ impl App {
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
                     }
                 }
-                Event::CapeList(result) => {
-                    self.busy = false;
-                    match result {
-                        Ok(capes) => {
-                            self.selected_cape = capes.iter().find(|c| c.state == "ACTIVE").map(|c| c.id.clone())
-                                .or_else(|| capes.first().map(|c| c.id.clone()));
-                            self.owned_capes = capes;
-                            self.status = format!("Loaded {} owned cape(s).", self.owned_capes.len());
-                        }
-                        Err(e) => self.fail(&e),
-                    }
-                }
                 Event::TaskDone(r) => {
                     self.busy = false;
                     self.progress = None;
@@ -571,6 +584,197 @@ impl App {
                             self.launcher_update_message = format!("You're running the latest version ({}).", env!("CARGO_PKG_VERSION"));
                         }
                         Err(e) => self.launcher_update_message = format!("Update check failed: {e}"),
+                    }
+                }
+                Event::ModuleReleasePreview(result) => {
+                    self.module_preview_loading = false;
+                    match result {
+                        Ok((release, manifest)) => {
+                            self.module_permission_selection.clear();
+                            let mut permission_warning = None;
+                            match crate::module_system::permissions::PermissionStore::load(&crate::util::root()) {
+                                Ok(store) => match store.missing_permissions(&manifest) {
+                                    Ok(missing) => {
+                                        for declaration in &manifest.permissions {
+                                            if !missing.contains(&declaration.permission) {
+                                                self.module_permission_selection.insert(declaration.permission);
+                                            }
+                                        }
+                                    }
+                                    Err(error) => permission_warning = Some(format!("{error:#}")),
+                                },
+                                Err(error) => permission_warning = Some(format!("{error:#}")),
+                            }
+                            self.module_status = if let Some(error) = permission_warning {
+                                format!("Release {} is ready for review, but saved approvals could not be loaded; none are assumed: {error}", release.version)
+                            } else {
+                                format!("Release {} is ready for permission review. No files have been installed.", release.version)
+                            };
+                            self.module_preview = Some((release, manifest));
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Release preview failed: {error}");
+                            self.push_log(format!("Module release preview error: {error}"));
+                        }
+                    }
+                }
+                Event::MinecraftStudioProject(result) => {
+                    self.minecraft_studio_project_loading = false;
+                    match result {
+                        Ok(project) => {
+                            self.minecraft_studio_project = Some(project);
+                            self.status = "Packwiz project opened through the Minecraft module.".into();
+                        }
+                        Err(error) => {
+                            self.minecraft_studio_project = None;
+                            self.fail(&format!("Minecraft module could not open the project: {error}"));
+                        }
+                    }
+                }
+                Event::MinecraftStudioModrinthSearch(result) => {
+                    self.packwiz_studio.module_searching = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_modrinth_results = response.results;
+                            self.packwiz_studio.message = Some((true, format!("Found {} compatible Modrinth project(s).", self.packwiz_studio.module_modrinth_results.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Modrinth search failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeSearch(result) => {
+                    self.packwiz_studio.module_searching = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_curseforge_results = response.projects;
+                            self.packwiz_studio.message = Some((true, format!("Found {} compatible CurseForge project(s).", self.packwiz_studio.module_curseforge_results.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("CurseForge search failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioModrinthVersions(result) => {
+                    self.packwiz_studio.module_loading_versions = false;
+                    match result {
+                        Ok(response) => self.packwiz_studio.module_modrinth_versions = response.versions,
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not load Modrinth versions: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeVersions(result) => {
+                    self.packwiz_studio.module_loading_versions = false;
+                    match result {
+                        Ok(response) => self.packwiz_studio.module_curseforge_versions = response.versions,
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not load CurseForge versions: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioModrinthUpdates(result) => {
+                    self.packwiz_studio.module_checking_updates = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_modrinth_updates = response.updates;
+                            self.packwiz_studio.message = Some((true, format!("{} Modrinth update(s) available.", self.packwiz_studio.module_modrinth_updates.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Modrinth update check failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioCurseForgeUpdates(result) => {
+                    self.packwiz_studio.module_checking_updates = false;
+                    match result {
+                        Ok(response) => {
+                            self.packwiz_studio.module_curseforge_updates = response.updates;
+                            self.packwiz_studio.message = Some((true, format!("{} CurseForge update(s) available.", self.packwiz_studio.module_curseforge_updates.len())));
+                        }
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("CurseForge update check failed: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioModAdded(result) => {
+                    self.packwiz_studio.module_adding = false;
+                    match result {
+                        Ok(message) => {
+                            self.packwiz_studio.message = Some((true, message));
+                            self.reload_minecraft_studio_project();
+                        },
+                        Err(error) => self.packwiz_studio.message = Some((false, format!("Could not add mod: {error}"))),
+                    }
+                }
+                Event::MinecraftStudioUi(result) => {
+                    self.minecraft_studio_ui_loading = false;
+                    match result {
+                        Ok(contribution) => {
+                            if let Err(error) = contribution.validate(crate::module_system::minecraft_client::MINECRAFT_MODULE_ID) {
+                                self.minecraft_studio_ui_error = Some(format!("Module UI rejected: {error}"));
+                                self.minecraft_studio_ui = None;
+                            } else {
+                                self.minecraft_studio_ui_error = None;
+                                self.minecraft_studio_ui = Some(contribution);
+                            }
+                        }
+                        Err(error) => {
+                            self.minecraft_studio_ui_error = Some(error);
+                            self.minecraft_studio_ui = None;
+                        }
+                    }
+                }
+                Event::ModuleInstalled(result) => {
+                    self.module_install_loading = false;
+                    match result {
+                        Ok(path) => {
+                            self.module_status = format!("Installed module package at {path}.");
+                            self.module_preview = None;
+                            self.module_permission_selection.clear();
+                            self.refresh_module_inventory();
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Module installation failed: {error}");
+                            self.push_log(format!("Module installation error: {error}"));
+                        }
+                    }
+                }
+                Event::ModuleUiActionProgress(status) => {
+                    self.module_status = status;
+                }
+                Event::ModuleUiAction(result) => {
+                    match result {
+                        Ok((action_id, value)) => {
+                            let display = serde_json::to_string_pretty(&value)
+                                .unwrap_or_else(|_| value.to_string());
+                            self.module_ui_status.insert(action_id.clone(), display);
+                            self.module_status = format!("Module action completed: {action_id}");
+                        }
+                        Err(error) => {
+                            self.module_status = if error.to_ascii_lowercase().contains("permission")
+                                && error.to_ascii_lowercase().contains("not been approved") {
+                                "Permission approval required: open Modules, review the Minecraft module's permissions, approve WriteModuleData, then retry the installation.".into()
+                            } else {
+                                format!("Module action failed: {error}")
+                            };
+                            self.push_log(format!("Module UI action error: {error}"));
+                        }
+                    }
+                }
+                Event::ModuleUiDiscovered(result) => {
+                    self.module_ui_loading = false;
+                    match result {
+                        Ok((registry, report)) => {
+                            self.module_ui_registry = registry;
+                            self.module_ui_report = Some(report);
+                        }
+                        Err(error) => {
+                            self.module_ui_registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+                            self.module_ui_report = None;
+                            self.push_log(format!("Module UI discovery failed: {error}"));
+                        }
+                    }
+                }
+                Event::ModuleCatalogue(result) => {
+                    self.module_catalogue_loading = false;
+                    match result {
+                        Ok(catalogue) => {
+                            self.module_status = format!("Loaded {} module(s) from {}.", catalogue.modules.len(), catalogue.name);
+                            self.module_catalogue = Some(catalogue);
+                        }
+                        Err(error) => {
+                            self.module_status = format!("Catalogue refresh failed: {error}");
+                            self.push_log(format!("Module catalogue error: {error}"));
+                        }
                     }
                 }
                 Event::LauncherUpdateReady(result) => {
@@ -710,114 +914,6 @@ impl App {
         });
     }
 
-    fn start_skin_upload(&mut self, path: String) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
-        let slim = self.skin_slim;
-        self.busy = true;
-        self.status = "Uploading Minecraft skin...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h.block_on(crate::skin::upload(&path, slim)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-
-    fn reset_skin(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before changing your Minecraft skin.".into(); return; }
-        self.busy = true;
-        self.status = "Resetting Minecraft skin...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h.block_on(crate::skin::reset()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-    fn refresh_capes(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
-        self.busy = true;
-        self.status = "Loading owned Minecraft capes...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::owned_capes()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::CapeList(result));
-        });
-    }
-
-    fn activate_selected_cape(&mut self) {
-        if self.busy || self.playing { return; }
-        let Some(id) = self.selected_cape.clone() else {
-            self.status = "Select an owned cape first.".into();
-            return;
-        };
-        self.busy = true;
-        self.status = "Changing Minecraft cape...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::activate_cape(&id)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn hide_active_cape(&mut self) {
-        if self.busy || self.playing { return; }
-        if self.account.is_none() { self.status = "Sign in with Microsoft before managing capes.".into(); return; }
-        self.busy = true;
-        self.status = "Hiding Minecraft cape...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::hide_cape()).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn import_skin_url(&mut self) {
-        if self.busy || self.playing { return; }
-        let url = self.skin_import_url.trim().to_string();
-        let name = self.skin_import_name.trim().to_string();
-        if url.is_empty() || name.is_empty() { self.status = "Enter both a skin URL and a library name.".into(); return; }
-        self.busy = true;
-        self.status = "Downloading skin into your library...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::import_url(&url, &name)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn import_skin_username(&mut self) {
-        if self.busy || self.playing { return; }
-        let username = self.skin_lookup_username.trim().to_string();
-        if username.is_empty() { self.status = "Enter a Minecraft username.".into(); return; }
-        self.busy = true;
-        self.status = format!("Looking up {username}'s Minecraft skin...");
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let result = h.block_on(crate::skin::import_username(&username)).map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn start_login(&mut self) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        self.status = "Waiting for Microsoft sign-in...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h
-                .block_on(auth::login())
-                .map(|a| format!("Signed in as {}", a.username))
-                .map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-
-
-
     fn load_instance_choices(&mut self) {
         if self.create_instance_choices_loading { return; }
         let mc = self.create_instance_mc.clone();
@@ -901,12 +997,6 @@ impl App {
 
     fn start_play(&mut self, inst: Instance) {
         if self.busy || self.playing {
-            return;
-        }
-        if !self.settings.offline && self.account.is_none() {
-            self.status =
-                "Sign in with Microsoft first, or enable offline mode (Account & Settings).".into();
-            self.tab = Tab::Account;
             return;
         }
         let opts = launch::Opts {
@@ -1168,6 +1258,18 @@ impl eframe::App for App {
                 Tab::Browse => self.browse_tab(ui),
                 Tab::Account => self.account_tab(ui),
                 Tab::Studio => self.packwiz_tab(ui),
+                Tab::Modules => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("modules-page-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.modules_tab(ui));
+                },
+                Tab::ActiveModule => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("active-module-page-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.active_module_tab(ui));
+                },
             });
 
         self.edit_window(ctx);

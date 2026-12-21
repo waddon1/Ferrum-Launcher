@@ -1,0 +1,366 @@
+//! Game-neutral client for invoking an installed module over the host protocol.
+//!
+//! Module method names and payloads are opaque to Core. The host authorizes each
+//! operation against the installed manifest before dispatching it.
+
+use crate::module_system::{
+    host::ModuleProcess,
+    protocol::{UiAction, UiContribution, UiNode},
+    manifest::{Architecture, ModuleManifest, OperatingSystem},
+    permissions::PermissionStore,
+    registry::{InstalledModule, discover_installed_modules},
+};
+use anyhow::{Context, Result, bail};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::path::Path;
+
+pub async fn request<T: DeserializeOwned>(
+    data_root: &Path,
+    module_id: &str,
+    method: &str,
+    params: Value,
+) -> Result<T> {
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing module access")?;
+    if !lifecycle.is_enabled(module_id)? {
+        bail!("module '{module_id}' is disabled in Ferrum; enable it in the Modules screen before invoking it");
+    }
+    let module = find_installed_module(data_root, module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing module access")?;
+    let args = vec![
+        "--data-root".to_owned(),
+        data_root.to_string_lossy().into_owned(),
+    ];
+    let mut process = ModuleProcess::start(
+        &module.executable,
+        &args,
+        &module.manifest,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .await?;
+    let result = process
+        .request_authorized_typed::<T>(&module.manifest, &permissions, method, params)
+        .await;
+    let termination = process.terminate().await;
+    let response = result?;
+    termination.context("module did not terminate cleanly")?;
+    Ok(response)
+}
+
+pub async fn request_value(
+    data_root: &Path,
+    module_id: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    request(data_root, module_id, method, params).await
+}
+
+pub fn find_installed_module(
+    data_root: &Path,
+    module_id: &str,
+) -> Result<InstalledModule> {
+    if module_id.trim().is_empty() {
+        bail!("module identifier must not be empty");
+    }
+    let report = discover_installed_modules(data_root)?;
+    let matching: Vec<_> = report.modules.into_iter()
+        .filter(|module| module.manifest.id == module_id)
+        .collect();
+    match matching.len() {
+        0 => {
+            if let Some(issue) = report.issues.iter()
+                .find(|issue| issue.path.to_string_lossy().contains(module_id))
+            {
+                bail!("installed module '{module_id}' could not be validated: {}", issue.message);
+            }
+            bail!("module '{module_id}' is not installed");
+        }
+        1 => Ok(matching.into_iter().next().expect("one matching module")),
+        _ => {
+            let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)?;
+            if let Some(version) = lifecycle.active_version(module_id)? {
+                return matching.into_iter().find(|module| module.manifest.version == version)
+                    .ok_or_else(|| anyhow::anyhow!("selected version {version} of module '{module_id}' is not installed"));
+            }
+            matching.into_iter().max_by(|a, b| compare_versions(&a.manifest.version, &b.manifest.version))
+                .ok_or_else(|| anyhow::anyhow!("module '{module_id}' has no valid installed versions"))
+        }
+    }
+}
+
+fn ensure_supported_platform(manifest: &ModuleManifest) -> Result<()> {
+    let os = match std::env::consts::OS {
+        "linux" => OperatingSystem::Linux,
+        "windows" => OperatingSystem::Windows,
+        _ => bail!("modules are not supported on this operating system"),
+    };
+    let architecture = match std::env::consts::ARCH {
+        "x86_64" => Architecture::X86_64,
+        "aarch64" => Architecture::Aarch64,
+        _ => bail!("modules are not supported on this CPU architecture"),
+    };
+    if !manifest.targets.iter().any(|target|
+        target.os == os && target.architecture == architecture
+    ) {
+        bail!("module '{}' does not support this platform", manifest.id);
+    }
+    Ok(())
+}
+
+
+/// Dispatch a user-selected action from a previously validated module UI
+/// contribution. The action must still be present in that exact contribution;
+/// manifest permission checks are then applied by the normal RPC client.
+pub async fn dispatch_ui_action(
+    data_root: &Path,
+    contribution: &UiContribution,
+    action: &UiAction,
+) -> Result<Value> {
+    contribution
+        .validate(&contribution.module_id)
+        .map_err(|error| anyhow::anyhow!("invalid module UI contribution: {error}"))?;
+    if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
+        bail!("requested UI action was not declared by the module contribution");
+    }
+    request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
+}
+
+/// Dispatch a declared UI action while forwarding module progress notifications.
+pub async fn dispatch_ui_action_with_progress<F>(
+    data_root: &Path, contribution: &UiContribution, action: &UiAction, on_progress: F,
+) -> Result<Value>
+where F: FnMut(Value) {
+    contribution.validate(&contribution.module_id)
+        .map_err(|error| anyhow::anyhow!("invalid module UI contribution: {error}"))?;
+    if !contains_action(
+        &contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(),
+        action,
+    ) { bail!("requested UI action was not declared by the module contribution"); }
+
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing module access")?;
+    if !lifecycle.is_enabled(&contribution.module_id)? {
+        bail!("module '{}' is disabled in Ferrum; enable it in the Modules screen before invoking it", contribution.module_id);
+    }
+    let module = find_installed_module(data_root, &contribution.module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing module access")?;
+    let args = vec!["--data-root".to_owned(), data_root.to_string_lossy().into_owned()];
+    let mut process = ModuleProcess::start(
+        &module.executable, &args, &module.manifest, env!("CARGO_PKG_VERSION")
+    ).await?;
+    let result = process.request_authorized_with_progress(
+        &module.manifest, &permissions, &action.method, action.params.clone(), on_progress
+    ).await;
+    let termination = process.terminate().await;
+    let response = result?;
+    termination.context("module did not terminate cleanly")?;
+    match response {
+        crate::module_system::protocol::ResponseOutcome::Success(value) => Ok(value),
+        crate::module_system::protocol::ResponseOutcome::Error(error) =>
+            bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
+    }
+}
+
+fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
+    nodes.iter().any(|node| match node {
+        UiNode::Action { action, .. } | UiNode::ModpackCard { action, .. } =>
+            declared_action_matches(action, requested),
+        UiNode::DataList { row_action: Some(action), .. } =>
+            declared_action_matches(action, requested),
+        UiNode::Group { children, .. } | UiNode::Dialog { children, .. } =>
+            contains_action(children, requested),
+        _ => false,
+    })
+}
+
+/// Dynamic UI values are substituted by the renderer before dispatch. Accept
+/// those values only where the original contribution explicitly declared an
+/// input or item placeholder; keep all literal structure and values exact.
+fn declared_action_matches(declared: &UiAction, requested: &UiAction) -> bool {
+    declared.method == requested.method && params_match(&declared.params, &requested.params)
+}
+
+fn params_match(declared: &Value, requested: &Value) -> bool {
+    match declared {
+        Value::Object(object) if object.len() == 1
+            && (object.contains_key("$input") || object.contains_key("$item")) => true,
+        Value::Object(object) if object.len() == 1 && object.get("$selected_version") == Some(&Value::Bool(true)) =>
+            requested.as_str().is_some_and(|value| !value.is_empty() && value.len() <= 120),
+        Value::Object(object) => {
+            let Some(actual) = requested.as_object() else { return false; };
+            object.len() == actual.len() && object.iter().all(|(key, value)| {
+                actual.get(key).is_some_and(|candidate| params_match(value, candidate))
+            })
+        }
+        Value::Array(items) => requested.as_array().is_some_and(|actual| {
+            items.len() == actual.len() && items.iter().zip(actual).all(|(a, b)| params_match(a, b))
+        }),
+        _ => declared == requested,
+    }
+}
+
+#[cfg(test)]
+mod ui_action_tests {
+    use super::*;
+    use crate::module_system::protocol::{UiScreen};
+
+    fn contribution() -> UiContribution {
+        UiContribution {
+            schema_version: 1,
+            module_id: "io.github.example.game".into(),
+            screens: vec![UiScreen {
+                id: "home".into(),
+                title: "Home".into(),
+                nodes: vec![UiNode::Group {
+                    id: "tools".into(),
+                    label: Some("Tools".into()),
+                    children: vec![UiNode::Action {
+                        id: "refresh".into(),
+                        label: "Refresh".into(),
+                        action: UiAction {
+                            method: "game.refresh".into(),
+                            params: serde_json::json!({"scope":"all"}),
+                        },
+                    }],
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn accepts_only_actions_declared_in_the_contribution() {
+        let ui = contribution();
+        let declared = UiAction {
+            method: "game.refresh".into(),
+            params: serde_json::json!({"scope":"all"}),
+        };
+        let forged = UiAction {
+            method: "game.delete_everything".into(),
+            params: serde_json::json!({}),
+        };
+        assert!(contains_action(&ui.screens[0].nodes, &declared));
+        assert!(!contains_action(&ui.screens[0].nodes, &forged));
+        let dynamic = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":{"$input":"pack-name"},"slug":{"$item":"slug"}}),
+        };
+        let resolved = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":"My Pack","slug":"example-pack"}),
+        };
+        assert!(declared_action_matches(&dynamic, &resolved));
+        let forged = UiAction {
+            method: "game.install".into(),
+            params: serde_json::json!({"name":"My Pack","slug":"example-pack","extra":true}),
+        };
+        assert!(!declared_action_matches(&dynamic, &forged));
+        assert!(!contains_action(&ui.screens[0].nodes, &UiAction {
+            method: declared.method.clone(),
+            params: serde_json::json!({"scope":"one"}),
+        }));
+        let selected_version = UiAction {
+            method: "minecraft.modpacks.install_modrinth".into(),
+            params: serde_json::json!({
+                "project_slug": {"$item":"slug"},
+                "instance_name": {"$item":"title"},
+                "version_number": {"$selected_version": true}
+            }),
+        };
+        let resolved_version = UiAction {
+            method: "minecraft.modpacks.install_modrinth".into(),
+            params: serde_json::json!({
+                "project_slug": "example-pack",
+                "instance_name": "Example Pack",
+                "version_number": "2.4.0"
+            }),
+        };
+        assert!(declared_action_matches(&selected_version, &resolved_version));
+    }
+}
+
+
+fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    let parts = |value: &str| -> Vec<u64> {
+        value.split(['-', '+']).next().unwrap_or(value)
+            .split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect()
+    };
+    let a = parts(left);
+    let b = parts(right);
+    for index in 0..a.len().max(b.len()) {
+        match a.get(index).copied().unwrap_or(0).cmp(&b.get(index).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+/// Result of refreshing the generic module UI registry. Invalid or unavailable
+/// modules are reported individually so one module cannot hide other screens.
+#[derive(Clone, Debug, Default)]
+pub struct UiDiscoveryReport {
+    pub registered: usize,
+    pub disabled: usize,
+    pub issues: Vec<String>,
+}
+
+/// Query each enabled installed module for its declarative UI contribution.
+/// The host owns rendering; module-provided actions remain permission checked.
+pub async fn discover_ui_contributions(
+    data_root: &Path,
+) -> Result<(crate::module_system::ui_registry::UiContributionRegistry, UiDiscoveryReport)> {
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing UI discovery")?;
+    let discovery = discover_installed_modules(data_root)?;
+    let mut registry = crate::module_system::ui_registry::UiContributionRegistry::default();
+    let mut report = UiDiscoveryReport::default();
+
+    for issue in discovery.issues {
+        report.issues.push(format!("{}: {}", issue.path.display(), issue.message));
+    }
+    // Choose one exact installed version per module. An explicit user selection
+    // wins; otherwise the newest installed version is the safe default.
+    let mut selected_versions = std::collections::HashMap::<String, String>::new();
+    for module in &discovery.modules {
+        let id = &module.manifest.id;
+        let chosen = match lifecycle.active_version(id)? {
+            Some(version) => version.to_owned(),
+            None => module.manifest.version.clone(),
+        };
+        selected_versions.entry(id.clone()).and_modify(|current| {
+            if lifecycle.active_version(id).ok().flatten().is_none()
+                && compare_versions(&chosen, current) == std::cmp::Ordering::Greater
+            { *current = chosen.clone(); }
+        }).or_insert(chosen);
+    }
+    for (id, version) in &selected_versions {
+        if !discovery.modules.iter().any(|module| &module.manifest.id == id && &module.manifest.version == version) {
+            report.issues.push(format!("{id}: selected version {version} is not installed; install it or select an installed version."));
+        }
+    }
+    for module in discovery.modules {
+        let id = module.manifest.id.clone();
+        if !lifecycle.is_enabled(&id)? {
+            report.disabled += 1;
+            continue;
+        }
+        if selected_versions.get(&id).is_some_and(|version| version != &module.manifest.version) {
+            continue;
+        }
+        match request::<UiContribution>(data_root, &id, "module.ui.describe", Value::Null).await {
+            Ok(contribution) => match registry.register(contribution) {
+                Ok(()) => report.registered += 1,
+                Err(error) => report.issues.push(format!("{id}: invalid UI contribution: {error}")),
+            },
+            Err(error) => report.issues.push(format!("{id}: UI unavailable: {error:#}")),
+        }
+    }
+    Ok((registry, report))
+}
