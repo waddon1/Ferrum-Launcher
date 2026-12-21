@@ -52,6 +52,12 @@
       ]
     },
     {
+      "method": "minecraft.modpacks.search_modrinth",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
       "method": "minecraft.instances.settings.get",
       "permissions": [
         "read_module_data"
@@ -78,7 +84,10 @@
     },
     {
       "method": "minecraft.modpacks.install_modrinth",
-      "permissions": ["write_module_data", "network_access"]
+      "permissions": [
+        "write_module_data",
+        "network_access"
+      ]
     },
     {
       "method": "minecraft.instances.create",
