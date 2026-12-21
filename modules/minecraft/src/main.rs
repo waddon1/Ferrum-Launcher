@@ -3379,10 +3379,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
                                 if !found { return Err("no matching FME dependency was found".into()); }
-                                Ok(enabled)
+                                Ok(())
                             });
                             match result {
-                                Ok(enabled) => Outcome::Success(json!({"instance_id":id,"provider":provider,"project_id":project_id,"enabled":enabled,"message":if enabled {"Mod enabled. Apply FME changes to install it."} else {"Mod disabled. Apply FME changes to remove its managed files."}})),
+                                Ok(manifest) => {
+                                    let selected_provider = match provider { "modrinth" => fme::Provider::Modrinth, "curseforge" => fme::Provider::CurseForge, _ => fme::Provider::Direct };
+                                    let enabled = manifest.mods.iter().find(|dependency| dependency.provider == selected_provider && dependency.project_id == project_id).map(|dependency| dependency.enabled).unwrap_or(false);
+                                    Outcome::Success(json!({"instance_id":id,"provider":provider,"project_id":project_id,"enabled":enabled,"message":if enabled {"Mod enabled. Apply FME changes to install it."} else {"Mod disabled. Apply FME changes to remove its managed files."}}))
+                                },
                                 Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_toggle_failed".into(), message }),
                             }
                         }
@@ -3999,7 +4003,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
                 games.iter().filter_map(Value::as_str)
                     .filter(|game| {
                         let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
-                        !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+                        !parts.is_empty() && parts.as_slice() >= &[1, 20, 1][..]
                     }).collect::<Vec<_>>().join(", ")
             }).unwrap_or_default();
             let loaders = version.get("loaders").and_then(Value::as_array).map(|loaders| {
@@ -4015,7 +4019,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
         let selected_games = default.get("game_versions").and_then(Value::as_array).map(|games|
             games.iter().filter_map(Value::as_str).filter(|game| {
                 let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
-                !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+                !parts.is_empty() && parts.as_slice() >= &[1, 20, 1][..]
             }).collect::<Vec<_>>().join(", ")).unwrap_or_default();
         let selected_loaders = default.get("loaders").and_then(Value::as_array).map(|loaders|
             loaders.iter().filter_map(Value::as_str).map(|loader| match loader {
