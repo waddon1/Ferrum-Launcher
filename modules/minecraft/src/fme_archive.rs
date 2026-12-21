@@ -147,7 +147,8 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
             version_id,
             path: item.path.clone(),
             side,
-            required: true,
+            required: !item.env.as_ref().is_some_and(|env|
+                env.client.as_deref() == Some("optional") || env.server.as_deref() == Some("optional")),
             pinned: false,
         });
     }
@@ -164,6 +165,7 @@ pub async fn import_mrpack(archive_path: &Path, project_path: &Path) -> Result<I
         minecraft: crate::fme::MinecraftTarget {
             version: mrpack.dependencies.minecraft.clone(),
             loader: target_loader,
+            loader_version: loader_version.clone(),
         },
         mods,
     };
@@ -426,7 +428,11 @@ pub async fn import_curseforge(archive_path: &Path, project_path: &Path) -> Resu
             summary: None,
             authors: if imported.author.trim().is_empty() { Vec::new() } else { vec![imported.author.clone()] },
         },
-        minecraft: crate::fme::MinecraftTarget { version: imported.minecraft.version.clone(), loader: target_loader },
+        minecraft: crate::fme::MinecraftTarget {
+            version: imported.minecraft.version.clone(),
+            loader: target_loader,
+            loader_version: (!loader_version.is_empty()).then_some(loader_version.clone()),
+        },
         mods,
     };
     let issues = manifest.validate();
