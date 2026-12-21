@@ -1,15 +1,24 @@
 # Minecraft Module RPC Contract
 
-## Status
+## Status (reviewed 2026-12-21)
 
-This is the first versioned application-level contract for Ferrum's first-party
-Minecraft module. It is carried by the existing JSON-lines process protocol. It
-defines the public boundary only; it does not claim that the operations have already
-been moved out of the legacy launcher.
+This document describes the JSON-lines process protocol used by Ferrum Core and
+the separately built Minecraft module. Core now has a generic module client and
+host-side authorization path; the Minecraft-specific DTOs and adapter remain a
+transitional first-party integration and are still extraction work.
 
-Rust DTOs and stable method identifiers live in `src/module_system/minecraft.rs`.
-Changes to this contract must be additive within a protocol minor version. Breaking
-changes require a protocol major-version change and compatibility review.
+The Minecraft module manifest currently declares protocol major 1, minor 0 and a
+minimum Core version of 1.0.25. The development package is version 0.1.33 and
+currently targets Linux x86_64. The module advertises capabilities for instance
+management, Modrinth/CurseForge discovery and installation, account/skin features,
+Modpack Studio operations and FME. The presence of a capability in source is not
+a guarantee that the corresponding end-to-end UI workflow is complete.
+
+The host must authorize each RPC against the installed module manifest's
+`rpc_permissions` and the user's approval for that exact module version. Keep
+this document aligned with both `modules/minecraft/module.json` and the method
+handlers in `modules/minecraft/src/main.rs`; do not treat this initial method
+list as an exhaustive list of every current RPC.
 
 ## Boundary rules
 
