@@ -476,9 +476,9 @@ pub async fn resolve_manifest_with_dependencies(
     Ok((expanded, resolution))
 }
 
-/// Resolve every explicitly pinned Modrinth dependency in an FME manifest.
-/// Required transitive dependencies are reported so the caller can add exact
-/// pins to the manifest before creating a reproducible lockfile.
+/// Resolve every dependency explicitly represented in the supplied manifest.
+/// Use resolve_manifest_with_dependencies when automatic required-dependency
+/// expansion is desired before producing a reproducible lockfile.
 pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, ResolveError> {
     let client = Client::builder()
         .user_agent("Ferrum-Launcher/FME")
@@ -659,6 +659,24 @@ mod tests {
         };
         let versions = vec![make("wrong-game", "release", "1.20.1"), make("alpha", "alpha", "1.21.1"), make("beta", "beta", "1.21.1")];
         assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(2));
+    }
+
+    #[test]
+    fn modrinth_dependency_selection_uses_alpha_only_as_last_resort() {
+        let manifest = crate::fme::Manifest {
+            schema: crate::fme::MANIFEST_SCHEMA,
+            pack: crate::fme::PackMetadata { id: "test".into(), name: "Test".into(), version: "1".into(), summary: None, authors: vec![] },
+            minecraft: crate::fme::MinecraftTarget { version: "1.21.1".into(), loader: Loader::Fabric },
+            mods: vec![],
+        };
+        let make = |id: &str, kind: &str| ModrinthVersion {
+            id: id.into(), project_id: "dependency".into(),
+            game_versions: vec!["1.21.1".into()], loaders: vec!["fabric".into()],
+            files: vec![], dependencies: vec![], version_type: kind.into(),
+        };
+        let versions = vec![make("archived", "archived"), make("alpha", "alpha")];
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), false), Some(1));
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("dependency"), true), Some(1));
     }
 
     #[test]
