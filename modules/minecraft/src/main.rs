@@ -3890,7 +3890,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             let game_ok = version.get("game_versions").and_then(Value::as_array).is_some_and(|games| {
                 games.iter().filter_map(Value::as_str).any(|game| {
                     let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
-                    !parts.is_empty() && parts.as_slice() >= [1, 20, 1]
+                    !parts.is_empty() && parts.as_slice() >= &[1, 20, 1]
                 })
             });
             let loader_ok = version.get("loaders").and_then(Value::as_array).is_some_and(|loaders| {
@@ -3964,6 +3964,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
                 Err(_) => None,
             }
         } else { None };
+        let default_version = versions.get(default_index).cloned();
         let mut install_params = json!({"project_slug":slug,"instance_name":title});
         install_params["version_number"] = json!({"$selected_version":true});
         nodes.push(json!({
@@ -3976,7 +3977,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             "versions":versions,
             "version_labels":version_labels,
             "badges":badges,
-            "default_version":versions.get(default_index).cloned(),
+            "default_version":default_version,
             "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
         }));
         nodes.push(json!({
