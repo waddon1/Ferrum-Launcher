@@ -168,7 +168,7 @@ fn import_folder(root: &Path, destination: &Path) -> Result<ImportSummary, Strin
                 }
                 let side = side(value.get("side").and_then(toml::Value::as_str));
                 mods.push(ModDependency {
-                    provider, project_id, version_id, path, side,
+                    enabled: true, provider, project_id, version_id, path, side,
                     required: value.get("side").and_then(toml::Value::as_str) != Some("optional"),
                     pinned: false,
                 });
