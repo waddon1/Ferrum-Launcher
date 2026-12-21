@@ -751,10 +751,15 @@ impl App {
         self.module_install_loading = true;
         self.module_status = format!("Downloading and verifying {} {}…", release.module_id, release.version);
         let handle = self.handle.clone();
+        let module_id = manifest.id.clone();
         std::thread::spawn(move || {
-            let result = handle.block_on(crate::module_system::installer::install_module(&release, &root))
-                .map(|path| path.display().to_string())
-                .map_err(|error| format!("{error:#}"));
+            let result = handle.block_on(async {
+                let path = crate::module_system::installer::install_module(&release, &root).await?;
+                // A successful installation is enabled immediately. Activation is
+                // host-owned state and must be persisted before refreshing module UI.
+                crate::module_system::manager::set_module_enabled(&root, &module_id, true)?;
+                Ok::<_, anyhow::Error>(path.display().to_string())
+            }).map_err(|error| format!("{error:#}"));
             events::emit(Event::ModuleInstalled(result));
         });
     }
@@ -820,14 +825,37 @@ impl App {
                     if versions.is_empty() {
                         ui.label(dim("No currently available versions."));
                     } else {
-                        ui.label(RichText::new("Available versions").strong());
-                        ui.horizontal_wrapped(|ui| {
-                            for (version, metadata_url) in &versions {
-                                if ui.button(format!("Review {version}")).clicked() {
+                        let latest = versions.iter()
+                            .max_by(|a, b| compare_module_versions(&a.0, &b.0))
+                            .map(|(version, _)| version.clone())
+                            .unwrap_or_default();
+                        let selection_id = egui::Id::new(("module-catalogue-version", &id));
+                        let mut selected_version = ui.ctx().data(|data| data.get_temp::<String>(selection_id))
+                            .filter(|saved| versions.iter().any(|(version, _)| version == saved))
+                            .unwrap_or_else(|| latest.clone());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Version").strong());
+                            egui::ComboBox::from_id_salt(selection_id)
+                                .selected_text(if selected_version == latest {
+                                    format!("{selected_version} (Latest)")
+                                } else {
+                                    selected_version.clone()
+                                })
+                                .show_ui(ui, |ui| {
+                                    for (version, _) in &versions {
+                                        ui.selectable_value(&mut selected_version, version.clone(),
+                                            if version == &latest { format!("{version} (Latest)") } else { version.clone() });
+                                    }
+                                });
+                            if ui.button("Review selected version").clicked() {
+                                if let Some((version, metadata_url)) = versions.iter()
+                                    .find(|(version, _)| version == &selected_version)
+                                {
                                     preview_request = Some((id.clone(), version.clone(), metadata_url.clone()));
                                 }
                             }
                         });
+                        ui.ctx().data_mut(|data| data.insert_temp(selection_id, selected_version));
                     }
                     ui.horizontal_wrapped(|ui| {
                         if let Some(url) = homepage.as_deref()
