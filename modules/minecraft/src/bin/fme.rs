@@ -182,7 +182,8 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
+        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
             set_mod_pin(&identifier[0], command == "pin")
         }
