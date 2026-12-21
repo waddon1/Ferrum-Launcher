@@ -52,6 +52,7 @@ authors = ["Pack Author"]
 [minecraft]
 version = "1.21.11"
 loader = "neoforge"
+loader_version = "21.1.1"
 
 [[mods]]
 provider = "modrinth"
@@ -77,6 +78,16 @@ The manifest pins exact provider versions. The lockfile pins resolved HTTPS URLs
 8. Server export, prioritising NeoForge.
 9. Optional Packwiz import/export compatibility.
 10. Expand the initial `fme` CLI with provider-specific add operations, provider-independent removal and update operations, import and export commands.
+
+## Current archive interoperability implementation
+
+- Native MRPack import is implemented in `fme_archive.rs` and exposed through module RPC, Modpack Studio controls and `fme import mrpack`.
+- Native CurseForge ZIP import is implemented and exposed through module RPC, Modpack Studio controls and `fme import curseforge`. It requires the configured CurseForge API credential to resolve exact file metadata.
+- Native MRPack export and CurseForge ZIP export are implemented and exposed through module RPC, Modpack Studio controls and the `fme export` CLI commands.
+- Exports require a valid lockfile and verified managed artifacts. Imported projects therefore need to be resolved/installed before they can be exported.
+- MRPack export refuses CurseForge-managed files because authenticated CurseForge CDN URLs cannot be guaranteed to work in third-party MRPack installers.
+- CurseForge export refuses non-CurseForge mod identities and client/server-only mod restrictions that the CurseForge manifest cannot faithfully represent.
+- The module build and tests have not yet been run against these changes; treat the adapters as implementation-in-progress until CI or a local build verifies them.
 
 ## Modpack archive interoperability requirements
 
