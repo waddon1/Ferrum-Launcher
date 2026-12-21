@@ -654,7 +654,7 @@ fn add_project_overrides(
 fn publish_archive(
     project_path: &Path,
     destination: &Path,
-    format: &str,
+    format: &'static str,
     index_name: &str,
     index_bytes: &[u8],
     lock: &crate::fme::Lockfile,
