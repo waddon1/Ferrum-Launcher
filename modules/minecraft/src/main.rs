@@ -1632,6 +1632,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.instances.fme.mods.add".into(),
                 "minecraft.instances.fme.mods.remove".into(),
                 "minecraft.instances.fme.mods.set_policy".into(),
+                "minecraft.instances.fme.mods.set_enabled".into(),
                 "minecraft.instances.fme.install".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
@@ -2313,7 +2314,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ] },
                                 { "type": "group", "id": "instance-mod-manager", "label": "Manage instance mods", "children": [
                                     { "type": "action", "id": "instance-mods-refresh", "label": "Load installed mods", "action": { "method": "minecraft.instances.fme.inspect", "params": { "instance_id": { "$input": "selected-instance-id" } } } },
-                                    { "type": "data_list", "id": "instance-mod-inventory", "key": "instance-mods-refresh", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "pinned", "required"], "row_action_label": "Remove", "row_action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } },
+                                    { "type": "data_list", "id": "instance-mod-inventory", "key": "instance-mods-refresh", "collection": "mods", "primary_field": "project_id", "secondary_fields": ["provider", "version_id", "path", "side", "enabled", "pinned", "required"], "row_actions": [ { "label": "Enable / Disable", "action": { "method": "minecraft.instances.fme.mods.set_enabled", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } }, { "label": "Remove", "action": { "method": "minecraft.instances.fme.mods.remove", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } } } ] },
                                     { "type": "select", "id": "instance-mod-provider", "label": "Mod source", "options": ["modrinth", "curseforge"], "default": "modrinth" },
                                     { "type": "text_input", "id": "instance-mod-query", "label": "Search mods", "placeholder": "Search compatible mods…" },
                                     { "type": "action", "id": "instance-mod-search", "label": "Search compatible mods", "action": { "method": "minecraft.instances.fme.provider.search", "params": { "instance_id": { "$input": "selected-instance-id" }, "provider": { "$input": "instance-mod-provider" }, "query": { "$input": "instance-mod-query" }, "limit": 30 } } },
@@ -3244,6 +3245,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "minecraft.instances.fme.install",
                     "minecraft.instances.fme.mods.remove",
                     "minecraft.instances.fme.mods.set_policy",
+                    "minecraft.instances.fme.mods.set_enabled",
                     "minecraft.instances.list",
                     "minecraft.instances.remove",
                     "minecraft.instances.rename",
@@ -3323,6 +3325,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_remove_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider and project_id are required".into() }),
+                }
+            },
+            "minecraft.instances.fme.mods.set_enabled" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                match (id, provider, project_id) {
+                    (Some(id), Some(provider), Some(project_id)) => match instance_fme_path(&root, id) {
+                        Ok(project_path) => {
+                            let result = mutate_fme_project(&project_path, |manifest| {
+                                let provider = match provider {
+                                    "modrinth" => fme::Provider::Modrinth,
+                                    "curseforge" => fme::Provider::CurseForge,
+                                    "direct" => fme::Provider::Direct,
+                                    _ => return Err("provider must be modrinth, curseforge or direct".into()),
+                                };
+                                let mut found = false;
+                                let mut enabled = false;
+                                for dependency in &mut manifest.mods {
+                                    if dependency.provider == provider && dependency.project_id == project_id {
+                                        dependency.enabled = !dependency.enabled;
+                                        enabled = dependency.enabled;
+                                        found = true;
+                                    }
+                                }
+                                if !found { return Err("no matching FME dependency was found".into()); }
+                                Ok(enabled)
+                            });
+                            match result {
+                                Ok(enabled) => Outcome::Success(json!({"instance_id":id,"provider":provider,"project_id":project_id,"enabled":enabled,"message":if enabled {"Mod enabled. Apply FME changes to install it."} else {"Mod disabled. Apply FME changes to remove its managed files."}})),
+                                Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_toggle_failed".into(), message }),
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_toggle_failed".into(), message }),
                     },
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider and project_id are required".into() }),
                 }
