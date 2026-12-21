@@ -565,8 +565,13 @@ pub async fn resolve_manifest(manifest: &Manifest) -> Result<Resolution, Resolve
             )));
         }
 
+        // Prefer the exact filename recorded by an imported MRPack. A Modrinth
+        // version can contain several files, and blindly selecting its primary
+        // file would silently change the imported pack's artifact.
+        let requested_filename = dependency.path.rsplit('/').next();
         let file = version.files.iter()
-            .find(|file| file.primary)
+            .find(|file| requested_filename == Some(file.filename.as_str()))
+            .or_else(|| version.files.iter().find(|file| file.primary))
             .or_else(|| version.files.first())
             .ok_or_else(|| ResolveError(format!("Modrinth version {} contains no downloadable files", version.id)))?;
         validate_filename(&file.filename)?;
