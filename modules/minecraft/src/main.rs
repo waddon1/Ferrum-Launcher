@@ -25,6 +25,13 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
+
+struct InstanceCreationGuard(PathBuf);
+impl Drop for InstanceCreationGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool }
@@ -850,6 +857,19 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("could not inspect target instance path: {error}")),
     }
+    // Reserve this instance name across concurrent module requests/processes.
+    // create_new is atomic, unlike relying on a later directory rename to detect
+    // two installs racing to publish the same destination.
+    let creation_lock_path = instances.join(format!(".create-lock-{name}"));
+    let _creation_lock = match fs::OpenOptions::new().write(true).create_new(true).open(&creation_lock_path) {
+        Ok(file) => {
+            drop(file);
+            InstanceCreationGuard(creation_lock_path)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists =>
+            return Err("an instance with this name is already being created".into()),
+        Err(error) => return Err(format!("could not reserve instance name: {error}")),
+    };
 
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -908,6 +928,11 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
         file.sync_all().map_err(|error| error.to_string())?;
         // Windows cannot rename a directory while a file handle inside it remains open.
         drop(file);
+        match fs::symlink_metadata(&target) {
+            Ok(_) => return Err("an instance with the requested name already exists".into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not recheck instance destination: {error}")),
+        }
         fs::rename(&staging, &target)
             .map_err(|error| format!("could not publish new instance: {error}"))?;
         Ok::<String, String>(installed_version_id)
@@ -1746,10 +1771,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     Some(path) => {
                         let root = Path::new(path);
                         let result = (|| -> Result<Value, String> {
-                            let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+                            let meta = fs::symlink_metadata(root).map_err(|e| {
+                                if e.kind() == io::ErrorKind::NotFound {
+                                    format!("FME project directory does not exist: {}. Create a project or select an existing project folder.", root.display())
+                                } else {
+                                    format!("could not inspect FME project directory: {e}")
+                                }
+                            })?;
                             if meta.file_type().is_symlink() || !meta.is_dir() { return Err("FME project path must be a real directory".into()); }
                             let manifest_path = root.join(fme::MANIFEST_FILE);
-                            let bytes = fs::read(&manifest_path).map_err(|e| format!("could not read FME manifest: {e}"))?;
+                            let bytes = fs::read(&manifest_path).map_err(|e| {
+                                if e.kind() == io::ErrorKind::NotFound {
+                                    format!("No FME manifest was found in {}. Select a folder containing {} or create a new FME project.", root.display(), fme::MANIFEST_FILE)
+                                } else {
+                                    format!("could not read FME manifest: {e}")
+                                }
+                            })?;
                             let contents = std::str::from_utf8(&bytes).map_err(|_| "FME manifest is not UTF-8".to_owned())?;
                             let manifest = fme::Manifest::parse(contents).map_err(|issues| issues.into_iter()
                                 .map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; "))?;
