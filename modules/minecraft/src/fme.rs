@@ -294,6 +294,13 @@ pub struct ModDependency {
     pub version_id: String,
     /// Relative destination inside the instance, normally mods/<filename>.
     pub path: String,
+    /// Direct .mrpack artifacts retain their original source and integrity metadata.
+    #[serde(default)]
+    pub direct_url: Option<String>,
+    #[serde(default)]
+    pub direct_size: Option<u64>,
+    #[serde(default)]
+    pub direct_hashes: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub side: ModSide,
     #[serde(default)]
@@ -430,7 +437,7 @@ mod tests {
             minecraft: MinecraftTarget { version: "1.21.11".into(), loader: Loader::NeoForge, loader_version: None },
             mods: vec![ModDependency {
                 enabled: true, provider: Provider::Modrinth, project_id: "example-project".into(),
-                version_id: "example-version".into(), path: "mods/example.jar".into(),
+                version_id: "example-version".into(), path: "mods/example.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(),
                 side: ModSide::Both, required: true, pinned: false,
             }],
         }
@@ -465,7 +472,7 @@ path = "mods/sodium.jar"
             enabled: true, provider: Provider::CurseForge,
             project_id: "another-project".into(),
             version_id: "another-version".into(),
-            path: "mods/another.jar".into(),
+            path: "mods/another.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(),
             side: ModSide::Both,
             required: true,
             pinned: true,
@@ -496,7 +503,7 @@ path = "mods/sodium.jar"
         manifest.mods[0].path = "../outside.jar".into();
         manifest.mods.push(ModDependency {
             enabled: true, provider: Provider::CurseForge, project_id: "123".into(), version_id: "456".into(),
-            path: "../outside.jar".into(), side: ModSide::Server, required: false, pinned: false,
+            path: "../outside.jar".into(), direct_url: None, direct_size: None, direct_hashes: Default::default(), side: ModSide::Server, required: false, pinned: false,
         });
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].path"));
