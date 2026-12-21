@@ -156,7 +156,11 @@ fn valid_id(value: &str) -> bool {
 }
 
 fn safe_relative_path(value: &str) -> bool {
-    if value.is_empty() || value.len() > 512 || value.contains('\\') || value.contains('\0') {
+    if value.is_empty() || value.len() > 512
+        || value.contains('\\') || value.contains('\0') || value.contains(':')
+        || value.starts_with('/') || value.ends_with('/')
+        || value.split('/').any(str::is_empty)
+    {
         return false;
     }
     let path = Path::new(value);
@@ -198,6 +202,13 @@ mod tests {
         let issues = manifest.validate();
         assert!(issues.iter().any(|item| item.field == "mods[0].path"));
         assert!(issues.iter().any(|item| item.field == "mods[1].path"));
+    }
+
+    #[test]
+    fn rejects_non_portable_destination_paths() {
+        for path in ["/rooted.jar", "C:/outside.jar", "mods//bad.jar", "mods/"] {
+            assert!(!safe_relative_path(path), "accepted unsafe path: {path}");
+        }
     }
 
     #[test]
