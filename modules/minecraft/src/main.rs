@@ -2178,7 +2178,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-fme-provider-versions", "label": "Load compatible versions", "action": { "method": "fme.provider.versions", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-add-provider" }, "project_id": { "$input": "studio-fme-add-project-id" }, "limit": 50 } } },
                                     { "type": "status", "id": "studio-fme-provider-versions-status", "key": "studio-fme-provider-versions" },
                                     { "type": "data_list", "id": "studio-fme-provider-version-results", "key": "studio-fme-provider-versions", "collection": "versions", "primary_field": "name", "secondary_fields": ["version_id", "version_type", "date_published", "file_name"] },
-                                    { "type": "text_input", "id": "studio-fme-add-project-id", "label": "Provider project ID", "placeholder": "Modrinth project ID or CurseForge numeric project ID" },
                                     { "type": "text_input", "id": "studio-fme-add-version-id", "label": "Exact version / file ID", "placeholder": "Exact Modrinth version ID or CurseForge file ID" },
                                     { "type": "text_input", "id": "studio-fme-add-path", "label": "Install path", "placeholder": "mods/example.jar" },
                                     { "type": "select", "id": "studio-fme-add-side", "label": "Mod side", "options": ["both", "client", "server"], "default": "both" },
