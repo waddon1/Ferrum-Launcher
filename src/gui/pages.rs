@@ -1235,7 +1235,7 @@ impl App {
                 if !report.issues.is_empty() {
                     ui.colored_label(WARN, format!("{} module load issue(s) — open Modules for details.", report.issues.len()));
                 } else if report.disabled > 0 {
-                    ui.label(dim(format!("{} module(s) are installed but disabled.", report.disabled)));
+                    ui.label(RichText::new(format!("{} module(s) are installed but disabled.", report.disabled)).color(DIM));
                 } else {
                     ui.label(dim("Install a module from Modules, then refresh its interface."));
                 }
