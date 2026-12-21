@@ -2,7 +2,7 @@
 
 The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned JSON-lines module process protocol.
 
-Current package version: **0.1.33**.
+Current package version: **0.1.34**.
 
 The package builds two binaries:
 
@@ -22,7 +22,7 @@ cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
 cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact contains both executables. The latest 0.1.33 CI run passed; this verifies the automated Linux build and tests, not every end-to-end game workflow.
+The CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact contains both executables. A successful CI run verifies the automated Linux build and tests, not every end-to-end game workflow.
 
 ## Branches and workflows
 
