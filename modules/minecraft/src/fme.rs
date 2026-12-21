@@ -87,6 +87,92 @@ impl Lockfile {
     }
 
     /// Ensure a lock is complete and corresponds exactly to the manifest dependencies.
+    /// Verify that every locked artifact exists beneath root with its recorded size and SHA-256.
+    /// Symbolic links are rejected for the root, intermediate directories and files.
+    pub fn verify_files(&self, root: &Path) -> Vec<ValidationIssue> {
+        use std::io::Read;
+        use sha2::{Digest, Sha256};
+
+        let mut issues = Vec::new();
+        match std::fs::symlink_metadata(root) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+                return vec![issue("root", "instance root must be a real directory, not a symbolic link")];
+            }
+            Ok(_) => {}
+            Err(error) => return vec![issue("root", format!("could not inspect instance root: {error}"))],
+        }
+
+        for (index, entry) in self.entries.iter().enumerate() {
+            let field = format!("entries[{index}]");
+            if !safe_relative_path(&entry.path) {
+                issues.push(issue(format!("{field}.path"), "unsafe destination path"));
+                continue;
+            }
+            let mut path = root.to_path_buf();
+            let components = entry.path.split('/').collect::<Vec<_>>();
+            let mut failed = false;
+            for (component_index, component) in components.iter().enumerate() {
+                path.push(component);
+                let metadata = match std::fs::symlink_metadata(&path) {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        issues.push(issue(format!("{field}.path"), format!("file is missing or inaccessible: {error}")));
+                        failed = true;
+                        break;
+                    }
+                };
+                if metadata.file_type().is_symlink() {
+                    issues.push(issue(format!("{field}.path"), "destination traverses a symbolic link"));
+                    failed = true;
+                    break;
+                }
+                let is_last = component_index + 1 == components.len();
+                if (!is_last && !metadata.is_dir()) || (is_last && !metadata.is_file()) {
+                    issues.push(issue(format!("{field}.path"), if is_last {
+                        "locked artifact is not a regular file"
+                    } else {
+                        "destination parent is not a directory"
+                    }));
+                    failed = true;
+                    break;
+                }
+                if is_last && metadata.len() != entry.size {
+                    issues.push(issue(format!("{field}.size"), format!("expected {} bytes, found {} bytes", entry.size, metadata.len())));
+                    failed = true;
+                    break;
+                }
+            }
+            if failed { continue; }
+
+            let mut file = match std::fs::File::open(&path) {
+                Ok(file) => file,
+                Err(error) => {
+                    issues.push(issue(format!("{field}.path"), format!("could not open locked artifact: {error}")));
+                    continue;
+                }
+            };
+            let mut hasher = Sha256::new();
+            let mut buffer = [0u8; 64 * 1024];
+            let mut read_error = None;
+            loop {
+                match file.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => hasher.update(&buffer[..count]),
+                    Err(error) => { read_error = Some(error); break; }
+                }
+            }
+            if let Some(error) = read_error {
+                issues.push(issue(format!("{field}.sha256"), format!("could not hash locked artifact: {error}")));
+                continue;
+            }
+            let digest = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            if !digest.eq_ignore_ascii_case(&entry.sha256) {
+                issues.push(issue(format!("{field}.sha256"), "downloaded file does not match the locked SHA-256"));
+            }
+        }
+        issues
+    }
+
     pub fn validate_against(&self, manifest: &Manifest, manifest_bytes: &[u8]) -> Vec<ValidationIssue> {
         let mut issues = self.validate_structure();
         let actual_digest = sha256_hex(manifest_bytes);
