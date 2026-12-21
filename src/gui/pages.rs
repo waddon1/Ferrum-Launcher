@@ -1320,12 +1320,12 @@ impl App {
                         let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
                         let mut status = format!("Installing modpack: {stage}");
                         if let (Some(done), Some(all)) = (completed, total) {
-                            status.push_str(&format!("\\nFiles completed: {done} of {all}"));
+                            status.push_str(&format!("\nFiles completed: {done} of {all}"));
                         }
                         if let (Some(done), Some(all)) = (received, bytes_total) {
-                            if all > 0 { status.push_str(&format!("\\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
+                            if all > 0 { status.push_str(&format!("\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
                         }
-                        if let Some(file) = file { status.push_str(&format!("\\nFile: {file}")); }
+                        if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
                         events::emit(Event::ModuleUiActionProgress(status));
                     }
                 )).map_err(|error| format!("{error:#}"));
