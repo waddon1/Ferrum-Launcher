@@ -265,7 +265,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -279,12 +279,12 @@ fn run() -> Result<(), String> {
             runtime.block_on(modrinth_search(&term))
         }
         [group, command] if group == "mods" && command == "list" => list_mods(),
-        [command, subcommand] if command == "update" && subcommand == "check" => {
+        [command, subcommand] if command == "update" && (subcommand == "check" || subcommand == "preview") => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(check_updates(false))
         }
-        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {
+        [command, subcommand, flag] if command == "update" && (subcommand == "check" || subcommand == "preview") && flag == "--include-pinned" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(check_updates(true))
