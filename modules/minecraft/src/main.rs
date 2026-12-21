@@ -3854,14 +3854,65 @@ async fn available_minecraft_versions() -> Result<Vec<String>, String> {
 }
 
 async fn featured_modpack_nodes() -> Vec<Value> {
-    vec![
-        json!({"type":"text","id":"featured-intro","text":"Search Minecraft modpacks from Modrinth or CurseForge using one search field. Select a provider, then install a release into your Instances library."}),
+    // Curated recommendations belong on Featured, independently of search results.
+    // Fetch the current Modrinth metadata so the card's icon and statistics stay fresh.
+    let recommended = async {
+        let client = reqwest::Client::builder()
+            .user_agent("Ferrum-Launcher/1.0")
+            .timeout(std::time::Duration::from_secs(8))
+            .build().ok()?;
+        let project: Value = client.get("https://api.modrinth.com/v2/project/technikdream2")
+            .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+        let icon_data = if let Some(icon_url) = project.get("icon_url").and_then(Value::as_str)
+            .filter(|url| url.starts_with("https://")) {
+            client.get(icon_url).send().await.ok()?.error_for_status().ok()?
+                .bytes().await.ok().map(|bytes| {
+                    use base64::Engine as _;
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                })
+        } else { None };
+        let versions: Value = client.get("https://api.modrinth.com/v2/project/technikdream2/version")
+            .send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+        let versions = versions.as_array()?;
+        let version_numbers = versions.iter()
+            .filter(|version| version.get("version_type").and_then(Value::as_str) == Some("release"))
+            .filter_map(|version| version.get("version_number").and_then(Value::as_str).map(str::to_owned))
+            .take(8).collect::<Vec<_>>();
+        let default_version = version_numbers.first().cloned();
+        Some(json!({
+            "type":"modpack_card",
+            "id":"recommended-technikdream2",
+            "title":project.get("title").and_then(Value::as_str).unwrap_or("TechnikDream2"),
+            "description":project.get("description").and_then(Value::as_str).unwrap_or("An optimised technology-focused modpack featuring Create, Applied Energistics 2, Ad Astra and Mekanism. Minecraft 1.20.1 · Forge."),
+            "icon_data":icon_data,
+            "downloads":project.get("downloads").and_then(Value::as_u64),
+            "followers":project.get("followers").and_then(Value::as_u64),
+            "versions":version_numbers,
+            "default_version":default_version,
+            "action":{"method":"minecraft.modpacks.install_modrinth","params":{
+                "project_slug":"technikdream2",
+                "instance_name":"TechnikDream2",
+                "version_number":{"$selected_version":true}
+            }}
+        }))
+    }.await;
+    let mut nodes = vec![
+        json!({"type":"text","id":"featured-intro","text":"Recommended modpacks selected for Ferrum, followed by live searches across Modrinth and CurseForge."}),
+        json!({"type":"text","id":"featured-recommended-heading","text":"Recommended modpacks"}),
+    ];
+    if let Some(card) = recommended {
+        nodes.push(card);
+    } else {
+        nodes.push(json!({"type":"text","id":"featured-recommended-unavailable","text":"TechnikDream2 recommendation details are temporarily unavailable. You can still find it using Modrinth search below."}));
+    }
+    nodes.extend([
         json!({"type":"text_input","id":"featured-modpack-query","label":"Search modpacks","placeholder":"Search for a Minecraft modpack…"}),
         json!({"type":"action","id":"featured-modpack-search-modrinth","label":"Search Modrinth","action":{"method":"minecraft.modpacks.search_modrinth","params":{"query":{"$input":"featured-modpack-query"}}}}),
         json!({"type":"action","id":"featured-modpack-search-curseforge","label":"Search CurseForge","action":{"method":"minecraft.modpacks.search_curseforge","params":{"query":{"$input":"featured-modpack-query"}}}}),
         json!({"type":"data_list","id":"featured-modpack-search-results","key":"featured-modpack-search-modrinth","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_modrinth","params":{"project_slug":{"$item":"slug"},"instance_name":{"$item":"title"}}}}),
         json!({"type":"data_list","id":"featured-curseforge-search-results","key":"featured-modpack-search-curseforge","collection":"results","primary_field":"title","secondary_fields":["description","downloads","project_url"],"versions_field":"versions","default_version_field":"default_version","row_action_label":"Install","row_action":{"method":"minecraft.modpacks.install_curseforge","params":{"project_id":{"$item":"project_id"},"instance_name":{"$item":"title"},"file_id":{"$selected_version":true}}}})
-    ]
+    ]);
+    nodes
 }
 
 fn main() {
