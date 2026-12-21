@@ -23,6 +23,102 @@ struct ModrinthSearchHit {
     follows: u64,
 }
 
+#[derive(serde::Deserialize)]
+struct ModrinthProjectVersion {
+    id: String,
+    project_id: String,
+    game_versions: Vec<String>,
+    loaders: Vec<String>,
+    #[serde(default)]
+    version_type: String,
+    #[serde(default)]
+    date_published: String,
+}
+
+async fn modrinth_latest_compatible(
+    client: &reqwest::Client,
+    project_id: &str,
+    minecraft: &str,
+    loader: &str,
+) -> Result<Option<ModrinthProjectVersion>, String> {
+    let endpoint = format!("https://api.modrinth.com/v2/project/{project_id}/version");
+    let response = client.get(&endpoint).send().await
+        .map_err(|error| format!("Modrinth version lookup failed for {project_id}: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Modrinth version lookup failed for {project_id}: {error}"))?;
+    if response.content_length().is_some_and(|length| length > 4 * 1024 * 1024) {
+        return Err(format!("Modrinth version list for {project_id} is unexpectedly large"));
+    }
+    let bytes = response.bytes().await
+        .map_err(|error| format!("could not read Modrinth version list for {project_id}: {error}"))?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err(format!("Modrinth version list for {project_id} is unexpectedly large"));
+    }
+    let versions: Vec<ModrinthProjectVersion> = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid Modrinth version list for {project_id}: {error}"))?;
+    Ok(versions.into_iter().find(|version| {
+        version.project_id == project_id
+            && version.game_versions.iter().any(|item| item == minecraft)
+            && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader))
+            && version.version_type != "archived"
+    }))
+}
+
+async fn check_updates(include_pinned: bool) -> Result<(), String> {
+    let (manifest, _) = load_current_manifest()?;
+    let targets = manifest.update_targets(include_pinned);
+    let client = reqwest::Client::builder()
+        .user_agent("Ferrum-Launcher/FME")
+        .https_only(true)
+        .build()
+        .map_err(|error| format!("could not create Modrinth client: {error}"))?;
+    let loader = match manifest.minecraft.loader {
+        fme::Loader::Vanilla => "vanilla",
+        fme::Loader::NeoForge => "neoforge",
+        fme::Loader::Fabric => "fabric",
+        fme::Loader::Quilt => "quilt",
+        fme::Loader::Forge => "forge",
+    };
+    let mut updates = 0usize;
+    let mut current = 0usize;
+    let mut unsupported = 0usize;
+    println!("Checking updates for {} eligible mod(s)...", targets.len());
+    for dependency in targets {
+        match dependency.provider {
+            fme::Provider::Modrinth => {
+                match modrinth_latest_compatible(&client, &dependency.project_id, &manifest.minecraft.version, loader).await? {
+                    Some(latest) if latest.id != dependency.version_id => {
+                        updates += 1;
+                        println!("UPDATE AVAILABLE: {}  {} -> {} ({}, published {})",
+                            dependency.project_id, dependency.version_id, latest.id,
+                            latest.version_type, latest.date_published);
+                    }
+                    Some(_) => {
+                        current += 1;
+                        println!("UP TO DATE: {} ({})", dependency.project_id, dependency.version_id);
+                    }
+                    None => {
+                        current += 1;
+                        println!("NO COMPATIBLE RELEASE FOUND: {} (Minecraft {}, {})",
+                            dependency.project_id, manifest.minecraft.version, loader);
+                    }
+                }
+            }
+            fme::Provider::CurseForge => {
+                unsupported += 1;
+                println!("NOT CHECKED: {} (CurseForge update adapter not implemented yet)", dependency.project_id);
+            }
+            fme::Provider::Direct => {
+                unsupported += 1;
+                println!("NOT CHECKED: {} (direct files have no provider update feed)", dependency.project_id);
+            }
+        }
+    }
+    let pinned_count = manifest.mods.iter().filter(|item| item.pinned && !include_pinned).count();
+    println!("\nUpdate check: {updates} available, {current} unchanged/no compatible release, {unsupported} not checked, {pinned_count} pinned and skipped.");
+    Ok(())
+}
+
 async fn modrinth_search(query: &str) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .user_agent("Ferrum-Launcher/FME")
@@ -169,7 +265,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
@@ -182,7 +278,7 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(modrinth_search(&term))
         }
-        [group, command] if group == "mods" && command == "list" => list_mods(),
+        [group, command] if group == "mods" && command == "list" => list_mods(),\n        [command, subcommand] if command == "update" && subcommand == "check" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(false))\n        }\n        [command, subcommand, flag] if command == "update" && subcommand == "check" && flag == "--include-pinned" => {\n            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()\n                .map_err(|error| format!("could not start async runtime: {error}"))?;\n            runtime.block_on(check_updates(true))\n        }
         [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {
             set_mod_pin(&identifier[0], command == "pin")
