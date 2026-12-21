@@ -478,6 +478,14 @@ path = "mods/sodium.jar"
     }
 
     #[test]
+    fn disabled_dependencies_are_excluded_from_automatic_updates() {
+        let mut manifest = sample();
+        manifest.mods[0].enabled = false;
+        assert!(manifest.update_targets(false).is_empty());
+        assert!(manifest.update_targets(true).is_empty());
+    }
+
+    #[test]
     fn accepts_a_valid_native_manifest() {
         assert!(sample().validate().is_empty());
     }
