@@ -1284,8 +1284,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let project_path = request.params.get("project_path").and_then(Value::as_str);
                 match (archive_path, project_path) {
                     (Some(archive_path), Some(project_path)) => {
+                        let api_key = auth::curseforge_api_key().ok();
                         match runtime.block_on(fme_archive::import_curseforge(
-                            Path::new(archive_path), Path::new(project_path)
+                            Path::new(archive_path), Path::new(project_path), api_key.as_deref()
                         )) {
                             Ok(summary) => Outcome::Success(json!(summary)),
                             Err(message) => Outcome::Error(ProtocolError {
