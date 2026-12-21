@@ -1,4 +1,4 @@
-//! Secure GitHub Releases updater for the launcher itself.
+//! Secure GitHub Actions / GitHub Releases updater for the launcher itself.
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const RELEASE_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/releases/latest";
+const ACTIONS_RUNS_API: &str = "https://api.github.com/repos/waddon1/Ferrum-Launcher/actions/workflows/modular-launcher-appimage.yml/runs?branch=modular-architecture&status=success&per_page=10";
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -14,6 +15,7 @@ pub struct ReleaseInfo {
     pub asset_name: String,
     download_url: String,
     checksum_url: String,
+    artifact_archive: bool,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +29,14 @@ struct GithubAsset {
     name: String,
     browser_download_url: String,
 }
+#[derive(Deserialize)]
+struct WorkflowRuns { workflow_runs: Vec<WorkflowRun> }
+#[derive(Deserialize)]
+struct WorkflowRun { id: u64, head_sha: String, run_number: u64, conclusion: Option<String> }
+#[derive(Deserialize)]
+struct WorkflowArtifacts { artifacts: Vec<WorkflowArtifact> }
+#[derive(Deserialize)]
+struct WorkflowArtifact { id: u64, name: String, expired: bool }
 
 fn asset_name() -> &'static str {
     #[cfg(target_os = "windows")]
@@ -34,7 +44,7 @@ fn asset_name() -> &'static str {
     #[cfg(target_os = "linux")]
     {
         if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
-            "ferrum-launcher-linux-vulkan-x86_64.AppImage"
+            "ferrum-launcher-modular-linux-vulkan-x86_64.AppImage"
         } else {
             "ferrum-launcher-linux-x86_64.AppImage"
         }
@@ -81,6 +91,10 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("Ferrum-Launcher/", env!("CARGO_PKG_VERSION")))
         .build()?;
+    #[cfg(target_os = "linux")]
+    if option_env!("WADDON1_LAUNCHER_VARIANT") == Some("linux-vulkan") {
+        return check_actions_build(&client).await;
+    }
     let release: GithubRelease = client.get(RELEASE_API).send().await?
         .error_for_status()?.json().await.context("Invalid GitHub release response")?;
     let version = release.tag_name.trim_start_matches(|c| c == 'v' || c == 'V').to_string();
@@ -102,6 +116,7 @@ pub async fn check() -> Result<Option<ReleaseInfo>> {
         asset_name: wanted.to_string(),
         download_url: asset.browser_download_url.clone(),
         checksum_url: checksum.browser_download_url.clone(),
+        artifact_archive: false,
     }))
 }
 
