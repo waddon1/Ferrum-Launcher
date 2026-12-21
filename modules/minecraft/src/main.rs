@@ -10,6 +10,7 @@ use std::{
 };
 
 mod auth;
+mod fme;
 mod skin;
 mod installer;
 mod loaders;
@@ -1141,6 +1142,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             protocol: PROTOCOL,
             capabilities: vec![
                 "module.describe".into(),
+                "fme.manifest.validate".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
                 "minecraft.account.launch_session".into(),
@@ -1216,6 +1218,31 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "fme.manifest.validate" => {
+                match request.params.get("contents").and_then(Value::as_str) {
+                    Some(contents) => match fme::Manifest::parse(contents) {
+                        Ok(manifest) => Outcome::Success(json!({
+                            "valid": true,
+                            "schema": manifest.schema,
+                            "pack": manifest.pack,
+                            "minecraft": manifest.minecraft,
+                            "mod_count": manifest.mods.len(),
+                            "manifest_file": fme::MANIFEST_FILE
+                        })),
+                        Err(issues) => Outcome::Success(json!({
+                            "valid": false,
+                            "issues": issues.into_iter().map(|issue| json!({
+                                "field": issue.field,
+                                "message": issue.message
+                            })).collect::<Vec<_>>()
+                        })),
+                    },
+                    None => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "contents must be a TOML string".into(),
+                    }),
+                }
+            }
             
             "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },
             "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },
