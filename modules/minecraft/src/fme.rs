@@ -11,6 +11,121 @@ use std::path::{Component, Path};
 pub const MANIFEST_FILE: &str = "ferrum-modpack.toml";
 pub const MANIFEST_SCHEMA: u32 = 1;
 
+pub const LOCK_FILE: &str = "ferrum-modpack.lock";
+pub const LOCK_SCHEMA: u32 = 1;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Lockfile {
+    pub schema: u32,
+    /// SHA-256 of the exact ferrum-modpack.toml bytes used to resolve this lock.
+    pub manifest_sha256: String,
+    #[serde(default)]
+    pub entries: Vec<LockEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LockEntry {
+    pub provider: Provider,
+    pub project_id: String,
+    pub version_id: String,
+    pub path: String,
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    pub filename: String,
+}
+
+impl Lockfile {
+    pub fn parse(contents: &str) -> Result<Self, Vec<ValidationIssue>> {
+        let lock: Self = toml::from_str(contents).map_err(|error| vec![issue(
+            LOCK_FILE, format!("invalid TOML: {error}")
+        )])?;
+        let issues = lock.validate_structure();
+        if issues.is_empty() { Ok(lock) } else { Err(issues) }
+    }
+
+    pub fn validate_structure(&self) -> Vec<ValidationIssue> {
+        let mut issues = Vec::new();
+        let mut destinations = std::collections::BTreeSet::new();
+        if self.schema != LOCK_SCHEMA {
+            issues.push(issue("schema", format!("unsupported lock schema {}; expected {}", self.schema, LOCK_SCHEMA)));
+        }
+        if !valid_sha256(&self.manifest_sha256) {
+            issues.push(issue("manifest_sha256", "must be a 64-character hexadecimal SHA-256 digest"));
+        }
+        if self.entries.len() > 50_000 {
+            issues.push(issue("entries", "contains more than 50,000 resolved files"));
+        }
+        for (index, entry) in self.entries.iter().enumerate() {
+            let prefix = format!("entries[{index}]");
+            if entry.project_id.trim().is_empty() || entry.version_id.trim().is_empty() {
+                issues.push(issue(&prefix, "project_id and version_id are required"));
+            }
+            if !safe_relative_path(&entry.path) {
+                issues.push(issue(format!("{prefix}.path"), "must be a safe relative path"));
+            }
+            if !destinations.insert(entry.path.to_ascii_lowercase()) {
+                issues.push(issue(format!("{prefix}.path"), "destination path is duplicated"));
+            }
+            if !valid_sha256(&entry.sha256) {
+                issues.push(issue(format!("{prefix}.sha256"), "must be a 64-character hexadecimal SHA-256 digest"));
+            }
+            if !safe_filename(&entry.filename) {
+                issues.push(issue(format!("{prefix}.filename"), "must be a plain filename"));
+            }
+            match reqwest::Url::parse(&entry.url) {
+                Ok(url) if url.scheme() == "https" && url.username().is_empty() && url.password().is_none() => {}
+                _ => issues.push(issue(format!("{prefix}.url"), "must be a valid HTTPS download URL without embedded credentials")),
+            }
+        }
+        issues
+    }
+
+    /// Ensure a lock is complete and corresponds exactly to the manifest dependencies.
+    pub fn validate_against(&self, manifest: &Manifest, manifest_bytes: &[u8]) -> Vec<ValidationIssue> {
+        let mut issues = self.validate_structure();
+        let actual_digest = sha256_hex(manifest_bytes);
+        if self.manifest_sha256 != actual_digest {
+            issues.push(issue("manifest_sha256", "does not match the supplied manifest file"));
+        }
+        let expected = manifest.mods.iter().map(|dependency| (
+            format!("{:?}:{}:{}", dependency.provider, dependency.project_id, dependency.version_id),
+            dependency.path.as_str()
+        )).collect::<std::collections::BTreeMap<_, _>>();
+        let actual = self.entries.iter().map(|entry| (
+            format!("{:?}:{}:{}", entry.provider, entry.project_id, entry.version_id),
+            entry.path.as_str()
+        )).collect::<std::collections::BTreeMap<_, _>>();
+        for (identity, path) in &expected {
+            match actual.get(identity) {
+                None => issues.push(issue("entries", format!("missing locked dependency {identity}"))),
+                Some(locked_path) if locked_path != path => issues.push(issue("entries", format!("destination mismatch for {identity}"))),
+                _ => {}
+            }
+        }
+        for identity in actual.keys() {
+            if !expected.contains_key(identity) {
+                issues.push(issue("entries", format!("lock contains dependency not present in manifest: {identity}")));
+            }
+        }
+        issues
+    }
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn safe_filename(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 255 && value != "." && value != ".."
+        && !value.contains('/') && !value.contains('\\') && !value.chars().any(char::is_control)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Manifest {
     pub schema: u32,
@@ -209,6 +324,42 @@ mod tests {
         for path in ["/rooted.jar", "C:/outside.jar", "mods//bad.jar", "mods/"] {
             assert!(!safe_relative_path(path), "accepted unsafe path: {path}");
         }
+    }
+
+
+    #[test]
+    fn lockfile_requires_https_and_valid_hashes() {
+        let lock = Lockfile {
+            schema: LOCK_SCHEMA,
+            manifest_sha256: "a".repeat(64),
+            entries: vec![LockEntry {
+                provider: Provider::Modrinth, project_id: "project".into(),
+                version_id: "version".into(), path: "mods/test.jar".into(),
+                url: "http://example.com/test.jar".into(), sha256: "bad".into(),
+                size: 12, filename: "test.jar".into(),
+            }],
+        };
+        let issues = lock.validate_structure();
+        assert!(issues.iter().any(|item| item.field == "entries[0].url"));
+        assert!(issues.iter().any(|item| item.field == "entries[0].sha256"));
+    }
+
+    #[test]
+    fn lockfile_must_match_exact_manifest_bytes_and_dependencies() {
+        let manifest = sample();
+        let bytes = b"manifest bytes";
+        let lock = Lockfile {
+            schema: LOCK_SCHEMA,
+            manifest_sha256: sha256_hex(bytes),
+            entries: vec![LockEntry {
+                provider: Provider::Modrinth, project_id: "example-project".into(),
+                version_id: "example-version".into(), path: "mods/example.jar".into(),
+                url: "https://cdn.example.org/example.jar".into(),
+                sha256: "b".repeat(64), size: 100, filename: "example.jar".into(),
+            }],
+        };
+        assert!(lock.validate_against(&manifest, bytes).is_empty());
+        assert!(!lock.validate_against(&manifest, b"changed").is_empty());
     }
 
     #[test]
