@@ -212,6 +212,50 @@ pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  }
  Ok(out)
 }
+
+/// A conservative server-side view of the Packwiz mod inventory.
+/// Mods without explicit Packwiz side metadata are reported as unknown and
+/// are not silently copied into a generated server.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ServerModEntry {
+    pub file: String,
+    pub name: String,
+    pub side: String,
+    pub included: bool,
+    pub reason: String,
+}
+pub fn server_mod_inventory(root: &Path) -> Result<Vec<ServerModEntry>> {
+    let pack = open(root)?;
+    let entries = index(root, &pack)?;
+    let mut output = Vec::new();
+    for entry in entries.files.into_iter().filter(|entry| entry.file.starts_with("mods/")) {
+        let path = join(root, &entry.file)?;
+        let is_metafile = entry.metafile.unwrap_or_else(|| entry.file.ends_with(".pw.toml"));
+        if !is_metafile {
+            output.push(ServerModEntry {
+                name: entry.alias.clone().unwrap_or_else(|| Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Local mod").to_string()),
+                file: entry.file, side: "unknown".into(), included: false,
+                reason: "Local mod has no Packwiz side metadata; compatibility must be confirmed manually.".into(),
+            });
+            continue;
+        }
+        let bytes = read(&path, 1024 * 1024)?;
+        let value: toml::Value = toml::from_str(std::str::from_utf8(&bytes)?).context("parsing Packwiz mod metafile")?;
+        let side = value.get("side").and_then(toml::Value::as_str).unwrap_or("unknown").to_ascii_lowercase();
+        let name = value.get("name").and_then(toml::Value::as_str)
+            .or_else(|| Path::new(&entry.file).file_name().and_then(|v| v.to_str()))
+            .unwrap_or("Unnamed mod").to_string();
+        let (included, reason) = match side.as_str() {
+            "both" | "server" => (true, if side == "server" { "Marked server-side." } else { "Marked for both client and server." }),
+            "client" => (false, "Marked client-side; excluded from server."),
+            _ => (false, "No recognised side metadata; excluded until compatibility is confirmed."),
+        };
+        output.push(ServerModEntry { file: entry.file, name, side, included, reason: reason.into() });
+    }
+    output.sort_by(|a,b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(output)
+}
+
 pub fn validate(root:&Path)->Result<usize>{
  let p=open(root)?;let i=index(root,&p)?;
  for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if !hash(f.hash_format.as_deref().unwrap_or(&i.hash_format),&b)?.eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
