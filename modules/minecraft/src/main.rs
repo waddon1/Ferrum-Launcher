@@ -1540,6 +1540,7 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
     };
     let mods = manifest.mods.iter().map(|dependency| managed_asset_value(dependency, Some(instance_id))).collect::<Vec<_>>();
     let resource_packs = scan_resource_packs(&game_dir, &manifest)?;
+    let resource_pack_count = resource_packs.len();
     let shader_packs = manifest.mods.iter()
         .filter(|dependency| fme::asset_type_for_path(&dependency.path) == "shader_pack")
         .map(|dependency| managed_asset_value(dependency, Some(instance_id)))
@@ -1556,7 +1557,7 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
         "mod_count": mod_count,
         "dependency_count": manifest.mods.len(),
         "resource_packs": resource_packs,
-        "resource_pack_count": resource_packs.len(),
+        "resource_pack_count": resource_pack_count,
         "shader_packs": shader_packs,
         "shader_pack_count": shader_packs.len(),
         "locked_file_count": locked_file_count,
@@ -1878,7 +1879,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     .is_some_and(|lock| lock.validate_against(&manifest, &bytes).is_empty() && lock.verify_files(root).is_empty()),
                                 Err(_) => false,
                             };
-                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":manifest.mods,"mod_count":manifest.mods.len(),"dependency_options":manifest.mods.iter().map(|dependency| { let provider = match &dependency.provider { fme::Provider::Modrinth => "modrinth", fme::Provider::CurseForge => "curseforge", fme::Provider::Direct => "direct" }; format!("{provider}:{}", dependency.project_id) }).collect::<Vec<_>>(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
+                            let dependencies = manifest.mods.iter().map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
+                            let mod_count = manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "mod").count();
+                            let resource_packs = manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "resource_pack").map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
+                            let shader_packs = manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "shader_pack").map(|dependency| managed_asset_value(dependency, None)).collect::<Vec<_>>();
+                            Ok(json!({"engine":"fme","manifest":contents,"pack":manifest.pack,"minecraft":manifest.minecraft,"mods":dependencies,"mod_count":mod_count,"dependency_count":manifest.mods.len(),"resource_packs":resource_packs,"resource_pack_count":manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "resource_pack").count(),"shader_packs":shader_packs,"shader_pack_count":manifest.mods.iter().filter(|dependency| fme::asset_type_for_path(&dependency.path) == "shader_pack").count(),"dependency_options":manifest.mods.iter().map(|dependency| { let provider = match &dependency.provider { fme::Provider::Modrinth => "modrinth", fme::Provider::CurseForge => "curseforge", fme::Provider::Direct => "direct" }; format!("{provider}:{}", dependency.project_id) }).collect::<Vec<_>>(),"lock_valid":lock_valid,"lock_present":lock_path.is_file()}))
                         })();
                         match result {
                             Ok(value) => Outcome::Success(value),
