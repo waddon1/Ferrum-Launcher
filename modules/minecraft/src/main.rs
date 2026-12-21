@@ -1143,6 +1143,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             capabilities: vec![
                 "module.describe".into(),
                 "fme.manifest.validate".into(),
+                "fme.lock.validate".into(),
                 "module.ui.describe".into(),
                 "minecraft.account.status".into(),
                 "minecraft.account.launch_session".into(),
@@ -1240,6 +1241,44 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.lock.validate" => {
+                let manifest_contents = request.params.get("manifest_contents").and_then(Value::as_str);
+                let lock_contents = request.params.get("lock_contents").and_then(Value::as_str);
+                match (manifest_contents, lock_contents) {
+                    (Some(manifest_contents), Some(lock_contents)) => {
+                        let manifest = fme::Manifest::parse(manifest_contents);
+                        let lock = fme::Lockfile::parse(lock_contents);
+                        match (manifest, lock) {
+                            (Ok(manifest), Ok(lock)) => {
+                                let issues = lock.validate_against(&manifest, manifest_contents.as_bytes());
+                                Outcome::Success(json!({
+                                    "valid": issues.is_empty(),
+                                    "locked_file_count": lock.entries.len(),
+                                    "manifest_sha256": lock.manifest_sha256,
+                                    "issues": issues.into_iter().map(|issue| json!({
+                                        "field": issue.field,
+                                        "message": issue.message
+                                    })).collect::<Vec<_>>()
+                                }))
+                            }
+                            (manifest, lock) => {
+                                let mut issues = Vec::new();
+                                if let Err(items) = manifest {
+                                    issues.extend(items.into_iter().map(|issue| json!({"field":issue.field,"message":issue.message})));
+                                }
+                                if let Err(items) = lock {
+                                    issues.extend(items.into_iter().map(|issue| json!({"field":issue.field,"message":issue.message})));
+                                }
+                                Outcome::Success(json!({"valid":false,"issues":issues}))
+                            }
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "manifest_contents and lock_contents must both be TOML strings".into(),
                     }),
                 }
             }
