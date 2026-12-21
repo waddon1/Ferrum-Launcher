@@ -18,6 +18,13 @@ pub fn render(
     let mut selected = Vec::new();
     let mut inputs = HashMap::new();
     if contribution.screens.is_empty() { return selected; }
+    // Inputs are rendered on their owning screen, but actions on other screens
+    // may refer to them (for example, the active project folder in Modpack Studio).
+    // Restore every saved input before rendering the active screen so a shared
+    // workspace context does not need duplicate path fields on every screen.
+    for screen in &contribution.screens {
+        collect_saved_inputs(ui.ctx(), &screen.nodes, &contribution.module_id, &mut inputs);
+    }
     let navigation_id = egui::Id::new(("module-ui-screen", &contribution.module_id));
     let mut active_screen = ui.ctx().data(|data| data.get_temp::<String>(navigation_id))
         .filter(|id| contribution.screens.iter().any(|screen| &screen.id == id))
@@ -48,6 +55,40 @@ pub fn render(
         replace_input_tokens(&mut action.params, &inputs);
         (id, action)
     }).collect()
+}
+
+fn collect_saved_inputs(
+    ctx: &egui::Context,
+    nodes: &[UiNode],
+    module_id: &str,
+    inputs: &mut HashMap<String, String>,
+) {
+    for node in nodes {
+        match node {
+            UiNode::TextInput { id, .. } => {
+                let state_id = egui::Id::new(("module-ui-input", module_id, id));
+                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
+                    inputs.insert(id.clone(), value);
+                }
+            }
+            UiNode::FolderPicker { id, .. } => {
+                let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
+                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
+                    inputs.insert(id.clone(), value);
+                }
+            }
+            UiNode::Select { id, .. } => {
+                let state_id = egui::Id::new(("module-ui-select", module_id, id));
+                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
+                    inputs.insert(id.clone(), value);
+                }
+            }
+            UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                collect_saved_inputs(ctx, children, module_id, inputs);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn format_status_value(raw: &str) -> String {
