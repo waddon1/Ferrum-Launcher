@@ -9,7 +9,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use ferrum_minecraft_module::{fme, fme_archive, fme_resolver, mrpack};
+use ferrum_minecraft_module::{fme, fme_archive, fme_resolver, mrpack, packwiz_fme};
 
 mod auth;
 mod fme_server;
@@ -17,7 +17,6 @@ mod skin;
 mod installer;
 mod loaders;
 mod packwiz;
-mod packwiz_fme;
 mod packwiz_import;
 mod server;
 
