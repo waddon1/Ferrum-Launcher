@@ -759,6 +759,11 @@ impl App {
                 // host-owned state and must be persisted before refreshing module UI.
                 crate::module_system::manager::set_module_enabled(&root, &module_id, true)?;
                 crate::module_system::manager::set_active_module_version(&root, &module_id, &release.version)?;
+                // Keep only the newly installed version. Activation is switched
+                // first so the running UI never points at a version being removed.
+                crate::module_system::manager::remove_other_module_versions(
+                    &root, &module_id, &release.version
+                )?;
                 Ok::<_, anyhow::Error>(path.display().to_string())
             }).map_err(|error| format!("{error:#}"));
             events::emit(Event::ModuleInstalled(result));
