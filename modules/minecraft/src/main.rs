@@ -2488,7 +2488,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text", "id": "cape-instructions", "text": "Your available capes appear below with previews. Select Equip on the cape you want to wear." },
                                     { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "alias", "secondary_fields": ["state"], "image_field": "preview_png_base64", "refresh_action": { "method": "minecraft.skin.profile", "params": {} }, "row_action_label": "Equip cape", "row_action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$item": "id" } } } },
                                     { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
-                                    { "type": "status", "id": "cape-equip-result", "key": "cape-list" },
                                     { "type": "status", "id": "cape-remove-result", "key": "cape-remove" }
                                 ] }
                             ]
