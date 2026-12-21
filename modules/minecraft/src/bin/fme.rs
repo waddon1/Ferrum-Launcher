@@ -232,7 +232,8 @@ async fn apply_updates(instance_path: &str, include_pinned: bool) -> Result<(), 
         fme::Loader::Vanilla => "vanilla", fme::Loader::NeoForge => "neoforge",
         fme::Loader::Fabric => "fabric", fme::Loader::Quilt => "quilt", fme::Loader::Forge => "forge",
     };
-    let targets = manifest.update_targets(include_pinned);
+    // Own the selected dependencies so the manifest can be mutated as updates are applied.
+    let targets = manifest.update_targets(include_pinned).into_iter().cloned().collect::<Vec<_>>();
     let mut changed = Vec::new();
     for dependency in targets {
         let latest_id = match &dependency.provider {
