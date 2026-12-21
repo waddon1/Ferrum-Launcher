@@ -132,6 +132,19 @@ impl ModuleProcess {
         self.request_unchecked(method, params).await
     }
 
+    /// Permission-checked request with intermediate progress notifications.
+    pub async fn request_authorized_with_progress<F>(
+        &mut self, manifest: &ModuleManifest, permissions: &PermissionStore,
+        method: &str, params: Value, on_progress: F,
+    ) -> Result<ResponseOutcome>
+    where F: FnMut(Value) {
+        if manifest.id != self.module_id || manifest.version != self.module_version {
+            bail!("permission manifest does not match the running module identity/version");
+        }
+        permissions.authorize_method(manifest, method)?;
+        self.request_unchecked_with_progress(method, params, on_progress).await
+    }
+
     /// Dispatch an authorised request and deserialize a successful response into
     /// a stable module API DTO.
     pub async fn request_authorized_typed<T: DeserializeOwned>(
@@ -159,40 +172,44 @@ impl ModuleProcess {
     }
 
     async fn request_unchecked(&mut self, method: &str, params: Value) -> Result<ResponseOutcome> {
-        if method.trim().is_empty() {
-            bail!("module method must not be empty");
-        }
+        self.request_unchecked_with_progress(method, params, |_| {}).await
+    }
+
+    /// Send one request, forwarding intermediate progress messages until its final response.
+    async fn request_unchecked_with_progress<F>(
+        &mut self, method: &str, params: Value, mut on_progress: F,
+    ) -> Result<ResponseOutcome>
+    where F: FnMut(Value) {
+        if method.trim().is_empty() { bail!("module method must not be empty"); }
         let id = self.next_request_id;
-        self.next_request_id = self
-            .next_request_id
-            .checked_add(1)
+        self.next_request_id = self.next_request_id.checked_add(1)
             .context("module request ID space exhausted")?;
-        let request = Request {
-            protocol: self.protocol,
-            id,
-            method: method.to_owned(),
-            params,
-        };
-        write_message(&mut self.input, &request)
-            .await
+        let request = Request { protocol: self.protocol, id, method: method.to_owned(), params };
+        write_message(&mut self.input, &request).await
             .with_context(|| format!("failed to send request to module '{}'", self.module_id))?;
-        let response = timeout(
-            REQUEST_TIMEOUT,
-            read_message::<_, Response>(&mut self.output),
-        )
-        .await
-        .context("module request timed out")?
-        .context("failed to read module response")?;
-        if response.id != id {
-            bail!(
-                "module response ID mismatch: expected {id}, received {}",
-                response.id
-            );
-        }
-        if response.protocol != self.protocol {
-            bail!("module response protocol changed during the session");
-        }
-        Ok(response.outcome)
+
+        timeout(REQUEST_TIMEOUT, async {
+            loop {
+                let message: Value = read_message(&mut self.output).await
+                    .context("failed to read module response")?;
+                if message.get("type").and_then(Value::as_str) == Some("progress") {
+                    let progress_id = message.get("id").and_then(Value::as_u64)
+                        .ok_or_else(|| anyhow::anyhow!("module progress message has no request ID"))?;
+                    let progress_protocol: ProtocolVersion = serde_json::from_value(
+                        message.get("protocol").cloned().unwrap_or(Value::Null)
+                    ).context("module progress message has an invalid protocol")?;
+                    if progress_id != id { bail!("module progress ID mismatch: expected {id}, received {progress_id}"); }
+                    if progress_protocol != self.protocol { bail!("module progress protocol changed during the session"); }
+                    on_progress(message.get("progress").cloned().unwrap_or(Value::Null));
+                    continue;
+                }
+                let response: Response = serde_json::from_value(message)
+                    .context("module response did not match the response schema")?;
+                if response.id != id { bail!("module response ID mismatch: expected {id}, received {}", response.id); }
+                if response.protocol != self.protocol { bail!("module response protocol changed during the session"); }
+                return Ok(response.outcome);
+            }
+        }).await.context("module request timed out")?
     }
 
     /// Terminate the module process.
