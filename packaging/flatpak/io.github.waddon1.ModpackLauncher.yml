@@ -23,6 +23,7 @@ modules:
       env:
         CARGO_HOME: /run/build/ferrum-launcher/cargo
         CARGO_NET_OFFLINE: 'true'
+        WADDON1_LAUNCHER_VARIANT: linux-vulkan
     build-commands:
       - install -Dm0644 cargo/config .cargo/config.toml
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
