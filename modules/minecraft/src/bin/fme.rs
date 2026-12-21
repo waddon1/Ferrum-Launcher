@@ -338,7 +338,7 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
     let contents = toml::to_string_pretty(&manifest)
         .map_err(|error| format!("could not serialize FME manifest: {error}"))?;
     write_atomic(std::path::Path::new(fme::MANIFEST_FILE), contents.as_bytes())?;
-    println!("Added CurseForge project {project} file {file} to {}.", manifest.pack.name);
+    println!("Added CurseForge project {project} file {} to {}.", selected.id, manifest.pack.name);
     Ok(())
 }
 
