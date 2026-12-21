@@ -244,12 +244,12 @@ async fn curseforge_search(query: &str) -> Result<(), String> {
 
 async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), String> {
     let key = curseforge_key()?;
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build().map_err(|error| error.to_string())?;
     let project: u64 = if let Ok(value) = project_id.parse::<u64>() {
         value
     } else {
-        let response = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
-            .https_only(true).build().map_err(|error| error.to_string())?
-            .get("https://api.curseforge.com/v1/mods/search")
+        let response = client.get("https://api.curseforge.com/v1/mods/search")
             .header("x-api-key", &key)
             .query(&[("gameId", "432"), ("classId", "6"), ("searchFilter", project_id), ("pageSize", "50")])
             .send().await.map_err(|error| format!("CurseForge project search failed: {error}"))?
@@ -270,8 +270,6 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
     if manifest.mods.iter().any(|item| item.provider == fme::Provider::CurseForge && item.project_id == project_id) {
         return Err(format!("CurseForge project {project_id} is already in this pack"));
     }
-    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
-        .https_only(true).build().map_err(|error| error.to_string())?;
     let selected = if let Some(file_id) = file_id {
         let file: u64 = file_id.parse().map_err(|_| "CurseForge file ID must be numeric".to_string())?;
         if file == 0 { return Err("CurseForge file ID must be positive".into()); }
