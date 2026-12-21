@@ -256,7 +256,10 @@ where
     if line.last() == Some(&b'\r') {
         line.pop();
     }
-    serde_json::from_slice(&line).context("module sent invalid JSON")
+    serde_json::from_slice(&line).map_err(|error| {
+        let preview = String::from_utf8_lossy(&line[..line.len().min(160)]);
+        anyhow::anyhow!("module sent invalid JSON ({error}); response began with: {preview:?}")
+    })
 }
 
 #[cfg(test)]
