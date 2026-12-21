@@ -113,10 +113,29 @@ async fn xbox_to_minecraft(access: &str) -> Result<(String, String), String> {
     let mc_status=mc.status(); let mc_body:Value=mc.json().await.unwrap_or(Value::Null);
     if !mc_status.is_success() { return Err(format!("Minecraft authentication failed (HTTP {}): {}",mc_status.as_u16(),brief(&mc_body))); }
     let mc_token=mc_body["access_token"].as_str().ok_or("Minecraft Services did not return an access token")?;
+
+    // Verify Java entitlement separately: a missing profile is not proof of missing ownership.
+    let entitlements=client.get("https://api.minecraftservices.com/entitlements/mcstore")
+        .bearer_auth(mc_token).send().await
+        .map_err(|e|format!("Minecraft ownership verification request failed: {e}"))?;
+    let entitlement_status=entitlements.status();
+    let entitlement_body:Value=entitlements.json().await.unwrap_or(Value::Null);
+    if entitlement_status.as_u16()==403 {
+        return Err("Minecraft Services denied ownership verification. This Microsoft application may not yet be approved for Minecraft Services access.".into());
+    }
+    if !entitlement_status.is_success() {
+        return Err(format!("Minecraft ownership verification failed (HTTP {}): {}",entitlement_status.as_u16(),brief(&entitlement_body)));
+    }
+    let owns_java=entitlement_body["items"].as_array().into_iter().flatten().any(|item| {
+        matches!(item["name"].as_str(),Some("game_minecraft"|"product_minecraft"))
+    });
+    if !owns_java {
+        return Err("This Microsoft account does not have a Minecraft: Java Edition entitlement. Check the account or Game Pass subscription.".into());
+    }
     let profile=client.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(mc_token).send().await
         .map_err(|e| format!("Minecraft profile request failed: {e}"))?;
     let status=profile.status(); let body:Value=profile.json().await.unwrap_or(Value::Null);
-    if status.as_u16()==404 { return Err("This Microsoft account does not own Minecraft: Java Edition.".into()); }
+    if status.as_u16()==404 { return Err("Minecraft: Java Edition is owned, but this account has not created a Java profile yet. Create the profile at minecraft.net and try again.".into()); }
     if !status.is_success() { return Err(format!("Minecraft profile request failed (HTTP {}): {}",status.as_u16(),brief(&body))); }
     let account=Account {
         username:body["name"].as_str().ok_or("Minecraft profile has no username")?.to_owned(),
