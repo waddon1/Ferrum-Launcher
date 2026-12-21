@@ -50,7 +50,11 @@ jobs:
           workspaces: modules/minecraft
 
       - name: Run all module, FME and CLI tests
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
 
       - name: Build every Minecraft module binary
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
