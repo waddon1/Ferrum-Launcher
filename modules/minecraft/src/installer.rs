@@ -110,17 +110,14 @@ where F: FnMut(Value) {
     let sha1 = data.get("hashes").and_then(Value::as_array).into_iter().flatten()
         .find(|hash| hash.get("algo").and_then(Value::as_u64) == Some(1))
         .and_then(|hash| hash.get("value")).and_then(Value::as_str);
-    let sha512 = data.get("hashes").and_then(Value::as_array).into_iter().flatten()
-        .find(|hash| hash.get("algo").and_then(Value::as_u64) == Some(3))
-        .and_then(|hash| hash.get("value")).and_then(Value::as_str);
-    if sha1.is_none() && sha512.is_none() {
-        return Err("CurseForge archive metadata does not contain a supported checksum".into());
+    if sha1.is_none() {
+        return Err("CurseForge archive metadata does not contain a SHA-1 checksum".into());
     }
     let cache = root.join("cache").join("modpacks");
     fs::create_dir_all(&cache).await.map_err(|error| error.to_string())?;
     let archive = cache.join(format!("curseforge-{project_id}-{file_id}.zip"));
     progress(serde_json::json!({"stage":"Downloading CurseForge modpack archive","current_file":filename,"completed_files":0,"total_files":1,"bytes_total":size}));
-    download_mod_file(&client, &download_url, &archive, sha1, sha512, size).await?;
+    download_mod_file(&client, &download_url, &archive, sha1, None, size).await?;
     progress(serde_json::json!({"stage":"Downloading CurseForge modpack archive","current_file":filename,"completed_files":1,"total_files":1}));
     
     let instances = root.join("instances");
@@ -149,7 +146,13 @@ where F: FnMut(Value) {
         let manifest = crate::fme::Manifest::parse(manifest_text).map_err(|issues|
             issues.into_iter().map(|issue| format!("{}: {}", issue.field, issue.message)).collect::<Vec<_>>().join("; ")
         )?;
-        let loader = manifest.minecraft.loader.to_string().to_ascii_lowercase();
+        let loader = match manifest.minecraft.loader {
+            crate::fme::Loader::Vanilla => "vanilla",
+            crate::fme::Loader::NeoForge => "neoforge",
+            crate::fme::Loader::Fabric => "fabric",
+            crate::fme::Loader::Quilt => "quilt",
+            crate::fme::Loader::Forge => "forge",
+        }.to_owned();
         let loader_version = manifest.minecraft.loader_version.clone();
         let game_dir = staging.join(".minecraft");
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
