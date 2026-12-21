@@ -192,7 +192,26 @@ fn render_nodes(
                             for item in items {
                                 ui.group(|ui| {
                                     let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
-                                    ui.strong(primary);
+                                    ui.horizontal_top(|ui| {
+                                        if let Some(encoded) = item.get("icon_data").and_then(serde_json::Value::as_str) {
+                                            let texture_key = egui::Id::new(("module-ui-list-icon", module_id, id, primary));
+                                            let texture = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(texture_key));
+                                            let texture = texture.or_else(|| {
+                                                use base64::Engine as _;
+                                                let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+                                                let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+                                                let size = [image.width() as usize, image.height() as usize];
+                                                let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+                                                let handle = ui.ctx().load_texture(format!("module-list-icon-{primary}"), color, egui::TextureOptions::LINEAR);
+                                                ui.ctx().data_mut(|data| data.insert_temp(texture_key, handle.clone()));
+                                                Some(handle)
+                                            });
+                                            if let Some(texture) = texture {
+                                                ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(64.0, 64.0)));
+                                            }
+                                        }
+                                        ui.vertical(|ui| {
+                                            ui.strong(primary);
                                     for field in secondary_fields {
                                         if let Some(value) = item.get(field) {
                                             let display = value.as_str().map(str::to_owned)
@@ -209,16 +228,18 @@ fn render_nodes(
                                             }
                                         }
                                     }
-                                    if let Some(action) = row_action {
-                                        let label = row_action_label.as_deref().unwrap_or("Install");
-                                        if ui.button(label).clicked() {
-                                            let mut action = action.clone();
-                                            replace_item_tokens(&mut action.params, item);
-                                            let item_id = item.get("slug").and_then(serde_json::Value::as_str)
-                                                .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
-                                                .unwrap_or("entry");
-                                            selected.push((format!("{id}-{item_id}"), action));
+                                        if let Some(action) = row_action {
+                                            let label = row_action_label.as_deref().unwrap_or("Install");
+                                            if ui.button(label).clicked() {
+                                                let mut action = action.clone();
+                                                replace_item_tokens(&mut action.params, item);
+                                                let item_id = item.get("slug").and_then(serde_json::Value::as_str)
+                                                    .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
+                                                    .unwrap_or("entry");
+                                                selected.push((format!("{id}-{item_id}"), action));
+                                            }
                                         }
+                                        });
                                     }
                                 });
                             }
