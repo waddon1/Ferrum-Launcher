@@ -2474,6 +2474,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "skin-library-import-url", "label": "Import skin from URL", "action": { "method": "minecraft.skin.library.import_url", "params": { "url": { "$input": "skin-library-url" }, "name": { "$input": "skin-library-url-name" } } } },
                                     { "type": "text_input", "id": "skin-library-username", "label": "Minecraft username", "placeholder": "Player name" },
                                     { "type": "action", "id": "skin-library-import-username", "label": "Import skin by username", "action": { "method": "minecraft.skin.library.import_username", "params": { "username": { "$input": "skin-library-username" } } } },
+                                    { "type": "action", "id": "skin-library-list", "label": "Refresh skin library", "action": { "method": "minecraft.skin.library.list", "params": {} } },
                                     { "type": "data_list", "id": "skin-library-items", "key": "skin-library-list", "collection": "skins", "primary_field": "name", "secondary_fields": [], "image_field": "preview_png_base64", "refresh_action": { "method": "minecraft.skin.library.list", "params": {} }, "row_action_label": "Use this skin", "row_action": { "method": "minecraft.skin.upload", "params": { "path": { "$item": "path" }, "model": "CLASSIC" } } },
                                     { "type": "status", "id": "skin-library-url-result", "key": "skin-library-import-url" },
                                     { "type": "status", "id": "skin-library-username-result", "key": "skin-library-import-username" }
@@ -2486,6 +2487,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ] },
                                 { "type": "group", "id": "cape-wardrobe-section", "label": "Cape wardrobe", "children": [
                                     { "type": "text", "id": "cape-instructions", "text": "Your available capes appear below with previews. Select Equip on the cape you want to wear." },
+                                    { "type": "action", "id": "cape-profile", "label": "Refresh available capes", "action": { "method": "minecraft.skin.profile", "params": {} } },
                                     { "type": "data_list", "id": "cape-list", "key": "cape-profile", "collection": "capes", "primary_field": "alias", "secondary_fields": ["state"], "image_field": "preview_png_base64", "refresh_action": { "method": "minecraft.skin.profile", "params": {} }, "row_action_label": "Equip cape", "row_action": { "method": "minecraft.skin.set_cape", "params": { "cape_id": { "$item": "id" } } } },
                                     { "type": "action", "id": "cape-remove", "label": "Remove active cape", "action": { "method": "minecraft.skin.remove_cape", "params": {} } },
                                     { "type": "status", "id": "cape-remove-result", "key": "cape-remove" }
