@@ -1308,7 +1308,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "studio-new-minecraft", "label": "Minecraft version", "placeholder": "1.21.11" },
                                     { "type": "select", "id": "studio-new-loader", "label": "Mod loader", "options": ["neoforge", "fabric", "forge", "quilt"], "default": "neoforge" },
                                     { "type": "text_input", "id": "studio-new-loader-version", "label": "Loader version", "placeholder": "Compatible loader version" },
-                                    { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-project-path" }, "name": { "$input": "studio-new-name" }, "author": { "$input": "studio-new-author" }, "minecraft_version": { "$input": "studio-new-minecraft" }, "loader": { "$input": "studio-new-loader" }, "loader_version": { "$input": "studio-new-loader-version" } } } }
+                                    { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-project-path" }, "name": { "$input": "studio-new-name" }, "author": { "$input": "studio-new-author" }, "minecraft_version": { "$input": "studio-new-minecraft" }, "loader": { "$input": "studio-new-loader" }, "loader_version": { "$input": "studio-new-loader-version" } } } },
+                                    { "type": "text", "id": "studio-import-mrpack-heading", "text": "Import an existing Modrinth .mrpack as an editable Packwiz project. Mods are converted to source-linked metafiles; overrides are copied into the project." },
+                                    { "type": "text_input", "id": "studio-mrpack-archive-path", "label": "MRPACK archive path", "placeholder": "/path/to/modpack.mrpack" },
+                                    { "type": "action", "id": "studio-import-mrpack", "label": "Import MRPACK as Packwiz project", "action": { "method": "minecraft.studio.project.import_mrpack", "params": { "archive_path": { "$input": "studio-mrpack-archive-path" }, "project_path": { "$input": "studio-project-path" } } } },
+                                    { "type": "status", "id": "studio-import-mrpack-result", "key": "studio-import-mrpack" }
                                 ] },
 
                                 { "type": "group", "id": "studio-maintenance-group", "label": "Project maintenance", "children": [
@@ -1422,6 +1426,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     ]
                 }))
+            },
+            "minecraft.studio.project.import_mrpack" => {
+                let archive = request.params.get("archive_path").and_then(Value::as_str);
+                let project = request.params.get("project_path").and_then(Value::as_str);
+                match (archive, project) {
+                    (Some(archive), Some(project)) => match mrpack::import_as_packwiz(Path::new(archive), Path::new(project)) {
+                        Ok(summary) => Outcome::Success(json!({
+                            "name": summary.name,
+                            "version": summary.version_id,
+                            "minecraft_version": summary.minecraft_version,
+                            "loader": summary.loader,
+                            "loader_version": summary.loader_version,
+                            "mod_count": summary.distributable_files,
+                            "override_files": summary.override_files,
+                            "project_path": project,
+                            "message": "Imported MRPACK as an editable Packwiz project. Mod files remain source-linked and will download when the pack is installed or exported."
+                        })),
+                        Err(message) => Outcome::Error(ProtocolError { code: "mrpack_import_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "archive_path and project_path must be strings".into(),
+                    }),
+                }
             },
             "minecraft.studio.project.open" => {
                 match request.params.get("project_path").and_then(Value::as_str) {
