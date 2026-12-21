@@ -58,8 +58,11 @@ async fn download_artifact(client: &reqwest::Client, url: &str, limit: usize) ->
 }
 
 fn copy_tree(source: &Path, destination: &Path, replace_existing: bool) -> Result<()> {
-    if !source.exists() { return Ok(()); }
-    let metadata = fs::symlink_metadata(source)?;
+    let metadata = match fs::symlink_metadata(source) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         bail!("override directory must be a real directory: {}", source.display());
     }
@@ -81,8 +84,14 @@ fn copy_tree(source: &Path, destination: &Path, replace_existing: bool) -> Resul
             }
             copy_tree(&source_path, &target, replace_existing)?;
         } else if kind.is_file() {
-            if target.exists() && !replace_existing {
-                bail!("override file collides with generated server content: {}", target.display());
+            match fs::symlink_metadata(&target) {
+                Ok(existing) if existing.file_type().is_symlink() || !existing.is_file() =>
+                    bail!("override destination is not a regular file: {}", target.display()),
+                Ok(_) if !replace_existing =>
+                    bail!("override file collides with generated server content: {}", target.display()),
+                Ok(_) => {},
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(error) => return Err(error.into()),
             }
             if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
             fs::copy(&source_path, &target)?;
@@ -149,8 +158,9 @@ pub async fn build_fme_server(project: &Path, destination: &Path, curseforge_key
     }
     let mut server_manifest = manifest.clone();
     server_manifest.mods = server_mods;
-    let resolution = crate::fme_resolver::resolve_manifest_with_key(&server_manifest, curseforge_key).await
-        .map_err(|error| anyhow::anyhow!("resolving FME server dependencies: {error}"))?;
+    let (_expanded_server_manifest, resolution) =
+        crate::fme_resolver::resolve_manifest_with_dependencies_and_key(&server_manifest, curseforge_key).await
+            .map_err(|error| anyhow::anyhow!("resolving FME server dependencies: {error}"))?;
 
     let destination = if destination.is_absolute() { destination.to_path_buf() } else { std::env::current_dir()?.join(destination) };
     if destination.exists() { bail!("server destination already exists; choose an empty new directory"); }
