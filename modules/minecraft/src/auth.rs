@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
-const CLIENT_ID: &str = "4c29a12f-71de-4491-897a-9bccb85094d0";
+const CLIENT_ID: &str = match option_env!("FERRUM_MSA_CLIENT_ID") {
+    Some(value) if !value.is_empty() => value,
+    _ => "4c29a12f-71de-4491-897a-9bccb85094d0",
+};
 const DEVICE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const SCOPE: &str = "XboxLive.signin offline_access";
@@ -74,6 +77,9 @@ pub fn status() -> Result<Value, String> {
 }
 
 pub async fn begin_login() -> Result<Value, String> {
+    if CLIENT_ID.trim().is_empty() {
+        return Err("Microsoft sign-in is not configured in this build. Set FERRUM_MSA_CLIENT_ID to an approved Microsoft application ID and rebuild the Minecraft module.".into());
+    }
     let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.5").build().map_err(|e| e.to_string())?;
     let response = client.post(DEVICE_URL).form(&[("client_id", CLIENT_ID), ("scope", SCOPE)]).send().await
         .map_err(|e| format!("could not start Microsoft sign-in: {e}"))?.error_for_status()
