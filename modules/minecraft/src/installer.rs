@@ -9,8 +9,8 @@ const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 
 
 
-pub async fn install_modrinth_project<F>(root: &Path, project_slug: &str, instance_name: &str, progress: &F) -> Result<Value, String>
-where F: Fn(Value) {
+pub async fn install_modrinth_project<F>(root: &Path, project_slug: &str, instance_name: &str, progress: &mut F) -> Result<Value, String>
+where F: FnMut(Value) {
 
     if project_slug.is_empty() || project_slug.len() > 100 || !project_slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err("invalid Modrinth project slug".into());
@@ -51,7 +51,7 @@ where F: Fn(Value) {
 }
 
 pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &F) -> Result<Value, String>
-where F: Fn(Value) {
+where F: FnMut(Value) {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
         || instance_name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
