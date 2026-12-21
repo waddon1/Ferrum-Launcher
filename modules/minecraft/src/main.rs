@@ -3088,6 +3088,72 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }),
                 }
             }
+            "minecraft.instances.fme.mods.remove" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                match (id, provider, project_id) {
+                    (Some(id), Some(provider), Some(project_id)) => match instance_fme_path(&root, id) {
+                        Ok(project_path) => {
+                            let result = mutate_fme_project(&project_path, |manifest| {
+                                let provider = match provider {
+                                    "modrinth" => fme::Provider::Modrinth,
+                                    "curseforge" => fme::Provider::CurseForge,
+                                    "direct" => fme::Provider::Direct,
+                                    _ => return Err("provider must be modrinth, curseforge or direct".into()),
+                                };
+                                let before = manifest.mods.len();
+                                manifest.mods.retain(|dependency| !(dependency.provider == provider && dependency.project_id == project_id));
+                                if before == manifest.mods.len() { return Err("no matching FME dependency was found".into()); }
+                                Ok(())
+                            });
+                            match result {
+                                Ok(manifest) => Outcome::Success(json!({"removed":true,"instance_id":id,"mod_count":manifest.mods.len(),"mods":manifest.mods,"note":"The removed artifact remains on disk and is now unmanaged until reconciliation is implemented."})),
+                                Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_remove_failed".into(), message }),
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_remove_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider and project_id are required".into() }),
+                }
+            },
+            "minecraft.instances.fme.mods.set_policy" => {
+                let id = request.params.get("instance_id").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str);
+                let project_id = request.params.get("project_id").and_then(Value::as_str);
+                let pinned = request.params.get("pinned").and_then(Value::as_bool);
+                let required = request.params.get("required").and_then(Value::as_bool);
+                match (id, provider, project_id) {
+                    (Some(id), Some(provider), Some(project_id)) if pinned.is_some() || required.is_some() => match instance_fme_path(&root, id) {
+                        Ok(project_path) => {
+                            let result = mutate_fme_project(&project_path, |manifest| {
+                                let provider = match provider {
+                                    "modrinth" => fme::Provider::Modrinth,
+                                    "curseforge" => fme::Provider::CurseForge,
+                                    "direct" => fme::Provider::Direct,
+                                    _ => return Err("provider must be modrinth, curseforge or direct".into()),
+                                };
+                                let mut found = false;
+                                for dependency in &mut manifest.mods {
+                                    if dependency.provider == provider && dependency.project_id == project_id {
+                                        found = true;
+                                        if let Some(value) = pinned { dependency.pinned = value; }
+                                        if let Some(value) = required { dependency.required = value; }
+                                    }
+                                }
+                                if !found { return Err("no matching FME dependency was found".into()); }
+                                Ok(())
+                            });
+                            match result {
+                                Ok(manifest) => Outcome::Success(json!({"updated":true,"instance_id":id,"mod_count":manifest.mods.len(),"mods":manifest.mods})),
+                                Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_policy_failed".into(), message }),
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code:"instance_fme_mod_policy_failed".into(), message }),
+                    },
+                    _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider, project_id and at least one policy value are required".into() }),
+                }
+            },
             "minecraft.instances.fme.inspect" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(id) => match inspect_instance_fme(&root, id) {
