@@ -417,7 +417,8 @@ fn java_feature_for_minecraft(version: &str) -> u32 {
     let first = parts.next().unwrap_or(1);
     let second = parts.next().unwrap_or(0);
     let third = parts.next().unwrap_or(0);
-    if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
+    if first >= 26 { 25 }
+    else if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
     else if second >= 18 { 17 }
     else if second == 17 { 16 }
     else { 8 }
@@ -446,6 +447,7 @@ mod tests {
         assert_eq!(super::java_feature_for_minecraft("1.20.4"), 17);
         assert_eq!(super::java_feature_for_minecraft("1.20.5"), 21);
         assert_eq!(super::java_feature_for_minecraft("1.21.4"), 21);
+        assert_eq!(super::java_feature_for_minecraft("26.4"), 25);
     }
 
     #[test]
