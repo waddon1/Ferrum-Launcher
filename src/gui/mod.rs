@@ -1340,7 +1340,7 @@ impl eframe::App for App {
                 });
             if let Some((id, version, metadata_url)) = review {
                 self.module_update_popup = false;
-                self.tab = Tab::InstalledModules;
+                self.tab = Tab::ModuleStore;
                 self.preview_module_release(id, version, metadata_url);
             } else if later || !open {
                 self.module_update_popup = false;
