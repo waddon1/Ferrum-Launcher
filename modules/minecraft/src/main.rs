@@ -17,7 +17,7 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.7";
+const VERSION: &str = "0.1.8";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
@@ -647,7 +647,8 @@ fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result
     ensure_archive_tree_safe(&source, &mut entries, &mut bytes)?;
     let file = fs::OpenOptions::new().write(true).create_new(true).open(&destination)
         .map_err(|e| format!("could not create archive destination: {e}"))?;
-    let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let encoder = zstd::stream::write::Encoder::new(file, 10)
+        .map_err(|e| format!("could not start Zstandard compression: {e}"))?;
     let mut archive = tar::Builder::new(encoder);
     let result = append_archive_tree(&mut archive, &source, &source)
         .and_then(|_| archive.finish().map_err(|e| format!("could not finish instance archive: {e}")));
@@ -655,8 +656,8 @@ fn export_instance(root: &Path, instance_id: &str, archive_path: &str) -> Result
         let _ = fs::remove_file(&destination);
         return Err(error);
     }
-    let encoder = archive.into_inner().map_err(|e| format!("could not finalize compressed archive: {e}"))?;
-    let output = encoder.finish().map_err(|e| format!("could not finish compressed archive: {e}"))?;
+    let encoder = archive.into_inner().map_err(|e| format!("could not finalize Zstandard archive: {e}"))?;
+    let output = encoder.finish().map_err(|e| format!("could not finish Zstandard archive: {e}"))?;
     let size = output.metadata().map_err(|e| e.to_string())?.len();
     if size > MAX_ARCHIVE_COMPRESSED_BYTES {
         let _ = fs::remove_file(&destination);
@@ -693,9 +694,10 @@ fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Va
     fs::create_dir(&staging).map_err(|e| format!("could not create import staging directory: {e}"))?;
     let result = (|| -> Result<u64, String> {
         let file = fs::File::open(&archive_path).map_err(|e| format!("could not open archive: {e}"))?;
-        let decoder = flate2::read::GzDecoder::new(file);
+        let decoder = zstd::stream::read::Decoder::new(file)
+            .map_err(|e| format!("invalid Zstandard archive: {e}"))?;
         let mut archive = tar::Archive::new(decoder);
-        let items = archive.entries().map_err(|e| format!("invalid tar.gz archive: {e}"))?;
+        let items = archive.entries().map_err(|e| format!("invalid tar.zst archive: {e}"))?;
         let mut seen = std::collections::BTreeSet::new();
         let mut count = 0usize;
         let mut total = 0u64;
