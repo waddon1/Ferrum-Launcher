@@ -56,12 +56,17 @@ async fn modrinth_latest_compatible(
     }
     let versions: Vec<ModrinthProjectVersion> = serde_json::from_slice(&bytes)
         .map_err(|error| format!("invalid Modrinth version list for {project_id}: {error}"))?;
-    Ok(versions.into_iter().find(|version| {
+    let compatible = versions.into_iter().filter(|version| {
         version.project_id == project_id
             && version.game_versions.iter().any(|item| item == minecraft)
             && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader))
             && version.version_type != "archived"
-    }))
+    }).collect::<Vec<_>>();
+    Ok(compatible.iter().position(|item| item.version_type == "release")
+        .or_else(|| compatible.iter().position(|item| item.version_type == "beta"))
+        .or_else(|| compatible.iter().position(|item| item.version_type == "alpha"))
+        .or_else(|| (!compatible.is_empty()).then_some(0))
+        .map(|index| compatible.into_iter().nth(index).expect("selected compatible Modrinth version")))
 }
 
 
@@ -300,6 +305,9 @@ async fn apply_updates(instance_path: &str, include_pinned: bool) -> Result<(), 
             let destination = instance_root.join(relative);
             match fs::symlink_metadata(&destination) {
                 Ok(meta) => {
+                    if !old_lock.entries.iter().any(|entry| entry.path == artifact.destination) {
+                        return Err(format!("refusing to overwrite an unmanaged file at {}", destination.display()));
+                    }
                     if meta.file_type().is_symlink() || !meta.is_file() {
                         return Err(format!("refusing to replace non-regular managed path: {}", destination.display()));
                     }
