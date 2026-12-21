@@ -1147,6 +1147,28 @@ impl App {
                     ui.add_space(6.0);
                 }
             }
+            if self.module_ui_loading {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.label(dim("Checking installed module interfaces…"));
+                });
+            }
+            if let Some(ui_report) = self.module_ui_report.as_ref() {
+                for issue in &ui_report.issues {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Module interface loading issue").color(WARN).strong());
+                        ui.label(&issue);
+                    });
+                    ui.add_space(6.0);
+                }
+                if ui_report.issues.is_empty() && ui_report.disabled > 0 {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(dim(&format!("{} installed module(s) are disabled and will not load an interface.", ui_report.disabled)));
+                    });
+                }
+            }
         });
         if let Some((module_id, version, metadata_url)) = update_request {
             self.preview_module_release(module_id, version, metadata_url);
