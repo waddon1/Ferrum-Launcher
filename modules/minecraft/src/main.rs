@@ -1466,6 +1466,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             capabilities: vec![
                 "module.describe".into(),
                 "fme.project.create".into(),
+                "fme.provider.search".into(),
+                "fme.provider.versions".into(),
                 "fme.project.inspect".into(),
                 "fme.mods.add".into(),
                 "fme.mods.remove".into(),
@@ -1597,6 +1599,58 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     None => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"project_path is required".into() }),
+                }
+            },
+            "fme.provider.search" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str).unwrap_or("modrinth");
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 50) as u32;
+                let result = (|| -> Result<Vec<Value>, String> {
+                    let path = path.ok_or_else(|| "project_path is required".to_owned())?;
+                    let root = Path::new(path);
+                    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+                    if meta.file_type().is_symlink() || !meta.is_dir() { return Err("FME project path must be a real directory".into()); }
+                    let contents = fs::read_to_string(root.join(fme::MANIFEST_FILE)).map_err(|e| format!("could not read FME manifest: {e}"))?;
+                    let manifest = fme::Manifest::parse(&contents).map_err(|issues| issues.into_iter().map(|issue| format!("{}: {}",issue.field,issue.message)).collect::<Vec<_>>().join("; "))?;
+                    match provider {
+                        "modrinth" => runtime.block_on(fme_resolver::search_modrinth_projects(query, &manifest, limit)).map_err(|e|e.to_string()),
+                        "curseforge" => {
+                            let key = auth::curseforge_api_key().map_err(|e| format!("CurseForge API key is required: {e}"))?;
+                            runtime.block_on(fme_resolver::search_curseforge_projects(query, &manifest, &key, limit)).map_err(|e|e.to_string())
+                        },
+                        _ => Err("provider must be modrinth or curseforge".into())
+                    }
+                })();
+                match result {
+                    Ok(results) => Outcome::Success(json!({"provider":provider,"results":results})),
+                    Err(message) => Outcome::Error(ProtocolError { code:"fme_provider_search_failed".into(), message }),
+                }
+            },
+            "fme.provider.versions" => {
+                let path = request.params.get("project_path").and_then(Value::as_str);
+                let provider = request.params.get("provider").and_then(Value::as_str).unwrap_or("modrinth");
+                let project_id = request.params.get("project_id").and_then(Value::as_str).unwrap_or("");
+                let limit = request.params.get("limit").and_then(Value::as_u64).unwrap_or(30).clamp(1, 100) as u32;
+                let result = (|| -> Result<Vec<Value>, String> {
+                    let path = path.ok_or_else(|| "project_path is required".to_owned())?;
+                    let root = Path::new(path);
+                    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+                    if meta.file_type().is_symlink() || !meta.is_dir() { return Err("FME project path must be a real directory".into()); }
+                    let contents = fs::read_to_string(root.join(fme::MANIFEST_FILE)).map_err(|e| format!("could not read FME manifest: {e}"))?;
+                    let manifest = fme::Manifest::parse(&contents).map_err(|issues| issues.into_iter().map(|issue| format!("{}: {}",issue.field,issue.message)).collect::<Vec<_>>().join("; "))?;
+                    match provider {
+                        "modrinth" => runtime.block_on(fme_resolver::list_modrinth_project_versions(project_id, &manifest, limit)).map_err(|e|e.to_string()),
+                        "curseforge" => {
+                            let key = auth::curseforge_api_key().map_err(|e| format!("CurseForge API key is required: {e}"))?;
+                            runtime.block_on(fme_resolver::list_curseforge_project_versions(project_id, &manifest, &key, limit)).map_err(|e|e.to_string())
+                        },
+                        _ => Err("provider must be modrinth or curseforge".into())
+                    }
+                })();
+                match result {
+                    Ok(versions) => Outcome::Success(json!({"provider":provider,"project_id":project_id,"versions":versions})),
+                    Err(message) => Outcome::Error(ProtocolError { code:"fme_provider_versions_failed".into(), message }),
                 }
             },
             "fme.mods.add" => {
@@ -2955,6 +3009,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "game_ids": ["minecraft"],
                 "capabilities": [
                     "fme.project.create",
+                    "fme.provider.search".into(),
+                    "fme.provider.versions".into(),
                     "fme.project.inspect",
                     "fme.mods.add",
                     "fme.mods.remove",
