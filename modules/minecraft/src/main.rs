@@ -12,6 +12,7 @@ use std::{
 mod auth;
 mod fme;
 mod fme_resolver;
+mod fme_archive;
 mod skin;
 mod installer;
 mod loaders;
@@ -1146,6 +1147,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "fme.manifest.validate".into(),
                 "fme.resolve.modrinth".into(),
                 "fme.install.modrinth".into(),
+                "fme.import.mrpack".into(),
                 "fme.lock.validate".into(),
                 "fme.lock.verify_files".into(),
                 "module.ui.describe".into(),
@@ -1245,6 +1247,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     None => Outcome::Error(ProtocolError {
                         code: "invalid_argument".into(),
                         message: "contents must be a TOML string".into(),
+                    }),
+                }
+            }
+            "fme.import.mrpack" => {
+                let archive_path = request.params.get("archive_path").and_then(Value::as_str);
+                let project_path = request.params.get("project_path").and_then(Value::as_str);
+                match (archive_path, project_path) {
+                    (Some(archive_path), Some(project_path)) => {
+                        match runtime.block_on(fme_archive::import_mrpack(
+                            Path::new(archive_path), Path::new(project_path)
+                        )) {
+                            Ok(summary) => Outcome::Success(json!(summary)),
+                            Err(message) => Outcome::Error(ProtocolError {
+                                code: "fme_mrpack_import_failed".into(),
+                                message,
+                            }),
+                        }
+                    }
+                    _ => Outcome::Error(ProtocolError {
+                        code: "invalid_argument".into(),
+                        message: "archive_path and project_path must be strings".into(),
                     }),
                 }
             }
