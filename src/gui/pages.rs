@@ -2412,7 +2412,7 @@ impl App {
 
 
 /// Compare dotted module versions numerically, ignoring prerelease/build suffixes.
-fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
+pub(super) fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
     let parts = |value: &str| -> Vec<u64> {
         value.split(['-', '+']).next().unwrap_or(value)
             .split('.')
@@ -2430,7 +2430,7 @@ fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
-fn module_version_is_newer(candidate: &str, installed: &str) -> bool {
+pub(super) fn module_version_is_newer(candidate: &str, installed: &str) -> bool {
     compare_module_versions(candidate, installed) == std::cmp::Ordering::Greater
 }
 
