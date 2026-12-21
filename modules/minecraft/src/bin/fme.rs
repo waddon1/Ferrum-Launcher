@@ -297,7 +297,8 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
             .error_for_status().map_err(|error| format!("CurseForge compatible-file lookup failed: {error}"))?;
         let envelope: CurseForgeEnvelope<Vec<CurseForgeUpdateFile>> = response.json().await
             .map_err(|error| format!("invalid CurseForge file-list response: {error}"))?;
-        envelope.data.into_iter().find(|item| item.mod_id == project && item.release_type == 1)
+        let mut files = envelope.data.into_iter().filter(|item| item.mod_id == project);
+        files.find(|item| item.release_type == 1).or_else(|| files.next())
             .ok_or_else(|| format!("CurseForge project {project} has no compatible release in the first page; specify an exact file ID"))?
     };
     if selected.mod_id != project {
