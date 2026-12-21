@@ -424,6 +424,16 @@ fn java_feature_for_minecraft(version: &str) -> u32 {
     else { 8 }
 }
 
+
+/// Resolve or install the managed Java runtime needed by a dedicated server.
+pub async fn managed_java_for_minecraft(runtime_root: &Path, minecraft_version: &str) -> Result<PathBuf, String> {
+    if minecraft_version.is_empty() || minecraft_version.len() > 32
+        || !minecraft_version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return Err("invalid Minecraft version for Java runtime selection".into());
+    }
+    resolve_managed_java(runtime_root, java_feature_for_minecraft(minecraft_version)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{maven_path, safe_relative};
