@@ -112,17 +112,26 @@ fn render_nodes(
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
             }
-            UiNode::Select { id, label, options, default } => {
+            UiNode::Select { id, label, options, default, options_from, options_field } => {
                 let state_id = egui::Id::new(("module-ui-select", module_id, id));
+                let dynamic_options = options_from.as_ref()
+                    .and_then(|key| status_values.get(key))
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                    .and_then(|value| value.get(options_field.as_deref().unwrap_or("versions"))
+                        .and_then(serde_json::Value::as_array)
+                        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()))
+                    .unwrap_or_default();
+                let effective_options = if dynamic_options.is_empty() { options } else { &dynamic_options };
                 let mut selected_value = ui.ctx().data(|data| data.get_temp::<String>(state_id))
-                    .or_else(|| default.clone())
-                    .unwrap_or_else(|| options.first().cloned().unwrap_or_default());
+                    .filter(|saved| effective_options.contains(saved))
+                    .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
+                    .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default());
                 ui.horizontal(|ui| {
                     ui.label(label);
                     egui::ComboBox::from_id_salt(state_id)
                         .selected_text(&selected_value)
                         .show_ui(ui, |ui| {
-                            for option in options {
+                            for option in effective_options {
                                 ui.selectable_value(&mut selected_value, option.clone(), option);
                             }
                         });
