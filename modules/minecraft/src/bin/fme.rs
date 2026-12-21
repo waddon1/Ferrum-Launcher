@@ -64,6 +64,64 @@ async fn modrinth_latest_compatible(
     }))
 }
 
+
+#[derive(serde::Deserialize)]
+struct CurseForgeEnvelope<T> { data: T }
+#[derive(serde::Deserialize)]
+struct CurseForgeUpdateFile {
+    id: u64,
+    #[serde(rename = "modId")]
+    mod_id: u64,
+    #[serde(rename = "fileName")]
+    file_name: String,
+    #[serde(default, rename = "gameVersions")]
+    game_versions: Vec<String>,
+    #[serde(default, rename = "modLoaderType")]
+    mod_loader_type: Option<u32>,
+    #[serde(default, rename = "releaseType")]
+    release_type: u32,
+}
+
+async fn curseforge_latest_compatible(
+    client: &reqwest::Client,
+    project_id: &str,
+    minecraft: &str,
+    loader: &fme::Loader,
+) -> Result<Option<CurseForgeUpdateFile>, String> {
+    let key = std::env::var("CURSEFORGE_API_KEY")
+        .map_err(|_| "CurseForge updates require CURSEFORGE_API_KEY to be set".to_string())?;
+    let key = key.trim();
+    if key.is_empty() || key.len() > 512 || key.chars().any(char::is_control) {
+        return Err("CURSEFORGE_API_KEY is invalid".into());
+    }
+    let project: u64 = project_id.parse().map_err(|_| format!("invalid CurseForge project ID: {project_id}"))?;
+    let loader_type = match loader {
+        fme::Loader::Forge => 1,
+        fme::Loader::Fabric => 4,
+        fme::Loader::Quilt => 5,
+        fme::Loader::NeoForge => 6,
+        fme::Loader::Vanilla => 0,
+    };
+    let endpoint = format!("https://api.curseforge.com/v1/mods/{project}/files");
+    let mut request = client.get(&endpoint).header("x-api-key", key)
+        .query(&[("gameVersion", minecraft), ("pageSize", "50"), ("sortField", "2"), ("sortOrder", "desc")]);
+    if loader_type != 0 {
+        request = request.query(&[("modLoaderType", loader_type.to_string())]);
+    }
+    let response = request.send().await
+        .map_err(|error| format!("CurseForge update lookup failed for {project_id}: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("CurseForge update lookup failed for {project_id}: {error}"))?;
+    let result: CurseForgeEnvelope<Vec<CurseForgeUpdateFile>> = response.json().await
+        .map_err(|error| format!("invalid CurseForge file-list response: {error}"))?;
+    Ok(result.data.into_iter().find(|file| {
+        file.mod_id == project
+            && file.game_versions.iter().any(|value| value == minecraft)
+            && (loader_type == 0 || file.mod_loader_type.is_none_or(|actual| actual == loader_type))
+            && file.release_type != 3
+    }))
+}
+
 async fn check_updates(include_pinned: bool) -> Result<(), String> {
     let (manifest, _) = load_current_manifest()?;
     let targets = manifest.update_targets(include_pinned);
@@ -105,8 +163,22 @@ async fn check_updates(include_pinned: bool) -> Result<(), String> {
                 }
             }
             fme::Provider::CurseForge => {
-                unsupported += 1;
-                println!("NOT CHECKED: {} (CurseForge update adapter not implemented yet)", dependency.project_id);
+                match curseforge_latest_compatible(&client, &dependency.project_id, &manifest.minecraft.version, &manifest.minecraft.loader).await? {
+                    Some(latest) if latest.id.to_string() != dependency.version_id => {
+                        updates += 1;
+                        println!("UPDATE AVAILABLE: {}  {} -> {} ({})",
+                            dependency.project_id, dependency.version_id, latest.id, latest.file_name);
+                    }
+                    Some(_) => {
+                        current += 1;
+                        println!("UP TO DATE: {} ({})", dependency.project_id, dependency.version_id);
+                    }
+                    None => {
+                        current += 1;
+                        println!("NO COMPATIBLE RELEASE FOUND: {} (Minecraft {})",
+                            dependency.project_id, manifest.minecraft.version);
+                    }
+                }
             }
             fme::Provider::Direct => {
                 unsupported += 1;
@@ -265,7 +337,7 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
