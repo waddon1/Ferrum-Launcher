@@ -8,7 +8,7 @@ const MAX_DOWNLOAD: usize = 512 * 1024 * 1024;
 
 
 
-pub async fn install_modrinth_project<F>(root: &Path, project_slug: &str, instance_name: &str, progress: &mut F) -> Result<Value, String>
+pub async fn install_modrinth_project<F>(root: &Path, project_slug: &str, instance_name: &str, selected_version: Option<&str>, progress: &mut F) -> Result<Value, String>
 where F: FnMut(Value) {
 
     if project_slug.is_empty() || project_slug.len() > 100 || !project_slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
@@ -25,8 +25,16 @@ where F: FnMut(Value) {
         .map_err(|e| format!("Modrinth versions request failed: {e}"))?.json().await
         .map_err(|e| format!("invalid Modrinth versions response: {e}"))?;
     let versions = versions.as_array().ok_or_else(|| "Modrinth returned no version list".to_owned())?;
-    let version = versions.iter().find(|v| v.get("version_type").and_then(Value::as_str) == Some("release"))
-        .or_else(|| versions.first()).ok_or_else(|| "this Modrinth modpack has no published versions".to_owned())?;
+    let version = if let Some(selected) = selected_version {
+        if selected.is_empty() || selected.len() > 128 || selected.chars().any(char::is_control) {
+            return Err("invalid selected Modrinth version".into());
+        }
+        versions.iter().find(|v| v.get("version_number").and_then(Value::as_str) == Some(selected))
+            .ok_or_else(|| format!("selected Modrinth version '{selected}' is no longer available"))?
+    } else {
+        versions.iter().find(|v| v.get("version_type").and_then(Value::as_str) == Some("release"))
+            .or_else(|| versions.first()).ok_or_else(|| "this Modrinth modpack has no published versions".to_owned())?
+    };
     let files = version.get("files").and_then(Value::as_array).ok_or_else(|| "Modrinth version has no files".to_owned())?;
     let file = files.iter().find(|f| f.get("primary").and_then(Value::as_bool) == Some(true))
         .or_else(|| files.first()).ok_or_else(|| "Modrinth version has no downloadable files".to_owned())?;
