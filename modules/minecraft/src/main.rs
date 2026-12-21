@@ -1285,7 +1285,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "group", "id": "studio-server-group", "label": "Server preparation", "children": [
                                     { "type": "text", "id": "studio-server-info", "text": "Review Packwiz side metadata before generating a dedicated server. Only mods explicitly marked server or both are eligible; unknown local mods are excluded." },
                                     { "type": "action", "id": "studio-server-inspect", "label": "Inspect server-side mods", "action": { "method": "minecraft.studio.server.inspect", "params": { "project_path": { "$input": "studio-project-path" } } } },
-                                    { "type": "data_list", "id": "studio-server-mods", "key": "studio-server-inspect", "collection": "mods", "primary_field": "name", "secondary_fields": ["side", "reason"] }
+                                    { "type": "data_list", "id": "studio-server-mods", "key": "studio-server-inspect", "collection": "mods", "primary_field": "name", "secondary_fields": ["side", "reason"] },
+                                    { "type": "text_input", "id": "studio-server-export-path", "label": "Server ZIP destination", "placeholder": "Choose a new .zip path outside the project…" },
+                                    { "type": "action", "id": "studio-server-export", "label": "Build and export server ZIP", "action": { "method": "minecraft.studio.server.export", "params": { "project_path": { "$input": "studio-project-path" }, "destination_path": { "$input": "studio-server-export-path" } } } }
                                 ] },
 
                                 { "type": "group", "id": "studio-export-group", "label": "Export modpack", "children": [
