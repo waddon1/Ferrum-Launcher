@@ -1903,6 +1903,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.instances.modpack.info".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
+                "minecraft.theseus.modpacks.update_existing".into(),
                 "minecraft.theseus.jobs.list".into(),
                 "minecraft.theseus.jobs.get".into(),
                 "minecraft.theseus.jobs.cancel".into(),
@@ -2053,6 +2054,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 match runtime.block_on(theseus_bridge::request(&root, "packs.preview", json!({"location": location}))) {
                     Ok(value) => Outcome::Success(value),
                     Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_preview_failed".into(), message }),
+                }
+            },
+            "minecraft.theseus.modpacks.update_existing" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let location = request.params.get("location").cloned().unwrap_or(Value::Null);
+                let post_install_edit = request.params.get("post_install_edit").cloned().unwrap_or(Value::Null);
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "packs.update_existing", json!({
+                        "instance_id": instance_id,
+                        "location": location,
+                        "post_install_edit": post_install_edit
+                    }))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_update_failed".into(), message }),
+                    }
                 }
             },
             "minecraft.theseus.modpacks.install" => {
