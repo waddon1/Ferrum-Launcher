@@ -111,8 +111,8 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Applying individual mod updates requires a separate, explicit user action after reviewing the proposed versions.
 - Applying approved changes updates the manifest proposal; the user must then run Install / reconcile to download, verify, and publish the new files.
 - Pinned dependencies are excluded from update proposals and must remain unchanged unless the user explicitly changes their pin policy.
-- Modpack-level release checks are separate from individual mod checks. The launcher checks linked Modrinth modpack releases at startup, when it regains focus, and every 30 minutes while focused. Available releases are shown in the Library; applying a release still requires explicit approval and a review of the proposed changes. CurseForge-origin automatic release checks are not yet implemented; their provider identity is recorded and they are deliberately excluded from Modrinth checks.
-- Preserve worlds, user configuration, lockfiles, and reproducible dependency state. Failed checks must not be reported as successful or up to date.
+- Modpack-level release checks are separate from individual mod checks. Refreshing the installed Library checks linked Modrinth and CurseForge pack releases against the installed Minecraft version and loader, then shows the result on the pack card. A failed provider request is shown as a failed check, never as up to date. This is the first detection stage; periodic startup/focus scheduling and the approved pack-update preview/application workflow remain to be completed.
+- Detecting a newer pack release never applies it. Users must explicitly approve an update after reviewing the proposed changes. Preserve worlds, user configuration, lockfiles, and reproducible dependency state.
 
 
 ## Archive interoperability
