@@ -3828,7 +3828,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             },
             "minecraft.instances.list" => match list_instances(&root) {
-                Ok(result) => Outcome::Success(result),
+                Ok(mut result) => {
+                    let mut update_rows = std::collections::HashMap::<String, Value>::new();
+                    if let Some(instances) = result.get("instances").and_then(Value::as_array) {
+                        for instance in instances {
+                            let id = instance.get("id").and_then(Value::as_str).unwrap_or("");
+                            let provider = instance.get("source_provider").and_then(Value::as_str);
+                            let project = instance.get("project").and_then(Value::as_str);
+                            let source_version = instance.get("source_version").and_then(Value::as_str);
+                            let minecraft = instance.get("minecraft_version").and_then(Value::as_str).unwrap_or("");
+                            let loader = instance.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+                            if id.is_empty() { continue; }
+                            let status = match (provider, project, source_version) {
+                                (Some(provider), Some(project), Some(source_version)) => {
+                                    match runtime.block_on(installer::check_modpack_release(
+                                        provider, project, source_version, minecraft, loader
+                                    )) {
+                                        Ok(update) => update,
+                                        Err(error) => json!({"available":null,"status":"Check failed","error":error}),
+                                    }
+                                }
+                                _ => json!({"available":null,"status":"Not linked to an update source"}),
+                            };
+                            update_rows.insert(id.to_owned(), status);
+                        }
+                    }
+                    for collection in ["instances", "modpacks"] {
+                        if let Some(rows) = result.get_mut(collection).and_then(Value::as_array_mut) {
+                            for row in rows {
+                                let id = row.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                                if let Some(status) = update_rows.get(&id) {
+                                    if let Some(object) = row.as_object_mut() {
+                                        object.insert("update_available".into(), status.get("available").cloned().unwrap_or(Value::Null));
+                                        object.insert("update_status".into(), status.get("status").cloned().unwrap_or(Value::String("Unknown".into())));
+                                        object.insert("update_version".into(), status.get("version").cloned().unwrap_or(Value::Null));
+                                        object.insert("update_version_id".into(), status.get("version_id").cloned().unwrap_or(Value::Null));
+                                        object.insert("update_error".into(), status.get("error").cloned().unwrap_or(Value::Null));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Outcome::Success(result)
+                }
                 Err(message) => Outcome::Error(ProtocolError {
                     code: "invalid_argument".into(),
                     message,
