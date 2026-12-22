@@ -170,7 +170,7 @@ impl App {
         self.theseus_mods = Some(TheseusModsState {
             instance,
             entries: Vec::new(),
-            loading: true,
+            loading: false,
             working: false,
             filter: String::new(),
             message: None,
@@ -200,6 +200,7 @@ impl App {
         let Some(mut state) = self.theseus_mods.take() else { return };
         let mut open = true;
         let mut action: Option<TheseusModAction> = None;
+        let mut reload_requested = false;
         let instance_id = state.instance.id.clone();
         egui::Window::new(format!("{} — Manage mods", state.instance.name))
             .open(&mut open)
@@ -213,8 +214,7 @@ impl App {
                         state.instance.minecraft_version, pretty_loader(&state.instance.loader))));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add_enabled(!state.loading && !state.working, egui::Button::new("Reload")).clicked() {
-                            state.loading = true;
-                            action = None;
+                            reload_requested = true;
                         }
                     });
                 });
@@ -287,6 +287,12 @@ impl App {
             });
 
         if !open { self.theseus_mods = None; return; }
+        if reload_requested {
+            state.loading = false;
+            self.theseus_mods = Some(state);
+            self.reload_theseus_mods();
+            return;
+        }
         if let Some(action) = action {
             state.working = true;
             state.message = None;
