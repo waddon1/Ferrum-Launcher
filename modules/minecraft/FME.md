@@ -105,33 +105,15 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 
 ## Mod update policy
 
-FME does not perform automatic mod-update checks. It must not contact Modrinth,
-CurseForge or another provider to check for newer mod versions in the background,
-on launcher startup, when an instance is opened, or when Minecraft is launched.
+- FME does not perform background checks for individual mod updates.
+- Individual mod update checks are started only when the user explicitly requests them, or as part of a user-initiated modpack update workflow.
+- A check must be preview-only: it reports compatible candidate versions and must not modify the manifest, lockfile, or installed files.
+- Applying individual mod updates requires a separate, explicit user action after reviewing the proposed versions.
+- Applying approved changes updates the manifest proposal; the user must then run Install / reconcile to download, verify, and publish the new files.
+- Pinned dependencies are excluded from update proposals and must remain unchanged unless the user explicitly changes their pin policy.
+- Modpack-level release checks are a separate feature: they may run automatically and notify the user, but applying a modpack release still requires explicit approval and a review of the proposed changes.
+- Preserve worlds, user configuration, lockfiles, and reproducible dependency state. Failed checks must not be reported as successful or up to date.
 
-Update checks are permitted only in these cases:
-
-- The user explicitly selects **Check for mod updates** (or an equivalent
-  clearly labelled manual action).
-- The user explicitly starts a **modpack update**, in which case update
-  discovery is part of that requested workflow.
-
-Users may choose to update an individual mod manually, or select multiple
-mods, but each check and update must be initiated by the user. FME must show
-the current and proposed versions, compatibility/dependency changes and any
-resulting lockfile changes before applying them. No candidate is installed
-until the user confirms the proposed change.
-
-A modpack update is likewise never automatic. It must be explicitly requested,
-and its proposed changes must be presented for approval before installation.
-Pinned versions remain fixed unless the user explicitly changes or overrides
-the pin. Preserve the manifest and lockfile until the approved update is
-successfully resolved and installed; do not silently rewrite either file.
-
-This policy applies to the launcher UI, module RPC operations, FME CLI and
-any future scheduled/background services. A command such as `fme update check`
-is an explicit user request; it must not be invoked automatically by routine
-instance or launch workflows.
 
 ## Archive interoperability
 
