@@ -40,8 +40,8 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
             input("modrinth-query", "Search", "Cobblemon, performance, tech…"),
             {"type": "action", "id": "browse-modrinth-search", "label": "Search Modrinth", "action": {"method": "minecraft.modpacks.search_modrinth", "params": {"query": {"$input": "modrinth-query"}}}},
             {"type": "data_list", "id": "browse-modrinth-results", "key": "browse-modrinth-search", "collection": "results",
-             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "row_action_label": "Install",
-             "row_action": {"method": "minecraft.modpacks.install_modrinth", "params": {"project_slug": {"$item": "slug"}, "instance_name": {"$item": "title"}}}}
+             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install with Theseus",
+             "row_action": {"method": "minecraft.theseus.modpacks.install", "params": {"location": {"type": "fromVersionId", "project_id": {"$item": "project_id"}, "version_id": {"$selected_version": true}, "title": {"$item": "title"}, "icon_url": {"$item": "icon_url"}}}}}
         ]},
         {"type": "group", "id": "browse-curseforge", "label": "CurseForge", "children": [
             {"type": "text", "id": "browse-curseforge-help", "text": "Needs an API key, which you can add under Settings."},
@@ -64,9 +64,10 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type":"data_list","id":"instance-mod-inventory-list","key":"instance-mod-inspect","collection":"items","primary_field":"file_name","secondary_fields":["project_type","enabled","locked","has_update","file_path"],"row_action_label":"Remove","row_action":{"method":"minecraft.theseus.instances.content.remove","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$item":"file_path"}}},"refresh_action":{"method":"minecraft.theseus.instances.content.list","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
         {"type":"text","id":"instance-mod-content-toggle-help","text":"To enable or disable a file, enter its exact path from the inventory and choose the desired state."},
         {"type":"text_input","id":"instance-mod-content-path","label":"Content file path","placeholder":"Exact file_path from the inventory"},
-        {"type":"select","id":"instance-mod-content-enabled","label":"Desired state","options":["true","false"],"default":"true"},
-        {"type":"action","id":"instance-mod-content-toggle","label":"Apply enable / disable","action":{"method":"minecraft.theseus.instances.content.toggle","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$input":"instance-mod-content-path"},"enabled":{"$input":"instance-mod-content-enabled"}}}},
-        {"type":"status","id":"instance-mod-content-toggle-status","key":"instance-mod-content-toggle"},
+        {"type":"action","id":"instance-mod-content-enable","label":"Enable selected file","action":{"method":"minecraft.theseus.instances.content.toggle","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$input":"instance-mod-content-path"},"enabled":true}}},
+        {"type":"status","id":"instance-mod-content-enable-status","key":"instance-mod-content-enable"},
+        {"type":"action","id":"instance-mod-content-disable","label":"Disable selected file","action":{"method":"minecraft.theseus.instances.content.toggle","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$input":"instance-mod-content-path"},"enabled":false}}},
+        {"type":"status","id":"instance-mod-content-disable-status","key":"instance-mod-content-disable"},
         {"type":"action","id":"instance-mod-check-updates","label":"Check linked modpack update","action":{"method":"minecraft.theseus.instances.modpack.info","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
         {"type":"status","id":"instance-mod-check-updates-status","key":"instance-mod-check-updates"},
         {"type":"text","id":"instance-mod-update-approval-help","text":"Update checks are read-only. Applying an update will require an explicit version selection and confirmation."}
@@ -285,6 +286,15 @@ mod tests {
             .find(|screen| screen["id"] == "instance-mods").expect("instance mod manager screen");
         let manager_text = manager.to_string();
         for method in [
+            "minecraft.theseus.instances.content.list",
+            "minecraft.theseus.instances.content.toggle",
+            "minecraft.theseus.instances.content.remove",
+            "minecraft.theseus.instances.modpack.info",
+        ] {
+            assert!(manager_text.contains(method), "mod manager must expose {method}");
+            assert!(permitted.contains(method), "Core must permit {method}");
+        }
+        for method in [
             "minecraft.instances.fme.inspect",
             "minecraft.instances.fme.provider.search",
             "minecraft.instances.fme.provider.versions",
@@ -293,8 +303,7 @@ mod tests {
             "minecraft.instances.fme.update",
             "minecraft.instances.fme.install",
         ] {
-            assert!(manager_text.contains(method), "mod manager must expose {method}");
-            assert!(permitted.contains(method), "Core must permit {method}");
+            assert!(!manager_text.contains(method), "mod manager must not expose legacy FME method {method}");
         }
         for node_id in [
             "instance-mod-refresh-options",
@@ -311,9 +320,9 @@ mod tests {
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
         }
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.add"), Some("instance-mod-inspect"));
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.remove"), Some("instance-mod-inspect"));
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.set_enabled"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.install"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
 
         assert!(library_list.get("row_action").is_none());
         let mut ids = HashSet::new();
