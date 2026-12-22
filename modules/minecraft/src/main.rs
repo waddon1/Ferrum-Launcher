@@ -1656,6 +1656,11 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
     }))
 }
 
+fn is_modpack_instance(item: &Value) -> bool {
+    let pack_name = item.get("pack_name").and_then(Value::as_str).unwrap_or("").trim();
+    !pack_name.is_empty() && pack_name != "Custom instance"
+}
+
 fn list_instances(root: &Path) -> Result<Value, String> {
     let directory = instances_directory(root)?;
     let directory_metadata = match fs::symlink_metadata(&directory) {
@@ -1744,10 +1749,7 @@ fn list_instances(root: &Path) -> Result<Value, String> {
     instances.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let instance_ids = instances.iter().map(|item| item["id"].clone()).collect::<Vec<_>>();
     let modpacks = instances.iter()
-        .filter(|item| {
-            let pack_name = item["pack_name"].as_str().unwrap_or("").trim();
-            !pack_name.is_empty() && pack_name != "Custom instance"
-        })
+        .filter(|item| is_modpack_instance(item))
         .cloned()
         .collect::<Vec<_>>();
     let modpack_ids = modpacks.iter().map(|item| item["id"].clone()).collect::<Vec<_>>();
@@ -4139,5 +4141,19 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("Ferrum Minecraft module: {error}");
         std::process::exit(1);
+    }
+}
+
+
+#[cfg(test)]
+mod instance_list_tests {
+    use super::*;
+
+    #[test]
+    fn library_collection_excludes_vanilla_and_custom_instances() {
+        assert!(!is_modpack_instance(&json!({"pack_name": ""})));
+        assert!(!is_modpack_instance(&json!({"pack_name": "Custom instance"})));
+        assert!(!is_modpack_instance(&json!({"pack_name": "  "})));
+        assert!(is_modpack_instance(&json!({"pack_name": "Create: Above and Beyond"})));
     }
 }
