@@ -50,6 +50,10 @@ Do not use FME to resolve or install the dependency graph of an installed Minecr
 - Keep modpack-managed content locked to its parent pack's version. Independent mod update checks remain user-initiated and cannot bypass the pack update workflow.
 - Keep the pack-level update policy: detect automatically, preview changes, require explicit approval, then apply.
 
+## Privacy and application-service gate
+
+The audited Theseus revision defaults its analytics setting to enabled in the initial database schema, and its state startup initialises Modrinth analytics and application background services. Ferrum must patch or configure these behaviours before shipping: no silent Modrinth analytics, installation identifiers, Discord RPC, friends/presence or ads. Ferrum-owned telemetry must be independently opt-in and use Ferrum's declared endpoint. Changing settings after Theseus state initialisation is too late to prevent startup analytics.
+
 ## Current prototype boundary
 
 The `theseus-runtime` crate is a persistent Linux sidecar pinned to an exact upstream Theseus source revision. It currently exposes a private Unix-socket JSON-lines bridge for health, listing, Modrinth pack installation and install-job lifecycle. The Minecraft module has not yet been switched over to these operations. The bridge and its build must pass CI before it is wired into user-facing flows.
