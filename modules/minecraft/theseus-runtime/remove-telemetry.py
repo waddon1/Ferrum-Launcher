@@ -38,7 +38,7 @@ def patch_state_mod(s: str) -> str:
                      "Discord state module")
     s = replace_once(
         s,
-        '            let _ = state\n                .presence\n                .friends_socket\n                .connect(\n                    &state.pool,\n                    &state.api_semaphore,\n                    &state.process_manager,\n                )\n                .await;\n            let _ = FriendsSocket::socket_loop(Arc::clone(state)).await;\n',
+        '            let _ = state\n                .presence\n                .tunnel_transport\n                .connect(\n                    &state.pool,\n                    &state.api_semaphore,\n                    &state.process_manager,\n                )\n                .await;\n            let _ = FriendsSocket::socket_loop(Arc::clone(state)).await;\n',
         '',
         "automatic friends and tunnel socket startup",
     )
@@ -259,17 +259,17 @@ def patch_event_mod(s: str) -> str:
         "social event TypeScript bindings",
     )
     s = re.sub(
-        r'\n#\\[derive\\(Clone\\)\\]\n'
-        r'#\\[cfg_attr\\(\n'
+        r'\n#\[derive\(Clone\)\\]\n'
+        r'#\[cfg_attr\(\n'
         r'    feature = "export-ts",\n'
-        r'    derive\\(ts_rs::TS, postcard_bindgen::PostcardBindings\\)\n'
-        r'\\)\\]\n'
-        r'#\\[serde_binhum::serde_binhum\\]\n'
-        r'#\\[serde\\(rename_all = "snake_case"\\)\\]\n'
-        r'#\\[serde\\(tag = "event"\\)\\]\n'
-        r'#\\[cfg_attr\\(feature = "export-ts", ts\\(tag = "event", rename_all = "snake_case"\\)\\)\\]\n'
-        r'pub enum FriendPayload \\{.*?'
-        r'impl From<ariadne::users::UserStatus> for FriendStatusPayload \\{.*?\n\\}\n',
+        r'    derive\(ts_rs::TS, postcard_bindgen::PostcardBindings\)\n'
+        r'\)\\]\n'
+        r'#\[serde_binhum::serde_binhum\\]\n'
+        r'#\[serde\(rename_all = "snake_case"\)\\]\n'
+        r'#\[serde\(tag = "event"\)\\]\n'
+        r'#\[cfg_attr\(feature = "export-ts", ts\(tag = "event", rename_all = "snake_case"\)\)\\]\n'
+        r'pub enum FriendPayload \{.*?'
+        r'impl From<ariadne::users::UserStatus> for FriendStatusPayload \{.*?\n\}\n',
         '',
         s,
         count=1,
@@ -295,13 +295,13 @@ def patch_mr_auth_tunnel(s: str) -> str:
     s = replace_once(
         s,
         '    reconnect_friends(&state).await?;\n\n',
-        '    state.presence.friends_socket.disconnect().await?;\n\n',
+        '    state.presence.tunnel_transport.disconnect().await?;\n\n',
         "disconnect existing tunnel after login without reconnecting",
     )
     s = replace_once(
         s,
         '    reconnect_friends(&state).await?;\n\n',
-        '    state.presence.friends_socket.disconnect().await?;\n\n',
+        '    state.presence.tunnel_transport.disconnect().await?;\n\n',
         "disconnect existing tunnel after account switch without reconnecting",
     )
     start = s.find('async fn reconnect_friends(state: &crate::State)')
@@ -326,15 +326,15 @@ pub async fn open_port(port: u16) -> crate::Result<TunnelSocket> {
     let state = crate::State::get().await?;
     state
         .presence
-        .friends_socket
+        .tunnel_transport
         .connect(&state.pool, &state.api_semaphore)
         .await?;
 
-    if !state.presence.friends_socket.is_connected().await {
+    if !state.presence.tunnel_transport.is_connected().await {
         anyhow::bail!("Modrinth tunnel requires an authenticated account");
     }
 
-    state.presence.friends_socket.open_port(port).await
+    state.presence.tunnel_transport.open_port(port).await
 }
 '''
 tunnel_path = lib / "src/api/tunnel.rs"
