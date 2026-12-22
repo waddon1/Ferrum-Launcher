@@ -493,7 +493,34 @@ async fn download_mod_file(
 }
 
 
-pub async fn install_vanilla<F>(game_dir: &Path, version: &str, version_id: &str, progress: &mut F) -> Result<(), String>
+
+fn link_shared_directory(source: &Path, destination: &Path) -> Result<(), String> {
+    if !source.is_absolute() || !destination.is_absolute() {
+        return Err("shared Minecraft cache paths must be absolute".into());
+    }
+    match std::fs::symlink_metadata(destination) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            let target = std::fs::read_link(destination).map_err(|error| error.to_string())?;
+            if target != source {
+                return Err(format!("instance cache link points to an unexpected location: {}", destination.display()));
+            }
+            Ok(())
+        }
+        Ok(_) => Err(format!("refusing to replace an existing instance directory with a shared cache link: {}", destination.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(source, destination)
+                .map_err(|error| format!("could not link shared Minecraft cache: {error}"))?;
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_dir(source, destination)
+                .map_err(|error| format!("could not link shared Minecraft cache: {error}"))?;
+            Ok(())
+        }
+        Err(error) => Err(format!("could not inspect instance cache path: {error}")),
+    }
+}
+
+pub async fn install_vanilla<F>(game_dir: &Path, shared_cache_root: &Path, version: &str, version_id: &str, progress: &mut F) -> Result<(), String>
 where F: FnMut(Value) {
     let client = reqwest::Client::builder()
         .user_agent("Ferrum-Launcher/0.1.0")
@@ -513,6 +540,13 @@ where F: FnMut(Value) {
         .json().await.map_err(|e| format!("invalid Minecraft version metadata: {e}"))?;
 
     fs::create_dir_all(game_dir).await.map_err(|e| format!("could not create game directory: {e}"))?;
+    fs::create_dir_all(shared_cache_root).await.map_err(|e| format!("could not create shared Minecraft cache: {e}"))?;
+    let shared_libraries = shared_cache_root.join("libraries");
+    let shared_assets = shared_cache_root.join("assets");
+    fs::create_dir_all(&shared_libraries).await.map_err(|e| format!("could not create shared libraries cache: {e}"))?;
+    fs::create_dir_all(&shared_assets).await.map_err(|e| format!("could not create shared assets cache: {e}"))?;
+    link_shared_directory(&shared_libraries, &game_dir.join("libraries"))?;
+    link_shared_directory(&shared_assets, &game_dir.join("assets"))?;
     let versions_dir = game_dir.join("versions").join(version_id);
     fs::create_dir_all(&versions_dir).await.map_err(|e| format!("could not create version directory: {e}"))?;
     let metadata_path = versions_dir.join(format!("{version_id}.json"));
@@ -529,7 +563,7 @@ where F: FnMut(Value) {
     download_verified(&client, client_url, &client_path, client_sha1).await?;
     progress(serde_json::json!({"stage":"Downloading Minecraft client","completed_files":1,"total_files":1,"current_file":format!("{version_id}.jar")}));
 
-    let libraries_dir = game_dir.join("libraries");
+    let libraries_dir = shared_libraries;
     let mut library_jobs = Vec::new();
     if let Some(libraries) = version_json.get("libraries").and_then(Value::as_array) {
         for library in libraries {
@@ -566,7 +600,7 @@ where F: FnMut(Value) {
         let index_url = asset_index.get("url").and_then(Value::as_str)
             .ok_or_else(|| "asset index URL is missing".to_owned())?;
         let index_sha = asset_index.get("sha1").and_then(Value::as_str);
-        let assets_dir = game_dir.join("assets");
+        let assets_dir = shared_assets;
         let indexes_dir = assets_dir.join("indexes");
         fs::create_dir_all(&indexes_dir).await.map_err(|e| format!("could not create asset index directory: {e}"))?;
         let index_path = indexes_dir.join(format!("{index_id}.json"));
@@ -653,6 +687,12 @@ where F: FnMut(Value) {
 async fn download_verified(client: &reqwest::Client, url: &str, path: &Path, expected_sha1: Option<&str>) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err("Minecraft download metadata must use HTTPS URLs".into());
+    }
+    if let Some(expected) = expected_sha1 {
+        if let Ok(bytes) = fs::read(path).await {
+            let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+            if actual.eq_ignore_ascii_case(expected) { return Ok(()); }
+        }
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).await.map_err(|e| format!("could not create download directory: {e}"))?;
