@@ -83,6 +83,9 @@ async fn dispatch(request: Request) -> Result<Value> {
         request.method.as_str(),
         "instances.launch"
             | "instances.stop"
+            | "instances.rename"
+            | "instances.remove"
+            | "instances.duplicate"
             | "processes.kill"
             | "packs.install_modrinth"
             | "packs.update_existing"
@@ -116,6 +119,40 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
         "instances.list" => {
             let instances = theseus::instance::list().await?;
             serde_json::to_value(instances).context("serializing Theseus instance list")
+        }
+        "instances.rename" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let name = request.params.get("name").and_then(Value::as_str)
+                .context("name is required")?;
+            if name.trim().is_empty() || name.len() > 80 {
+                bail!("instance name must be between 1 and 80 characters");
+            }
+            let updated = theseus::instance::edit(instance_id, theseus::state::EditInstance {
+                name: Some(name.trim().to_owned()),
+                ..Default::default()
+            }).await?;
+            serde_json::to_value(updated).context("serializing renamed Theseus instance")
+        }
+        "instances.remove" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            theseus::instance::remove(instance_id).await?;
+            Ok(json!({"removed": true, "instance_id": instance_id}))
+        }
+        "instances.duplicate" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let name = request.params.get("name").and_then(Value::as_str)
+                .map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned);
+            let job = theseus::install::duplicate_instance(instance_id.to_owned(), name, None).await?;
+            serde_json::to_value(job).context("serializing Theseus duplicate job")
+        }
+        "instances.path" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let path = theseus::instance::get_full_path(instance_id).await?;
+            Ok(json!({"path": path.to_string_lossy()}))
         }
         "instances.launch" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
