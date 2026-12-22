@@ -61,6 +61,7 @@ pub struct App {
     instances: Vec<Instance>,
     theseus_instances: Vec<crate::module_system::minecraft_client::TheseusModpackInstance>,
     theseus_loading: bool,
+    last_theseus_refresh: Instant,
     theseus_login_flow: Option<serde_json::Value>,
     theseus_login_code: String,
     theseus_account: Option<(String, String)>,
@@ -239,6 +240,7 @@ impl App {
             instances: vec![],
             theseus_instances: vec![],
             theseus_loading: false,
+            last_theseus_refresh: Instant::now(),
             theseus_login_flow: None,
             theseus_login_code: String::new(),
             theseus_account: None,
@@ -330,6 +332,7 @@ impl App {
             return;
         }
         self.theseus_loading = true;
+        self.last_theseus_refresh = Instant::now();
         let h = self.handle.clone();
         std::thread::spawn(move || {
             let root = crate::util::root();
@@ -1360,6 +1363,15 @@ impl eframe::App for App {
         let ctx = &ctx;
         let screen = ui.max_rect();
         self.pump(ctx);
+
+        // Refresh pack-level Modrinth links periodically while the Library is in use.
+        // This does not query individual mod updates; those remain user-initiated.
+        if self.tab == Tab::Library
+            && !self.theseus_loading
+            && self.last_theseus_refresh.elapsed() >= Duration::from_secs(30 * 60)
+        {
+            self.refresh_theseus_instances();
+        }
 
         // Drag & drop a .mrpack to install it.
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
