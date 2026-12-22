@@ -1,8 +1,7 @@
 //! Declarative screens rendered by Ferrum Core.
 //!
-//! Core only authorises actions declared by `action`, `modpack_card` and
-//! `data_list.row_action` nodes, so per-instance commands are plain buttons
-//! driven by a picker rather than `row_actions`.
+//! Core authorises actions declared by `action`, `modpack_card`, and
+//! `data_list` row actions. The installed library uses per-card actions.
 
 use serde_json::{json, Value};
 
@@ -20,28 +19,31 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     let input = |id: &str, label: &str, placeholder: &str| json!({"type": "text_input", "id": id, "label": label, "placeholder": placeholder});
 
     let library = json!({"id": "instances", "title": "Library", "nodes": [
-        {"type": "text", "id": "library-intro", "text": "Your installed Modrinth modpacks. Theseus owns installation, instance state and launching."},
+        {"type": "text", "id": "library-intro", "text": "Your installed modpacks. Theseus owns installation, instance state and launching."},
+        {"type": "text_input", "id": "library-rename-name", "label": "Rename selected card", "placeholder": "New modpack name"},
+        {"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected card", "placeholder": "Optional copy name"},
         {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.theseus.instances.list", "params": {}}},
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
          "primary_field": "name", "subtitle_field": "pack_summary",
-         "secondary_fields": ["minecraft_version", "loader", "loader_version", "install_stage"],
-         "row_action_label": "Play",
-         "row_action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$item": "id"}}},
+         "badge_fields": ["minecraft_version", "loader", "loader_version"],
+         "secondary_fields": ["install_stage", "launch_blocked"],
+         "row_actions": [
+            {"label": "Play", "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$item": "id"}}}},
+            {"label": "Open folder", "action": {"method": "minecraft.theseus.instances.path", "params": {"instance_id": {"$item": "id"}}}},
+            {"label": "Check updates", "action": {"method": "minecraft.theseus.instances.modpack.info", "params": {"instance_id": {"$item": "id"}}}},
+            {"label": "Rename", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$item": "id"}, "name": {"$input": "library-rename-name"}}}},
+            {"label": "Duplicate", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$item": "id"}, "name": {"$input": "library-duplicate-name"}}}}
+         ],
          "refresh_action": {"method": "minecraft.theseus.instances.list", "params": {}}},
+        {"type": "status", "id": "library-play-status", "key": "installed-packs-list-Play"},
+        {"type": "status", "id": "library-folder-status", "key": "installed-packs-list-Open folder"},
+        {"type": "status", "id": "library-update-status", "key": "installed-packs-list-Check updates"},
+        {"type": "status", "id": "library-rename-status", "key": "installed-packs-list-Rename"},
+        {"type": "status", "id": "library-duplicate-status", "key": "installed-packs-list-Duplicate"},
         {"type": "select", "id": "selected-instance-id", "label": "Installed modpack", "options": ["Load installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"},
-        {"type": "action", "id": "launch-selected-pack", "label": "Play", "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
-        {"type": "status", "id": "launch-selected-pack-status", "key": "launch-selected-pack"},
         {"type": "action", "id": "manage-selected-pack-content", "label": "Manage mods and content", "action": {"method": "minecraft.theseus.instances.content.list", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
         {"type": "status", "id": "manage-selected-pack-content-status", "key": "manage-selected-pack-content"},
-        {"type": "action", "id": "check-selected-pack-updates", "label": "Check modpack updates", "action": {"method": "minecraft.theseus.instances.modpack.info", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
-        {"type": "status", "id": "check-selected-pack-updates-status", "key": "check-selected-pack-updates"},
-        {"type": "text_input", "id": "rename-selected-pack-name", "label": "New modpack name", "placeholder": "New name"},
-        {"type": "action", "id": "rename-selected-pack", "label": "Rename", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "rename-selected-pack-name"}}}},
-        {"type": "status", "id": "rename-selected-pack-status", "key": "rename-selected-pack"},
-        {"type": "text_input", "id": "duplicate-selected-pack-name", "label": "Copy name", "placeholder": "Optional new name"},
-        {"type": "action", "id": "duplicate-selected-pack", "label": "Duplicate modpack", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "duplicate-selected-pack-name"}}}},
-        {"type": "status", "id": "duplicate-selected-pack-status", "key": "duplicate-selected-pack"},
-        {"type": "action", "id": "remove-selected-pack", "label": "Delete modpack", "action": {"method": "minecraft.theseus.instances.remove", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
+        {"type": "action", "id": "remove-selected-pack", "label": "Delete selected modpack", "action": {"method": "minecraft.theseus.instances.remove", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
         {"type": "status", "id": "remove-selected-pack-status", "key": "remove-selected-pack"}
     ]});
 
@@ -303,7 +305,14 @@ mod tests {
         let library_list = library["nodes"].as_array().unwrap().iter()
             .find(|node| node["id"] == "installed-packs-list").expect("installed modpack list");
         assert_eq!(library_list["collection"], "modpacks");
-        assert!(library_list.get("row_actions").is_none());
+        let library_actions = library_list["row_actions"].as_array().expect("per-card library actions");
+        for row in library_actions {
+            let method = row["action"]["method"].as_str().expect("library row action method");
+            assert!(permitted.contains(method), "Core must permit library row action {method}");
+        }
+        assert!(library_actions.iter().any(|row| row["label"] == "Play"));
+        assert!(library_actions.iter().any(|row| row["label"] == "Rename"));
+        assert!(library_actions.iter().any(|row| row["label"] == "Duplicate"));
         let manager = ui["screens"].as_array().unwrap().iter()
             .find(|screen| screen["id"] == "instance-mods").expect("instance mod manager screen");
         let manager_text = manager.to_string();
@@ -363,7 +372,6 @@ mod tests {
         for node in &nodes {
             if let Some(id) = node.get("id").and_then(Value::as_str) { assert!(ids.insert(id), "duplicate id {id}"); }
             if let Some(method) = node.get("method").and_then(Value::as_str) { assert!(permitted.contains(method), "{method} is not in module.json"); }
-            assert!(node.get("row_actions").is_none(), "Core rejects row_actions");
             if let Some(refresh) = node.get("refresh_action") {
                 assert!(nodes.iter().any(|other| other["type"] == "action" && &other["action"] == refresh), "refresh_action has no matching button");
             }
