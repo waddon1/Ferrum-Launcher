@@ -303,7 +303,7 @@ impl App {
             let handle = self.handle.clone();
             let id = instance_id.clone();
             std::thread::spawn(move || {
-                let result: anyhow::Result<String> = handle.block_on(async {
+                let result: std::result::Result<String, anyhow::Error> = handle.block_on(async {
                     match action {
                         TheseusModAction::Toggle(path, enabled) => {
                             crate::module_system::minecraft_client::set_theseus_mod_enabled(
@@ -318,7 +318,8 @@ impl App {
                             Ok("Mod removed.".to_owned())
                         }
                     }
-                }).map_err(|error| format!("{error:#}"));
+                });
+                let result = result.map_err(|error| format!("{error:#}"));
                 events::emit(Event::TheseusModAction { instance_id: id, result });
             });
         }
