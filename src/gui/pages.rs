@@ -213,7 +213,10 @@ impl App {
                         ui.set_width(ui.available_width());
                         ui.vertical_centered(|ui| {
                             ui.add_space(16.0);
-                            if instances.is_empty() && theseus_instances.is_empty() {
+                            if self.theseus_loading && instances.is_empty() && theseus_instances.is_empty() {
+                                ui.add(egui::Spinner::new());
+                                ui.label(dim("Loading installed modpacks..."));
+                            } else if instances.is_empty() && theseus_instances.is_empty() {
                                 ui.label(RichText::new("Your library is empty").size(20.0).strong());
                                 ui.label(dim("Install a modpack from Featured or Browse, or import a .mrpack file."));
                             } else {
