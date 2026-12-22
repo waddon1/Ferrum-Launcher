@@ -617,4 +617,63 @@ pub async fn list_theseus_processes(data_root: &Path) -> Result<Option<Value>> {
     )
     .await
 }
+#[derive(Clone, Debug)]
+pub struct TheseusModpackInstance {
+    pub id: String,
+    pub name: String,
+    pub pack_name: String,
+    pub pack_version: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub icon_url: Option<String>,
+    pub update_version: Option<String>,
+}
+
+/// Return only Theseus instances linked to a modpack. Ordinary vanilla profiles are excluded.
+pub async fn list_theseus_modpacks(
+    data_root: &Path,
+) -> Result<Option<Vec<TheseusModpackInstance>>> {
+    let Some(response) = list_theseus_instances(data_root).await? else {
+        return Ok(None);
+    };
+    let rows = response
+        .get("instances")
+        .and_then(Value::as_array)
+        .context("Theseus instance list did not contain an instances array")?;
+    let mut packs = Vec::new();
+    for row in rows {
+        let instance = row.get("instance").context("Theseus instance metadata is missing its instance")?;
+        let id = instance.get("id").and_then(Value::as_str).context("Theseus instance has no ID")?;
+        let Some(info) = get_theseus_modpack_info(data_root, id).await? else {
+            continue;
+        };
+        if info.is_null() {
+            continue;
+        }
+        let content_set = row.get("applied_content_set")
+            .context("Theseus instance metadata is missing its content set")?;
+        let version = info.get("version").filter(|value| !value.is_null());
+        let update = info.get("update_version").filter(|value| !value.is_null());
+        packs.push(TheseusModpackInstance {
+            id: id.to_owned(),
+            name: instance.get("name").and_then(Value::as_str).unwrap_or("Unnamed modpack").to_owned(),
+            pack_name: info.pointer("/project/title").and_then(Value::as_str)
+                .unwrap_or_else(|| instance.get("name").and_then(Value::as_str).unwrap_or("Modpack")).to_owned(),
+            pack_version: version.and_then(|value| value.get("version_number")).and_then(Value::as_str)
+                .unwrap_or("Imported").to_owned(),
+            minecraft_version: content_set.get("game_version").and_then(Value::as_str).unwrap_or("Unknown").to_owned(),
+            loader: content_set.get("loader").and_then(Value::as_str).unwrap_or("vanilla").to_owned(),
+            loader_version: content_set.get("loader_version").and_then(Value::as_str).map(str::to_owned),
+            icon_url: info.pointer("/project/icon_url").and_then(Value::as_str).map(str::to_owned),
+            update_version: if info.get("has_update").and_then(Value::as_bool).unwrap_or(false) {
+                update.and_then(|value| value.get("version_number")).and_then(Value::as_str).map(str::to_owned)
+            } else {
+                None
+            },
+        });
+    }
+    packs.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    Ok(Some(packs))
+}
 
