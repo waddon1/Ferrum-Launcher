@@ -308,6 +308,24 @@ mod tests {
             assert!(manager_text.contains(method), "mod manager must expose {method}");
             assert!(permitted.contains(method), "Core must permit {method}");
         }
+        for node_id in [
+            "instance-mod-refresh-options",
+            "instance-mod-selected-instance",
+            "instance-mod-inspect",
+            "instance-mod-inventory-list",
+            "instance-mod-remove",
+            "instance-mod-search",
+            "instance-mod-search-results",
+            "instance-mod-version-results",
+            "instance-mod-check-updates",
+            "instance-mod-install",
+        ] {
+            assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
+        }
+        assert_eq!(refreshed_by("minecraft.instances.fme.mods.add"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.instances.fme.mods.remove"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.instances.fme.mods.set_enabled"), Some("instance-mod-inspect"));
+
         assert!(library_list.get("row_action").is_none());
         let mut ids = HashSet::new();
         for node in &nodes {
