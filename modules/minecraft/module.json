@@ -756,6 +756,76 @@
         "write_module_data",
         "network_access"
       ]
+    },
+    {
+      "method": "minecraft.theseus.instances.launch",
+      "permissions": [
+        "read_module_data",
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.stop",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.kill",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.begin_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.finish_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.users",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.default_user",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.set_default_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.remove_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
     }
   ]
 }
