@@ -83,7 +83,7 @@ fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
     let saved = read_preferences(root)?;
     let mut params = params.clone();
     if let Some(object) = params.as_object_mut() {
-        for key in ["memory_gb", "offline", "offline_name", "sandbox", "instance_directory"] {
+        for key in ["memory_gb", "offline", "offline_name", "sandbox"] {
             if object.get(key).and_then(Value::as_str).is_some_and(|text| matches!(text.trim(), "" | "keep current")) {
                 let current = &saved[key];
                 let text = current.as_str().map(str::to_owned).unwrap_or_else(|| current.to_string());
