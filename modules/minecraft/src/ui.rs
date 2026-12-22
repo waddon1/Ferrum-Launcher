@@ -74,7 +74,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
             {"type":"status","id":"instance-mod-search-status","key":"instance-mod-search"},
             {"type":"data_list","id":"instance-mod-search-results","key":"instance-mod-search","collection":"results","primary_field":"title","subtitle_field":"description","secondary_fields":["downloads","project_url"]}
         ]},
-        {"type":"text","id":"instance-mod-install-preview-help","text":"Copy the project ID from a search result. Preview the installation first; only use Apply after reviewing the proposed dependency changes."},
+        {"type":"text","id":"instance-mod-install-preview-help","text":"Copy the project ID from a search result. Preview the installation and review the dependency plan before applying it. Apply is blocked unless the exact reviewed plan is still current; previews expire after 10 minutes."},
         {"type":"text_input","id":"instance-mod-install-project-id","label":"Modrinth project ID","placeholder":"Project ID from search results"},
         {"type":"text_input","id":"instance-mod-install-version-id","label":"Optional exact version ID","placeholder":"Leave blank for compatible default version"},
         {"type":"action","id":"instance-mod-preview-install","label":"Preview mod installation","action":{"method":"minecraft.theseus.instances.content.preview_install","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"install_request":{"project_id":{"$input":"instance-mod-install-project-id"},"version_id":{"$input":"instance-mod-install-version-id"},"content_type":"mod","selected":{}}}}},
