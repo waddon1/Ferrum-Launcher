@@ -240,6 +240,57 @@ def patch_api_mod_social(s: str) -> str:
     return s
 edit("src/api/mod.rs", patch_api_mod_social)
 
+# Remove the now-unused social and notification event surface.
+def patch_event_mod(s: str) -> str:
+    s = replace_once(
+        s,
+        '    Friend(FriendPayload),\\n'
+        '    Notification(\\n'
+        '        #[cfg_attr(feature = "export-ts", ts(type = "unknown"))] String,\\n'
+        '    ),\\n',
+        '',
+        "social and notification event variants",
+    )
+    s = replace_once(
+        s,
+        '            FriendPayload,\\n'
+        '            FriendStatusPayload,\\n',
+        '',
+        "social event TypeScript bindings",
+    )
+    s = re.sub(
+        r'\\n#\\[derive\\(Clone\\)\\]\\n'
+        r'#\\[cfg_attr\\(\\n'
+        r'    feature = "export-ts",\\n'
+        r'    derive\\(ts_rs::TS, postcard_bindgen::PostcardBindings\\)\\n'
+        r'\\)\\]\\n'
+        r'#\\[serde_binhum::serde_binhum\\]\\n'
+        r'#\\[serde\\(rename_all = "snake_case"\\)\\]\\n'
+        r'#\\[serde\\(tag = "event"\\)\\]\\n'
+        r'#\\[cfg_attr\\(feature = "export-ts", ts\\(tag = "event", rename_all = "snake_case"\\)\\)\\]\\n'
+        r'pub enum FriendPayload \\{.*?'
+        r'impl From<ariadne::users::UserStatus> for FriendStatusPayload \\{.*?\\n\\}\\n',
+        '',
+        s,
+        count=1,
+        flags=re.S,
+    )
+    if "FriendPayload" in s or "FriendStatusPayload" in s:
+        raise SystemExit("friend event types remain after removal")
+    return s
+edit("src/event/mod.rs", patch_event_mod)
+
+def patch_event_emit(s: str) -> str:
+    s = replace_once(s, 'use super::{FriendPayload, LoadingBarId};',
+                     'use super::LoadingBarId;', "friend event import")
+    s = replace_once(s, 'use serde_json::Value;\\n', '', "notification payload import")
+    start = s.find('#[allow(unused_variables)]\\npub async fn emit_friend(')
+    end = s.find('// loading_join! macro', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate social event emitters")
+    return s[:start] + s[end:]
+edit("src/event/emit.rs", patch_event_emit)
+
 def patch_mr_auth_tunnel(s: str) -> str:
     s = replace_once(
         s,
