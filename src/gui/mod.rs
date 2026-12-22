@@ -332,12 +332,19 @@ impl App {
         self.theseus_loading = true;
         let h = self.handle.clone();
         std::thread::spawn(move || {
+            let root = crate::util::root();
             let result = h.block_on(
-                crate::module_system::minecraft_client::list_theseus_modpacks(&crate::util::root())
+                crate::module_system::minecraft_client::list_theseus_modpacks(&root)
             )
             .map(|instances| instances.unwrap_or_default())
             .map_err(|error| format!("{error:#}"));
             events::emit(Event::TheseusInstances(result));
+            let accounts = h.block_on(
+                crate::module_system::minecraft_client::list_theseus_accounts(&root)
+            )
+            .map(|accounts| accounts.unwrap_or(serde_json::Value::Null))
+            .map_err(|error| format!("{error:#}"));
+            events::emit(Event::TheseusAccounts(accounts));
         });
     }
 
@@ -366,6 +373,16 @@ impl App {
                         open_url(&uri);
                     }
                     self.device = Some((uri, code));
+                }
+                Event::TheseusAccounts(result) => {
+                    if let Ok(snapshot) = result {
+                        let active = snapshot.get("users").and_then(serde_json::Value::as_array)
+                            .and_then(|users| users.iter().find(|user| user.get("active").and_then(serde_json::Value::as_bool).unwrap_or(false)));
+                        self.theseus_account = active.and_then(|user| Some((
+                            user.get("name")?.as_str()?.to_owned(),
+                            user.get("uuid")?.as_str()?.to_owned(),
+                        )));
+                    }
                 }
                 Event::TheseusLoginStarted(result) => {
                     self.theseus_login_loading = false;
