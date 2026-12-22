@@ -498,6 +498,23 @@ def patch_state_minecraft_auth(s: str) -> str:
     return s
 edit("src/state/minecraft_auth.rs", patch_state_minecraft_auth)
 
+# Remove the now-unused server-project analytics lookup after its POST is gone.
+def patch_instance_run(s: str) -> str:
+    s = replace_once(
+        s,
+        '    Credentials, InstanceLink, ProcessMetadata, Settings, State,\\n',
+        '    Credentials, ProcessMetadata, Settings, State,\\n',
+        "analytics-only instance link import",
+    )
+    s = replace_once(s, 'use tracing::{info, warn};', 'use tracing::warn;',
+                     "analytics-only tracing info import")
+    start = s.find('fn server_play_project_id(link: &InstanceLink)')
+    end = s.find('pub async fn kill(instance_id: &str)', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate server-play analytics project lookup")
+    return s[:start] + s[end:]
+edit("src/api/instance/run.rs", patch_instance_run)
+
 # Remove instance creation and launch events; these do not affect install/launch.
 def patch_content_set(s: str) -> str:
     s = replace_once(s, 'use crate::analytics::InstanceInfo;\n', '',
