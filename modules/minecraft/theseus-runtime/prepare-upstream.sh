@@ -36,6 +36,8 @@ git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount --check "$PREVIEW_PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount "$PREVIEW_PATCH_FILE"
+API_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api"
+
 # Apply the small public rename wrapper after the preview patch. The preview
 # patch also edits instance.rs, so a separate line-numbered patch is brittle.
 python3 - "$API_SOURCE/instance.rs" "$API_SOURCE/instance/lifecycle.rs" <<'PY'
