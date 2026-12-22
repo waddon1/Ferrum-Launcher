@@ -90,19 +90,31 @@ edit("src/state/presence.rs", patch_presence)
 # Remove launch/exit hooks that still attempted to publish Discord activity
 # and social game status. They are not required for process lifecycle.
 def patch_launcher(s: str) -> str:
-    start = s.find('    let _ = state\\n        .presence\\n        .discord_rpc\\n        .set_activity(')
-    end = s.find('    // Create Minecraft child', start)
-    if start < 0 or end < 0:
-        raise SystemExit("could not locate launch presence publication hooks")
-    return s[:start] + s[end:]
+    call = s.find(".discord_rpc")
+    while call >= 0 and s.find(".set_activity(", call, call + 160) < 0:
+        call = s.find(".discord_rpc", call + 1)
+    if call < 0:
+        raise SystemExit("could not locate Discord launch activity call")
+    start = s.rfind("let _ =", 0, call)
+    end = s.find("// Create Minecraft child", call)
+    if start < 0 or call - start > 600 or end < 0:
+        raise SystemExit("could not bound launch presence publication hook")
+    line_start = s.rfind("\\n", 0, start) + 1
+    return s[:line_start] + s[end - len("// Create Minecraft child") - 4:]
 edit("src/launcher/mod.rs", patch_launcher)
 
 def patch_process(s: str) -> str:
-    start = s.find('        let _ = state\\n            .presence\\n            .discord_rpc\\n            .clear_to_default(')
-    end = s.find('        #[cfg(feature = "tauri")]', start)
-    if start < 0 or end < 0:
-        raise SystemExit("could not locate process-exit presence cleanup hooks")
-    return s[:start] + s[end:]
+    call = s.find(".discord_rpc")
+    while call >= 0 and s.find(".clear_to_default(", call, call + 180) < 0:
+        call = s.find(".discord_rpc", call + 1)
+    if call < 0:
+        raise SystemExit("could not locate Discord process-exit cleanup call")
+    start = s.rfind("let _ =", 0, call)
+    end = s.find('#[cfg(feature = "tauri")]', call)
+    if start < 0 or call - start > 600 or end < 0:
+        raise SystemExit("could not bound process-exit presence cleanup hook")
+    line_start = s.rfind("\\n", 0, start) + 1
+    return s[:line_start] + s[end:]
 edit("src/state/process.rs", patch_process)
 
 def patch_error(s: str) -> str:
