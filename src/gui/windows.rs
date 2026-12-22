@@ -201,6 +201,7 @@ impl App {
         let mut open = true;
         let mut action: Option<TheseusModAction> = None;
         let mut reload_requested = false;
+        let playing = self.playing;
         let instance_id = state.instance.id.clone();
         egui::Window::new(format!("{} — Manage mods", state.instance.name))
             .open(&mut open)
@@ -218,6 +219,9 @@ impl App {
                         }
                     });
                 });
+                if playing {
+                    ui.label(RichText::new("The game is running. Close it before changing mods.").color(WARN));
+                }
                 if let Some((ok, message)) = &state.message {
                     ui.label(RichText::new(message).color(if *ok { accent() } else { DANGER }));
                 }
@@ -250,7 +254,7 @@ impl App {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         let mut enabled = entry.enabled;
-                                        if ui.add_enabled(!entry.locked && !state.working,
+                                        if ui.add_enabled(!playing && !entry.locked && !state.working,
                                             egui::Checkbox::without_text(&mut enabled)).changed() {
                                             action = Some(TheseusModAction::Toggle(entry.file_path.clone(), enabled));
                                         }
@@ -269,10 +273,10 @@ impl App {
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                             if state.confirm_remove.as_deref() == Some(entry.file_path.as_str()) {
                                                 if ui.button("Cancel").clicked() { state.confirm_remove = None; }
-                                                if ui.add_enabled(!state.working && !entry.locked, danger("Confirm remove")).clicked() {
+                                                if ui.add_enabled(!playing && !state.working && !entry.locked, danger("Confirm remove")).clicked() {
                                                     action = Some(TheseusModAction::Remove(entry.file_path.clone()));
                                                 }
-                                            } else if ui.add_enabled(!state.working && !entry.locked, danger("Remove")).clicked() {
+                                            } else if ui.add_enabled(!playing && !state.working && !entry.locked, danger("Remove")).clicked() {
                                                 state.confirm_remove = Some(entry.file_path.clone());
                                             }
                                         });
