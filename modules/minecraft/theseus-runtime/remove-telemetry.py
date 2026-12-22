@@ -125,7 +125,7 @@ def patch_friends_tunnel_only(s: str) -> str:
         s = replace_once(s, old, new, label)
 
     # Delete the social account model and all friend/status/notification APIs.
-    s = re.sub(r'\n#\\[derive\\(Deserialize, Serialize\\)\\]\npub struct UserFriend \\{.*?\n\\}\n', '\n', s, count=1, flags=re.S)
+    s = re.sub(r'\n#\[derive\(Deserialize, Serialize\)\]\npub struct UserFriend \{.*?\n\}\n', '\n', s, count=1, flags=re.S)
     start = s.find('    async fn handle_notification(')
     end = s.find('    #[tracing::instrument(skip(self))]\n    pub async fn disconnect(', start)
     if start < 0 or end < 0:
