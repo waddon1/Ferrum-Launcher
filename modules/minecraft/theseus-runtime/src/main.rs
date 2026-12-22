@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     env, fs,
     os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
@@ -77,6 +78,12 @@ fn prepare_socket(path: &Path) -> Result<()> {
 }
 
 static MUTATION_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static PENDING_CONTENT_PREVIEWS: LazyLock<Mutex<HashMap<String, u64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn content_preview_key(instance_id: &str, install_request: &Value) -> Result<String> {
+    Ok(format!("{instance_id}:{}", serde_json::to_string(install_request)?))
+}
 
 async fn dispatch(request: Request) -> Result<Value> {
     let mutating = matches!(
@@ -91,6 +98,7 @@ async fn dispatch(request: Request) -> Result<Value> {
             | "packs.update_existing"
             | "instances.content.toggle"
             | "instances.content.remove"
+            | "instances.content.preview_install"
             | "instances.content.install"
             | "jobs.cancel"
             | "jobs.pause"
@@ -255,7 +263,18 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 instance_id,
                 install_request,
             ).await?;
-            serde_json::to_value(plan).context("serializing non-mutating mod installation preview")
+            let key = content_preview_key(instance_id, &raw_install_request)?;
+            let expires_at = unix_time_seconds().saturating_add(600);
+            {
+                let mut pending = PENDING_CONTENT_PREVIEWS.lock().await;
+                pending.retain(|_, expiry| *expiry > unix_time_seconds());
+                pending.insert(key, expires_at);
+            }
+            Ok(json!({
+                "plan": plan,
+                "approval_required": true,
+                "approval_expires_at": expires_at
+            }))
         }
         "instances.content.install" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
@@ -264,6 +283,15 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 .cloned().context("install_request is required")?;
             if raw_install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
                 bail!("only Modrinth mods can be added through this operation");
+            }
+            let key = content_preview_key(instance_id, &raw_install_request)?;
+            {
+                let mut pending = PENDING_CONTENT_PREVIEWS.lock().await;
+                let expires_at = pending.remove(&key)
+                    .context("preview this exact mod installation and review its dependency plan before applying it")?;
+                if expires_at <= unix_time_seconds() {
+                    bail!("the mod installation preview expired; preview it again before applying");
+                }
             }
             let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
                 serde_json::from_value(raw_install_request)?;
