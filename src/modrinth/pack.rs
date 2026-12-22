@@ -263,7 +263,7 @@ pub async fn install(
         loader,
         loader_version,
         version_id,
-        project: link.as_ref().map(|l| l.0.clone()),
+        source_provider: link.as_ref().map(|_| "modrinth".to_owned()),\n        project: link.as_ref().map(|l| l.0.clone()),
         icon_url: link.as_ref().and_then(|l| l.2.clone()),
         launch: Default::default(),
         pack_files,
