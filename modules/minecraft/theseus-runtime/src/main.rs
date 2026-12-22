@@ -157,6 +157,12 @@ async fn dispatch(request: Request) -> Result<Value> {
             let items = theseus::instance::get_content_items(instance_id, None).await?;
             serde_json::to_value(items).context("serializing Theseus content inventory")
         }
+        "instances.linked_modpack_info" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let info = theseus::instance::get_linked_modpack_info(instance_id, None).await?;
+            serde_json::to_value(info).context("serializing linked modpack update information")
+        }
         "packs.preview" => {
             let location: theseus::pack::install_from::CreatePackLocation =
                 serde_json::from_value(request.params.get("location")
