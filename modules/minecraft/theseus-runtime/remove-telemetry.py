@@ -632,7 +632,7 @@ checks = {
         "discord_rich_presence",
         "presence.discord_rpc",
         ".discord_rpc",
-        ".update_status(",
+        "presence.tunnel_transport.update_status",
         "discord_rpc.clear_to_default",
         "FriendsSocket::socket_loop",
         "reconnect_friends(&state)",
