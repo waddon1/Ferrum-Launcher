@@ -243,7 +243,8 @@ impl App {
                                     chip(ui, &loader, accent());
                                     if let Some(version) = &instance.update_version {
                                         chip(ui, &format!("Update available · {version}"), WARN);
-                                    } else if instance.update_check_failed {
+                                    }
+                                    if instance.update_check_failed {
                                         chip(ui, "Update check failed", WARN);
                                     }
                                 });
