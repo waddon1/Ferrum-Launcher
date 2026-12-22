@@ -212,14 +212,14 @@ edit("src/api/mod.rs", patch_api_mod_social)
 def patch_mr_auth_tunnel(s: str) -> str:
     s = replace_once(
         s,
-        '    reconnect_friends(&state).await?;\\n\\n',
-        '    state.presence.friends_socket.disconnect().await?;\\n\\n',
+        '    reconnect_friends(&state).await?;\n\n',
+        '    state.presence.friends_socket.disconnect().await?;\n\n',
         "disconnect existing tunnel after login without reconnecting",
     )
     s = replace_once(
         s,
-        '    reconnect_friends(&state).await?;\\n\\n',
-        '    state.presence.friends_socket.disconnect().await?;\\n\\n',
+        '    reconnect_friends(&state).await?;\n\n',
+        '    state.presence.friends_socket.disconnect().await?;\n\n',
         "disconnect existing tunnel after account switch without reconnecting",
     )
     start = s.find('async fn reconnect_friends(state: &crate::State)')
