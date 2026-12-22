@@ -588,6 +588,14 @@ checks = {
         "FriendsSocket",
         "friends_socket",
         "mod friends;",
+        "state::friends::",
+        "FriendPayload",
+        "FriendStatusPayload",
+        "UserFriend",
+        "UserStatus",
+        "emit_friend",
+        "emit_notification",
+        "/v3/friends",
     ],
 }
 for area, needles in checks.items():
