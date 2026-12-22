@@ -1158,6 +1158,46 @@ impl App {
         });
     }
 
+    fn start_theseus_login(&mut self) {
+        if self.theseus_login_loading {
+            return;
+        }
+        self.theseus_login_loading = true;
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::begin_theseus_login(&crate::util::root())
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|flow| flow.ok_or_else(|| "Minecraft module is not installed or the required permissions are not approved.".into()));
+            events::emit(Event::TheseusLoginStarted(result));
+        });
+    }
+
+    fn finish_theseus_login(&mut self) {
+        if self.theseus_login_loading {
+            return;
+        }
+        let Some(flow) = self.theseus_login_flow.clone() else {
+            return;
+        };
+        let code = self.theseus_login_code.trim().to_owned();
+        if code.is_empty() {
+            self.fail("Paste the authorization code returned by Microsoft.");
+            return;
+        }
+        self.theseus_login_loading = true;
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::finish_theseus_login(
+                    &crate::util::root(), &code, flow
+                )
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|account| account.ok_or_else(|| "Minecraft module is not installed or the required permissions are not approved.".into()));
+            events::emit(Event::TheseusLoginFinished(result));
+        });
+    }
+
     fn start_theseus_play(
         &mut self,
         instance: crate::module_system::minecraft_client::TheseusModpackInstance,
