@@ -360,7 +360,7 @@ async fn main() -> Result<()> {
     tokio::pin!(shutdown);
     let active_connections = Arc::new(AtomicUsize::new(0));
     let last_activity = Arc::new(AtomicU64::new(unix_time_seconds()));
-    let mut idle_check = tokio::time::interval(std::time::Duration::from_secs(30));
+    let mut idle_check = tokio::time::interval(std::time::Duration::from_secs(10));
     idle_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -377,7 +377,7 @@ async fn main() -> Result<()> {
             }
             _ = idle_check.tick() => {
                 let idle_for = unix_time_seconds().saturating_sub(last_activity.load(Ordering::Relaxed));
-                if idle_for >= 300 && active_connections.load(Ordering::Relaxed) == 0 {
+                if idle_for >= 60 && active_connections.load(Ordering::Relaxed) == 0 {
                     let (jobs, processes) = tokio::join!(
                         theseus::install::list_jobs(false),
                         theseus::process::get_all()
