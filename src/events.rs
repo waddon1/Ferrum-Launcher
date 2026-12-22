@@ -56,6 +56,8 @@ pub enum Event {
     TheseusAccounts(Result<serde_json::Value, String>),
     TheseusModsLoaded { instance_id: String, result: Result<Vec<crate::module_system::minecraft_client::TheseusModEntry>, String> },
     TheseusModAction { instance_id: String, result: Result<String, String> },
+    TheseusModSearch { instance_id: String, result: Result<Vec<crate::mods::ModHit>, String> },
+    TheseusModPreview { instance_id: String, result: Result<(String, String, serde_json::Value), String> },
     /// (updates found, number of instances whose check failed)
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
