@@ -674,8 +674,8 @@ impl App {
                     self.picking = false;
                     match r {
                         Ok(Some(path)) => {
-                            self.source = path;
-                            self.start_install();
+                            self.source = path.clone();
+                            self.begin_theseus_import(path);
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
@@ -1085,6 +1085,35 @@ impl App {
         });
     }
 
+    fn begin_theseus_import(&mut self, path: String) {
+        if self.busy {
+            return;
+        }
+        if !path.to_ascii_lowercase().ends_with(".mrpack") {
+            self.fail("Only .mrpack modpack archives can be imported here.");
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Importing {} through Theseus...", std::path::Path::new(&path)
+            .file_name().and_then(|name| name.to_str()).unwrap_or("modpack"));
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                let location = serde_json::json!({
+                    "type": "fromFile",
+                    "path": path,
+                });
+                crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(), location
+                ).await?.ok_or_else(|| anyhow::anyhow!(
+                    "The Minecraft module is unavailable or its required permissions have not been approved."
+                ))?;
+                Ok::<String, anyhow::Error>("Modpack imported through Theseus.".into())
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
     fn start_search(&mut self) {
         let q = self.query.trim().to_string();
         if self.busy || q.is_empty() {
@@ -1412,7 +1441,7 @@ impl eframe::App for App {
             let p = f.path();
             if p.extension().is_some_and(|e| e == "mrpack") {
                 self.source = p.display().to_string();
-                self.start_install();
+                self.begin_theseus_import(p.display().to_string());
             } else {
                 self.status = "That isn't a .mrpack file.".into();
             }
