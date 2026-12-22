@@ -63,5 +63,13 @@ if grep -Fq 'discord-rich-presence' "$LIB_MANIFEST"; then
     echo "Discord IPC dependency remains; refusing to build Theseus." >&2
     exit 1
 fi
+if grep -R -E 'reconnect_friends|FriendsSocket::socket_loop|api::friends|pub mod friends|UserFriend|UserStatus|FriendPayload|emit_friend|emit_notification|/v3/friends' "$UPSTREAM_DIR/packages/app-lib/src"; then
+    echo "Social presence/friends API source remains; refusing to build Theseus." >&2
+    exit 1
+fi
+if [[ ! -f "$API_SOURCE/tunnel.rs" ]] || ! grep -Fq '.connect(&state.pool, &state.api_semaphore)' "$API_SOURCE/tunnel.rs"; then
+    echo "Explicit on-demand tunnel API is missing; refusing to build Theseus." >&2
+    exit 1
+fi
 
-echo "Prepared Theseus $UPSTREAM_REV; telemetry and Discord IPC source are removed. The friends socket remains available for tunnel transport."
+echo "Prepared Theseus $UPSTREAM_REV; telemetry, Discord IPC and social presence are removed. Tunnel transport connects only through the explicit tunnel API."
