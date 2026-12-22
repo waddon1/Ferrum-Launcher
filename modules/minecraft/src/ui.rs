@@ -51,7 +51,12 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
              "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install with Theseus",
              "row_action": {"method": "minecraft.theseus.modpacks.install", "params": {"location": {"type": "fromVersionId", "project_id": {"$item": "project_id"}, "version_id": {"$selected_version": true}, "title": {"$item": "title"}, "icon_url": {"$item": "icon_url"}}}}}
         ]},
-        {"type":"text","id":"browse-provider-roadmap","text":"Modrinth modpack installation is handled by Theseus. CurseForge modpack runtime support is intentionally unavailable until it can use the same Theseus-owned instance lifecycle."}
+        {"type":"group","id":"browse-local-modpack","label":"Install a local modpack file","children":[
+            input("local-modpack-path","Modpack archive path","/path/to/modpack.mrpack"),
+            {"type":"action","id":"install-local-modpack","label":"Install local modpack with Theseus","action":{"method":"minecraft.theseus.modpacks.install","params":{"location":{"type":"fromFile","path":{"$input":"local-modpack-path"}}}}},
+            {"type":"status","id":"install-local-modpack-status","key":"install-local-modpack"}
+        ]},
+                {"type":"text","id":"browse-provider-roadmap","text":"Modrinth modpack installation is handled by Theseus. CurseForge modpack runtime support is intentionally unavailable until it can use the same Theseus-owned instance lifecycle."}
     ]});
 
     let instance_mods = json!({"id": "instance-mods", "title": "Manage content", "nodes": [
@@ -61,6 +66,12 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type":"select","id":"instance-mod-selected-instance","label":"Installed modpack","options":["Load installed modpacks first"],"options_from":"instance-mod-refresh-options","options_field":"modpack_ids"},
         {"type":"action","id":"instance-mod-inspect","label":"Refresh installed content","action":{"method":"minecraft.theseus.instances.content.list","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
         {"type":"status","id":"instance-mod-inspect-status","key":"instance-mod-inspect"},
+        {"type":"group","id":"instance-mod-discovery","label":"Find and add Modrinth mods","children":[
+            {"type":"text_input","id":"instance-mod-query","label":"Search mods","placeholder":"Sodium, JEI, Create…"},
+            {"type":"action","id":"instance-mod-search","label":"Search compatible mods","action":{"method":"minecraft.theseus.instances.content.search","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"query":{"$input":"instance-mod-query"}}}},
+            {"type":"status","id":"instance-mod-search-status","key":"instance-mod-search"},
+            {"type":"data_list","id":"instance-mod-search-results","key":"instance-mod-search","collection":"results","primary_field":"title","subtitle_field":"description","secondary_fields":["downloads","project_url"],"row_action_label":"Add mod and dependencies","row_action":{"method":"minecraft.theseus.instances.content.install","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"install_request":{"project_id":{"$item":"project_id"},"version_id":null,"content_type":"mod","selected":{}}}}}
+        ]},
         {"type":"data_list","id":"instance-mod-inventory-list","key":"instance-mod-inspect","collection":"items","primary_field":"file_name","secondary_fields":["project_type","enabled","locked","has_update","file_path"],"row_action_label":"Remove","row_action":{"method":"minecraft.theseus.instances.content.remove","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$item":"file_path"}}},"refresh_action":{"method":"minecraft.theseus.instances.content.list","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
         {"type":"text","id":"instance-mod-content-toggle-help","text":"To enable or disable a file, enter its exact path from the inventory and choose the desired state."},
         {"type":"text_input","id":"instance-mod-content-path","label":"Content file path","placeholder":"Exact file_path from the inventory"},
