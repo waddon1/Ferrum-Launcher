@@ -58,11 +58,13 @@ jobs:
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
-      - name: Build isolated Theseus runtime
+      - name: Prepare privacy-patched Theseus source
         run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
+
+      - name: Build isolated Theseus runtime
         env:
           MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
-        run: cargo build --locked --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
+        run: cargo build --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
 
       - name: Upload Linux module and FME CLI binaries
         uses: actions/upload-artifact@v4
