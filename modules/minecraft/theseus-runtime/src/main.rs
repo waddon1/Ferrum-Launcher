@@ -355,7 +355,10 @@ async fn main() -> Result<()> {
                         theseus::install::list_jobs(false),
                         theseus::process::get_all()
                     );
-                    if matches!((jobs, processes), (Ok(ref jobs), Ok(ref processes)) if jobs.is_empty() && processes.is_empty()) {
+                    if let (Ok(jobs), Ok(processes)) = (jobs, processes)
+                        && jobs.is_empty()
+                        && processes.is_empty()
+                    {
                         break;
                     }
                 }
