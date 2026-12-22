@@ -87,7 +87,7 @@ def patch_presence(s: str) -> str:
 edit("src/state/presence.rs", patch_presence)
 (lib / "src/state/discord.rs").unlink()
 
-# Keep the shared friends WebSocket only as an explicit tunnel transport.
+# Keep the tunnel transport WebSocket only as an explicit tunnel transport.
 # It must never reconnect automatically at startup or during account changes.
 def patch_friends(s: str) -> str:
     start = s.find('    #[tracing::instrument(skip_all)]\n    pub async fn socket_loop(')
@@ -259,15 +259,15 @@ def patch_event_mod(s: str) -> str:
         "social event TypeScript bindings",
     )
     s = re.sub(
-        r'\n#\[derive\(Clone\)\\]\n'
+        r'\n#\[derive\(Clone\)\]\n'
         r'#\[cfg_attr\(\n'
         r'    feature = "export-ts",\n'
         r'    derive\(ts_rs::TS, postcard_bindgen::PostcardBindings\)\n'
-        r'\)\\]\n'
-        r'#\[serde_binhum::serde_binhum\\]\n'
-        r'#\[serde\(rename_all = "snake_case"\)\\]\n'
-        r'#\[serde\(tag = "event"\)\\]\n'
-        r'#\[cfg_attr\(feature = "export-ts", ts\(tag = "event", rename_all = "snake_case"\)\)\\]\n'
+        r'\)\]\n'
+        r'#\[serde_binhum::serde_binhum\]\n'
+        r'#\[serde\(rename_all = "snake_case"\)\]\n'
+        r'#\[serde\(tag = "event"\)\]\n'
+        r'#\[cfg_attr\(feature = "export-ts", ts\(tag = "event", rename_all = "snake_case"\)\)\]\n'
         r'pub enum FriendPayload \{.*?'
         r'impl From<ariadne::users::UserStatus> for FriendStatusPayload \{.*?\n\}\n',
         '',
@@ -320,7 +320,7 @@ tunnel_source = '''use crate::state::TunnelSocket;
 
 /// Opens a Modrinth tunnel to a local TCP port.
 ///
-/// This is the only entry point that establishes the shared friends WebSocket.
+/// This is the only entry point that establishes the tunnel transport WebSocket.
 /// The socket is created on demand and is not kept alive for social presence.
 pub async fn open_port(port: u16) -> crate::Result<TunnelSocket> {
     let state = crate::State::get().await?;
