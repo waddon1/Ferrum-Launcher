@@ -731,4 +731,81 @@ pub async fn list_theseus_accounts(data_root: &Path) -> Result<Option<Value>> {
     )
     .await
 }
+#[derive(Clone, Debug)]
+pub struct TheseusModEntry {
+    pub id: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub enabled: bool,
+    pub locked: bool,
+    pub title: String,
+    pub version: Option<String>,
+    pub icon_url: Option<String>,
+    pub has_update: bool,
+}
+
+/// Read the mod entries from Theseus' indexed content inventory.
+pub async fn list_theseus_mods(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Vec<TheseusModEntry>>> {
+    let Some(snapshot) = request_module::<Value>(
+        data_root,
+        "minecraft.theseus.instances.content.list",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData],
+    ).await? else {
+        return Ok(None);
+    };
+    let items = snapshot.get("items").and_then(Value::as_array)
+        .context("Theseus content inventory did not contain an items array")?;
+    let mods = items.iter().filter(|item| {
+        item.get("project_type").and_then(Value::as_str) == Some("mod")
+    }).map(|item| {
+        let project = item.get("project");
+        TheseusModEntry {
+            id: item.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            file_name: item.get("file_name").and_then(Value::as_str).unwrap_or("Unknown file").to_owned(),
+            file_path: item.get("file_path").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            enabled: item.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            locked: item.get("locked").and_then(Value::as_bool).unwrap_or(false),
+            title: project.and_then(|value| value.get("title")).and_then(Value::as_str)
+                .unwrap_or_else(|| item.get("file_name").and_then(Value::as_str).unwrap_or("Unknown mod")).to_owned(),
+            version: item.pointer("/version/version_number").and_then(Value::as_str).map(str::to_owned)
+                .or_else(|| item.pointer("/embedded_metadata/version").and_then(Value::as_str).map(str::to_owned)),
+            icon_url: project.and_then(|value| value.get("icon_url")).and_then(Value::as_str).map(str::to_owned),
+            has_update: item.get("has_update").and_then(Value::as_bool).unwrap_or(false),
+        }
+    }).collect();
+    Ok(Some(mods))
+}
+
+/// Enable or disable a managed mod without touching files outside Theseus.
+pub async fn set_theseus_mod_enabled(
+    data_root: &Path,
+    instance_id: &str,
+    project_path: &str,
+    enabled: bool,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.toggle",
+        serde_json::json!({ "instance_id": instance_id, "project_path": project_path, "enabled": enabled }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
+
+/// Remove a managed mod through Theseus' content manager.
+pub async fn remove_theseus_mod(
+    data_root: &Path,
+    instance_id: &str,
+    project_path: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.remove",
+        serde_json::json!({ "instance_id": instance_id, "project_path": project_path }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
 
