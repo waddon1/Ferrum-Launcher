@@ -388,10 +388,8 @@ fn render_nodes(
                             }
                             if ui.add(primary_button("Install")).clicked() {
                                 let mut install_action = action.clone();
-                                if let Some(params) = install_action.params.as_object_mut() {
-                                    if !selected_version.is_empty() {
-                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
-                                    }
+                                if !selected_version.is_empty() {
+                                    replace_selected_version_tokens(&mut install_action.params, &selected_version);
                                 }
                                 selected.push((id.clone(), install_action));
                             }
