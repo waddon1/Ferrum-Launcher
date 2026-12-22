@@ -771,6 +771,7 @@ pub async fn list_theseus_mods(
         .context("Theseus content inventory did not contain an items array")?;
     let mods = items.iter().filter(|item| {
         item.get("project_type").and_then(Value::as_str) == Some("mod")
+            && item.get("file_path").and_then(Value::as_str).is_some_and(|path| !path.is_empty())
     }).map(|item| {
         let project = item.get("project");
         TheseusModEntry {
