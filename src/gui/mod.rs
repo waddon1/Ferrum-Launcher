@@ -59,6 +59,8 @@ pub struct App {
     checking: bool,
     check_failed: usize,
     instances: Vec<Instance>,
+    theseus_instances: Vec<crate::module_system::minecraft_client::TheseusModpackInstance>,
+    theseus_loading: bool,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
@@ -231,6 +233,8 @@ impl App {
             checking: false,
             check_failed: 0,
             instances: vec![],
+            theseus_instances: vec![],
+            theseus_loading: false,
             confirm_delete: None,
             editing: None,
             mods: None,
@@ -310,6 +314,23 @@ impl App {
 
     fn refresh(&mut self) {
         self.instances = Instance::list().unwrap_or_default();
+        self.refresh_theseus_instances();
+    }
+
+    fn refresh_theseus_instances(&mut self) {
+        if self.theseus_loading {
+            return;
+        }
+        self.theseus_loading = true;
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(
+                crate::module_system::minecraft_client::list_theseus_modpacks(&crate::util::root())
+            )
+            .map(|instances| instances.unwrap_or_default())
+            .map_err(|error| format!("{error:#}"));
+            events::emit(Event::TheseusInstances(result));
+        });
     }
 
     fn push_log(&mut self, line: String) {
@@ -337,6 +358,13 @@ impl App {
                         open_url(&uri);
                     }
                     self.device = Some((uri, code));
+                }
+                Event::TheseusInstances(result) => {
+                    self.theseus_loading = false;
+                    match result {
+                        Ok(instances) => self.theseus_instances = instances,
+                        Err(error) => self.push_log(format!("Theseus Library refresh failed: {error}")),
+                    }
                 }
                 Event::Featured(list) => {
                     self.featured_loading = false;
