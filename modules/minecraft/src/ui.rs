@@ -25,8 +25,6 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
          "primary_field": "name", "subtitle_field": "pack_summary",
          "secondary_fields": [], "badge_fields": ["minecraft_version", "loader", "loader_version"],
-         "row_action_label": "Manage mods",
-         "row_action": {"method": "minecraft.instances.fme.inspect", "params": {"instance_id": {"$item": "id"}}},
          "refresh_action": {"method": "minecraft.instances.list", "params": {}}}
     ]});
 
@@ -255,6 +253,13 @@ mod tests {
         let permitted: HashSet<&str> = manifest["rpc_permissions"].as_array().unwrap().iter().filter_map(|rule| rule["method"].as_str()).collect();
         let mut nodes = Vec::new();
         walk(&ui, &mut nodes);
+        let library = ui["screens"].as_array().unwrap().iter()
+            .find(|screen| screen["id"] == "instances").expect("Library screen");
+        let library_list = library["nodes"].as_array().unwrap().iter()
+            .find(|node| node["id"] == "installed-packs-list").expect("installed modpack list");
+        assert_eq!(library_list["collection"], "modpacks");
+        assert!(library_list.get("row_actions").is_none());
+        assert!(library_list.get("row_action").is_none());
         let mut ids = HashSet::new();
         for node in &nodes {
             if let Some(id) = node.get("id").and_then(Value::as_str) { assert!(ids.insert(id), "duplicate id {id}"); }
