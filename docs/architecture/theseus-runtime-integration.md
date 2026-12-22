@@ -16,7 +16,7 @@ The pinned upstream revision defaults both `telemetry` and `discord_rpc` to enab
 - Deletes any existing Theseus analytics installation identifier.
 - Does not initialise the Modrinth analytics SDK, so no analytics client, installation ID, or AppStart event is created.
 - Removes the gameplay/server-play and playtime reporting requests to Modrinth analytics endpoints, as well as queued instance-start analytics events; local playtime accounting remains enabled.
-- Does not start Discord Rich Presence, Modrinth friends, presence sockets, or Modrinth credential refresh background work.
+- Prevents Discord IPC connections at the shared Discord guard, and does not start Discord Rich Presence, Modrinth friends, or presence sockets. Modrinth credential refresh remains enabled where required for normal account/API functionality; it is not analytics or social presence.
 
 These restrictions are unconditional in the Ferrum build. There is no telemetry or Discord toggle in the initial release. Any future reconsideration requires a separate explicit product decision and privacy review; it must never silently enable either integration. Standard API requests required to search/download Modrinth content are not telemetry.
 
