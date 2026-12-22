@@ -120,7 +120,7 @@ where F: FnMut(Value) {
     download_mod_file(&client, &download_url, &archive, sha1, None, size).await?;
     progress(serde_json::json!({"stage":"Downloading CurseForge modpack archive","current_file":filename,"completed_files":1,"total_files":1}));
     
-    let instances = root.join("instances");
+    let instances = crate::instances_directory(root)?;
     fs::create_dir_all(&instances).await.map_err(|error| format!("could not create instances directory: {error}"))?;
     let target = instances.join(&instance_name);
     match fs::symlink_metadata(&target).await {
@@ -243,7 +243,7 @@ where F: FnMut(Value) {
     }
     let manifest = crate::mrpack::load_manifest(archive_path)?;
     let (loader, loader_version) = crate::mrpack::loader_info(&manifest.dependencies)?;
-    let instances = root.join("instances");
+    let instances = crate::instances_directory(root)?;
     fs::create_dir_all(&instances).await.map_err(|e| format!("could not create instances directory: {e}"))?;
     let target = instances.join(instance_name);
     if fs::symlink_metadata(&target).await.is_ok() {
