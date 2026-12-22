@@ -86,6 +86,8 @@ async fn dispatch(request: Request) -> Result<Value> {
             | "processes.kill"
             | "packs.install_modrinth"
             | "packs.update_existing"
+            | "instances.content.toggle"
+            | "instances.content.remove"
             | "jobs.cancel"
             | "jobs.pause"
             | "jobs.resume"
@@ -185,6 +187,24 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 .context("instance_id is required")?;
             let items = theseus::instance::get_content_items(instance_id, None).await?;
             serde_json::to_value(items).context("serializing Theseus content inventory")
+        }
+        "instances.content.toggle" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let project_path = request.params.get("project_path").and_then(Value::as_str)
+                .context("project_path is required")?;
+            let enabled = request.params.get("enabled").and_then(Value::as_bool)
+                .context("enabled must be a boolean")?;
+            let path = theseus::instance::toggle_disable_project(instance_id, project_path, Some(enabled)).await?;
+            Ok(json!({"project_path": path, "enabled": enabled}))
+        }
+        "instances.content.remove" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let project_path = request.params.get("project_path").and_then(Value::as_str)
+                .context("project_path is required")?;
+            theseus::instance::remove_project(instance_id, project_path).await?;
+            Ok(json!({"removed": true, "project_path": project_path}))
         }
         "instances.linked_modpack_info" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
