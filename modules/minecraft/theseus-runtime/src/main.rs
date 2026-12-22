@@ -85,6 +85,70 @@ async fn dispatch(request: Request) -> Result<Value> {
             let instances = theseus::instance::list().await?;
             serde_json::to_value(instances).context("serializing Theseus instance list")
         }
+        "instances.launch" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let process = theseus::instance::run(instance_id, theseus::instance::QuickPlayType::None).await?;
+            serde_json::to_value(process).context("serializing launched process metadata")
+        }
+        "instances.stop" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            theseus::instance::kill(instance_id).await?;
+            Ok(json!({"stopped": true, "instance_id": instance_id}))
+        }
+        "processes.list" => {
+            let processes = theseus::process::get_all().await?;
+            serde_json::to_value(processes).context("serializing Theseus process list")
+        }
+        "processes.kill" => {
+            let process_id = parse_job_id(&request.params)?;
+            theseus::process::kill(process_id).await?;
+            Ok(json!({"stopped": true, "process_id": process_id}))
+        }
+        "auth.begin_login" => {
+            let flow = theseus::minecraft_auth::begin_login().await?;
+            serde_json::to_value(flow).context("serializing Microsoft login flow")
+        }
+        "auth.finish_login" => {
+            let code = request.params.get("code").and_then(Value::as_str)
+                .context("authorization code is required")?;
+            let flow = serde_json::from_value(request.params.get("flow")
+                .cloned().context("login flow is required")?)?;
+            let credentials = theseus::minecraft_auth::finish_login(code, flow).await?;
+            Ok(json!({
+                "uuid": credentials.offline_profile.id,
+                "name": credentials.offline_profile.name,
+                "active": credentials.active
+            }))
+        }
+        "auth.users" => {
+            let users = theseus::minecraft_auth::users().await?;
+            let users = users.into_iter().map(|credentials| json!({
+                "uuid": credentials.offline_profile.id,
+                "name": credentials.offline_profile.name,
+                "active": credentials.active
+            })).collect::<Vec<_>>();
+            Ok(json!({"users": users}))
+        }
+        "auth.default_user" => {
+            let user = theseus::minecraft_auth::get_default_user().await?;
+            Ok(json!({"uuid": user}))
+        }
+        "auth.set_default_user" => {
+            let user = request.params.get("uuid").and_then(Value::as_str)
+                .context("uuid is required")?;
+            let user = Uuid::parse_str(user)?;
+            theseus::minecraft_auth::set_default_user(user).await?;
+            Ok(json!({"uuid": user, "active": true}))
+        }
+        "auth.remove_user" => {
+            let user = request.params.get("uuid").and_then(Value::as_str)
+                .context("uuid is required")?;
+            let user = Uuid::parse_str(user)?;
+            theseus::minecraft_auth::remove_user(user).await?;
+            Ok(json!({"uuid": user, "removed": true}))
+        }
         "instances.content.list" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
                 .context("instance_id is required")?;
