@@ -511,6 +511,43 @@ impl App {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
  gutter(ui);
+            let mut begin_theseus_login = false;
+            let mut finish_theseus_login = false;
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Minecraft account");
+                if let Some((name, _)) = &self.theseus_account {
+                    ui.label(RichText::new(format!("Signed in as {name}")).strong());
+                } else {
+                    ui.label(dim("Sign in with Microsoft to launch modpacks installed through Theseus."));
+                }
+                if let Some(flow) = &self.theseus_login_flow {
+                    if let Some(uri) = flow.get("auth_request_uri").and_then(serde_json::Value::as_str) {
+                        ui.hyperlink_to("Open Microsoft sign-in", uri);
+                    }
+                    ui.add(egui::TextEdit::singleline(&mut self.theseus_login_code)
+                        .hint_text("Paste the authorization code returned after sign-in")
+                        .desired_width(360.0));
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!self.theseus_login_loading && !self.theseus_login_code.trim().is_empty(), primary("Complete sign-in")).clicked() {
+                            finish_theseus_login = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.theseus_login_flow = None;
+                            self.theseus_login_code.clear();
+                        }
+                    });
+                } else if ui.add_enabled(!self.theseus_login_loading, primary("Sign in with Microsoft")).clicked() {
+                    begin_theseus_login = true;
+                }
+                if self.theseus_login_loading {
+                    ui.horizontal(|ui| { ui.spinner(); ui.label("Connecting to Microsoft..."); });
+                }
+            });
+            if begin_theseus_login { self.start_theseus_login(); }
+            if finish_theseus_login { self.finish_theseus_login(); }
+            ui.add_space(8.0);
+
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Launcher updates");
