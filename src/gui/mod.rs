@@ -393,12 +393,41 @@ impl App {
                         }
                     }
                 }
+                Event::TheseusModSearch { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.searching = false;
+                        match result {
+                            Ok(results) => {
+                                state.add_results = results;
+                                state.message = Some((true, format!("Found {} compatible mod(s).", state.add_results.len())));
+                            }
+                            Err(error) => state.message = Some((false, format!("Mod search failed: {error}"))),
+                        }
+                    }
+                }
+                Event::TheseusModPreview { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.previewing = false;
+                        match result {
+                            Ok(preview) => {
+                                state.preview = Some(preview);
+                                state.message = Some((true, "Dependency plan ready. Review it before installing.".into()));
+                            }
+                            Err(error) => state.message = Some((false, format!("Dependency preview failed: {error}"))),
+                        }
+                    }
+                }
                 Event::TheseusModAction { instance_id, result } => {
                     let mut reload = false;
                     if let Some(state) = self.theseus_mods.as_mut()
                         && state.instance.id == instance_id
                     {
                         state.working = false;
+                        state.installing = false;
                         match result {
                             Ok(message) => {
                                 state.message = Some((true, message));
