@@ -102,7 +102,9 @@ async fn dispatch(request: Request) -> Result<Value> {
             serde_json::to_value(processes).context("serializing Theseus process list")
         }
         "processes.kill" => {
-            let process_id = parse_job_id(&request.params)?;
+            let process_id = request.params.get("process_id").and_then(Value::as_str)
+                .context("process_id must be a UUID string")?;
+            let process_id = Uuid::parse_str(process_id)?;
             theseus::process::kill(process_id).await?;
             Ok(json!({"stopped": true, "process_id": process_id}))
         }
