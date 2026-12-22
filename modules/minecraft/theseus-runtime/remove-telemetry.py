@@ -644,7 +644,6 @@ checks = {
         "DiscordGuard",
         "discord_rich_presence",
         "presence.discord_rpc",
-        ".discord_rpc",
         "presence.tunnel_transport.update_status",
         "discord_rpc.clear_to_default",
         "FriendsSocket::socket_loop",
