@@ -97,6 +97,7 @@ async fn dispatch(request: Request) -> Result<Value> {
         "instances.launch"
             | "instances.stop"
             | "instances.rename"
+            | "instances.settings.update"
             | "instances.remove"
             | "instances.duplicate"
             | "processes.kill"
@@ -144,6 +145,58 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
             }
             let updated = theseus::instance::rename(instance_id, name.trim()).await?;
             serde_json::to_value(updated).context("serializing renamed Theseus instance")
+        }
+        "instances.settings.update" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let mut patch = request.params.get("patch").cloned()
+                .context("settings patch is required")?;
+            let launch = patch.get_mut("launch_overrides")
+                .and_then(Value::as_object_mut)
+                .context("launch_overrides must be an object")?;
+
+            if let Some(java_path) = launch.get_mut("java_path") {
+                if let Some(path) = java_path.as_str() {
+                    let trimmed = path.trim();
+                    if trimmed.is_empty() {
+                        *java_path = Value::Null;
+                    } else if trimmed.len() > 4096 || trimmed.contains('\0') {
+                        bail!("Java executable path is invalid or too long");
+                    } else {
+                        *java_path = Value::String(trimmed.to_owned());
+                    }
+                }
+            }
+
+            if let Some(memory) = launch.get_mut("memory").and_then(Value::as_object_mut) {
+                if let Some(maximum) = memory.get_mut("maximum") {
+                    let value = match maximum {
+                        Value::String(raw) => raw.parse::<u32>()
+                            .context("maximum memory must be a whole number of MiB")?,
+                        Value::Number(raw) => raw.as_u64()
+                            .and_then(|value| u32::try_from(value).ok())
+                            .context("maximum memory must be a whole number of MiB")?,
+                        _ => bail!("maximum memory must be a whole number of MiB"),
+                    };
+                    if !(512..=65536).contains(&value) {
+                        bail!("maximum memory must be between 512 and 65536 MiB");
+                    }
+                    *maximum = json!(value);
+                }
+            }
+
+            if let Some(fullscreen) = launch.get_mut("force_fullscreen") {
+                if let Some(raw) = fullscreen.as_str() {
+                    *fullscreen = match raw {
+                        "true" => Value::Bool(true),
+                        "false" => Value::Bool(false),
+                        _ => bail!("fullscreen must be true or false"),
+                    };
+                }
+            }
+
+            let updated = theseus::instance::edit_settings(instance_id, patch).await?;
+            serde_json::to_value(updated).context("serializing updated Theseus instance settings")
         }
         "instances.remove" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
