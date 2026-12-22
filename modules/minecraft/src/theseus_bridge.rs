@@ -22,6 +22,8 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
+    fs::create_dir_all(root).map_err(|error| format!("could not create Ferrum data root: {error}"))?;
+    let root = root.canonicalize().map_err(|error| format!("could not resolve Ferrum data root: {error}"))?;
     let directory = root.join("modules").join("io.github.waddon1.minecraft").join("theseus-runtime");
     fs::create_dir_all(&directory).map_err(|error| format!("could not create Theseus runtime directory: {error}"))?;
     let metadata = fs::symlink_metadata(&directory)
