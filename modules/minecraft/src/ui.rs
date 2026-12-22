@@ -318,6 +318,12 @@ mod tests {
         assert!(library_actions.iter().any(|row| row["label"] == "Play"));
         assert!(library_actions.iter().any(|row| row["label"] == "Rename"));
         assert!(library_actions.iter().any(|row| row["label"] == "Duplicate"));
+        let library_text = library.to_string();
+        for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings"] {
+            assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
+        }
+        assert!(library_text.contains("minecraft.theseus.instances.settings.update"));
+        assert!(permitted.contains("minecraft.theseus.instances.settings.update"));
         let manager = ui["screens"].as_array().unwrap().iter()
             .find(|screen| screen["id"] == "instance-mods").expect("instance mod manager screen");
         let manager_text = manager.to_string();
