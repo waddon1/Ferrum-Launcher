@@ -394,6 +394,7 @@ impl App {
                     }
                 }
                 Event::TheseusModAction { instance_id, result } => {
+                    let mut reload = false;
                     if let Some(state) = self.theseus_mods.as_mut()
                         && state.instance.id == instance_id
                     {
@@ -402,11 +403,12 @@ impl App {
                             Ok(message) => {
                                 state.message = Some((true, message));
                                 state.confirm_remove = None;
-                                self.reload_theseus_mods();
+                                reload = true;
                             }
                             Err(error) => state.message = Some((false, error)),
                         }
                     }
+                    if reload { self.reload_theseus_mods(); }
                 }
                 Event::TheseusAccounts(result) => {
                     if let Ok(snapshot) = result {
