@@ -127,12 +127,37 @@ fn parse_job_id(params: &Value) -> Result<Uuid> {
 
 async fn handle_connection(stream: UnixStream) -> Result<()> {
     let (read, mut write) = stream.into_split();
-    let mut lines = BufReader::new(read).lines();
-    while let Some(line) = lines.next_line().await? {
-        if line.len() > MAX_REQUEST_BYTES {
-            bail!("runtime request exceeds size limit");
+    let mut reader = BufReader::new(read);
+    loop {
+        let mut line = Vec::new();
+        let mut complete = false;
+        loop {
+            let available = reader.fill_buf().await?;
+            if available.is_empty() {
+                break;
+            }
+            let newline = available.iter().position(|byte| *byte == b'\n');
+            let count = newline.map_or(available.len(), |index| index + 1);
+            if line.len().saturating_add(count) > MAX_REQUEST_BYTES + 1 {
+                bail!("runtime request exceeds size limit");
+            }
+            line.extend_from_slice(&available[..count]);
+            reader.consume(count);
+            if newline.is_some() {
+                complete = true;
+                break;
+            }
         }
-        let parsed = serde_json::from_str::<Request>(&line);
+        if line.is_empty() {
+            break;
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        let parsed = serde_json::from_slice::<Request>(&line);
         let response = match parsed {
             Ok(request) => {
                 let id = request.id.clone();
@@ -151,6 +176,9 @@ async fn handle_connection(stream: UnixStream) -> Result<()> {
         encoded.push(b'\n');
         write.write_all(&encoded).await?;
         write.flush().await?;
+        if !complete {
+            break;
+        }
     }
     Ok(())
 }
