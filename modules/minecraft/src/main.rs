@@ -2097,8 +2097,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "minecraft.theseus.instances.content.preview_install" => {
                 let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
-                let install_request = request.params.get("install_request").cloned().unwrap_or(Value::Null);
-                if instance_id.is_empty() || install_request.is_null() {
+                let mut install_request = request.params.get("install_request").cloned().unwrap_or(Value::Null);
+                if let Some(fields) = install_request.as_object_mut() {
+                    if fields.get("version_id").and_then(Value::as_str).map(str::trim).unwrap_or("").is_empty() {
+                        fields.remove("version_id");
+                    }
+                }
+                if instance_id.is_empty() || install_request.is_null()
+                    || install_request.get("project_id").and_then(Value::as_str).map(str::trim).unwrap_or("").is_empty() {
                     Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and install_request are required".into() })
                 } else if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
                     Outcome::Error(ProtocolError { code: "unsupported_content_type".into(), message: "Only Modrinth mods can be previewed for an instance through this operation".into() })
