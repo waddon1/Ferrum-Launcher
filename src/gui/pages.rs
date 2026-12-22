@@ -128,6 +128,7 @@ impl App {
         }
 
         let all_instances = std::mem::take(&mut self.instances);
+        let theseus_instances = self.theseus_instances.clone();
         // The Library is intentionally a modpack collection, not a list of arbitrary
         // vanilla/custom Minecraft profiles. Keep those profiles in app state so
         // other launcher workflows are unaffected.
@@ -136,7 +137,7 @@ impl App {
                 && !instance.pack_name.trim().is_empty())
             .cloned()
             .collect();
-        if instances.is_empty() {
+        if instances.is_empty() && theseus_instances.is_empty() && !self.theseus_loading {
             let mut browse = false;
             let mut pick_empty = false;
             card().show(ui, |ui| {
@@ -170,6 +171,7 @@ impl App {
         let default_gb = self.settings.memory_gb;
         let mut update_preview: Option<UpdateInfo> = None;
         let mut play = None;
+        let mut play_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
         let mut open = None;
         let mut ask_delete = None;
         let mut do_delete = None;
@@ -186,10 +188,15 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut search)
                 .hint_text("Search your installed modpacks...")
                 .desired_width((ui.available_width() - 110.0).max(180.0)));
-            ui.label(dim(&format!("{} installed", instances.len())));
+            ui.label(dim(&format!("{} installed", instances.len() + theseus_instances.len())));
         });
         ui.ctx().data_mut(|data| data.insert_temp(search_id, search.clone()));
         let needle = search.trim().to_lowercase();
+        let filtered_theseus: Vec<_> = theseus_instances.iter().filter(|instance| {
+            needle.is_empty() || format!("{} {} {} {} {}", instance.name, instance.pack_name,
+                instance.pack_version, instance.minecraft_version, pretty_loader(&instance.loader))
+                .to_lowercase().contains(&needle)
+        }).collect();
         let filtered: Vec<&Instance> = instances.iter().filter(|instance| {
             needle.is_empty() || format!("{} {} {} {} {}",
                 instance.name, instance.pack_name, instance.pack_version,
@@ -201,12 +208,12 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 gutter(ui);
-                if filtered.is_empty() {
+                if filtered.is_empty() && filtered_theseus.is_empty() {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.vertical_centered(|ui| {
                             ui.add_space(16.0);
-                            if instances.is_empty() {
+                            if instances.is_empty() && theseus_instances.is_empty() {
                                 ui.label(RichText::new("Your library is empty").size(20.0).strong());
                                 ui.label(dim("Install a modpack from Featured or Browse, or import a .mrpack file."));
                             } else {
@@ -216,6 +223,32 @@ impl App {
                             ui.add_space(16.0);
                         });
                     });
+                }
+                for instance in &filtered_theseus {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, instance.icon_url.as_deref(), &instance.pack_name, 84.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&instance.name).size(20.0).strong());
+                                ui.label(dim(&format!("{} · {}", instance.pack_name, instance.pack_version)));
+                                ui.horizontal_wrapped(|ui| {
+                                    chip(ui, &format!("Minecraft {}", instance.minecraft_version), BLUE);
+                                    let loader = format!("{}{}", pretty_loader(&instance.loader),
+                                        instance.loader_version.as_ref().map_or_default(|v| format!(" {v}")));
+                                    chip(ui, &loader, accent());
+                                    if let Some(version) = &instance.update_version {
+                                        chip(ui, &format!("Update available · {version}"), WARN);
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                    play_theseus = Some((*instance).clone());
+                                }
+                            });
+                        });
+                    });
+                    ui.add_space(6.0);
                 }
                 for i in filtered {
                     card().show(ui, |ui| {
@@ -338,6 +371,9 @@ impl App {
         }
         if let Some(i) = play {
             self.start_play(i);
+        }
+        if let Some(instance) = play_theseus {
+            self.start_theseus_play(instance);
         }
         if let Some(p) = open {
             open_url(&p.to_string_lossy());
