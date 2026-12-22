@@ -2,7 +2,7 @@ name: Minecraft module and FME CI
 
 on:
   push:
-    branches: [module-repository, theseus-runtime-integration]
+    branches: [module-repository, theseus-runtime-integration, theseus-runtime-validation]
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
