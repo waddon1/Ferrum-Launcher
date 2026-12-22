@@ -656,11 +656,15 @@ pub async fn list_theseus_modpacks(
         let link = row.get("link").context("Theseus instance metadata is missing its link")?;
         let imported = link.get("imported_modpack").filter(|value| !value.is_null());
         let modrinth_link = link.get("modrinth_modpack").is_some();
+        let imported_has_version = imported.is_some_and(|value| {
+            value.get("project_id").and_then(Value::as_str).is_some()
+                && value.get("version_id").and_then(Value::as_str).is_some()
+        });
         if !modrinth_link && imported.is_none() {
             continue;
         }
 
-        let info = if modrinth_link {
+        let info = if modrinth_link || imported_has_version {
             get_theseus_modpack_info(data_root, id).await?.filter(|value| !value.is_null())
         } else {
             None
