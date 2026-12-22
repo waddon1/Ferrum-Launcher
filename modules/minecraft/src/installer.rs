@@ -434,35 +434,6 @@ async fn cached_file_matches(
     sha1_ok && sha512_ok
 }
 
-async fn download_mod_file_cached(
-    client: &reqwest::Client, cache_dir: &Path, url: &str, destination: &Path,
-    expected_sha1: Option<&str>, expected_sha512: Option<&str>, expected_size: u64,
-) -> Result<(), String> {
-    use tokio::fs;
-    use tokio::io::AsyncWriteExt;
-    let key = expected_sha1.or(expected_sha512)
-        .filter(|hash| !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| format!("cannot cache file without a valid checksum: {}", destination.display()))?
-        .to_ascii_lowercase();
-    let cache_path = cache_dir.join(&key[..2.min(key.len())]).join(&key);
-    if cached_file_matches(&cache_path, expected_size, expected_sha1, expected_sha512).await {
-        if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
-        if fs::try_exists(destination).await.unwrap_or(false) { fs::remove_file(destination).await.map_err(|e| e.to_string())?; }
-        if fs::hard_link(&cache_path, destination).await.is_err() {
-            fs::copy(&cache_path, destination).await.map_err(|e| format!("could not reuse cached file: {e}"))?;
-        }
-        return Ok(());
-    } else if fs::try_exists(&cache_path).await.unwrap_or(false) {
-        let _ = fs::remove_file(&cache_path).await;
-    }
-    download_mod_file(client, url, &cache_path, expected_sha1, expected_sha512, expected_size).await?;
-    if let Some(parent) = destination.parent() { fs::create_dir_all(parent).await.map_err(|e| e.to_string())?; }
-    if fs::try_exists(destination).await.unwrap_or(false) { fs::remove_file(destination).await.map_err(|e| e.to_string())?; }
-    if fs::hard_link(&cache_path, destination).await.is_err() {
-        fs::copy(&cache_path, destination).await.map_err(|e| format!("could not copy downloaded file into instance: {e}"))?;
-    }
-    Ok(())
-}
 
 async fn download_mod_file(
     client: &reqwest::Client, url: &str, path: &Path,
@@ -521,27 +492,6 @@ async fn download_mod_file(
     Ok(())
 }
 
-fn extract_overrides(archive_path: &Path, game_dir: &Path) -> Result<(), String> {
-    let file = std::fs::File::open(archive_path).map_err(|e| format!("could not open modpack archive: {e}"))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| "invalid modpack ZIP archive".to_owned())?;
-    let mut total = 0u64;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let name = entry.name().map_err(|e| format!("invalid ZIP entry name: {e}"))?.into_owned();
-        let prefix = if name.starts_with("overrides/") { "overrides/" } else if name.starts_with("client-overrides/") { "client-overrides/" } else { continue };
-        if entry.is_dir() { continue; }
-        let relative = &name[prefix.len()..];
-        let relative_path = safe_relative(relative)?;
-        if entry.unix_mode().is_some_and(|mode| mode & 0o170000 == 0o120000) { return Err("modpack override symlinks are not permitted".into()); }
-        total = total.checked_add(entry.size()).ok_or_else(|| "override size overflow".to_owned())?;
-        if total > 10 * 1024 * 1024 * 1024 { return Err("modpack overrides exceed 10 GiB".into()); }
-        let destination = game_dir.join(relative_path);
-        if let Some(parent) = destination.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-        let mut output = std::fs::File::create(&destination).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut output).map_err(|e| format!("could not extract modpack override: {e}"))?;
-    }
-    Ok(())
-}
 
 pub async fn install_vanilla<F>(game_dir: &Path, version: &str, version_id: &str, progress: &mut F) -> Result<(), String>
 where F: FnMut(Value) {

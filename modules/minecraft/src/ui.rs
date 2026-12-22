@@ -72,6 +72,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "group", "id": "instance-contents", "label": "Mods", "children": [
             {"type": "data_list", "id": "instance-mod-inventory", "key": "open-instance", "collection": "mods",
              "primary_field": "name", "secondary_fields": ["provider", "side", "enabled", "pinned"],
+             "refresh_action": {"method": "minecraft.instances.fme.inspect", "params": {"instance_id": chosen}},
              "row_action_label": "Enable / disable",
              "row_action": {"method": "minecraft.instances.fme.mods.set_enabled", "params": {"instance_id": {"$item": "instance_id"}, "provider": {"$item": "provider"}, "project_id": {"$item": "project_id"}}}},
             {"type": "select", "id": "remove-mod-choice", "label": "Remove", "options": [NO_MOD], "options_from": "open-instance", "options_field": "dependency_options"},
@@ -220,7 +221,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
                                 { "type": "status", "id": "preferences-loaded", "key": "load-minecraft-preferences" },
                                 { "type": "status", "id": "preferences-saved", "key": "save-minecraft-preferences" },
                                 { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
-                                { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
+                                { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key", "secret": true },
                                 { "type": "action", "id": "curseforge-save-key", "label": "Save API key securely", "action": { "method": "minecraft.settings.curseforge.save", "params": { "api_key": { "$input": "curseforge-api-key" } } } },
                                 { "type": "action", "id": "curseforge-remove-key", "label": "Remove saved API key", "action": { "method": "minecraft.settings.curseforge.remove", "params": {} } },
                                 { "type": "status", "id": "curseforge-save-result", "key": "curseforge-save-key" },
@@ -280,6 +281,20 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     ]) else { unreachable!("array literal") };
     screens.extend(studio_and_settings);
     json!({"schema_version": 1, "module_id": module_id, "screens": screens})
+}
+
+/// Lists to reload after a method changes what they show.
+pub fn refreshed_by(method: &str) -> Option<&'static str> {
+    match method {
+        "minecraft.instances.create" | "minecraft.instances.duplicate" | "minecraft.instances.remove"
+        | "minecraft.instances.rename" | "minecraft.modpacks.install_modrinth"
+        | "minecraft.modpacks.install_curseforge" => Some("refresh-instances"),
+        "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
+        | "minecraft.instances.fme.mods.set_enabled" | "minecraft.instances.fme.update" => Some("open-instance"),
+        "fme.mods.add" | "fme.mods.remove" | "fme.mods.set_policy" => Some("studio-fme-refresh-inventory"),
+        "minecraft.skin.library.import_url" | "minecraft.skin.library.import_username" => Some("skin-library-list"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -2479,8 +2479,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
-                let featured_nodes = runtime.block_on(featured_modpack_nodes());
-                let minecraft_versions = runtime.block_on(available_minecraft_versions()).unwrap_or_else(|_| vec!["1.21.11".to_owned()]);
+                let (featured_nodes, minecraft_versions) = runtime.block_on(ui_data(&root));
                 Outcome::Success(ui::describe(ID, featured_nodes, minecraft_versions))
             },
             "minecraft.studio.project.import_mrpack" => {
@@ -3331,11 +3330,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     _ => return Err("provider must be modrinth, curseforge or direct".into()),
                                 };
                                 let mut found = false;
-                                let mut enabled = false;
                                 for dependency in &mut manifest.mods {
                                     if dependency.provider == provider && dependency.project_id == project_id {
                                         dependency.enabled = !dependency.enabled;
-                                        enabled = dependency.enabled;
                                         found = true;
                                     }
                                 }
@@ -3779,6 +3776,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }),
         };
 
+        let mut outcome = outcome;
+        if let (Outcome::Success(Value::Object(result)), Some(list)) = (&mut outcome, ui::refreshed_by(&request.method)) {
+            result.insert("ui_refresh".into(), json!([list]));
+        }
+
         write_line(
             &mut output,
             &Response {
@@ -3895,6 +3897,32 @@ async fn available_minecraft_versions() -> Result<Vec<String>, String> {
     Ok(releases)
 }
 
+const UI_CACHE_SECONDS: u64 = 15 * 60;
+
+/// Network data for the UI, cached because each request runs in a new process.
+/// A stale copy is used when the services cannot be reached.
+async fn ui_data(root: &Path) -> (Vec<Value>, Vec<String>) {
+    let path = root.join("modules").join(ID).join("ui-cache.json");
+    let cached: Option<(Vec<Value>, Vec<String>)> = fs::read(&path).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let fresh = fs::metadata(&path).and_then(|meta| meta.modified()).ok()
+        .and_then(|time| time.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < UI_CACHE_SECONDS);
+    if fresh && let Some(data) = cached.clone() { return data; }
+
+    let (nodes, versions) = futures_util::future::join(featured_modpack_nodes(), available_minecraft_versions()).await;
+    let loaded = nodes.iter().any(|node| node["type"] == "modpack_card");
+    match versions {
+        Ok(versions) if loaded => {
+            if let (Some(dir), Ok(bytes)) = (path.parent(), serde_json::to_vec(&(&nodes, &versions))) {
+                let _ = fs::create_dir_all(dir).and_then(|()| fs::write(&path, bytes));
+            }
+            (nodes, versions)
+        }
+        versions => cached.unwrap_or_else(|| (nodes, versions.unwrap_or_else(|_| vec!["1.21.11".to_owned()]))),
+    }
+}
+
 async fn featured_modpack_nodes() -> Vec<Value> {
     // Keep the same curated order as the original pre-module Featured page.
     const FEATURED: &[&str] = &[
@@ -3915,19 +3943,22 @@ async fn featured_modpack_nodes() -> Vec<Value> {
     let mut nodes = vec![
         json!({"type":"text","id":"featured-intro","text":"Hand-picked modpacks, ready to install"}),
     ];
-    for slug in FEATURED {
+    let packs = FEATURED.iter().map(|&slug| {
+        let client = client.clone();
+        async move {
+        let mut cards = Vec::new();
         let project_response = match client.get(format!("https://api.modrinth.com/v2/project/{slug}")).send().await {
-            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => continue },
-            Err(_) => continue,
+            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => return Vec::new() },
+            Err(_) => return Vec::new(),
         };
-        let project: Value = match project_response.json().await { Ok(project) => project, Err(_) => continue };
-        if project.get("project_type").and_then(Value::as_str) != Some("modpack") { continue; }
+        let project: Value = match project_response.json().await { Ok(project) => project, Err(_) => return Vec::new() };
+        if project.get("project_type").and_then(Value::as_str) != Some("modpack") { return Vec::new(); }
         let versions_response = match client.get(format!("https://api.modrinth.com/v2/project/{slug}/version?include_changelog=false")).send().await {
-            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => continue },
-            Err(_) => continue,
+            Ok(response) => match response.error_for_status() { Ok(response) => response, Err(_) => return Vec::new() },
+            Err(_) => return Vec::new(),
         };
-        let all_versions: Value = match versions_response.json().await { Ok(versions) => versions, Err(_) => continue };
-        let Some(all_versions) = all_versions.as_array() else { continue };
+        let all_versions: Value = match versions_response.json().await { Ok(versions) => versions, Err(_) => return Vec::new() };
+        let Some(all_versions) = all_versions.as_array() else { return Vec::new() };
         let usable = |version: &&Value| {
             let game_ok = version.get("game_versions").and_then(Value::as_array).is_some_and(|games| {
                 games.iter().filter_map(Value::as_str).any(|game| {
@@ -3941,7 +3972,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             game_ok && loader_ok
         };
         let supported_versions = all_versions.iter().filter(usable).take(60).collect::<Vec<_>>();
-        if supported_versions.is_empty() { continue; }
+        if supported_versions.is_empty() { return Vec::new(); }
         let default_index = supported_versions.iter().position(|version| {
             version.get("version_type").and_then(Value::as_str) == Some("release")
                 && version.get("game_versions").and_then(Value::as_array).is_some_and(|games|
@@ -3976,7 +4007,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             versions.push(number.to_owned());
             version_labels.push(format!("{number} - Minecraft {games} - {loaders}"));
         }
-        if versions.is_empty() { continue; }
+        if versions.is_empty() { return Vec::new(); }
         let selected_games = default.get("game_versions").and_then(Value::as_array).map(|games|
             games.iter().filter_map(Value::as_str).filter(|game| {
                 let parts = game.split('.').map_while(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
@@ -4009,7 +4040,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
         let default_version = versions.get(default_index).cloned();
         let mut install_params = json!({"project_slug":slug,"instance_name":title});
         install_params["version_number"] = json!({"$selected_version":true});
-        nodes.push(json!({
+        cards.push(json!({
             "type":"modpack_card",
             "id":format!("featured-{slug}"),
             "title":title,
@@ -4022,13 +4053,16 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             "default_version":default_version,
             "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
         }));
-        nodes.push(json!({
+        cards.push(json!({
             "type":"link",
             "id":format!("featured-link-{slug}"),
             "label":"Modrinth",
             "url":format!("https://modrinth.com/modpack/{slug}")
         }));
-    }
+            cards
+        }
+    });
+    nodes.extend(futures_util::future::join_all(packs).await.into_iter().flatten());
     if nodes.len() == 1 {
         nodes.push(json!({"type":"text","id":"featured-empty","text":"Couldn't load the featured packs. Check your connection and reload the Minecraft module page."}));
     }

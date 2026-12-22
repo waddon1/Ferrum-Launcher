@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use sha2::{Sha256, Sha512};
-use std::{io::{Read, Write}, path::{Component, Path, PathBuf}, process::Stdio};
+use std::{path::{Component, Path, PathBuf}, process::Stdio};
 use tokio::process::Command;
 
 fn safe_relative(value: &str) -> Result<PathBuf> {

@@ -13,7 +13,7 @@ This branch contains the **Minecraft module and its temporary module catalogue**
 
 ## Current module version
 
-The Minecraft module is **0.1.33**. It builds two binaries:
+The Minecraft module is **0.1.40**. It builds two binaries:
 
 - `ferrum-minecraft-module` — module process installed and hosted by Ferrum Core.
 - `fme` — standalone Ferrum Modpack Engine CLI.
@@ -29,7 +29,7 @@ cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
 cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The module CI workflow builds both binaries for Linux x86_64. Its latest 0.1.33 run passed. This verifies automated tests and compilation on that runner, not complete end-to-end Minecraft installation, launch or server operation.
+The module CI workflow builds both binaries for Linux x86_64. The last recorded passing run was for 0.1.33. This verifies automated tests and compilation on that runner, not complete end-to-end Minecraft installation, launch or server operation.
 
 ## Publishing
 

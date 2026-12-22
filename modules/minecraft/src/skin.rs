@@ -270,6 +270,3 @@ pub fn list_library()->Result<Value,String> {
     Ok(json!({"skins":skins}))
 }
 
-pub async fn upload_saved(path:&str,slim:bool)->Result<Value,String> {
-    upload(path,slim).await
-}

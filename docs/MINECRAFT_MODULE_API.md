@@ -8,7 +8,7 @@ host-side authorization path; the Minecraft-specific DTOs and adapter remain a
 transitional first-party integration and are still extraction work.
 
 The Minecraft module manifest currently declares protocol major 1, minor 0 and a
-minimum Core version of 1.0.25. The development package is version 0.1.33 and
+minimum Core version of 1.0.25. The development package is version 0.1.40 and
 currently targets Linux x86_64. The module advertises capabilities for instance
 management, Modrinth/CurseForge discovery and installation, account/skin features,
 Modpack Studio operations and FME. The presence of a capability in source is not
@@ -85,7 +85,7 @@ Initial parameter DTOs:
   "username"?: string, "memory_mb"?: number, "java_path"?: string,
   "sandbox"?: boolean }`. Overrides apply to this launch only and must not silently
   mutate persistent instance settings.
-- `minecraft.instances.create`: `{ "name": string, "minecraft_version": string, "version_id": string, "loader": "vanilla" | "fabric" | "quilt" | "forge" | "neoforge", "loader_version"?: string }`. The module validates portable names, version fields and supported loader IDs, stages a complete legacy-compatible `instance.json`, closes staged file handles, and atomically publishes the new instance directory without overwriting an existing instance. Its success response is `{ "instance": { "name": string, "minecraft_version": string, "version_id": string, "loader": string, "loader_version"?: string } }`. This is a metadata scaffold only; it is not yet a launchable installation.
+- `minecraft.instances.create`: `{ "name": string, "minecraft_version": string, "version_id": string, "loader": "vanilla" | "fabric" | "quilt" | "forge" | "neoforge", "loader_version"?: string }`. The module validates portable names, version fields and supported loader IDs, stages a complete legacy-compatible `instance.json`, closes staged file handles, and atomically publishes the new instance directory without overwriting an existing instance. Its success response is `{ "instance": { "name": string, "minecraft_version": string, "version_id": string, "loader": string, "loader_version"?: string } }`. This downloads Minecraft and the chosen loader; launching it needs a Core build that reads `.minecraft`.
 - `minecraft.instances.remove`: `{ "instance_id": string }`. The module validates the identifier, verifies the instance directory and metadata are regular non-symlink paths, checks the metadata name matches the directory, and only then removes that instance directory.
 - `minecraft.instances.rename`: `{ "instance_id": string, "new_name": string }`. The module validates both portable names, refuses collisions and symlinked paths, updates the metadata name, and rolls back the metadata change if the directory rename fails.
 - `minecraft.instances.duplicate`: `{ "instance_id": string, "new_name": string }`. The module copies the full instance tree into a staging directory, rejects symbolic links and special files, caps copies at 50,000 entries and 50 GiB, changes only the copied metadata name, and atomically publishes without overwriting an existing instance.
