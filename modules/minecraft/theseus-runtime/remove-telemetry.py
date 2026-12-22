@@ -111,7 +111,7 @@ def patch_friends_tunnel_only(s: str) -> str:
         ('use reqwest::Method;\n', '', "friend API HTTP method"),
         ('use serde::{Deserialize, Serialize};\n', '', "friend API serde"),
         ('use serde_json::Value;\n', '', "notification JSON"),
-        ('use bytes::Bytes;\\n', '', "periodic ping payload type"),
+        ('use bytes::Bytes;\n', '', "periodic ping payload type"),
         ('use crate::state::{ProcessManager, TunnelSocket};',
          'use crate::state::TunnelSocket;', "automatic presence process manager import"),
         ('    user_statuses: Arc<DashMap<UserId, UserStatus>>,\n', '', "friend status state"),
