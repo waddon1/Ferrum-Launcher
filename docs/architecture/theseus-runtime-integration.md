@@ -6,6 +6,20 @@ Use Modrinth Theseus as Ferrum's Minecraft modpack runtime for installation, ins
 
 Pin the upstream source to an exact commit rather than tracking `main`. The initial audit used Modrinth `modrinth/code` commit `40db6f53103793ff08b8b725e09094a7091bba91`; re-audit and select a tested pin before implementation.
 
+## Upstream application-behaviour isolation (shipping blocker)
+
+The upstream Theseus state initialisation is not a neutral library bootstrap. The audited revision creates a Modrinth analytics client from the stored `telemetry` setting; the initial SQLite schema defaults that setting to `TRUE`. The same settings schema defaults Discord RPC to `TRUE`. State startup also initialises Modrinth presence/friends and other application background services.
+
+Ferrum must not inherit these defaults silently. Before shipping the runtime, use a reviewed upstream patch/fork or another supported upstream configuration mechanism to:
+
+- Disable Modrinth analytics and Modrinth installation-ID creation for Ferrum by default. Ferrum telemetry, if offered, must be separately controlled by Ferrum's own privacy setting and sent only to Ferrum's declared endpoint.
+- Disable Discord RPC and Modrinth friends/presence integrations unless Ferrum explicitly implements and exposes those features.
+- Disable Modrinth-specific ads/personalisation and app-only notifications.
+- Set an accurate Ferrum user-agent/contact identity for API requests where the upstream API permits it; retain any attribution or identification required by Modrinth's API terms.
+- Remove Modrinth app branding and avoid implying the Ferrum runtime is the official Modrinth App.
+
+Do not treat setting `telemetry=false` after `State::init` as sufficient: analytics initialisation happens during state startup, before the runtime can issue ordinary settings calls. This privacy/branding patch is a release blocker, not optional polish.
+
 ## Runtime boundary
 
 The Minecraft module is invoked as a short-lived process for each RPC request. Its UI cache comments explicitly document that lifecycle. Therefore, Theseus must not be initialised inside an ordinary module request: its global `State` is a process-wide singleton, and it owns a SQLite database, content-store process lock, filesystem watcher, process manager, recovery tasks, and background workers.
