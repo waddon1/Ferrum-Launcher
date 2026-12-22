@@ -66,9 +66,11 @@ def patch_presence(s: str) -> str:
     s = replace_once(
         s,
         'use super::{DiscordGuard, FriendsSocket};',
-        'use super::FriendsSocket;',
+        'use super::TunnelTransport;',
         "Discord presence import",
     )
+    s = replace_once(s, '/// Long-running social integrations.', '/// On-demand tunnel transport state.',
+                     "presence state documentation")
     s = replace_once(
         s,
         '    pub discord_rpc: DiscordGuard,\n',
@@ -194,6 +196,25 @@ def patch_friends_tunnel_only(s: str) -> str:
     return s
 edit("src/state/friends.rs", patch_friends_tunnel_only)
 (lib / "src/api/friends.rs").unlink()
+
+# Rename the now tunnel-only implementation so no social/friends abstraction
+# remains in Ferrum's app-lib runtime.
+for source_file in (lib / "src").rglob("*.rs"):
+    source = source_file.read_text()
+    renamed = source.replace("FriendsSocket", "TunnelTransport").replace("friends_socket", "tunnel_transport")
+    if renamed != source:
+        source_file.write_text(renamed)
+state_mod_file = lib / "src/state/mod.rs"
+state_mod_source = state_mod_file.read_text()
+state_mod_source = replace_once(
+    state_mod_source,
+    'mod friends;\\npub use self::friends::*;\\n',
+    'mod tunnel_transport;\\npub use self::tunnel_transport::*;\\n',
+    "tunnel transport module declaration",
+)
+state_mod_file.write_text(state_mod_source)
+(lib / "src/state/friends.rs").rename(lib / "src/state/tunnel_transport.rs")
+
 
 def patch_api_mod_social(s: str) -> str:
     s = replace_once(s, 'pub mod friends;\n', '', "social friends API module")
