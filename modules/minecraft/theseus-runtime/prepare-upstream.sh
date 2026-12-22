@@ -34,8 +34,8 @@ cp "$UPSTREAM_DIR/packages/app-lib/.env.prod" "$UPSTREAM_DIR/packages/app-lib/.e
 
 git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
-git -C "$UPSTREAM_DIR" apply --check "$PREVIEW_PATCH_FILE"
-git -C "$UPSTREAM_DIR" apply "$PREVIEW_PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply --recount --check "$PREVIEW_PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply --recount "$PREVIEW_PATCH_FILE"
 python3 "$SCRIPT_DIR/remove-telemetry.py" "$UPSTREAM_DIR"
 
 STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
