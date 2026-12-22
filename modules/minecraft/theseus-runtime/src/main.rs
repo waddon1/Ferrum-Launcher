@@ -11,6 +11,8 @@ use std::{
     env, fs,
     os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
+    sync::{Arc, atomic::{AtomicU64, AtomicUsize, Ordering}},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -235,7 +237,20 @@ fn parse_job_id(params: &Value) -> Result<Uuid> {
     Ok(Uuid::parse_str(raw)?)
 }
 
-async fn handle_connection(stream: UnixStream) -> Result<()> {
+fn unix_time_seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs()).unwrap_or_default()
+}
+
+struct ConnectionGuard(Arc<AtomicUsize>);
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn handle_connection(stream: UnixStream, active: Arc<AtomicUsize>) -> Result<()> {
+    let _connection = ConnectionGuard(active);
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     loop {
@@ -316,15 +331,34 @@ async fn main() -> Result<()> {
 
     let shutdown = tokio::signal::ctrl_c();
     tokio::pin!(shutdown);
+    let active_connections = Arc::new(AtomicUsize::new(0));
+    let last_activity = Arc::new(AtomicU64::new(unix_time_seconds()));
+    let mut idle_check = tokio::time::interval(std::time::Duration::from_secs(30));
+    idle_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             accepted = listener.accept() => {
                 let (stream, _peer) = accepted?;
+                last_activity.store(unix_time_seconds(), Ordering::Relaxed);
+                active_connections.fetch_add(1, Ordering::Relaxed);
+                let active = Arc::clone(&active_connections);
                 tokio::spawn(async move {
-                    if let Err(error) = handle_connection(stream).await {
+                    if let Err(error) = handle_connection(stream, active).await {
                         eprintln!("Theseus runtime connection error: {error:#}");
                     }
                 });
+            }
+            _ = idle_check.tick() => {
+                let idle_for = unix_time_seconds().saturating_sub(last_activity.load(Ordering::Relaxed));
+                if idle_for >= 300 && active_connections.load(Ordering::Relaxed) == 0 {
+                    let (jobs, processes) = tokio::join!(
+                        theseus::install::list_jobs(false),
+                        theseus::process::get_all()
+                    );
+                    if matches!((jobs, processes), (Ok(ref jobs), Ok(ref processes)) if jobs.is_empty() && processes.is_empty()) {
+                        break;
+                    }
+                }
             }
             _ = &mut shutdown => break,
         }
