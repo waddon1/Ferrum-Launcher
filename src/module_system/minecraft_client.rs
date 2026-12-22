@@ -676,4 +676,40 @@ pub async fn list_theseus_modpacks(
     packs.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
     Ok(Some(packs))
 }
+/// Start Microsoft authentication inside the isolated Theseus account store.
+pub async fn begin_theseus_login(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.begin_login",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Complete Microsoft authentication and store the account in Theseus.
+pub async fn finish_theseus_login(
+    data_root: &Path,
+    code: &str,
+    flow: Value,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.finish_login",
+        serde_json::json!({ "code": code, "flow": flow }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Return the non-secret account identities stored by Theseus.
+pub async fn list_theseus_accounts(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.users",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
 
