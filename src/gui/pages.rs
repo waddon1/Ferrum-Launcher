@@ -134,20 +134,20 @@ impl App {
                 && !instance.pack_name.trim().is_empty())
             .cloned()
             .collect();
-        if self.instances.is_empty() {
+        if instances.is_empty() {
             let mut browse = false;
             let mut pick_empty = false;
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add_space(14.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No modpacks yet").size(20.0).strong());
-                    ui.label(dim("Install one from Featured or Browse, or drop a .mrpack file onto this window."));
+                    ui.label(RichText::new("No installed modpacks").size(20.0).strong());
+                    ui.label(dim("Install a modpack from Featured or Browse, or import a .mrpack file."));
                     ui.add_space(8.0);
                     if ui.add(primary("Browse modpacks")).clicked() {
                         browse = true;
                     }
-                    if ui.add_enabled(!self.picking, egui::Button::new("Install from file...")).clicked() {
+                    if ui.add_enabled(!self.picking, egui::Button::new("Import .mrpack")).clicked() {
                         pick_empty = true;
                     }
                 });
@@ -159,6 +159,7 @@ impl App {
             if pick_empty {
                 self.pick_file();
             }
+            self.instances = all_instances;
             self.updates = updates;
             return;
         }
