@@ -61,6 +61,10 @@ pub struct App {
     instances: Vec<Instance>,
     theseus_instances: Vec<crate::module_system::minecraft_client::TheseusModpackInstance>,
     theseus_loading: bool,
+    theseus_login_flow: Option<serde_json::Value>,
+    theseus_login_code: String,
+    theseus_account: Option<(String, String)>,
+    theseus_login_loading: bool,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
@@ -235,6 +239,10 @@ impl App {
             instances: vec![],
             theseus_instances: vec![],
             theseus_loading: false,
+            theseus_login_flow: None,
+            theseus_login_code: String::new(),
+            theseus_account: None,
+            theseus_login_loading: false,
             confirm_delete: None,
             editing: None,
             mods: None,
@@ -358,6 +366,34 @@ impl App {
                         open_url(&uri);
                     }
                     self.device = Some((uri, code));
+                }
+                Event::TheseusLoginStarted(result) => {
+                    self.theseus_login_loading = false;
+                    match result {
+                        Ok(flow) => {
+                            if let Some(uri) = flow.get("auth_request_uri").and_then(serde_json::Value::as_str) {
+                                open_url(uri);
+                            }
+                            self.theseus_login_flow = Some(flow);
+                            self.status = "Complete Microsoft sign-in in your browser, then paste the returned code.".into();
+                        }
+                        Err(error) => self.fail(&format!("Could not start Microsoft sign-in: {error}")),
+                    }
+                }
+                Event::TheseusLoginFinished(result) => {
+                    self.theseus_login_loading = false;
+                    match result {
+                        Ok(account) => {
+                            let name = account.get("name").and_then(serde_json::Value::as_str).unwrap_or("Microsoft account").to_owned();
+                            let uuid = account.get("uuid").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                            self.theseus_account = Some((name.clone(), uuid));
+                            self.theseus_login_flow = None;
+                            self.theseus_login_code.clear();
+                            self.status = format!("Signed in to Minecraft as {name}.");
+                            self.refresh();
+                        }
+                        Err(error) => self.fail(&format!("Microsoft sign-in failed: {error}")),
+                    }
                 }
                 Event::TheseusInstances(result) => {
                     self.theseus_loading = false;
