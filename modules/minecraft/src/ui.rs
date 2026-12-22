@@ -348,7 +348,6 @@ mod tests {
         let search_results = manager["nodes"].as_array().unwrap().iter()
             .find(|node| node["id"] == "instance-mod-search-results").expect("mod search results");
         assert!(search_results.get("row_action").is_none(), "search result click must not install without preview");
-        let manager_text = manager.to_string();
         assert!(manager_text.contains("minecraft.theseus.instances.content.preview_install"));
         assert!(manager_text.contains("minecraft.theseus.instances.content.install"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.install"), Some("instance-mod-inspect"));
