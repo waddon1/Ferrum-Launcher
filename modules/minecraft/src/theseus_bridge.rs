@@ -31,6 +31,16 @@ fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     }
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
         .map_err(|error| format!("could not secure Theseus runtime directory: {error}"))?;
+    let data_directory = directory.join("data");
+    fs::create_dir_all(&data_directory)
+        .map_err(|error| format!("could not create Theseus data directory: {error}"))?;
+    let data_metadata = fs::symlink_metadata(&data_directory)
+        .map_err(|error| format!("could not inspect Theseus data directory: {error}"))?;
+    if data_metadata.file_type().is_symlink() || !data_metadata.is_dir() {
+        return Err("Theseus data directory must be a real directory".into());
+    }
+    fs::set_permissions(&data_directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("could not secure Theseus data directory: {error}"))?;
     Ok((directory.clone(), directory.join("runtime.sock")))
 }
 
@@ -47,7 +57,7 @@ fn start_runtime(directory: &Path) -> Result<(), String> {
     let log = fs::OpenOptions::new().create(true).append(true).open(&log_path)
         .map_err(|error| format!("could not open Theseus runtime log: {error}"))?;
     Command::new(executable)
-        .env("FERRUM_THESEUS_RUNTIME_DIR", directory)
+        .env("FERRUM_THESEUS_RUNTIME_DIR", directory)\n        .env("THESEUS_CONFIG_DIR", directory.join("data"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log))
