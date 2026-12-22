@@ -1889,6 +1889,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.preview_assets".into(),
                 "minecraft.theseus.health".into(),
                 "minecraft.theseus.instances.list".into(),
+                "minecraft.theseus.instances.launch".into(),
+                "minecraft.theseus.instances.stop".into(),
+                "minecraft.theseus.processes.list".into(),
+                "minecraft.theseus.processes.kill".into(),
+                "minecraft.theseus.account.begin_login".into(),
+                "minecraft.theseus.account.finish_login".into(),
+                "minecraft.theseus.account.users".into(),
+                "minecraft.theseus.account.default_user".into(),
+                "minecraft.theseus.account.set_default_user".into(),
+                "minecraft.theseus.account.remove_user".into(),
                 "minecraft.theseus.instances.content.list".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
@@ -1956,6 +1966,60 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.theseus.health" => match runtime.block_on(theseus_bridge::request(&root, "runtime.health", json!({}))) {
                 Ok(value) => Outcome::Success(value),
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_runtime_unavailable".into(), message }),
+            },
+            "minecraft.theseus.instances.launch" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.launch", json!({"instance_id": instance_id}))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_launch_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.stop" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.stop", json!({"instance_id": instance_id}))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_stop_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.processes.list" => match runtime.block_on(theseus_bridge::request(&root, "processes.list", json!({}))) {
+                Ok(value) => Outcome::Success(json!({"processes": value})),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_process_list_failed".into(), message }),
+            },
+            "minecraft.theseus.processes.kill" => match runtime.block_on(theseus_bridge::request(&root, "processes.kill", request.params.clone())) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_process_kill_failed".into(), message }),
+            },
+            "minecraft.theseus.account.begin_login" => match runtime.block_on(theseus_bridge::request(&root, "auth.begin_login", json!({}))) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_login_begin_failed".into(), message }),
+            },
+            "minecraft.theseus.account.finish_login" => match runtime.block_on(theseus_bridge::request(&root, "auth.finish_login", request.params.clone())) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_login_finish_failed".into(), message }),
+            },
+            "minecraft.theseus.account.users" => match runtime.block_on(theseus_bridge::request(&root, "auth.users", json!({}))) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_account_list_failed".into(), message }),
+            },
+            "minecraft.theseus.account.default_user" => match runtime.block_on(theseus_bridge::request(&root, "auth.default_user", json!({}))) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_default_account_failed".into(), message }),
+            },
+            "minecraft.theseus.account.set_default_user" => match runtime.block_on(theseus_bridge::request(&root, "auth.set_default_user", request.params.clone())) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_set_default_account_failed".into(), message }),
+            },
+            "minecraft.theseus.account.remove_user" => match runtime.block_on(theseus_bridge::request(&root, "auth.remove_user", request.params.clone())) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_remove_account_failed".into(), message }),
             },
             "minecraft.theseus.instances.list" => match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
                 Ok(value) => Outcome::Success(json!({"instances": value, "backend": "theseus"})),
