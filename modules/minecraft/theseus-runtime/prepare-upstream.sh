@@ -27,6 +27,10 @@ if [[ "$(git -C "$UPSTREAM_DIR" rev-parse HEAD)" != "$UPSTREAM_REV" ]]; then
     exit 1
 fi
 
+# app-lib's build script reads its production API endpoint definitions from
+# this local dotenv file; keep the generated copy inside the ignored checkout.
+cp "$UPSTREAM_DIR/packages/app-lib/.env.prod" "$UPSTREAM_DIR/packages/app-lib/.env"
+
 git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
 
