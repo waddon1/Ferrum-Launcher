@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    os::unix::{fs::PermissionsExt, net::SocketAddr},
+    os::unix::fs::{FileTypeExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use tokio::{
@@ -171,7 +171,7 @@ async fn main() -> Result<()> {
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (stream, _peer): (UnixStream, SocketAddr) = accepted?;
+                let (stream, _peer) = accepted?;
                 tokio::spawn(async move {
                     if let Err(error) = handle_connection(stream).await {
                         eprintln!("Theseus runtime connection error: {error:#}");
