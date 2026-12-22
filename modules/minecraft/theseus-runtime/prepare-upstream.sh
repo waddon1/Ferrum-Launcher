@@ -36,12 +36,14 @@ git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
 
 STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
 RUN_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api/instance/run.rs"
+DISCORD_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/discord.rs"
 grep -Fq 'telemetry = 0, discord_rpc = 0, personalized_ads = 0' "$STATE_SOURCE"
 grep -Fq 'DELETE FROM app_analytics WHERE id = 0' "$STATE_SOURCE"
 grep -Fq 'let analytics = None;' "$STATE_SOURCE"
 if grep -Fq 'let analytics = app_analytics::init' "$STATE_SOURCE" \
     || grep -Fq 'discord_rpc.clear_to_default' "$STATE_SOURCE" \
     || grep -Fq 'FriendsSocket::socket_loop' "$STATE_SOURCE" \
+    || grep -Fq 'client.connect()' "$DISCORD_SOURCE" \
     || grep -Fq 'analytics::add_event' "$RUN_SOURCE" \
     || grep -Fq '"analytics/' "$RUN_SOURCE"; then
     echo "Ferrum privacy patch verification failed; refusing to build Theseus." >&2
