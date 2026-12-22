@@ -507,12 +507,23 @@ edit("src/state/minecraft_auth.rs", patch_state_minecraft_auth)
 def patch_instance_run(s: str) -> str:
     s = replace_once(
         s,
-        '    Credentials, InstanceLink, ProcessMetadata, Settings, State,\n',
+        '    Credentials, InstanceLink, ProcessMetadata, Settings, State,\\n',
         '    Credentials, ProcessMetadata, Settings, State,\\n',
         "analytics-only instance link import",
     )
-    s = replace_once(s, 'use tracing::{info, warn};', 'use tracing::warn;',
-                     "analytics-only tracing info import")
+    s = replace_once(s, 'use crate::util::fetch;\\n', '',
+                     "analytics-only server request client import")
+    s = replace_once(s, 'use serde_json::json;\\n', '',
+                     "analytics-only JSON import")
+    s = replace_once(s, 'use std::time::Duration;\\n', '',
+                     "analytics-only server request timeout import")
+    s = replace_once(s, 'use tracing::warn;\\n', '',
+                     "analytics-only server request logging import")
+    start = s.find('    if let Some(project_id) = server_play_project_id(&context.link)')
+    end = s.find('    crate::minecraft_skins::flush_pending_skin_change().await?;', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate server-play analytics handshake")
+    s = s[:start] + s[end:]
     start = s.find('fn server_play_project_id(link: &InstanceLink)')
     end = s.find('pub async fn kill(instance_id: &str)', start)
     if start < 0 or end < 0:
