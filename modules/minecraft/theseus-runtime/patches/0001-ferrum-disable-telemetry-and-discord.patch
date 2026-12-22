@@ -6,6 +6,8 @@ index 0000000..0000000 100644
          let store_lock =
              content_store::ContentStore::lock_process(&settings_dir).await?;
          let pool = db::connect(&app_identifier).await?;
+ 
+         legacy_converter::migrate_legacy_data(&pool).await?;
 +
 +        // Ferrum policy: never collect telemetry, create analytics IDs, or
 +        // enable Discord/personalised-ad settings in the Theseus database.
@@ -15,8 +17,6 @@ index 0000000..0000000 100644
 +        sqlx::query("DELETE FROM app_analytics WHERE id = 0")
 +            .execute(&pool)
 +            .await?;
- 
-         legacy_converter::migrate_legacy_data(&pool).await?;
 @@ -173,7 +182,10 @@ impl State {
  
          let presence = Presence::init()?;
