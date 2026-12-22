@@ -279,6 +279,9 @@ pub async fn install(
 /// mods the new pack version no longer includes are removed.
 pub async fn update(name: &str) -> Result<String> {
     let mut inst = Instance::load(name)?;
+    if inst.game_directory.as_deref() == Some(".minecraft") {
+        bail!("this instance is managed by FME; the legacy Modrinth updater cannot safely update its manifest and lockfile");
+    }
     let info = check_update(&mut inst)
         .await?
         .context("no update available for this instance")?;
