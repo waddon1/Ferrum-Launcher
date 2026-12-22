@@ -41,6 +41,7 @@ pub struct Hit {
 
 #[derive(Deserialize)]
 struct Project {
+    id: String,
     #[serde(default)]
     icon_url: Option<String>,
     #[serde(default)]
@@ -403,6 +404,7 @@ pub struct PackVersion {
 
 #[derive(Clone, Debug)]
 pub struct Featured {
+    pub project_id: String,
     pub slug: String,
     pub title: String,
     pub description: String,
@@ -464,6 +466,7 @@ async fn load_one(slug: &str) -> Result<Featured> {
         );
     }
     Ok(Featured {
+        project_id: proj.id,
         slug: slug.to_string(),
         title: proj.title,
         description: proj.description,
