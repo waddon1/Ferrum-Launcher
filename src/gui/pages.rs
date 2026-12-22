@@ -35,7 +35,7 @@ impl App {
         let packs = std::mem::take(&mut self.featured); // moved out while drawing: no per-frame copy
         let installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
         let can_install = !self.busy;
-        let mut install: Option<(String, String, String, String, Option<String>)> = None;
+        let mut install: Option<(String, String, String, Option<String>, String)> = None;
         let mut open: Option<String> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -85,7 +85,7 @@ impl App {
                                             f.project_id.clone(),
                                             f.slug.clone(),
                                             inst_name.clone(),
-                                            f.icon_url.clone().unwrap_or_default(),
+                                            f.icon_url.clone(),
                                             current.id.clone(),
                                         ));
                                     }
