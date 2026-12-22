@@ -238,10 +238,12 @@ impl App {
                                     if ui.add_enabled(can_play, primary("Play")).clicked() {
                                         play = Some(i.clone());
                                     }
-                                    if updates.contains_key(&i.name)
-                                        && ui.add_enabled(can_play, accent_outline("Update")).clicked()
-                                    {
-                                        update_preview = updates.get(&i.name).cloned();
+                                    if updates.contains_key(&i.name) {
+                                        if i.game_directory.as_deref() == Some(".minecraft") {
+                                            ui.add_enabled(false, accent_outline("FME update support pending"));
+                                        } else if ui.add_enabled(can_play, accent_outline("Update")).clicked() {
+                                            update_preview = updates.get(&i.name).cloned();
+                                        }
                                     }
                                     let mut action = String::new();
                                     egui::ComboBox::from_id_salt(("library-manage", &i.name))
