@@ -20,79 +20,17 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     let input = |id: &str, label: &str, placeholder: &str| json!({"type": "text_input", "id": id, "label": label, "placeholder": placeholder});
 
     let library = json!({"id": "instances", "title": "Library", "nodes": [
-        {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.instances.list", "params": {}}},
-        {"type": "dialog", "id": "create-instance-dialog", "label": "New instance", "children": [
-            input("new-instance-name", "Name", "My Minecraft instance"),
-            {"type": "select", "id": "new-instance-version", "label": "Minecraft version", "options": minecraft_versions, "default": latest},
-            {"type": "action", "id": "create-instance-submit", "label": "Create", "action": {"method": "minecraft.instances.create", "params": {
-                "name": {"$input": "new-instance-name"}, "minecraft_version": {"$input": "new-instance-version"},
-                "version_id": {"$input": "new-instance-version"}, "loader": "vanilla"}}},
-            status("create-instance-status", "create-instance-submit")
-        ]},
+        {"type": "text", "id": "library-intro", "text": "Your installed modpacks"},
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "instances",
-         "primary_field": "name", "secondary_fields": [], "subtitle_field": "pack_summary",
-         "badge_fields": ["minecraft_version", "loader", "loader_version"],
-         "refresh_action": {"method": "minecraft.instances.list", "params": {}}},
-        {"type": "group", "id": "manage-instance", "label": "Manage an instance", "children": [
-            {"type": "select", "id": "selected-instance-id", "label": "Instance", "options": [NO_INSTANCE],
-             "options_from": "refresh-instances", "options_field": "instance_ids"},
-            on_instance("open-instance", "Show mods and resource packs", "minecraft.instances.fme.inspect"),
-            on_instance("instance-apply", "Install changes", "minecraft.instances.fme.install"),
-            on_instance("instance-update", "Check for updates", "minecraft.instances.fme.update"),
-            status("instance-apply-status", "instance-apply"),
-            status("instance-update-status", "instance-update"),
-            {"type": "dialog", "id": "instance-settings-dialog", "label": "Launch settings", "children": [
-                on_instance("load-instance-settings", "Show current settings", "minecraft.instances.settings.get"),
-                status("instance-settings-status", "load-instance-settings"),
-                {"type": "text", "id": "instance-settings-help", "text": "Leave a box blank to keep its value. Enter - to clear it."},
-                input("setting-memory", "Maximum memory (MiB)", "4096"),
-                input("setting-min-memory", "Minimum memory (MiB)", "1024"),
-                input("setting-java", "Java path", "/usr/bin/java"),
-                input("setting-jvm", "JVM arguments", ""),
-                input("setting-game", "Game arguments", ""),
-                {"type": "action", "id": "save-instance-settings", "label": "Save settings", "action": {"method": "minecraft.instances.settings.update", "params": {
-                    "instance_id": chosen, "patch": {
-                        "memory_mb": {"$input": "setting-memory"}, "min_memory_mb": {"$input": "setting-min-memory"},
-                        "java_path": {"$input": "setting-java"}, "jvm_args": {"$input": "setting-jvm"}, "game_args": {"$input": "setting-game"}}}}},
-                status("save-instance-settings-status", "save-instance-settings")
-            ]},
-            {"type": "dialog", "id": "rename-dialog", "label": "Rename or duplicate", "children": [
-                input("instance-new-name", "New name", ""),
-                {"type": "action", "id": "instance-rename", "label": "Rename", "action": {"method": "minecraft.instances.rename", "params": {"instance_id": chosen, "new_name": {"$input": "instance-new-name"}}}},
-                {"type": "action", "id": "instance-duplicate", "label": "Duplicate", "action": {"method": "minecraft.instances.duplicate", "params": {"instance_id": chosen, "new_name": {"$input": "instance-new-name"}}}},
-                status("instance-rename-status", "instance-rename"),
-                status("instance-duplicate-status", "instance-duplicate")
-            ]},
-            {"type": "dialog", "id": "delete-dialog", "label": "Delete…", "children": [
-                {"type": "text", "id": "delete-warning", "text": "This permanently deletes the selected instance, including its worlds."},
-                on_instance("instance-delete", "Delete permanently", "minecraft.instances.remove"),
-                status("instance-delete-status", "instance-delete")
-            ]}
-        ]},
-        {"type": "group", "id": "instance-contents", "label": "Mods", "children": [
-            {"type": "data_list", "id": "instance-mod-inventory", "key": "open-instance", "collection": "mods",
-             "primary_field": "name", "secondary_fields": ["provider", "side", "enabled", "pinned"],
-             "refresh_action": {"method": "minecraft.instances.fme.inspect", "params": {"instance_id": chosen}},
-             "row_action_label": "Enable / disable",
-             "row_action": {"method": "minecraft.instances.fme.mods.set_enabled", "params": {"instance_id": {"$item": "instance_id"}, "provider": {"$item": "provider"}, "project_id": {"$item": "project_id"}}}},
-            {"type": "select", "id": "remove-mod-choice", "label": "Remove", "options": [NO_MOD], "options_from": "open-instance", "options_field": "dependency_options"},
-            {"type": "action", "id": "remove-mod", "label": "Remove mod", "action": {"method": "minecraft.instances.fme.mods.remove", "params": {"instance_id": chosen, "dependency": {"$input": "remove-mod-choice"}}}},
-            status("remove-mod-status", "remove-mod")
-        ]},
-        {"type": "group", "id": "instance-resource-packs", "label": "Resource packs", "children": [
-            {"type": "data_list", "id": "resource-packs-inventory", "key": "open-instance", "collection": "resource_packs",
-             "primary_field": "name", "secondary_fields": ["provider", "enabled", "installed"]}
-        ]},
-        {"type": "group", "id": "instance-add-mods", "label": "Add mods from Modrinth", "children": [
-            input("instance-mod-query", "Search", "Sodium, JEI, Create…"),
-            {"type": "action", "id": "instance-mod-search", "label": "Search", "action": {"method": "minecraft.instances.fme.provider.search", "params": {"instance_id": chosen, "provider": "modrinth", "query": {"$input": "instance-mod-query"}, "limit": 30}}},
-            {"type": "data_list", "id": "instance-mod-results", "key": "instance-mod-search", "collection": "results",
-             "primary_field": "name", "secondary_fields": ["summary", "downloads"], "row_action_label": "Choose version",
-             "row_action": {"method": "minecraft.instances.fme.provider.versions", "params": {"instance_id": chosen, "provider": "modrinth", "project_id": {"$item": "project_id"}, "limit": 50}}},
-            {"type": "data_list", "id": "instance-mod-version-results", "key": "instance-mod-results", "collection": "versions",
-             "primary_field": "name", "secondary_fields": ["version_number", "version_type", "date_published"], "row_action_label": "Add mod",
-             "row_action": {"method": "minecraft.instances.fme.mods.add", "params": {"instance_id": chosen, "provider": "modrinth", "project_id": {"$item": "project_id"}, "version_id": {"$item": "version_id"}, "path": {"$item": "install_path"}, "side": "both", "required": true}}}
-        ]}
+         "primary_field": "name", "subtitle_field": "pack_summary",
+         "secondary_fields": [], "badge_fields": ["minecraft_version", "loader", "loader_version"],
+         "image_field": "icon_data",
+         "row_actions": [
+            {"label": "Play", "action": {"method": "minecraft.instances.launch", "params": {"instance_id": {"$item": "id"}}}},
+            {"label": "Manage mods", "action": {"method": "minecraft.instances.fme.inspect", "params": {"instance_id": {"$item": "id"}}}},
+            {"label": "Settings", "action": {"method": "minecraft.instances.settings.get", "params": {"instance_id": {"$item": "id"}}}}
+         ],
+         "refresh_action": {"method": "minecraft.instances.list", "params": {}}}
     ]});
 
     let browse = json!({"id": "browse", "title": "Browse modpacks", "nodes": [
