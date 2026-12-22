@@ -47,7 +47,36 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         ]}
     ]});
 
-    let mut screens = vec![json!({"id": "featured", "title": "Featured", "nodes": featured_nodes}), browse, library];
+    let instance_mods = json!({"id": "instance-mods", "title": "Mod manager", "nodes": [
+        {"type":"text","id":"instance-mods-intro","text":"Manage the content in an installed modpack. Changes to managed dependencies are applied only when you run Install / reconcile."},
+        {"type":"action","id":"instance-mod-refresh-options","label":"Load installed modpacks","action":{"method":"minecraft.instances.list","params":{}}},
+        {"type":"status","id":"instance-mod-refresh-status","key":"instance-mod-refresh-options"},
+        {"type":"select","id":"instance-mod-selected-instance","label":"Installed modpack","options":["Load installed modpacks first"],"options_from":"instance-mod-refresh-options","options_field":"modpack_ids"},
+        {"type":"action","id":"instance-mod-inspect","label":"Refresh installed content","action":{"method":"minecraft.instances.fme.inspect","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+        {"type":"status","id":"instance-mod-inspect-status","key":"instance-mod-inspect"},
+        {"type":"group","id":"instance-mod-inventory","label":"Installed mods","children":[
+            {"type":"data_list","id":"instance-mod-inventory-list","key":"instance-mod-inspect","collection":"mods","primary_field":"name","secondary_fields":["provider","version_id","path","side","enabled","required","pinned"],"row_action_label":"Enable / disable","row_action":{"method":"minecraft.instances.fme.mods.set_enabled","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"}}},"refresh_action":{"method":"minecraft.instances.fme.inspect","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+            {"type":"data_list","id":"instance-resource-packs-list","key":"instance-mod-inspect","collection":"managed_resource_packs","primary_field":"name","secondary_fields":["provider","version_id","path","enabled","installed"]},
+            {"type":"data_list","id":"instance-shader-packs-list","key":"instance-mod-inspect","collection":"shader_packs","primary_field":"name","secondary_fields":["provider","version_id","path","enabled"]}
+        ]},
+        {"type":"group","id":"instance-mod-discovery","label":"Discover and install mods","children":[
+            {"type":"text","id":"instance-mod-discovery-help","text":"Searches are filtered to the selected pack's Minecraft version and mod loader. CurseForge requires an API key in Settings."},
+            {"type":"select","id":"instance-mod-provider","label":"Provider","options":["modrinth","curseforge"],"default":"modrinth"},
+            {"type":"text_input","id":"instance-mod-query","label":"Search mods","placeholder":"Sodium, JEI, Create…"},
+            {"type":"action","id":"instance-mod-search","label":"Search compatible mods","action":{"method":"minecraft.instances.fme.provider.search","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$input":"instance-mod-provider"},"query":{"$input":"instance-mod-query"},"limit":30}}},
+            {"type":"status","id":"instance-mod-search-status","key":"instance-mod-search"},
+            {"type":"data_list","id":"instance-mod-search-results","key":"instance-mod-search","collection":"results","primary_field":"name","subtitle_field":"summary","secondary_fields":["provider","downloads","project_id"],"image_field":"icon_url","row_action_label":"Choose version","row_action":{"method":"minecraft.instances.fme.provider.versions","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"},"limit":50}}},
+            {"type":"data_list","id":"instance-mod-version-results","key":"instance-mod-search-results","collection":"versions","primary_field":"name","secondary_fields":["version_number","version_type","date_published","install_path"],"row_action_label":"Add to modpack","row_action":{"method":"minecraft.instances.fme.mods.add","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"},"version_id":{"$item":"version_id"},"path":{"$item":"install_path"},"side":"both","required":true}}}
+        ]},
+        {"type":"group","id":"instance-mod-apply","label":"Apply and update","children":[
+            {"type":"action","id":"instance-mod-check-updates","label":"Check for mod updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+            {"type":"status","id":"instance-mod-check-updates-status","key":"instance-mod-check-updates"},
+            {"type":"text","id":"instance-mod-update-help","text":"After adding, removing, enabling, disabling or updating dependencies, run Install / reconcile to download compatible files, verify hashes and safely apply the changes."},
+            {"type":"action","id":"instance-mod-install","label":"Install / reconcile modpack","action":{"method":"minecraft.instances.fme.install","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+            {"type":"status","id":"instance-mod-install-status","key":"instance-mod-install"}
+        ]}
+    ]});
+    let mut screens = vec![json!({"id": "featured", "title": "Featured", "nodes": featured_nodes}), browse, library, instance_mods];
     let Value::Array(studio_and_settings) = json!([
                         {
                             "id": "modpack-project",
@@ -226,7 +255,9 @@ pub fn refreshed_by(method: &str) -> Option<&'static str> {
         | "minecraft.instances.rename" | "minecraft.modpacks.install_modrinth"
         | "minecraft.modpacks.install_curseforge" => Some("refresh-instances"),
         "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
-        | "minecraft.instances.fme.mods.set_enabled" | "minecraft.instances.fme.update" => Some("open-instance"),
+        | "minecraft.instances.fme.mods.set_enabled" | "minecraft.instances.fme.update"
+        | "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
+        | "minecraft.instances.fme.install" => Some("instance-mod-inspect"),
         "fme.mods.add" | "fme.mods.remove" | "fme.mods.set_policy" => Some("studio-fme-refresh-inventory"),
         "minecraft.skin.library.import_url" | "minecraft.skin.library.import_username" => Some("skin-library-list"),
         _ => None,
@@ -259,6 +290,21 @@ mod tests {
             .find(|node| node["id"] == "installed-packs-list").expect("installed modpack list");
         assert_eq!(library_list["collection"], "modpacks");
         assert!(library_list.get("row_actions").is_none());
+        let manager = ui["screens"].as_array().unwrap().iter()
+            .find(|screen| screen["id"] == "instance-mods").expect("instance mod manager screen");
+        let manager_text = manager.to_string();
+        for method in [
+            "minecraft.instances.fme.inspect",
+            "minecraft.instances.fme.provider.search",
+            "minecraft.instances.fme.provider.versions",
+            "minecraft.instances.fme.mods.add",
+            "minecraft.instances.fme.mods.set_enabled",
+            "minecraft.instances.fme.update",
+            "minecraft.instances.fme.install",
+        ] {
+            assert!(manager_text.contains(method), "mod manager must expose {method}");
+            assert!(permitted.contains(method), "Core must permit {method}");
+        }
         assert!(library_list.get("row_action").is_none());
         let mut ids = HashSet::new();
         for node in &nodes {
