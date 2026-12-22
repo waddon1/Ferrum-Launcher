@@ -2,6 +2,7 @@
 
 use crate::modrinth::{Featured, Hit, UpdateInfo};
 use crate::mods::{ModEntry, ModHit, ModProject};
+use crate::module_system::minecraft_client::TheseusModpackInstance;
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
@@ -49,6 +50,7 @@ pub enum Event {
         image: Option<(usize, usize, Vec<u8>)>,
     },
     Featured(Vec<Featured>),
+    TheseusInstances(Result<Vec<TheseusModpackInstance>, String>),
     /// (updates found, number of instances whose check failed)
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
