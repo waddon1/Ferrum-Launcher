@@ -25,9 +25,9 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     library_nodes.extend(vec![
         json!({"type": "text_input", "id": "library-rename-name", "label": "Rename selected modpack", "placeholder": "New modpack name"}),
         json!({"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected modpack", "placeholder": "Optional copy name"}),
-        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to use automatic Java"}),
-        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "4096"}),
-        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["true", "false"]}),
+        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to keep current setting"}),
+        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "Leave blank to keep current setting"}),
+        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["unchanged", "true", "false"], "default": "unchanged"}),
         json!({"type": "action", "id": "refresh-instances", "label": "Refresh installed modpacks", "action": {"method": "minecraft.theseus.instances.list", "params": {}}}),
         json!({"type": "select", "id": "selected-instance-id", "label": "Selected installed modpack", "options": ["Refresh installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"}),
         on_instance("manage-selected-pack-content", "Manage mods and content", "minecraft.theseus.instances.content.list"),
