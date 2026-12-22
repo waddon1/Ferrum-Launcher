@@ -29,11 +29,11 @@ edit("Cargo.toml", lambda s: replace_once(
 edit("src/api/mod.rs", lambda s: replace_once(
     s, 'pub mod analytics;\n', '', "analytics API module declaration"))
 def patch_state_mod(s: str) -> str:
-    s = replace_once(s, 'pub(crate) mod app_analytics;\\n\\n', '',
+    s = replace_once(s, 'pub(crate) mod app_analytics;\n\n', '',
                      "analytics state module")
     s, count = re.subn(
-        r'    /// App analytics client,.*?\\n'
-        r'    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\\n\\n',
+        r'    /// App analytics client,.*?\n'
+        r'    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\n\n',
         '',
         s,
         count=1,
@@ -41,9 +41,9 @@ def patch_state_mod(s: str) -> str:
     )
     if count != 1:
         raise SystemExit("expected one analytics state field")
-    s = replace_once(s, '        let analytics = None;\\n\\n', '',
+    s = replace_once(s, '        let analytics = None;\n\n', '',
                      "analytics initialization")
-    s = replace_once(s, '            analytics,\\n', '',
+    s = replace_once(s, '            analytics,\n', '',
                      "analytics state assignment")
     return s
 edit("src/state/mod.rs", patch_state_mod)
@@ -133,7 +133,7 @@ def patch_minecraft_auth_api(s: str) -> str:
         '        );\n\n'
     )
     s = replace_once(s, block, '', "Minecraft account sign-out analytics event")
-    marker = '/// Classifies why signing in to a Microsoft account failed with \`error\`.\n'
+    marker = '/// Classifies why signing in to a Microsoft account failed with `error`.\n'
     start = s.find(marker)
     if start < 0:
         raise SystemExit("could not find Minecraft sign-in analytics helper")
