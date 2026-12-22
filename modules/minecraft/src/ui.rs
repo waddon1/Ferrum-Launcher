@@ -334,6 +334,9 @@ mod tests {
             "instance-mod-query",
             "instance-mod-search",
             "instance-mod-search-results",
+            "instance-mod-preview-install",
+            "instance-mod-apply-install",
+            "instance-mod-install-project-id",
             "instance-mod-inventory-list",
             "instance-mod-content-path",
             "instance-mod-content-enable",
@@ -342,6 +345,12 @@ mod tests {
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
         }
+        let search_results = manager["nodes"].as_array().unwrap().iter()
+            .find(|node| node["id"] == "instance-mod-search-results").expect("mod search results");
+        assert!(search_results.get("row_action").is_none(), "search result click must not install without preview");
+        let manager_text = manager.to_string();
+        assert!(manager_text.contains("minecraft.theseus.instances.content.preview_install"));
+        assert!(manager_text.contains("minecraft.theseus.instances.content.install"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.install"), Some("instance-mod-inspect"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
