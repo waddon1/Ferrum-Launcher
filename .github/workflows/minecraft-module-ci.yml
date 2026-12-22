@@ -61,7 +61,7 @@ jobs:
       - name: Upload Linux module and FME CLI binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ferrum-minecraft-module-0.1.44-linux-x86_64
+          name: ferrum-minecraft-module-0.1.45-linux-x86_64
           path: |
             modules/minecraft/target/release/ferrum-minecraft-module
             modules/minecraft/target/release/fme
