@@ -43,15 +43,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
              "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install with Theseus",
              "row_action": {"method": "minecraft.theseus.modpacks.install", "params": {"location": {"type": "fromVersionId", "project_id": {"$item": "project_id"}, "version_id": {"$selected_version": true}, "title": {"$item": "title"}, "icon_url": {"$item": "icon_url"}}}}}
         ]},
-        {"type": "group", "id": "browse-curseforge", "label": "CurseForge", "children": [
-            {"type": "text", "id": "browse-curseforge-help", "text": "Needs an API key, which you can add under Settings."},
-            input("curseforge-query", "Search", "Modpack name"),
-            {"type": "action", "id": "browse-curseforge-search", "label": "Search CurseForge", "action": {"method": "minecraft.modpacks.search_curseforge", "params": {"query": {"$input": "curseforge-query"}}}},
-            {"type": "data_list", "id": "browse-curseforge-results", "key": "browse-curseforge-search", "collection": "results",
-             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"],
-             "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install",
-             "row_action": {"method": "minecraft.modpacks.install_curseforge", "params": {"project_id": {"$item": "project_id"}, "file_id": {"$selected_version": true}, "instance_name": {"$item": "title"}}}}
-        ]}
+        {"type":"text","id":"browse-provider-roadmap","text":"Modrinth modpack installation is handled by Theseus. CurseForge modpack runtime support is intentionally unavailable until it can use the same Theseus-owned instance lifecycle."}
     ]});
 
     let instance_mods = json!({"id": "instance-mods", "title": "Manage content", "nodes": [
@@ -310,13 +302,10 @@ mod tests {
             "instance-mod-selected-instance",
             "instance-mod-inspect",
             "instance-mod-inventory-list",
-            "instance-mod-remove",
-            "instance-mod-search",
-            "instance-mod-search-results",
-            "instance-mod-version-results",
+            "instance-mod-content-path",
+            "instance-mod-content-enable",
+            "instance-mod-content-disable",
             "instance-mod-check-updates",
-            "instance-mod-apply-updates",
-            "instance-mod-install",
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
         }
