@@ -636,6 +636,7 @@ pub struct TheseusModpackInstance {
     pub loader_version: Option<String>,
     pub icon_url: Option<String>,
     pub update_version: Option<String>,
+    pub update_check_failed: bool,
 }
 
 /// Return only Theseus instances linked to a modpack. Ordinary vanilla profiles are excluded.
@@ -664,10 +665,14 @@ pub async fn list_theseus_modpacks(
             continue;
         }
 
-        let info = if modrinth_link || imported_has_version {
-            get_theseus_modpack_info(data_root, id).await?.filter(|value| !value.is_null())
+        let (info, update_check_failed) = if modrinth_link || imported_has_version {
+            match get_theseus_modpack_info(data_root, id).await {
+                Ok(Some(value)) if !value.is_null() => (Some(value), false),
+                Ok(_) => (None, true),
+                Err(_) => (None, true),
+            }
         } else {
-            None
+            (None, false)
         };
         let content_set = row.get("applied_content_set")
             .context("Theseus instance metadata is missing its content set")?;
@@ -689,6 +694,7 @@ pub async fn list_theseus_modpacks(
             loader: content_set.get("loader").and_then(Value::as_str).unwrap_or("vanilla").to_owned(),
             loader_version: content_set.get("loader_version").and_then(Value::as_str).map(str::to_owned),
             icon_url: info.as_ref().and_then(|value| value.pointer("/project/icon_url")).and_then(Value::as_str).map(str::to_owned),
+            update_check_failed,
             update_version: if info.as_ref().and_then(|value| value.get("has_update")).and_then(Value::as_bool).unwrap_or(false) {
                 update.and_then(|value| value.get("version_number")).and_then(Value::as_str).map(str::to_owned)
             } else {
