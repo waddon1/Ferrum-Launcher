@@ -159,7 +159,7 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 if let Some(path) = java_path.as_str() {
                     let trimmed = path.trim();
                     if trimmed.is_empty() {
-                        *java_path = Value::Null;
+                        launch.remove("java_path");
                     } else if trimmed.len() > 4096 || trimmed.contains('\0') {
                         bail!("Java executable path is invalid or too long");
                     } else {
@@ -169,7 +169,11 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
             }
 
             if let Some(memory) = launch.get_mut("memory").and_then(Value::as_object_mut) {
-                if let Some(maximum) = memory.get_mut("maximum") {
+                if let Some(maximum) = memory.get("maximum") {
+                    if maximum.as_str().is_some_and(|raw| raw.trim().is_empty()) {
+                        memory.remove("maximum");
+                    } else {
+                    let maximum = memory.get_mut("maximum").expect("maximum field remains present");
                     let value = match maximum {
                         Value::String(raw) => raw.parse::<u32>()
                             .context("maximum memory must be a whole number of MiB")?,
@@ -182,9 +186,18 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                         bail!("maximum memory must be between 512 and 65536 MiB");
                     }
                     *maximum = json!(value);
+                    }
+                }
+                if memory.is_empty() {
+                    launch.remove("memory");
                 }
             }
 
+            if let Some(fullscreen) = launch.get("force_fullscreen").and_then(Value::as_str) {
+                if fullscreen == "unchanged" {
+                    launch.remove("force_fullscreen");
+                }
+            }
             if let Some(fullscreen) = launch.get_mut("force_fullscreen") {
                 if let Some(raw) = fullscreen.as_str() {
                     *fullscreen = match raw {
