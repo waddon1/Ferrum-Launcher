@@ -451,7 +451,20 @@ impl App {
                 Event::TheseusInstances(result) => {
                     self.theseus_loading = false;
                     match result {
-                        Ok(instances) => self.theseus_instances = instances,
+                        Ok(instances) => {
+                            let previous = std::mem::take(&mut self.theseus_instances);
+                            self.theseus_instances = instances.into_iter().map(|mut current| {
+                                if current.update_check_failed {
+                                    if let Some(last_good) = previous.iter().find(|old| old.id == current.id) {
+                                        current.pack_name.clone_from(&last_good.pack_name);
+                                        current.pack_version.clone_from(&last_good.pack_version);
+                                        current.icon_url.clone_from(&last_good.icon_url);
+                                        current.update_version.clone_from(&last_good.update_version);
+                                    }
+                                }
+                                current
+                            }).collect();
+                        },
                         Err(error) => self.push_log(format!("Theseus Library refresh failed: {error}")),
                     }
                 }
