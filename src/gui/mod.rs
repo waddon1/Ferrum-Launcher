@@ -934,6 +934,43 @@ impl App {
         });
     }
 
+    fn begin_theseus_install(
+        &mut self,
+        project_id: String,
+        slug: String,
+        name: String,
+        icon_url: Option<String>,
+        version_id: String,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Installing {name}...");
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = h.block_on(async {
+                let location = serde_json::json!({
+                    "type": "fromVersionId",
+                    "projectId": project_id,
+                    "versionId": version_id,
+                    "title": name,
+                    "iconUrl": icon_url,
+                });
+                match crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(),
+                    location,
+                ).await? {
+                    Some(_) => Ok(format!("Installed '{name}' through Theseus. Press Play in the Library tab.")),
+                    None => crate::modrinth::install(&slug, Some(name), Some(version_id))
+                        .await
+                        .map(|installed| format!("Installed '{installed}'. Press Play in the Library tab.")),
+                }
+            }).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
     fn start_search(&mut self) {
         let q = self.query.trim().to_string();
         if self.busy || q.is_empty() {
