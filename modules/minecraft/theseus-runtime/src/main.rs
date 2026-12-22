@@ -48,7 +48,9 @@ fn socket_path() -> Result<PathBuf> {
     if meta.file_type().is_symlink() || !meta.is_dir() {
         bail!("runtime directory must be a real directory");
     }
-    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+    if meta.permissions().mode() & 0o077 != 0 {
+        bail!("runtime directory permissions must be private (0700)");
+    }
     Ok(directory.join("runtime.sock"))
 }
 
