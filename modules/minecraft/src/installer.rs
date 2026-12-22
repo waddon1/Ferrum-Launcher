@@ -156,7 +156,7 @@ where F: FnMut(Value) {
         let loader_version = manifest.minecraft.loader_version.clone();
         let game_dir = staging.join(".minecraft");
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
-        crate::installer::install_vanilla(&game_dir, &manifest.minecraft.version, &manifest.minecraft.version, progress).await?;
+        crate::installer::install_vanilla(&game_dir, &root.join("cache").join("minecraft-shared"), &manifest.minecraft.version, &manifest.minecraft.version, progress).await?;
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":1,"total_files":1}));
         progress(serde_json::json!({"stage":format!("Installing {loader} mod loader"),"completed_files":0,"total_files":1}));
         let version_id = crate::loaders::install_loader(&game_dir, &loader, loader_version.as_deref(), &manifest.minecraft.version).await?;
@@ -255,7 +255,7 @@ where F: FnMut(Value) {
     let result = async {
         let game_dir = staging.join(".minecraft");
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":0,"total_files":1}));
-        crate::installer::install_vanilla(&game_dir, &manifest.dependencies.minecraft, &manifest.dependencies.minecraft, progress).await?;
+        crate::installer::install_vanilla(&game_dir, &root.join("cache").join("minecraft-shared"), &manifest.dependencies.minecraft, &manifest.dependencies.minecraft, progress).await?;
         progress(serde_json::json!({"stage":"Installing Minecraft runtime","completed_files":1,"total_files":1}));
         progress(serde_json::json!({"stage":format!("Installing {} mod loader", loader),"completed_files":0,"total_files":1}));
         let version_id = crate::loaders::install_loader(
