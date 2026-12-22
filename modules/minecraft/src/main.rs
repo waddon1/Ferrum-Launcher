@@ -20,6 +20,7 @@ mod loaders;
 mod packwiz;
 mod packwiz_import;
 mod server;
+mod theseus_bridge;
 
 const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -1886,6 +1887,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.set_cape".into(),
                 "minecraft.skin.remove_cape".into(),
                 "minecraft.skin.preview_assets".into(),
+                "minecraft.theseus.health".into(),
+                "minecraft.theseus.instances.list".into(),
+                "minecraft.theseus.instances.content.list".into(),
+                "minecraft.theseus.modpacks.preview".into(),
+                "minecraft.theseus.modpacks.install".into(),
+                "minecraft.theseus.jobs.list".into(),
+                "minecraft.theseus.jobs.get".into(),
+                "minecraft.theseus.jobs.cancel".into(),
+                "minecraft.theseus.jobs.pause".into(),
+                "minecraft.theseus.jobs.resume".into(),
+                "minecraft.theseus.jobs.retry".into(),
                 "minecraft.instances.list".into(),
                 "minecraft.instances.modpack.check_updates".into(),
                 "minecraft.modpacks.search_modrinth".into(),
@@ -1941,6 +1953,63 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let outcome = match request.method.as_str() {
+            "minecraft.theseus.health" => match runtime.block_on(theseus_bridge::request(&root, "runtime.health", json!({}))) {
+                Ok(value) => Outcome::Success(value),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_runtime_unavailable".into(), message }),
+            },
+            "minecraft.theseus.instances.list" => match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
+                Ok(value) => Outcome::Success(json!({"instances": value, "backend": "theseus"})),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_instance_list_failed".into(), message }),
+            },
+            "minecraft.theseus.instances.content.list" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.content.list", json!({"instance_id": instance_id}))) {
+                        Ok(value) => Outcome::Success(json!({"items": value, "backend": "theseus"})),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_list_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.modpacks.preview" => {
+                let location = request.params.get("location").cloned().unwrap_or(Value::Null);
+                match runtime.block_on(theseus_bridge::request(&root, "packs.preview", json!({"location": location}))) {
+                    Ok(value) => Outcome::Success(value),
+                    Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_preview_failed".into(), message }),
+                }
+            },
+            "minecraft.theseus.modpacks.install" => {
+                let location = request.params.get("location").cloned().unwrap_or(Value::Null);
+                let post_install_edit = request.params.get("post_install_edit").cloned().unwrap_or(Value::Null);
+                match runtime.block_on(theseus_bridge::request(&root, "packs.install_modrinth", json!({
+                    "location": location,
+                    "post_install_edit": post_install_edit
+                }))) {
+                    Ok(value) => Outcome::Success(value),
+                    Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_install_failed".into(), message }),
+                }
+            },
+            "minecraft.theseus.jobs.list" => match runtime.block_on(theseus_bridge::request(&root, "jobs.list", request.params.clone())) {
+                Ok(value) => Outcome::Success(json!({"jobs": value})),
+                Err(message) => Outcome::Error(ProtocolError { code: "theseus_jobs_list_failed".into(), message }),
+            },
+            "minecraft.theseus.jobs.get" | "minecraft.theseus.jobs.cancel"
+            | "minecraft.theseus.jobs.pause" | "minecraft.theseus.jobs.resume"
+            | "minecraft.theseus.jobs.retry" => {
+                let method = match request.method.as_str() {
+                    "minecraft.theseus.jobs.get" => "jobs.get",
+                    "minecraft.theseus.jobs.cancel" => "jobs.cancel",
+                    "minecraft.theseus.jobs.pause" => "jobs.pause",
+                    "minecraft.theseus.jobs.resume" => "jobs.resume",
+                    _ => "jobs.retry",
+                };
+                match runtime.block_on(theseus_bridge::request(&root, method, request.params.clone())) {
+                    Ok(value) => Outcome::Success(value),
+                    Err(message) => Outcome::Error(ProtocolError { code: "theseus_job_operation_failed".into(), message }),
+                }
+            },
+            
             "fme.project.create" => {
                 let path = request.params.get("project_path").and_then(Value::as_str);
                 let name = request.params.get("name").and_then(Value::as_str);
