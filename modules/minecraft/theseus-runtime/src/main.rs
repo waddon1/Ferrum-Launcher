@@ -207,6 +207,22 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
             theseus::instance::remove_project(instance_id, project_path).await?;
             Ok(json!({"removed": true, "project_path": project_path}))
         }
+        "instances.content.preview_install" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let raw_install_request = request.params.get("install_request")
+                .cloned().context("install_request is required")?;
+            if raw_install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+                bail!("only Modrinth mods can be previewed through this operation");
+            }
+            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(raw_install_request)?;
+            let plan = theseus::instance::preview_install_project_with_dependencies(
+                instance_id,
+                install_request,
+            ).await?;
+            serde_json::to_value(plan).context("serializing non-mutating mod installation preview")
+        }
         "instances.content.install" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
                 .context("instance_id is required")?;
