@@ -11,12 +11,13 @@ use std::{
     env, fs,
     os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
-    sync::{Arc, atomic::{AtomicU64, AtomicUsize, Ordering}},
+    sync::{Arc, LazyLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
+    sync::Mutex,
 };
 use uuid::Uuid;
 
@@ -75,7 +76,33 @@ fn prepare_socket(path: &Path) -> Result<()> {
     Ok(())
 }
 
+static MUTATION_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
 async fn dispatch(request: Request) -> Result<Value> {
+    let mutating = matches!(
+        request.method.as_str(),
+        "instances.launch"
+            | "instances.stop"
+            | "processes.kill"
+            | "packs.install_modrinth"
+            | "packs.update_existing"
+            | "jobs.cancel"
+            | "jobs.pause"
+            | "jobs.resume"
+            | "jobs.retry"
+            | "auth.finish_login"
+            | "auth.set_default_user"
+            | "auth.remove_user"
+    );
+    if mutating {
+        let _guard = MUTATION_LOCK.lock().await;
+        dispatch_inner(request).await
+    } else {
+        dispatch_inner(request).await
+    }
+}
+
+async fn dispatch_inner(request: Request) -> Result<Value> {
     match request.method.as_str() {
         "runtime.health" => Ok(json!({
             "status": "ready",
