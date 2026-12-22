@@ -210,6 +210,8 @@ struct InstanceMetadata {
     #[serde(default)]
     source_version: Option<String>,
     #[serde(default)]
+    source_provider: Option<String>,
+    #[serde(default)]
     icon_url: Option<String>,
 }
 
@@ -1739,7 +1741,8 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "pack_version": metadata.pack_version.clone(),
             "pack_summary": format!("{} {}", metadata.pack_name, metadata.pack_version).trim(),
             "project": metadata.project,
-            "source_version": metadata.source_version,\n            "source_provider": metadata.source_provider,
+            "source_version": metadata.source_version,
+            "source_provider": metadata.source_provider,
             "icon_url": metadata.icon_url,
             "modpack_engine": if fme_manifest_present { "fme" } else { "legacy" },
             "fme_manifest": fme_manifest_present
