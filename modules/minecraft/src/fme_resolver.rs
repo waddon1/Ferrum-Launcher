@@ -341,7 +341,18 @@ async fn modrinth_dependency_version(
         let project_id = project_id.ok_or_else(|| ResolveError(
             "Modrinth required dependency has neither a project ID nor a version ID".into()
         ))?;
-        let response = client.get(format!("{MODRINTH_API}/project/{project_id}/version")).send().await
+        // Ask Modrinth to filter before applying its default page limit. Fetching
+        // the unfiltered first page can omit older releases for the target game
+        // and loader, causing false "no compatible version" failures.
+        let game_versions = serde_json::json!([manifest.minecraft.version]).to_string();
+        let loaders = serde_json::json!([loader_id(&manifest.minecraft.loader)]).to_string();
+        let response = client.get(format!("{MODRINTH_API}/project/{project_id}/version"))
+            .query(&[
+                ("game_versions", game_versions.as_str()),
+                ("loaders", loaders.as_str()),
+                ("limit", "100"),
+            ])
+            .send().await
             .map_err(|error| ResolveError(format!("Modrinth dependency project lookup failed for {project_id}: {error}")))?
             .error_for_status()
             .map_err(|error| ResolveError(format!("Modrinth dependency project {project_id} is unavailable: {error}")))?;
@@ -751,6 +762,28 @@ pub async fn resolve_manifest_with_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modrinth_dependency_selection_filters_exact_neoforge_target() {
+        let manifest = crate::fme::Manifest {
+            schema: crate::fme::MANIFEST_SCHEMA,
+            pack: crate::fme::PackMetadata { id: "test".into(), name: "Test".into(), version: "1".into(), summary: None, authors: vec![] },
+            minecraft: crate::fme::MinecraftTarget { version: "26.1.2".into(), loader: Loader::NeoForge, loader_version: None },
+            mods: vec![],
+        };
+        let make = |id: &str, game: &str, loader: &str| ModrinthVersion {
+            id: id.into(), project_id: "NaIL8bPN".into(),
+            game_versions: vec![game.into()], loaders: vec![loader.into()],
+            files: vec![], dependencies: vec![], version_type: "release".into(),
+            name: String::new(), version_number: id.into(), date_published: String::new(),
+        };
+        let versions = vec![
+            make("wrong-game", "26.1.1", "neoforge"),
+            make("wrong-loader", "26.1.2", "fabric"),
+            make("compatible", "26.1.2", "neoforge"),
+        ];
+        assert_eq!(preferred_modrinth_version_index(&versions, &manifest, Some("NaIL8bPN"), false), Some(2));
+    }
 
     #[test]
     fn modrinth_dependency_selection_prefers_compatible_release() {
