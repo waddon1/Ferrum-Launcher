@@ -58,6 +58,9 @@ jobs:
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
+      - name: Build isolated Theseus runtime
+        run: cargo build --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
+
       - name: Upload Linux module and FME CLI binaries
         uses: actions/upload-artifact@v4
         with:
