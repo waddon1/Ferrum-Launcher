@@ -51,6 +51,9 @@ pub enum Event {
     },
     Featured(Vec<Featured>),
     TheseusInstances(Result<Vec<TheseusModpackInstance>, String>),
+    TheseusLoginStarted(Result<serde_json::Value, String>),
+    TheseusLoginFinished(Result<serde_json::Value, String>),
+    TheseusAccounts(Result<serde_json::Value, String>),
     /// (updates found, number of instances whose check failed)
     Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
