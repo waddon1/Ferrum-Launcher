@@ -37,20 +37,19 @@ struct Response {
 }
 
 fn socket_path() -> Result<PathBuf> {
-    let raw = env::var_os("FERRUM_THESEUS_SOCKET")
-        .context("FERRUM_THESEUS_SOCKET must point to the private runtime socket")?;
-    let path = PathBuf::from(raw);
-    if !path.is_absolute() {
-        bail!("runtime socket path must be absolute");
+    let raw = env::var_os("FERRUM_THESEUS_RUNTIME_DIR")
+        .context("FERRUM_THESEUS_RUNTIME_DIR must point to a dedicated private runtime directory")?;
+    let directory = PathBuf::from(raw);
+    if !directory.is_absolute() || directory.parent().is_none() {
+        bail!("runtime directory must be an absolute, dedicated child directory");
     }
-    let parent = path.parent().context("runtime socket has no parent directory")?;
-    fs::create_dir_all(parent)?;
-    let meta = fs::symlink_metadata(parent)?;
+    fs::create_dir_all(&directory)?;
+    let meta = fs::symlink_metadata(&directory)?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        bail!("runtime socket parent must be a real directory");
+        bail!("runtime directory must be a real directory");
     }
-    fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-    Ok(path)
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+    Ok(directory.join("runtime.sock"))
 }
 
 fn prepare_socket(path: &Path) -> Result<()> {
@@ -178,7 +177,7 @@ async fn main() -> Result<()> {
                     }
                 });
             }
-            _ = tokio::signal::ctrl_c() => break,
+            _ = &mut shutdown => break,
         }
     }
 
