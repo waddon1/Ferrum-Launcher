@@ -38,9 +38,9 @@ def patch_state_mod(s: str) -> str:
                      "Discord state module")
     s = replace_once(
         s,
-        '            let _ = state\n                .presence\n                .tunnel_transport\n                .connect(\n                    &state.pool,\n                    &state.api_semaphore,\n                    &state.process_manager,\n                )\n                .await;\n            let _ = FriendsSocket::socket_loop(Arc::clone(state)).await;\n',
-        '',
-        "automatic friends and tunnel socket startup",
+        '// Ferrum does not start Discord Rich Presence or Modrinth friends sockets.',
+        '// Ferrum starts tunnel transport only on explicit tunnel requests.',
+        "privacy startup comment",
     )
     s, count = re.subn(
         r'    /// App analytics client,.*?\n'
