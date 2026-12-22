@@ -28,7 +28,7 @@ mod windows;
 use browser::open_url;
 use icons::IconCache;
 use theme::*;
-use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab, PackwizStudioState};
+use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab, PackwizStudioState, TheseusModsState};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -66,6 +66,7 @@ pub struct App {
     theseus_login_code: String,
     theseus_account: Option<(String, String)>,
     theseus_login_loading: bool,
+    theseus_mods: Option<TheseusModsState>,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
@@ -245,6 +246,7 @@ impl App {
             theseus_login_code: String::new(),
             theseus_account: None,
             theseus_login_loading: false,
+            theseus_mods: None,
             confirm_delete: None,
             editing: None,
             mods: None,
@@ -376,6 +378,35 @@ impl App {
                         open_url(&uri);
                     }
                     self.device = Some((uri, code));
+                }
+                Event::TheseusModsLoaded { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.loading = false;
+                        match result {
+                            Ok(entries) => {
+                                state.entries = entries;
+                                state.message = None;
+                            }
+                            Err(error) => state.message = Some((false, error)),
+                        }
+                    }
+                }
+                Event::TheseusModAction { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.working = false;
+                        match result {
+                            Ok(message) => {
+                                state.message = Some((true, message));
+                                state.confirm_remove = None;
+                                self.reload_theseus_mods();
+                            }
+                            Err(error) => state.message = Some((false, error)),
+                        }
+                    }
                 }
                 Event::TheseusAccounts(result) => {
                     if let Ok(snapshot) = result {
@@ -1528,6 +1559,7 @@ impl eframe::App for App {
 
         self.edit_window(ctx);
         self.mods_window(ctx);
+        self.theseus_mods_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
 
