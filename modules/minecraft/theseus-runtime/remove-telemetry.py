@@ -61,11 +61,11 @@ def patch_settings(s: str) -> str:
     start = s.find('pub async fn set(mut settings: Settings)')
     if start < 0:
         raise SystemExit("could not locate settings setter")
-    needle = '    let state = State::get().await?;\\n    let _guard = state.synced_options.lock().await;\\n'
+    needle = '    let state = State::get().await?;\n    let _guard = state.synced_options.lock().await;\n'
     replacement = (
-        '    settings.telemetry = false;\\n'
-        '    settings.discord_rpc = false;\\n'
-        '    settings.personalized_ads = false;\\n'
+        '    settings.telemetry = false;\n'
+        '    settings.discord_rpc = false;\n'
+        '    settings.personalized_ads = false;\n'
         + needle
     )
     prefix, suffix = s[:start], s[start:]
@@ -121,6 +121,9 @@ edit("src/state/mr_auth.rs", patch_state_mr_auth)
 def patch_minecraft_auth_api(s: str) -> str:
     s = replace_once(s, 'use crate::analytics::{self, AppEventType, MicrosoftSignInFailureReason};\n', '',
                      "Minecraft auth analytics import")
+    s = replace_once(s, 'use crate::state::{\n    Credentials, MinecraftAuthenticationError, MinecraftLoginFlow,\n};',
+                     'use crate::state::{Credentials, MinecraftLoginFlow};',
+                     "Minecraft auth analytics helper import")
     block = (
         '        analytics::add_event(\n'
         '            "Generic",\n'
@@ -168,15 +171,12 @@ def patch_state_minecraft_auth(s: str) -> str:
     )
     s = replace_once(
         s,
-        '#[derive(Deserialize)]\\nstruct XboxErrorResponse {\\n    #[serde(rename = "XErr")]\\n    xerr: u64,\\n}\\n\\n',
+        '#[derive(Deserialize)]\nstruct XboxErrorResponse {\n    #[serde(rename = "XErr")]\n    xerr: u64,\n}\n\n',
         '',
         "Xbox analytics error payload type",
     )
-    s = replace_once(s, 'use std::error::Error;\\n', '', "analytics error trait import")
-    s = replace_once(s, 'use std::{io, iter};\\n', '', "analytics IO/iterator imports")
-    s = replace_once(s, 'use crate::state::{\\n    Credentials, MinecraftAuthenticationError, MinecraftLoginFlow,\\n};',
-                     'use crate::state::{Credentials, MinecraftLoginFlow};',
-                     "Minecraft auth API error helper import")
+    s = replace_once(s, 'use std::error::Error;\n', '', "analytics error trait import")
+    s = replace_once(s, 'use std::{io, iter};\n', '', "analytics IO/iterator imports")
     if 'MinecraftAuthErrorCode' in s or 'AnalyticsAuthStep' in s or 'error_code(&self)' in s:
         raise SystemExit("Minecraft authentication analytics helpers remain")
     return s
