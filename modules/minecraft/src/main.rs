@@ -1743,7 +1743,20 @@ fn list_instances(root: &Path) -> Result<Value, String> {
 
     instances.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let instance_ids = instances.iter().map(|item| item["id"].clone()).collect::<Vec<_>>();
-    Ok(json!({ "instances": instances, "instance_ids": instance_ids }))
+    let modpacks = instances.iter()
+        .filter(|item| {
+            let pack_name = item["pack_name"].as_str().unwrap_or("").trim();
+            !pack_name.is_empty() && pack_name != "Custom instance"
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let modpack_ids = modpacks.iter().map(|item| item["id"].clone()).collect::<Vec<_>>();
+    Ok(json!({
+        "instances": instances,
+        "instance_ids": instance_ids,
+        "modpacks": modpacks,
+        "modpack_ids": modpack_ids
+    }))
 }
 
 fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
