@@ -87,6 +87,24 @@ def patch_presence(s: str) -> str:
 edit("src/state/presence.rs", patch_presence)
 (lib / "src/state/discord.rs").unlink()
 
+# Remove launch/exit hooks that still attempted to publish Discord activity
+# and social game status. They are not required for process lifecycle.
+def patch_launcher(s: str) -> str:
+    start = s.find('    let _ = state\\n        .presence\\n        .discord_rpc\\n        .set_activity(')
+    end = s.find('    // Create Minecraft child', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate launch presence publication hooks")
+    return s[:start] + s[end:]
+edit("src/launcher/mod.rs", patch_launcher)
+
+def patch_process(s: str) -> str:
+    start = s.find('        let _ = state\\n            .presence\\n            .discord_rpc\\n            .clear_to_default(')
+    end = s.find('        #[cfg(feature = "tauri")]', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate process-exit presence cleanup hooks")
+    return s[:start] + s[end:]
+edit("src/state/process.rs", patch_process)
+
 def patch_error(s: str) -> str:
     return replace_once(
         s,
@@ -503,6 +521,21 @@ def patch_state_minecraft_auth(s: str) -> str:
     return s
 edit("src/state/minecraft_auth.rs", patch_state_minecraft_auth)
 
+# The generic launcher error classifier used the removed analytics-specific
+# Minecraft error code. Keep authentication errors classifiable without
+# importing or recreating analytics types.
+def patch_error_classifier(s: str) -> str:
+    old = '''    } else if let Some(error) =
+        error.downcast_ref::<MinecraftAuthenticationError>()
+    {
+        error.code()
+'''
+    new = '''    } else if error.is::<MinecraftAuthenticationError>() {
+        "minecraft_auth_error"
+'''
+    return replace_once(s, old, new, "Minecraft authentication error classification")
+edit("src/error.rs", patch_error_classifier)
+
 # Remove the now-unused server-project analytics lookup after its POST is gone.
 def patch_instance_run(s: str) -> str:
     s = replace_once(
@@ -598,6 +631,9 @@ checks = {
         "DiscordGuard",
         "discord_rich_presence",
         "presence.discord_rpc",
+        ".discord_rpc",
+        ".update_status(",
+        "discord_rpc.clear_to_default",
         "FriendsSocket::socket_loop",
         "reconnect_friends(&state)",
         "reconnect_friends(",
