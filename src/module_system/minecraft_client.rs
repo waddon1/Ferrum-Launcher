@@ -637,10 +637,10 @@ pub async fn list_theseus_modpacks(
     let Some(response) = list_theseus_instances(data_root).await? else {
         return Ok(None);
     };
+    // Theseus serializes instance::list() as Vec<InstanceMetadata> directly.
     let rows = response
-        .get("instances")
-        .and_then(Value::as_array)
-        .context("Theseus instance list did not contain an instances array")?;
+        .as_array()
+        .context("Theseus instance list did not contain an array")?;
     let mut packs = Vec::new();
     for row in rows {
         let instance = row.get("instance").context("Theseus instance metadata is missing its instance")?;
