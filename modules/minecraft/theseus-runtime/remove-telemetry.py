@@ -97,9 +97,34 @@ def patch_mr_auth(s: str) -> str:
         '        );\n'
         '    }\n'
     )
-    return replace_once(s, block,
+    s = replace_once(s, block,
         '    ModrinthCredentials::deactivate_all(&state.pool).await?;\n',
         "Modrinth sign-out analytics block")
+    second_event = (
+        '        analytics::add_event(\n'
+        '            "Generic",\n'
+        '            AppEventType::ModrinthSignOut {\n'
+        '                is_refresh_failed: initial_session_validation_failed,\n'
+        '            },\n'
+        '        );\n'
+    )
+    s = replace_once(s, second_event, '', "account removal analytics event")
+    s = replace_once(
+        s,
+        '    initial_session_validation_failed: bool,\n',
+        '    _initial_session_validation_failed: bool,\n',
+        "legacy account-removal compatibility argument",
+    )
+    s = replace_once(
+        s,
+        '/// Set `initial_session_validation_failed` when the account is removed\n'
+        '/// because its stored session was invalid when the app started, so the\n'
+        '/// sign-out is recorded as a failed refresh.\n',
+        '/// The legacy validation flag is retained for API compatibility; no\n'
+        '/// sign-out telemetry is emitted.\n',
+        "obsolete account-removal telemetry documentation",
+    )
+    return s
 edit("src/api/mr_auth.rs", patch_mr_auth)
 
 def patch_state_mr_auth(s: str) -> str:
