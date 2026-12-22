@@ -32,7 +32,15 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "action", "id": "manage-selected-pack-content", "label": "Manage mods and content", "action": {"method": "minecraft.theseus.instances.content.list", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
         {"type": "status", "id": "manage-selected-pack-content-status", "key": "manage-selected-pack-content"},
         {"type": "action", "id": "check-selected-pack-updates", "label": "Check modpack updates", "action": {"method": "minecraft.theseus.instances.modpack.info", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
-        {"type": "status", "id": "check-selected-pack-updates-status", "key": "check-selected-pack-updates"}
+        {"type": "status", "id": "check-selected-pack-updates-status", "key": "check-selected-pack-updates"},
+        {"type": "text_input", "id": "rename-selected-pack-name", "label": "New modpack name", "placeholder": "New name"},
+        {"type": "action", "id": "rename-selected-pack", "label": "Rename", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "rename-selected-pack-name"}}}},
+        {"type": "status", "id": "rename-selected-pack-status", "key": "rename-selected-pack"},
+        {"type": "text_input", "id": "duplicate-selected-pack-name", "label": "Copy name", "placeholder": "Optional new name"},
+        {"type": "action", "id": "duplicate-selected-pack", "label": "Duplicate modpack", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "duplicate-selected-pack-name"}}}},
+        {"type": "status", "id": "duplicate-selected-pack-status", "key": "duplicate-selected-pack"},
+        {"type": "action", "id": "remove-selected-pack", "label": "Delete modpack", "action": {"method": "minecraft.theseus.instances.remove", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
+        {"type": "status", "id": "remove-selected-pack-status", "key": "remove-selected-pack"}
     ]});
 
     let browse = json!({"id": "browse", "title": "Browse modpacks", "nodes": [
@@ -239,7 +247,9 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
 /// Lists to reload after a method changes what they show.
 pub fn refreshed_by(method: &str) -> Option<&'static str> {
     match method {
-        "minecraft.theseus.modpacks.install" | "minecraft.theseus.modpacks.update_existing" => Some("refresh-instances"),
+        "minecraft.theseus.modpacks.install" | "minecraft.theseus.modpacks.update_existing"
+        | "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.remove"
+        | "minecraft.theseus.instances.duplicate" => Some("refresh-instances"),
         "minecraft.theseus.instances.content.install" | "minecraft.theseus.instances.content.remove"
         | "minecraft.theseus.instances.content.toggle" => Some("instance-mod-inspect"),
         "fme.mods.add" | "fme.mods.remove" | "fme.mods.set_policy" => Some("studio-fme-refresh-inventory"),
