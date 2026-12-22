@@ -48,7 +48,7 @@ grep -Fq 'settings.personalized_ads = false;' "$API_SOURCE/settings.rs"
 if grep -R -E 'modrinth_app_analytics_sdk|analytics::add_event|analytics/(app-events|playtime|minecraft-server-play)|app_analytics::init|state\.analytics|to_analytics_instance_info|track_instance_created' "$UPSTREAM_DIR/packages/app-lib/src" "$LIB_MANIFEST" \
     || grep -Fq 'discord_rpc.clear_to_default' "$STATE_SOURCE" \
     || grep -Fq 'FriendsSocket::socket_loop' "$STATE_SOURCE" \
-    || grep -Fq 'client.connect()' "$DISCORD_SOURCE"; then
+    || grep -R -E 'DiscordGuard|discord_rich_presence|presence\.discord_rpc' "$UPSTREAM_DIR/packages/app-lib/src"; then
     echo "Ferrum privacy patch verification failed; refusing to build Theseus." >&2
     exit 1
 fi
@@ -56,5 +56,13 @@ if [[ -e "$API_SOURCE/analytics.rs" || -e "$UPSTREAM_DIR/packages/app-lib/src/st
     echo "Analytics source modules were not removed; refusing to build Theseus." >&2
     exit 1
 fi
+if [[ -e "$UPSTREAM_DIR/packages/app-lib/src/state/discord.rs" || -e "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs" && grep -Fq 'DiscordGuard' "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs" ]]; then
+    echo "Discord IPC source remains; refusing to build Theseus." >&2
+    exit 1
+fi
+if grep -Fq 'discord-rich-presence' "$LIB_MANIFEST"; then
+    echo "Discord IPC dependency remains; refusing to build Theseus." >&2
+    exit 1
+fi
 
-echo "Prepared Theseus $UPSTREAM_REV; app telemetry source and Discord/social startup are removed or disabled."
+echo "Prepared Theseus $UPSTREAM_REV; telemetry and Discord IPC source are removed. The friends socket remains available for tunnel transport."
