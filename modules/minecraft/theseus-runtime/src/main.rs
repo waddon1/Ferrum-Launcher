@@ -88,6 +88,7 @@ async fn dispatch(request: Request) -> Result<Value> {
             | "packs.update_existing"
             | "instances.content.toggle"
             | "instances.content.remove"
+            | "instances.content.install"
             | "jobs.cancel"
             | "jobs.pause"
             | "jobs.resume"
@@ -205,6 +206,21 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 .context("project_path is required")?;
             theseus::instance::remove_project(instance_id, project_path).await?;
             Ok(json!({"removed": true, "project_path": project_path}))
+        }
+        "instances.content.install" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(request.params.get("install_request")
+                    .cloned().context("install_request is required")?)?;
+            if install_request.content_type != theseus::modrinth_content_management::ContentType::Mod {
+                bail!("only Modrinth mods can be added through this operation");
+            }
+            let plan = theseus::instance::install_project_with_dependencies(
+                instance_id,
+                install_request,
+            ).await?;
+            serde_json::to_value(plan).context("serializing approved mod installation plan")
         }
         "instances.linked_modpack_info" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
