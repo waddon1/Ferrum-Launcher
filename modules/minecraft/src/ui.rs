@@ -72,9 +72,12 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
             {"type":"data_list","id":"instance-mod-version-results","key":"instance-mod-search-results","collection":"versions","primary_field":"name","secondary_fields":["version_number","version_type","date_published","install_path"],"row_action_label":"Add to modpack","row_action":{"method":"minecraft.instances.fme.mods.add","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"},"version_id":{"$item":"version_id"},"path":{"$item":"install_path"},"side":"both","required":true}}}
         ]},
         {"type":"group","id":"instance-mod-apply","label":"Apply and update","children":[
-            {"type":"action","id":"instance-mod-check-updates","label":"Check for mod updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+            {"type":"action","id":"instance-mod-check-updates","label":"Preview compatible mod updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"apply":false}}},
             {"type":"status","id":"instance-mod-check-updates-status","key":"instance-mod-check-updates"},
-            {"type":"text","id":"instance-mod-update-help","text":"After adding, removing, enabling, disabling or updating dependencies, run Install / reconcile to download compatible files, verify hashes and safely apply the changes."},
+            {"type":"text","id":"instance-mod-update-approval-help","text":"The check is preview-only. Review the proposed versions above before explicitly applying them."},
+            {"type":"action","id":"instance-mod-apply-updates","label":"Apply compatible updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"apply":true}}},
+            {"type":"status","id":"instance-mod-apply-updates-status","key":"instance-mod-apply-updates"},
+            {"type":"text","id":"instance-mod-update-help","text":"After approving updates, run Install / reconcile to download compatible files, verify hashes and safely apply the changes."},
             {"type":"action","id":"instance-mod-install","label":"Install / reconcile modpack","action":{"method":"minecraft.instances.fme.install","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
             {"type":"status","id":"instance-mod-install-status","key":"instance-mod-install"}
         ]}
@@ -259,7 +262,6 @@ pub fn refreshed_by(method: &str) -> Option<&'static str> {
         | "minecraft.modpacks.install_curseforge" => Some("refresh-instances"),
         "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
         | "minecraft.instances.fme.mods.set_enabled" | "minecraft.instances.fme.update"
-        | "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
         | "minecraft.instances.fme.install" => Some("instance-mod-inspect"),
         "fme.mods.add" | "fme.mods.remove" | "fme.mods.set_policy" => Some("studio-fme-refresh-inventory"),
         "minecraft.skin.library.import_url" | "minecraft.skin.library.import_username" => Some("skin-library-list"),
@@ -318,6 +320,7 @@ mod tests {
             "instance-mod-search-results",
             "instance-mod-version-results",
             "instance-mod-check-updates",
+            "instance-mod-apply-updates",
             "instance-mod-install",
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
