@@ -1018,7 +1018,7 @@ impl App {
                     name: name.clone(), pack_name: "Custom instance".into(), pack_version: "1.0".into(),
                     mc_version: mc, loader: loader.clone(),
                     loader_version: (loader != "vanilla").then_some(loader_version),
-                    version_id, project: None, source_version: None, icon_url: None,
+                    version_id, source_provider: None, project: None, source_version: None, icon_url: None,
                     launch: Default::default(), pack_files: vec![], game_directory: None,
                 };
                 let game = inst.game_dir();
