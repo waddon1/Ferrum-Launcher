@@ -1,35 +1,8 @@
 diff --git a/packages/app-lib/src/state/mod.rs b/packages/app-lib/src/state/mod.rs
-index 0000000..0000000 100644
 --- a/packages/app-lib/src/state/mod.rs
 +++ b/packages/app-lib/src/state/mod.rs
-@@ -132,5 +132,14 @@ impl State {
-         let store_lock =
-             content_store::ContentStore::lock_process(&settings_dir).await?;
-         let pool = db::connect(&app_identifier).await?;
- 
-         legacy_converter::migrate_legacy_data(&pool).await?;
-+
-+        // Ferrum policy: never collect telemetry, create analytics IDs, or
-+        // enable Discord/personalised-ad settings in the Theseus database.
-+        sqlx::query("UPDATE settings SET telemetry = 0, discord_rpc = 0, personalized_ads = 0 WHERE id = 0")
-+            .execute(&pool)
-+            .await?;
-+        sqlx::query("DELETE FROM app_analytics WHERE id = 0")
-+            .execute(&pool)
-+            .await?;
-@@ -173,7 +182,10 @@ impl State {
- 
-         let presence = Presence::init()?;
- 
--        let analytics = app_analytics::init(&pool, settings.telemetry).await;
-+        // Analytics is intentionally disabled in Ferrum builds. Do not call
-+        // app_analytics::init: it creates an installation ID and starts the
-+        // Modrinth analytics client during state initialisation.
-+        let analytics = None;
- 
-         tracing::info!("Initializing file watcher");
-         let file_watcher = instances::watcher::init_watcher().await?;
-@@ -263,31 +275,14 @@ impl State {
+@@ -242,13 +242,8 @@
+                 }
              });
  
              let res = tokio::try_join!(
@@ -40,17 +13,18 @@ index 0000000..0000000 100644
 -                ),
                  refresh_all_instances(state),
                  Settings::migrate(&state.pool),
--                ModrinthCredentials::refresh_all(
--                    &state.pool,
--                    &state.fetch_semaphore,
--                ),
+                 ModrinthCredentials::refresh_all(
+                     &state.pool,
+@@ -256,21 +251,12 @@
+                 ),
              );
  
              if let Err(e) = res {
++                tracing::error!("Error refreshing Theseus state: {e}");
 -                tracing::error!("Error running discord RPC: {e}");
-+                tracing::error!("Error refreshing Theseus instance state: {e}");
              }
  
++            // Ferrum does not start Discord Rich Presence or Modrinth friends sockets.
 -            let _ = state
 -                .presence
 -                .friends_socket
@@ -61,20 +35,54 @@ index 0000000..0000000 100644
 -                )
 -                .await;
 -            let _ = FriendsSocket::socket_loop(Arc::clone(state)).await;
-+            // Discord Rich Presence, Modrinth friends, and social sockets
-+            // are deliberately not started by Ferrum.
          });
+ 
+         Ok(())
+     }
+@@ -325,8 +311,18 @@
+         let pool = db::connect(&app_identifier).await?;
+ 
+         legacy_converter::migrate_legacy_data(&pool).await?;
+ 
++        // Ferrum policy: disable all Modrinth analytics and optional integrations.
++        sqlx::query(
++            "UPDATE settings SET telemetry = 0, discord_rpc = 0, personalized_ads = 0",
++        )
++        .execute(&pool)
++        .await?;
++        sqlx::query("DELETE FROM app_analytics WHERE id = 0")
++            .execute(&pool)
++            .await?;
++
+         tracing::info!("Fetching app settings");
+         let mut settings = Settings::get(&pool).await?;
+ 
+         let fetch_semaphore =
+@@ -355,9 +351,10 @@
+         .await?;
+ 
+         let presence = Presence::init()?;
+ 
++        // Ferrum never initializes the Modrinth analytics SDK.
++        let analytics = None;
+-        let analytics = app_analytics::init(&pool, settings.telemetry).await;
+ 
+         tracing::info!("Initializing file watcher");
+         let file_watcher = instances::watcher::init_watcher().await?;
+ 
 diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api/instance/run.rs
 --- a/packages/app-lib/src/api/instance/run.rs
 +++ b/packages/app-lib/src/api/instance/run.rs
-@@ -1,6 +1,4 @@
+@@ -1,7 +1,5 @@
 -use super::content::get_projects;
  use crate::ErrorKind;
 -use crate::analytics::{self, AppEventType};
  use crate::server_address::ServerAddress;
  use crate::state::{
      Credentials, InstanceLink, ProcessMetadata, Settings, State,
-@@ -10,7 +8,6 @@
+     game_options_sync_is_enabled, load_game_option_preferences,
+@@ -9,9 +7,8 @@
+ use crate::util::fetch;
  use crate::util::io::IOError;
  use anyhow::{Context, bail};
  use serde_json::json;
@@ -82,11 +90,13 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
  use std::time::Duration;
  use tokio::process::Command;
  use tracing::{info, warn};
-@@ -245,29 +242,7 @@
+ 
+@@ -244,31 +241,9 @@
+ 			.await;
  
          match join_result {
              Ok(resp) if resp.status().is_success() => {
-+                // Ferrum deliberately does not report server-play analytics.
++                // Ferrum does not report multiplayer server-play analytics.
 -                let result = fetch::post_json(
 -                    concat!(
 -                        env!("MODRINTH_API_BASE_URL"),
@@ -113,7 +123,9 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
              }
              Ok(resp) => warn!(
                  "Failed to join Mojang session server: HTTP {}",
-@@ -277,12 +252,6 @@
+                 resp.status()
+@@ -276,14 +251,8 @@
+             Err(err) => warn!("Failed to join Mojang session server: {err:?}"),
          }
      }
  
@@ -126,7 +138,9 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
      crate::minecraft_skins::flush_pending_skin_change().await?;
      let process = crate::launcher::launch_minecraft(
          &java_args,
-@@ -300,13 +269,6 @@
+         &launch_env_args,
+@@ -299,15 +268,8 @@
+         &state,
      )
      .await?;
  
@@ -140,10 +154,14 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
      Ok(process)
  }
  
-@@ -352,50 +314,9 @@
+ fn server_play_project_id(link: &InstanceLink) -> Option<&String> {
+@@ -351,59 +313,17 @@
+         .context(format!(
              "tried to update playtime for nonexistent instance {instance_id}"
          ))?;
      let updated_recent_playtime = context.instance.recent_time_played;
++    if updated_recent_playtime > 0 {
++        // Keep local playtime accounting without sending it to Modrinth.
 -    let res = if updated_recent_playtime > 0 {
 -        let modrinth_pack_version_id = match &context.link {
 -            InstanceLink::ModrinthModpack { version_id, .. }
@@ -168,9 +186,7 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
 -            "parent": modrinth_pack_version_id,
 -        });
 -        let mut hashmap: HashMap<String, serde_json::Value> = HashMap::new();
- 
-+    // Preserve local playtime accounting without submitting gameplay telemetry.
-+    if updated_recent_playtime > 0 {
+-
 -        for (_, project) in get_projects(instance_id, None).await? {
 -            if let Some(metadata) = project.metadata {
 -                hashmap
@@ -193,7 +209,8 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
          crate::state::instances::commands::mark_instance_playtime_submitted(
              &context.instance.id,
              updated_recent_playtime,
-@@ -404,6 +325,6 @@
+             &state.pool,
+         )
          .await?;
      }
  
