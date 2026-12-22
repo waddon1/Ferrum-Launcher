@@ -9,11 +9,7 @@ diff --git a/packages/app-lib/src/api/instance.rs b/packages/app-lib/src/api/ins
 diff --git a/packages/app-lib/src/api/instance/lifecycle.rs b/packages/app-lib/src/api/instance/lifecycle.rs
 --- a/packages/app-lib/src/api/instance/lifecycle.rs
 +++ b/packages/app-lib/src/api/instance/lifecycle.rs
-@@ -87,6 +87,13 @@
- 
-     result
- }
- 
+@@ -90,1 +90,9 @@
 +/// Rename an instance without exposing the internal state patch type.
 +pub async fn rename(
 +    instance_id: &str,
@@ -23,5 +19,3 @@ diff --git a/packages/app-lib/src/api/instance/lifecycle.rs b/packages/app-lib/s
 +}
 +
  pub async fn edit(
-     instance_id: &str,
-     patch: EditInstance,
