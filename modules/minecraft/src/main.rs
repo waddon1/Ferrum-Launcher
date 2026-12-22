@@ -2192,8 +2192,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                     let slug = hit.get("slug").and_then(Value::as_str)?;
                                                     let title = hit.get("title").and_then(Value::as_str)?;
                                                     let latest_version = hit.get("latest_version").and_then(Value::as_str).unwrap_or("");
-                                                    let versions = if latest_version.is_empty() { Vec::<Value>::new() } else {
-                                                        vec![json!({"id": latest_version, "name": "Latest compatible version"})]
+                                                    let versions = if latest_version.is_empty() { Vec::<String>::new() } else {
+                                                        vec![latest_version.to_owned()]
                                                     };
                                                     Some(json!({
                                                         "project_id": project_id, "slug": slug, "title": title,
