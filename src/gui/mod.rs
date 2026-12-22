@@ -1018,7 +1018,6 @@ impl App {
     fn begin_theseus_install(
         &mut self,
         project_id: String,
-        slug: String,
         name: String,
         icon_url: Option<String>,
         version_id: String,
@@ -1043,9 +1042,7 @@ impl App {
                     location,
                 ).await? {
                     Some(_) => Ok(format!("Installed '{name}' through Theseus. Press Play in the Library tab.")),
-                    None => crate::modrinth::install(&slug, Some(name), Some(version_id))
-                        .await
-                        .map(|installed| format!("Installed '{installed}'. Press Play in the Library tab.")),
+                    None => bail!("The Minecraft module is unavailable or its required permissions have not been approved. Install/update the module and approve the requested permissions."),
                 }
             }).map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(result));
