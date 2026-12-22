@@ -42,6 +42,10 @@
   ],
   "rpc_permissions": [
     {
+      "method": "module.describe",
+      "permissions": []
+    },
+    {
       "method": "module.ui.describe",
       "permissions": []
     },
@@ -706,6 +710,14 @@
       "method": "minecraft.theseus.instances.content.list",
       "permissions": [
         "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
       ]
     },
     {

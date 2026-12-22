@@ -39,9 +39,24 @@ fn maven_path(coordinate: &str) -> Result<String, String> {
     }
     let (group, artifact, version) = (parts[0], parts[1], parts[2]);
     let classifier = parts.get(3).map(|value| format!("-{value}")).unwrap_or_default();
-    if !group.split('.').chain([artifact, version]).all(|part| {
-        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    }) {
+    // Group IDs are path segments; artifact, version and classifier are
+    // individual Maven components. '+' is valid in versions (for example,
+    // Fabric's sponge-mixin version) but path separators and dot traversal
+    // components must remain rejected.
+    let valid_component = |value: &str| {
+        !value.is_empty()
+            && value.split('.').all(|segment| !segment.is_empty())
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+')
+            })
+    };
+    if !group.split('.').all(|part| {
+        !part.is_empty()
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    }) || !valid_component(artifact)
+        || !valid_component(version)
+        || parts.get(3).is_some_and(|classifier| !valid_component(classifier))
+    {
         return Err(format!("unsafe Maven coordinate: {coordinate}"));
     }
     Ok(format!("{}/{}/{}/{artifact}-{version}{classifier}.jar",
@@ -470,6 +485,29 @@ mod tests {
             maven_path("org.lwjgl:lwjgl:3.3.3:natives-linux").unwrap(),
             "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar"
         );
+        assert_eq!(
+            maven_path("net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7").unwrap(),
+            "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar"
+        );
+        assert_eq!(
+            maven_path("net.fabricmc:intermediary:1.21.1+build.3").unwrap(),
+            "net/fabricmc/intermediary/1.21.1+build.3/intermediary-1.21.1+build.3.jar"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_maven_coordinates() {
+        for coordinate in [
+            "net.fabricmc:artifact:../outside",
+            "net.fabricmc:../artifact:1.0",
+            "net.fabricmc:artifact:1.0:../classifier",
+            "net..fabricmc:artifact:1.0",
+            "net.fabricmc:artifact:1..0",
+            "net.fabricmc:artifact:1.0/../../outside",
+            "net.fabricmc:artifact:1.0\\\\outside",
+        ] {
+            assert!(maven_path(coordinate).is_err(), "accepted {coordinate:?}");
+        }
     }
 
     #[test]
