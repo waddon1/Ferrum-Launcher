@@ -207,16 +207,27 @@ async fn handle_connection(stream: UnixStream) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    theseus::install_crypto_provider();
-    theseus::EventState::init().await.context("initializing Theseus event state")?;
-    theseus::State::init(APP_IDENTIFIER.to_owned()).await.context("initializing Theseus state")?;
-
     let socket = socket_path()?;
     prepare_socket(&socket)?;
     let listener = UnixListener::bind(&socket)
         .with_context(|| format!("binding runtime socket {}", socket.display()))?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
 
+    // Bind before expensive initialisation so concurrent module requests see
+    // the live socket and do not launch competing Theseus processes.
+    let initialization = async {
+        theseus::install_crypto_provider();
+        theseus::EventState::init().await.context("initializing Theseus event state")?;
+        theseus::State::init(APP_IDENTIFIER.to_owned()).await.context("initializing Theseus state")?;
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(error) = initialization.await {
+        let _ = fs::remove_file(&socket);
+        return Err(error);
+    }
+
+    let shutdown = tokio::signal::ctrl_c();
+    tokio::pin!(shutdown);
     loop {
         tokio::select! {
             accepted = listener.accept() => {
