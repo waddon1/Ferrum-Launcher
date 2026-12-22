@@ -263,7 +263,7 @@ impl App {
                                                 chip(ui, "Mod update available", WARN);
                                             }
                                             if entry.locked {
-                                                chip(ui, "Locked by modpack", DIM);
+                                                chip(ui, "Locked", DIM);
                                             }
                                         });
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
