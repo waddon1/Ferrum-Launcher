@@ -316,7 +316,9 @@ pub async fn latest_modpack_install_target(
         bail!("'{}' is a {}, not a modpack", project.title, project.project_type);
     }
     let versions = project_versions(&slug, &[], None).await?;
-    let index = pick_default(&versions)
+    let index = versions.iter()
+        .position(|version| version.version_type == "release" && usable(version))
+        .or_else(|| pick_default(&versions))
         .context("this modpack has no supported version for the current launcher")?;
     let version = versions.get(index).context("selected Modrinth version is missing")?;
     Ok((project.id, project.title, project.icon_url, version.id.clone()))
