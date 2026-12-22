@@ -187,7 +187,7 @@ where F: FnMut(Value) {
             "name":instance_name,"pack_name":manifest.pack.name,"pack_version":manifest.pack.version,
             "mc_version":manifest.minecraft.version,"loader":loader,"loader_version":loader_version,
             "version_id":version_id,"game_directory":".minecraft","project":project_id,
-            "source_version":file_id,"icon_url":null,"modpack_engine":"fme",
+            "source_version":file_id,"source_provider":"curseforge","icon_url":null,"modpack_engine":"fme",
             "launch":{"java_path":"","memory_mb":null,"min_memory_mb":null,"jvm_args":"","game_args":""},
             "pack_files":[]
         });
@@ -319,6 +319,7 @@ where F: FnMut(Value) {
             "version_id": version_id, "game_directory": ".minecraft",
             "project": source.map(|(project_id, _)| project_id),
             "source_version": source.map(|(_, version_id)| version_id),
+            "source_provider": source.map(|_| "modrinth"),
             "icon_url": null, "modpack_engine": "fme",
             "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
             "pack_files": []
