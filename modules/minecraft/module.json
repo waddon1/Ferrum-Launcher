@@ -713,6 +713,13 @@
         "read_module_data",
         "network_access"
       ]
+    },
+    {
+      "method": "minecraft.theseus.instances.settings.update",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
     }
   ]
 }
