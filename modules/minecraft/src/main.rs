@@ -1739,7 +1739,7 @@ fn list_instances(root: &Path) -> Result<Value, String> {
             "pack_version": metadata.pack_version.clone(),
             "pack_summary": format!("{} {}", metadata.pack_name, metadata.pack_version).trim(),
             "project": metadata.project,
-            "source_version": metadata.source_version,
+            "source_version": metadata.source_version,\n            "source_provider": metadata.source_provider,
             "icon_url": metadata.icon_url,
             "modpack_engine": if fme_manifest_present { "fme" } else { "legacy" },
             "fme_manifest": fme_manifest_present
