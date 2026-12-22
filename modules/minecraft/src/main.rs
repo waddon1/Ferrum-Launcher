@@ -1900,6 +1900,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.account.set_default_user".into(),
                 "minecraft.theseus.account.remove_user".into(),
                 "minecraft.theseus.instances.content.list".into(),
+                "minecraft.theseus.instances.content.toggle".into(),
+                "minecraft.theseus.instances.content.remove".into(),
                 "minecraft.theseus.instances.modpack.info".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
@@ -2035,6 +2037,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     match runtime.block_on(theseus_bridge::request(&root, "instances.linked_modpack_info", json!({"instance_id": instance_id}))) {
                         Ok(value) => Outcome::Success(value),
                         Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_update_info_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.content.toggle" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let project_path = request.params.get("project_path").and_then(Value::as_str).unwrap_or("");
+                let enabled = request.params.get("enabled").and_then(Value::as_bool);
+                if instance_id.is_empty() || project_path.is_empty() || enabled.is_none() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id, project_path and enabled are required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.content.toggle", json!({
+                        "instance_id": instance_id, "project_path": project_path, "enabled": enabled
+                    }))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_toggle_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.content.remove" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let project_path = request.params.get("project_path").and_then(Value::as_str).unwrap_or("");
+                if instance_id.is_empty() || project_path.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and project_path are required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.content.remove", json!({
+                        "instance_id": instance_id, "project_path": project_path
+                    }))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_remove_failed".into(), message }),
                     }
                 }
             },
