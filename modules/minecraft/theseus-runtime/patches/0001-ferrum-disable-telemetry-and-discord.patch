@@ -64,3 +64,140 @@ index 0000000..0000000 100644
 +            // Discord Rich Presence, Modrinth friends, and social sockets
 +            // are deliberately not started by Ferrum.
          });
+diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api/instance/run.rs
+--- a/packages/app-lib/src/api/instance/run.rs
++++ b/packages/app-lib/src/api/instance/run.rs
+@@ -1,6 +1,4 @@
+-use super::content::get_projects;
+ use crate::ErrorKind;
+-use crate::analytics::{self, AppEventType};
+ use crate::server_address::ServerAddress;
+ use crate::state::{
+     Credentials, InstanceLink, ProcessMetadata, Settings, State,
+@@ -10,7 +8,6 @@
+ use crate::util::io::IOError;
+ use anyhow::{Context, bail};
+ use serde_json::json;
+-use std::collections::HashMap;
+ use std::time::Duration;
+ use tokio::process::Command;
+ use tracing::{info, warn};
+@@ -245,29 +242,7 @@
+ 
+         match join_result {
+             Ok(resp) if resp.status().is_success() => {
++                // Ferrum deliberately does not report server-play analytics.
+-                let result = fetch::post_json(
+-                    concat!(
+-                        env!("MODRINTH_API_BASE_URL"),
+-                        "analytics/minecraft-server-play"
+-                    ),
+-                    json!({
+-                        "project_id": project_id,
+-                        "username": &credentials.offline_profile.name,
+-                        "server_id": &server_id,
+-                    }),
+-                    &state.api_semaphore,
+-                    &state.pool,
+-                )
+-                .await;
+-
+-                match result {
+-                    Ok(()) => {
+-                        info!(
+-                            "Tracked server play for '{project_id}' in analytics"
+-                        )
+-                    }
+-                    Err(err) => warn!("Failed to report server play: {err:?}"),
+-                }
+             }
+             Ok(resp) => warn!(
+                 "Failed to join Mojang session server: HTTP {}",
+@@ -277,12 +252,6 @@
+         }
+     }
+ 
+-    let analytics_source = match quick_play_type {
+-        QuickPlayType::None => "Instance",
+-        QuickPlayType::Singleplayer(_) => "QuickPlaySingleplayer",
+-        QuickPlayType::Server(_) => "QuickPlayServer",
+-    };
+-
+     crate::minecraft_skins::flush_pending_skin_change().await?;
+     let process = crate::launcher::launch_minecraft(
+         &java_args,
+@@ -300,13 +269,6 @@
+     )
+     .await?;
+ 
+-    analytics::add_event(
+-        analytics_source,
+-        AppEventType::InstanceStart {
+-            info: context.applied_content_set.to_analytics_instance_info(),
+-        },
+-    );
+-
+     Ok(process)
+ }
+ 
+@@ -352,50 +314,9 @@
+             "tried to update playtime for nonexistent instance {instance_id}"
+         ))?;
+     let updated_recent_playtime = context.instance.recent_time_played;
+-    let res = if updated_recent_playtime > 0 {
+-        let modrinth_pack_version_id = match &context.link {
+-            InstanceLink::ModrinthModpack { version_id, .. }
+-            | InstanceLink::ServerProjectModpack {
+-                content_version_id: version_id,
+-                ..
+-            }
+-            | InstanceLink::ImportedModpack {
+-                version_id: Some(version_id),
+-                ..
+-            } => Some(version_id.clone()),
+-            InstanceLink::Unmanaged
+-            | InstanceLink::ServerProject { .. }
+-            | InstanceLink::ModrinthHosting { .. }
+-            | InstanceLink::ImportedModpack { .. }
+-            | InstanceLink::SharedInstance { .. } => None,
+-        };
+-        let playtime_update_json = json!({
+-            "seconds": updated_recent_playtime,
+-            "loader": context.applied_content_set.loader.as_str(),
+-            "game_version": &context.applied_content_set.game_version,
+-            "parent": modrinth_pack_version_id,
+-        });
+-        let mut hashmap: HashMap<String, serde_json::Value> = HashMap::new();
+ 
++    // Preserve local playtime accounting without submitting gameplay telemetry.
++    if updated_recent_playtime > 0 {
+-        for (_, project) in get_projects(instance_id, None).await? {
+-            if let Some(metadata) = project.metadata {
+-                hashmap
+-                    .insert(metadata.version_id, playtime_update_json.clone());
+-            }
+-        }
+-
+-        fetch::post_json(
+-            concat!(env!("MODRINTH_API_BASE_URL"), "analytics/playtime"),
+-            serde_json::to_value(hashmap)?,
+-            &state.api_semaphore,
+-            &state.pool,
+-        )
+-        .await
+-    } else {
+-        Ok(())
+-    };
+-
+-    if res.is_ok() {
+         crate::state::instances::commands::mark_instance_playtime_submitted(
+             &context.instance.id,
+             updated_recent_playtime,
+@@ -404,6 +325,6 @@
+         .await?;
+     }
+ 
++    Ok(())
+-    res
+ }
+ 
