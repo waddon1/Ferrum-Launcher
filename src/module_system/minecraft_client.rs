@@ -511,3 +511,110 @@ fn current_platform() -> (OperatingSystem, Architecture) {
     };
     (os, architecture)
 }
+
+/// Install a Modrinth modpack through the Theseus runtime and wait for its durable job to finish.
+/// Returns None when the first-party module is unavailable or its required permissions are not approved.
+pub async fn install_theseus_modrinth(
+    data_root: &Path,
+    location: Value,
+) -> Result<Option<Value>> {
+    let permissions = [
+        ModulePermission::ReadModuleData,
+        ModulePermission::WriteModuleData,
+        ModulePermission::NetworkAccess,
+    ];
+    let Some(mut job) = request_module::<Value>(
+        data_root,
+        "minecraft.theseus.modpacks.install",
+        serde_json::json!({ "location": location }),
+        &permissions,
+    )
+    .await? else {
+        return Ok(None);
+    };
+
+    let job_id = job
+        .get("job_id")
+        .and_then(Value::as_str)
+        .context("Theseus install did not return a job ID")?
+        .to_owned();
+
+    for _ in 0..1800 {
+        let Some(snapshot) = request_module::<Value>(
+            data_root,
+            "minecraft.theseus.jobs.get",
+            serde_json::json!({ "job_id": job_id }),
+            &[ModulePermission::ReadModuleData],
+        )
+        .await? else {
+            bail!("Minecraft module became unavailable while the modpack was installing");
+        };
+        job = snapshot;
+        match job.get("status").and_then(Value::as_str).unwrap_or("unknown") {
+            "succeeded" => return Ok(Some(job)),
+            "failed" | "interrupted" | "canceled" => {
+                let detail = job
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| job.get("error").map(Value::to_string)
+                        .unwrap_or_else(|| "no error details were provided".into()));
+                bail!("Theseus modpack installation failed: {detail}");
+            }
+            _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+    bail!("Theseus modpack installation did not finish within 30 minutes (job {job_id})")
+}
+
+/// Read installed instance metadata from Theseus.
+pub async fn list_theseus_instances(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.list",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+
+/// Read the linked Modrinth modpack metadata for one Theseus instance.
+pub async fn get_theseus_modpack_info(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.modpack.info",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Launch a Theseus-managed Minecraft instance.
+pub async fn launch_theseus_instance(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.launch",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    )
+    .await
+}
+
+/// List running Theseus-managed game processes.
+pub async fn list_theseus_processes(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.processes.list",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+
