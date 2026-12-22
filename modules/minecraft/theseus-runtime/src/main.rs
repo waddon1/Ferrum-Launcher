@@ -180,6 +180,20 @@ async fn dispatch(request: Request) -> Result<Value> {
             let job = theseus::install::create_modpack_instance(location, post_install_edit).await?;
             serde_json::to_value(job).context("serializing Theseus install job")
         }
+        "packs.update_existing" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?.to_owned();
+            let location: theseus::pack::install_from::CreatePackLocation =
+                serde_json::from_value(request.params.get("location")
+                    .cloned().context("missing target pack location")?)?;
+            let post_install_edit = request.params.get("post_install_edit")
+                .cloned().filter(|value| !value.is_null())
+                .map(serde_json::from_value).transpose()?;
+            let job = theseus::install::install_pack_to_existing_instance(
+                instance_id, location, post_install_edit
+            ).await?;
+            serde_json::to_value(job).context("serializing Theseus pack update job")
+        }
         "jobs.list" => {
             let include_finished = request.params.get("include_finished")
                 .and_then(Value::as_bool).unwrap_or(true);
