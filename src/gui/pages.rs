@@ -427,6 +427,7 @@ impl App {
             |_| {},
         );
 
+        let mut install_from_source: Option<(String, Option<String>)> = None;
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Install from a link or file");
@@ -442,7 +443,7 @@ impl App {
                         .desired_width(160.0),
                 );
                 if ui.add_enabled(!self.busy, primary("Install")).clicked() {
-                    self.start_install();
+                    install_from_source = Some((self.source.trim().to_owned(), Some(self.name.trim().to_owned())));
                 }
                 if ui
                     .add_enabled(
@@ -458,6 +459,13 @@ impl App {
                 "Tip: you can also drag a .mrpack file onto this window.",
             ));
         });
+        if let Some((source, name)) = install_from_source {
+            if source.to_ascii_lowercase().ends_with(".mrpack") {
+                self.begin_theseus_import(source);
+            } else if !source.trim().is_empty() {
+                self.begin_theseus_install_from_source(source, name);
+            }
+        }
         ui.add_space(8.0);
 
         let mut go = false;
@@ -480,7 +488,7 @@ impl App {
         ui.add_space(6.0);
 
         let hits = std::mem::take(&mut self.hits);
-        let mut install = None;
+        let mut install: Option<String> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -511,8 +519,7 @@ impl App {
             });
         self.hits = hits;
         if let Some(slug) = install {
-            self.source = slug;
-            self.start_install();
+            self.begin_theseus_install_from_source(slug, None);
         }
     }
 
