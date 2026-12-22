@@ -572,6 +572,7 @@ checks = {
         "AnalyticsAuthStep",
         "to_analytics_instance_info",
         "track_instance_created",
+        "server_play_project_id",
         "analytics/minecraft-server-play",
         "analytics/playtime",
         "analytics/app-events",
