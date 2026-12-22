@@ -316,6 +316,10 @@ mod tests {
             let method = card["action"]["method"].as_str().expect("library card action method");
             assert!(permitted.contains(method), "Core must permit library card action {method}");
         }
+        for node in library_nodes.iter().filter(|node| node["type"] == "action") {
+            let method = node["action"]["method"].as_str().expect("Library action method");
+            assert!(permitted.contains(method), "Core must permit Library action {method}");
+        }
         let library_text = library.to_string();
         for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings"] {
             assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
