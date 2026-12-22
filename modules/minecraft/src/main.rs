@@ -2164,9 +2164,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             ));
                             match selected {
                                 Some(metadata) => {
-                                    let content = metadata.get("applied_content_set").unwrap_or(&Value::Null);
-                                    let game_version = content.get("game_version").and_then(Value::as_str).unwrap_or("");
-                                    let loader = content.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+                                    let content = metadata.get("applied_content_set");
+                                    let game_version = content.and_then(|value| value.get("game_version")).and_then(Value::as_str).unwrap_or("");
+                                    let loader = content.and_then(|value| value.get("loader")).and_then(Value::as_str).unwrap_or("vanilla");
                                     if game_version.is_empty() {
                                         Outcome::Error(ProtocolError { code: "instance_version_missing".into(), message: "The selected instance has no resolved Minecraft version yet".into() })
                                     } else {
