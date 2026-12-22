@@ -4409,10 +4409,8 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
         let loader_badge = if loader_version.is_empty() { loader.to_owned() } else { format!("{loader} {loader_version}") };
         let description = format!("Minecraft {game_version} · {loader_badge}");
         let mut badges = vec![format!("Minecraft {game_version}"), loader_badge];
-        if instance.get("install_stage").is_some() {
-            if let Some(stage) = instance.get("install_stage").and_then(Value::as_str) {
-                badges.push(format!("Install: {stage}"));
-            }
+        if metadata.get("launch_blocked").and_then(Value::as_bool) == Some(true) {
+            badges.push("Launch blocked".to_owned());
         }
         cards.push(json!({
             "type": "modpack_card",
