@@ -2028,7 +2028,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_remove_account_failed".into(), message }),
             },
             "minecraft.theseus.instances.list" => match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
-                Ok(value) => Outcome::Success(json!({"instances": value, "backend": "theseus"})),
+                Ok(value) => {
+                    let all = value.as_array().cloned().unwrap_or_default();
+                    let modpacks = all.into_iter().filter_map(|metadata| {
+                        let link = metadata.get("link")?;
+                        let link_type = link.get("type").and_then(Value::as_str)?;
+                        if !matches!(link_type, "modrinth_modpack" | "server_project_modpack") { return None; }
+                        let instance = metadata.get("instance")?;
+                        let content = metadata.get("applied_content_set")?;
+                        let id = instance.get("id")?.as_str()?;
+                        let name = instance.get("name")?.as_str()?;
+                        let game_version = content.get("game_version").and_then(Value::as_str).unwrap_or("Unknown");
+                        let loader = content.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+                        let loader_version = content.get("loader_version").and_then(Value::as_str).unwrap_or("");
+                        let install_stage = instance.get("install_stage").cloned().unwrap_or(Value::Null);
+                        Some(json!({
+                            "id": id, "name": name,
+                            "minecraft_version": game_version,
+                            "loader": loader,
+                            "loader_version": loader_version,
+                            "pack_summary": format!("{game_version} · {loader} {loader_version}").trim(),
+                            "install_stage": install_stage,
+                            "link": link,
+                            "launch_blocked": metadata.get("launch_blocked").and_then(Value::as_bool).unwrap_or(false)
+                        }))
+                    }).collect::<Vec<_>>();
+                    let modpack_ids = modpacks.iter().filter_map(|item| item.get("id").cloned()).collect::<Vec<_>>();
+                    Outcome::Success(json!({"instances": modpacks, "modpacks": modpacks, "modpack_ids": modpack_ids, "backend": "theseus"}))
+                },
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_instance_list_failed".into(), message }),
             },
             "minecraft.theseus.instances.modpack.info" => {
@@ -4161,11 +4188,21 @@ async fn search_modrinth_modpacks(query: &str) -> Result<Value, String> {
     let results = hits.iter().filter_map(|hit| {
         let slug = hit.get("slug").and_then(Value::as_str)?;
         let title = hit.get("title").and_then(Value::as_str)?;
+        let project_id = hit.get("project_id").and_then(Value::as_str)?;
+        let versions = hit.get("versions").and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let default_version = hit.get("latest_version").and_then(Value::as_str)
+            .or_else(|| versions.first().copied())?;
         Some(json!({
+            "project_id": project_id,
             "slug": slug,
             "title": title,
             "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
             "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+            "icon_url": hit.get("icon_url").and_then(Value::as_str),
+            "versions": versions,
+            "default_version": default_version,
             "project_url": format!("https://modrinth.com/modpack/{slug}")
         }))
     }).collect::<Vec<_>>();
@@ -4386,8 +4423,14 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             }
         } else { None };
         let default_version = versions.get(default_index).cloned();
-        let mut install_params = json!({"project_slug":slug,"instance_name":title});
-        install_params["version_number"] = json!({"$selected_version":true});
+        let mut install_params = json!({"location":{
+            "type":"fromVersionId",
+            "project_id":project.get("project_id").and_then(Value::as_str).unwrap_or(""),
+            "version_id":default.get("id").and_then(Value::as_str).unwrap_or(""),
+            "title":title,
+            "icon_url":project.get("icon_url").cloned().unwrap_or(Value::Null)
+        }});
+        install_params["location"]["version_id"] = json!({"$selected_version":true});
         cards.push(json!({
             "type":"modpack_card",
             "id":format!("featured-{slug}"),
@@ -4399,7 +4442,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
             "version_labels":version_labels,
             "badges":badges,
             "default_version":default_version,
-            "action":{"method":"minecraft.modpacks.install_modrinth","params":install_params}
+            "action":{"method":"minecraft.theseus.modpacks.install","params":install_params}
         }));
         cards.push(json!({
             "type":"link",
