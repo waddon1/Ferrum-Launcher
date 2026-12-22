@@ -1903,6 +1903,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.account.default_user".into(),
                 "minecraft.theseus.account.set_default_user".into(),
                 "minecraft.theseus.account.remove_user".into(),
+                "minecraft.theseus.instances.content.search".into(),
                 "minecraft.theseus.instances.content.list".into(),
                 "minecraft.theseus.instances.content.toggle".into(),
                 "minecraft.theseus.instances.content.remove".into(),
@@ -2147,6 +2148,68 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }))) {
                         Ok(value) => Outcome::Success(value),
                         Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_install_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.content.search" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let query = request.params.get("query").and_then(Value::as_str).unwrap_or("").trim();
+                if instance_id.is_empty() || query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and a valid search query are required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
+                        Ok(instances) => {
+                            let selected = instances.as_array().and_then(|items| items.iter().find(|item|
+                                item.get("instance").and_then(|instance| instance.get("id")).and_then(Value::as_str) == Some(instance_id)
+                            ));
+                            match selected {
+                                Some(metadata) => {
+                                    let content = metadata.get("applied_content_set").unwrap_or(&Value::Null);
+                                    let game_version = content.get("game_version").and_then(Value::as_str).unwrap_or("");
+                                    let loader = content.get("loader").and_then(Value::as_str).unwrap_or("vanilla");
+                                    if game_version.is_empty() {
+                                        Outcome::Error(ProtocolError { code: "instance_version_missing".into(), message: "The selected instance has no resolved Minecraft version yet".into() })
+                                    } else {
+                                        let mut facets = vec![vec!["project_type:mod".to_owned()], vec![format!("versions:{game_version}")]];
+                                        if matches!(loader, "fabric" | "forge" | "neoforge" | "quilt") {
+                                            facets.push(vec![format!("categories:{loader}")]);
+                                        }
+                                        let facets = serde_json::to_string(&facets).unwrap_or_else(|_| "[]".into());
+                                        let result = runtime.block_on(async {
+                                            reqwest::Client::builder().user_agent("Ferrum-Launcher/1.0")
+                                                .timeout(std::time::Duration::from_secs(12)).build()
+                                                .map_err(|error| error.to_string())?
+                                                .get("https://api.modrinth.com/v2/search")
+                                                .query(&[("query", query), ("facets", facets.as_str()), ("limit", "30")])
+                                                .send().await.map_err(|error| format!("Could not contact Modrinth: {error}"))?
+                                                .error_for_status().map_err(|error| format!("Modrinth search failed: {error}"))?
+                                                .json::<Value>().await.map_err(|error| format!("Invalid Modrinth response: {error}"))
+                                        });
+                                        match result {
+                                            Ok(body) => {
+                                                let results = body.get("hits").and_then(Value::as_array).into_iter().flatten().filter_map(|hit| {
+                                                    let project_id = hit.get("project_id").and_then(Value::as_str)?;
+                                                    let slug = hit.get("slug").and_then(Value::as_str)?;
+                                                    let title = hit.get("title").and_then(Value::as_str)?;
+                                                    Some(json!({
+                                                        "project_id": project_id, "slug": slug, "title": title,
+                                                        "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
+                                                        "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+                                                        "icon_url": hit.get("icon_url").cloned().unwrap_or(Value::Null),
+                                                        "project_url": format!("https://modrinth.com/mod/{slug}")
+                                                    }))
+                                                }).collect::<Vec<_>>();
+                                                let count = results.len();
+                                                Outcome::Success(json!({"results": results, "count": count, "minecraft_version": game_version, "loader": loader}))
+                                            }
+                                            Err(message) => Outcome::Error(ProtocolError { code: "theseus_mod_search_failed".into(), message }),
+                                        }
+                                    }
+                                }
+                                None => Outcome::Error(ProtocolError { code: "instance_not_found".into(), message: "The selected Theseus instance was not found".into() })
+                            }
+                        }
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_instance_list_failed".into(), message })
                     }
                 }
             },
