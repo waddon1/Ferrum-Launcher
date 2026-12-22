@@ -155,7 +155,7 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
  }
  
  fn server_play_project_id(link: &InstanceLink) -> Option<&String> {
-@@ -351,59 +313,17 @@
+@@ -351,58 +313,16 @@
          .context(format!(
              "tried to update playtime for nonexistent instance {instance_id}"
          ))?;
