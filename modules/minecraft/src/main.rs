@@ -1881,6 +1881,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.health".into(),
                 "minecraft.theseus.instances.list".into(),
                 "minecraft.theseus.instances.rename".into(),
+                "minecraft.theseus.instances.settings.update".into(),
                 "minecraft.theseus.instances.remove".into(),
                 "minecraft.theseus.instances.duplicate".into(),
                 "minecraft.theseus.instances.path".into(),
@@ -2008,10 +2009,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(value) => Outcome::Success(value),
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_remove_account_failed".into(), message }),
             },
-            "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.remove"
-            | "minecraft.theseus.instances.duplicate" | "minecraft.theseus.instances.path" => {
+            "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.settings.update"
+            | "minecraft.theseus.instances.remove" | "minecraft.theseus.instances.duplicate"
+            | "minecraft.theseus.instances.path" => {
                 let method = match request.method.as_str() {
                     "minecraft.theseus.instances.rename" => "instances.rename",
+                    "minecraft.theseus.instances.settings.update" => "instances.settings.update",
                     "minecraft.theseus.instances.remove" => "instances.remove",
                     "minecraft.theseus.instances.duplicate" => "instances.duplicate",
                     _ => "instances.path",
