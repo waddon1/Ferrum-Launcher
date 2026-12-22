@@ -1900,6 +1900,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.account.set_default_user".into(),
                 "minecraft.theseus.account.remove_user".into(),
                 "minecraft.theseus.instances.content.list".into(),
+                "minecraft.theseus.instances.modpack.info".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
                 "minecraft.theseus.jobs.list".into(),
@@ -2024,6 +2025,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "minecraft.theseus.instances.list" => match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
                 Ok(value) => Outcome::Success(json!({"instances": value, "backend": "theseus"})),
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_instance_list_failed".into(), message }),
+            },
+            "minecraft.theseus.instances.modpack.info" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.linked_modpack_info", json!({"instance_id": instance_id}))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_update_info_failed".into(), message }),
+                    }
+                }
             },
             "minecraft.theseus.instances.content.list" => {
                 let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
