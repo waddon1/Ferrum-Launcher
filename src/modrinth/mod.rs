@@ -560,7 +560,7 @@ async fn ensure_link(inst: &mut Instance) -> Result<bool> {
     else {
         return Ok(false);
     };
-    inst.project = Some(hit.slug.clone());
+    inst.source_provider = Some("modrinth".into());\n    inst.project = Some(hit.slug.clone());
     inst.source_version = Some(v.id.clone());
     inst.icon_url.clone_from(&hit.icon_url);
     inst.save()?;
