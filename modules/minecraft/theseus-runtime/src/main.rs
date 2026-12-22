@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    os::unix::fs::{FileTypeExt, PermissionsExt},
+    os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
 };
 use tokio::{
@@ -54,7 +54,16 @@ fn socket_path() -> Result<PathBuf> {
 
 fn prepare_socket(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_socket() => fs::remove_file(path)?,
+        Ok(meta) if meta.file_type().is_socket() => {
+            match StdUnixStream::connect(path) {
+                Ok(_) => bail!("a Theseus runtime is already listening on this socket"),
+                Err(error) if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) => fs::remove_file(path)?,
+                Err(error) => return Err(error.into()),
+            }
+        }
         Ok(_) => bail!("refusing to replace a non-socket runtime path"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
