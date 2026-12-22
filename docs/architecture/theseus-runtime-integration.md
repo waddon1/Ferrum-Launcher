@@ -33,7 +33,7 @@ Initial runtime requirements:
 - Keep the runtime socket and its parent directory private to the current user (directory mode 0700, socket mode 0600); reject symlinks and unsafe paths.
 - Use a versioned, bounded JSON-lines request/response protocol. Never expose arbitrary filesystem paths or raw Theseus internals to the UI.
 - Keep the runtime alive across individual module RPC invocations. Handle concurrent requests safely and serialise operations that mutate the same instance.
-- Shut down after five minutes idle only when there are no connected requests, active install jobs, or running Minecraft processes; keep the runtime alive while a game or installation is active.
+- Shut down after 60 seconds idle only when there are no connected requests, active install jobs, or running Minecraft processes; keep the runtime alive while a game or installation is active.
 - Persist installation jobs and expose job snapshots, cancellation, pause/resume, retry and recovery through Ferrum's own RPC adapter.
 - Do not make Tauri a dependency of Ferrum. Progress and job state should be forwarded through the Ferrum module protocol.
 
