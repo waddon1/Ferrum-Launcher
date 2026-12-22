@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove Modrinth app telemetry from the pinned Theseus app-lib source."""
+"""Strip analytics, Discord and social presence from pinned Theseus; retain explicit tunnel transport."""
 from pathlib import Path
 import json
 import re
