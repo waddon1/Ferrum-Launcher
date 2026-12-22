@@ -57,3 +57,8 @@ The audited Theseus revision defaults its analytics setting to enabled in the in
 ## Current prototype boundary
 
 The `theseus-runtime` crate is a persistent Linux sidecar pinned to an exact upstream Theseus source revision. It currently exposes a private Unix-socket JSON-lines bridge for health, listing, Modrinth pack installation and install-job lifecycle. The Minecraft module has not yet been switched over to these operations. The bridge and its build must pass CI before it is wired into user-facing flows.
+
+
+## Runtime idle policy
+
+The persistent Theseus sidecar shuts down after 60 seconds without activity, but only when no client connections, installation jobs, or Minecraft game processes remain. The idle check runs every 10 seconds, so shutdown occurs shortly after the one-minute threshold.
