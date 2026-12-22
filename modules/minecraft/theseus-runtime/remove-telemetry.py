@@ -28,27 +28,25 @@ edit("Cargo.toml", lambda s: replace_once(
     "analytics SDK dependency"))
 edit("src/api/mod.rs", lambda s: replace_once(
     s, 'pub mod analytics;\n', '', "analytics API module declaration"))
-edit("src/state/mod.rs", lambda s: (
-    replace_once(
-        replace_once(
-            replace_once(
-                replace_once(
-                    s,
-                    'pub(crate) mod app_analytics;\n\n',
-                    '',
-                    "analytics state module"),
-                '    /// App analytics client, \`None\` on platforms analytics don\\'t support or\n'
-                '    /// when it failed to start.\n'
-                '    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\n\n',
-                '',
-                "analytics state field"),
-            '        let analytics = None;\n\n',
-            '',
-            "analytics initialization"),
-        '            analytics,\n',
+def patch_state_mod(s: str) -> str:
+    s = replace_once(s, 'pub(crate) mod app_analytics;\\n\\n', '',
+                     "analytics state module")
+    s, count = re.subn(
+        r'    /// App analytics client,.*?\\n'
+        r'    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\\n\\n',
         '',
-        "analytics state assignment")
-))
+        s,
+        count=1,
+        flags=re.S,
+    )
+    if count != 1:
+        raise SystemExit("expected one analytics state field")
+    s = replace_once(s, '        let analytics = None;\\n\\n', '',
+                     "analytics initialization")
+    s = replace_once(s, '            analytics,\\n', '',
+                     "analytics state assignment")
+    return s
+edit("src/state/mod.rs", patch_state_mod)
 (lib / "src/api/analytics.rs").unlink()
 (lib / "src/state/app_analytics.rs").unlink()
 
@@ -197,7 +195,7 @@ edit("src/state/instances/model/content_set.rs", patch_content_set)
 def patch_runner(s: str) -> str:
     s = replace_once(s, 'use crate::analytics::{self, AppEventType};\n', '',
                      "install runner analytics import")
-    start = s.find('/// Queues an \`InstanceCreated\` analytics event')
+    start = s.find('/// Queues an `InstanceCreated` analytics event')
     end = s.find('fn spawn_job(', start)
     if start < 0 or end < 0:
         raise SystemExit("could not locate instance-created analytics helper")
