@@ -543,6 +543,14 @@ fn rank(version_type: &str) -> u8 {
 /// Instances made before update support (or from a local file) have no Modrinth link. Try to find
 /// it: the pack's title must match a modpack exactly AND it must have a version with the same number.
 async fn ensure_link(inst: &mut Instance) -> Result<bool> {
+    // FME-managed instances are updated through the module's manifest/lockfile
+    // workflow, never through this legacy Modrinth archive updater.
+    if inst.game_directory.as_deref() == Some(".minecraft") {
+        return Ok(false);
+    }
+    if inst.source_provider.as_deref().is_some_and(|provider| provider != "modrinth") {
+        return Ok(false);
+    }
     if inst.project.is_some() && inst.source_version.is_some() {
         return Ok(true);
     }
@@ -560,7 +568,8 @@ async fn ensure_link(inst: &mut Instance) -> Result<bool> {
     else {
         return Ok(false);
     };
-    inst.source_provider = Some("modrinth".into());\n    inst.project = Some(hit.slug.clone());
+    inst.source_provider = Some("modrinth".into());
+    inst.project = Some(hit.slug.clone());
     inst.source_version = Some(v.id.clone());
     inst.icon_url.clone_from(&hit.icon_url);
     inst.save()?;
