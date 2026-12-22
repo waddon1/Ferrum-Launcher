@@ -155,25 +155,30 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 .and_then(Value::as_object_mut)
                 .context("launch_overrides must be an object")?;
 
-            if let Some(java_path) = launch.get_mut("java_path") {
+            let clear_java_path = launch.get("java_path")
+                .and_then(Value::as_str)
+                .is_some_and(|path| path.trim().is_empty());
+            if clear_java_path {
+                launch.remove("java_path");
+            } else if let Some(java_path) = launch.get_mut("java_path") {
                 if let Some(path) = java_path.as_str() {
                     let trimmed = path.trim();
-                    if trimmed.is_empty() {
-                        launch.remove("java_path");
-                    } else if trimmed.len() > 4096 || trimmed.contains('\0') {
+                    if trimmed.len() > 4096 || trimmed.contains('\0') {
                         bail!("Java executable path is invalid or too long");
-                    } else {
-                        *java_path = Value::String(trimmed.to_owned());
                     }
+                    *java_path = Value::String(trimmed.to_owned());
                 }
             }
 
+            let clear_memory = launch.get("memory")
+                .and_then(Value::as_object)
+                .and_then(|memory| memory.get("maximum"))
+                .and_then(Value::as_str)
+                .is_some_and(|raw| raw.trim().is_empty());
             if let Some(memory) = launch.get_mut("memory").and_then(Value::as_object_mut) {
-                if let Some(maximum) = memory.get("maximum") {
-                    if maximum.as_str().is_some_and(|raw| raw.trim().is_empty()) {
-                        memory.remove("maximum");
-                    } else {
-                    let maximum = memory.get_mut("maximum").expect("maximum field remains present");
+                if clear_memory {
+                    memory.remove("maximum");
+                } else if let Some(maximum) = memory.get_mut("maximum") {
                     let value = match maximum {
                         Value::String(raw) => raw.parse::<u32>()
                             .context("maximum memory must be a whole number of MiB")?,
@@ -186,19 +191,20 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                         bail!("maximum memory must be between 512 and 65536 MiB");
                     }
                     *maximum = json!(value);
-                    }
                 }
-                if memory.is_empty() {
-                    launch.remove("memory");
-                }
+            }
+            let remove_memory = launch.get("memory")
+                .and_then(Value::as_object)
+                .is_some_and(|memory| memory.is_empty());
+            if remove_memory {
+                launch.remove("memory");
             }
 
-            if let Some(fullscreen) = launch.get("force_fullscreen").and_then(Value::as_str) {
-                if fullscreen == "unchanged" {
-                    launch.remove("force_fullscreen");
-                }
-            }
-            if let Some(fullscreen) = launch.get_mut("force_fullscreen") {
+            let leave_fullscreen_unchanged = launch.get("force_fullscreen")
+                .and_then(Value::as_str) == Some("unchanged");
+            if leave_fullscreen_unchanged {
+                launch.remove("force_fullscreen");
+            } else if let Some(fullscreen) = launch.get_mut("force_fullscreen") {
                 if let Some(raw) = fullscreen.as_str() {
                     *fullscreen = match raw {
                         "true" => Value::Bool(true),
