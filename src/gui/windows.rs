@@ -299,7 +299,7 @@ impl App {
             let handle = self.handle.clone();
             let id = instance_id.clone();
             std::thread::spawn(move || {
-                let result = handle.block_on(async {
+                let result: anyhow::Result<String> = handle.block_on(async {
                     match action {
                         TheseusModAction::Toggle(path, enabled) => {
                             crate::module_system::minecraft_client::set_theseus_mod_enabled(
