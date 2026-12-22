@@ -24,6 +24,23 @@ pub(super) struct ModsState {
     pub(super) confirm_remove: Option<String>,
 }
 
+
+/// State for managing mods in a Theseus-owned Minecraft instance.
+pub(super) struct TheseusModsState {
+    pub(super) instance: crate::module_system::minecraft_client::TheseusModpackInstance,
+    pub(super) entries: Vec<crate::module_system::minecraft_client::TheseusModEntry>,
+    pub(super) loading: bool,
+    pub(super) working: bool,
+    pub(super) filter: String,
+    pub(super) message: Option<(bool, String)>,
+    pub(super) confirm_remove: Option<String>,
+}
+
+enum TheseusModAction {
+    Toggle(String, bool),
+    Remove(String),
+}
+
 pub(super) enum ModAction {
     Toggle(String, bool),
     Remove(String),
@@ -148,6 +165,156 @@ impl EditState {
 }
 
 impl App {
+
+    pub(super) fn open_theseus_mods(&mut self, instance: crate::module_system::minecraft_client::TheseusModpackInstance) {
+        self.theseus_mods = Some(TheseusModsState {
+            instance,
+            entries: Vec::new(),
+            loading: true,
+            working: false,
+            filter: String::new(),
+            message: None,
+            confirm_remove: None,
+        });
+        self.reload_theseus_mods();
+    }
+
+    pub(super) fn reload_theseus_mods(&mut self) {
+        let Some(state) = self.theseus_mods.as_mut() else { return };
+        if state.loading || state.working { return; }
+        state.loading = true;
+        let instance_id = state.instance.id.clone();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::list_theseus_mods(
+                    &crate::util::root(), &instance_id
+                )
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|entries| entries.ok_or_else(|| "Minecraft module is unavailable or its permissions are not approved.".into()));
+            events::emit(Event::TheseusModsLoaded { instance_id, result });
+        });
+    }
+
+    pub(super) fn theseus_mods_window(&mut self, ctx: &egui::Context) {
+        let Some(mut state) = self.theseus_mods.take() else { return };
+        let mut open = true;
+        let mut action: Option<TheseusModAction> = None;
+        let instance_id = state.instance.id.clone();
+        egui::Window::new(format!("{} — Manage mods", state.instance.name))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_size([760.0, 580.0])
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(dim(&format!("{} · Minecraft {} · {}", state.instance.pack_name,
+                        state.instance.minecraft_version, pretty_loader(&state.instance.loader))));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add_enabled(!state.loading && !state.working, egui::Button::new("Reload")).clicked() {
+                            state.loading = true;
+                            action = None;
+                        }
+                    });
+                });
+                if let Some((ok, message)) = &state.message {
+                    ui.label(RichText::new(message).color(if *ok { accent() } else { DANGER }));
+                }
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut state.filter)
+                        .hint_text("Filter installed mods...")
+                        .desired_width(280.0));
+                    ui.label(dim(&format!("{} mods", state.entries.len())));
+                    if state.loading || state.working { ui.add(egui::Spinner::new()); }
+                });
+                ui.separator();
+                if state.loading && state.entries.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(28.0);
+                        ui.add(egui::Spinner::new());
+                        ui.label(dim("Loading installed mods from Theseus..."));
+                    });
+                } else if state.entries.is_empty() {
+                    ui.label(dim("No managed mods are installed in this modpack."));
+                } else {
+                    let filter = state.filter.to_lowercase();
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        for entry in &state.entries {
+                            if !filter.is_empty() && !entry.title.to_lowercase().contains(&filter)
+                                && !entry.file_name.to_lowercase().contains(&filter) {
+                                continue;
+                            }
+                            egui::Frame::NONE.fill(BG).corner_radius(10)
+                                .inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        let mut enabled = entry.enabled;
+                                        if ui.add_enabled(!entry.locked && !state.working,
+                                            egui::Checkbox::without_text(&mut enabled)).changed() {
+                                            action = Some(TheseusModAction::Toggle(entry.file_path.clone(), enabled));
+                                        }
+                                        self.icons.show(ui, entry.icon_url.as_deref(), &entry.title, 40.0);
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(&entry.title).strong());
+                                            let version = entry.version.as_deref().map(|v| format!("{v} · ")).unwrap_or_default();
+                                            ui.label(dim(&format!("{version}{}", entry.file_name)));
+                                            if entry.has_update {
+                                                chip(ui, "Mod update available", WARN);
+                                            }
+                                            if entry.locked {
+                                                chip(ui, "Locked by modpack", DIM);
+                                            }
+                                        });
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if state.confirm_remove.as_deref() == Some(entry.file_path.as_str()) {
+                                                if ui.button("Cancel").clicked() { state.confirm_remove = None; }
+                                                if ui.add_enabled(!state.working && !entry.locked, danger("Confirm remove")).clicked() {
+                                                    action = Some(TheseusModAction::Remove(entry.file_path.clone()));
+                                                }
+                                            } else if ui.add_enabled(!state.working && !entry.locked, danger("Remove")).clicked() {
+                                                state.confirm_remove = Some(entry.file_path.clone());
+                                            }
+                                        });
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
+                    });
+                }
+                ui.separator();
+                ui.label(dim("Mods locked by the modpack cannot be changed here. Independent mod updates are not checked automatically."));
+            });
+
+        if !open { self.theseus_mods = None; return; }
+        if let Some(action) = action {
+            state.working = true;
+            state.message = None;
+            let handle = self.handle.clone();
+            let id = instance_id.clone();
+            std::thread::spawn(move || {
+                let result = handle.block_on(async {
+                    match action {
+                        TheseusModAction::Toggle(path, enabled) => {
+                            crate::module_system::minecraft_client::set_theseus_mod_enabled(
+                                &crate::util::root(), &id, &path, enabled
+                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
+                            Ok(format!("Mod {}.", if enabled { "enabled" } else { "disabled" }))
+                        }
+                        TheseusModAction::Remove(path) => {
+                            crate::module_system::minecraft_client::remove_theseus_mod(
+                                &crate::util::root(), &id, &path
+                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
+                            Ok("Mod removed.".to_owned())
+                        }
+                    }
+                }).map_err(|error| format!("{error:#}"));
+                events::emit(Event::TheseusModAction { instance_id: id, result });
+            });
+        }
+        self.theseus_mods = Some(state);
+    }
+
     /// The per-modpack Mods window: switch mods on and off, and search Modrinth to add more.
     pub(super) fn mods_window(&mut self, ctx: &egui::Context) {
         let Some(mut st) = self.mods.take() else {
