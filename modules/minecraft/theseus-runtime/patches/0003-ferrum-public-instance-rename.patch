@@ -1,9 +1,7 @@
 diff --git a/packages/app-lib/src/api/instance.rs b/packages/app-lib/src/api/instance.rs
 --- a/packages/app-lib/src/api/instance.rs
 +++ b/packages/app-lib/src/api/instance.rs
-@@ -65,3 +65,3 @@
- pub use self::install::{get_optimal_jre_key, get_recommended_java_version};
- pub(crate) use self::lifecycle::create;
+@@ -66 +66 @@
 -pub use self::lifecycle::{edit, remove, set_synced_option};
 +pub use self::lifecycle::{edit, remove, rename, set_synced_option};
 diff --git a/packages/app-lib/src/api/instance/lifecycle.rs b/packages/app-lib/src/api/instance/lifecycle.rs
