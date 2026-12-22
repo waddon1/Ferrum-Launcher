@@ -35,7 +35,7 @@ impl App {
         let packs = std::mem::take(&mut self.featured); // moved out while drawing: no per-frame copy
         let installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
         let can_install = !self.busy;
-        let mut install: Option<(String, String, String)> = None;
+        let mut install: Option<(String, String, String, String, Option<String>)> = None;
         let mut open: Option<String> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -82,8 +82,10 @@ impl App {
                                         .clicked()
                                     {
                                         install = Some((
+                                            f.project_id.clone(),
                                             f.slug.clone(),
                                             inst_name.clone(),
+                                            f.icon_url.clone().unwrap_or_default(),
                                             current.id.clone(),
                                         ));
                                     }
@@ -104,8 +106,8 @@ impl App {
         if let Some(u) = open {
             open_url(&u);
         }
-        if let Some((slug, name, vid)) = install {
-            self.begin_install(slug, Some(name), Some(vid));
+        if let Some((project_id, slug, name, icon_url, version_id)) = install {
+            self.begin_theseus_install(project_id, slug, name, icon_url, version_id);
         }
     }
 
