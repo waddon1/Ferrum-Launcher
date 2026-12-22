@@ -87,6 +87,16 @@ def patch_presence(s: str) -> str:
 edit("src/state/presence.rs", patch_presence)
 (lib / "src/state/discord.rs").unlink()
 
+def patch_error(s: str) -> str:
+    return replace_once(
+        s,
+        '    #[error("Discord IPC error: {0}")]\\n'
+        '    DiscordRichPresenceError(#[from] discord_rich_presence::error::Error),\\n\\n',
+        '',
+        "Discord IPC error conversion",
+    )
+edit("src/error.rs", patch_error)
+
 # Keep the tunnel transport WebSocket only as an explicit tunnel transport.
 # It must never reconnect automatically at startup or during account changes.
 def patch_friends(s: str) -> str:
