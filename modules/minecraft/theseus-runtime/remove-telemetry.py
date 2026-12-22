@@ -515,6 +515,10 @@ checks = {
         "presence.discord_rpc",
         "FriendsSocket::socket_loop",
         "reconnect_friends(&state)",
+        "reconnect_friends(",
+        "FriendsSocket",
+        "friends_socket",
+        "mod friends;",
     ],
 }
 for area, needles in checks.items():
