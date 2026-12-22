@@ -66,10 +66,21 @@ jobs:
           MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
         run: cargo build --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
 
+      - name: Read module version
+        id: module-version
+        run: |
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("modules/minecraft/Cargo.toml", "rb"))["package"]["version"])')"
+          MANIFEST_VERSION="$(python3 -c 'import json; print(json.load(open("modules/minecraft/module.json"))["version"])')"
+          if [[ "$VERSION" != "$MANIFEST_VERSION" ]]; then
+            echo "Cargo.toml version ($VERSION) does not match module.json version ($MANIFEST_VERSION)." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Upload Linux module and FME CLI binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ferrum-minecraft-module-0.1.48-linux-x86_64
+          name: ferrum-minecraft-module-${{ steps.module-version.outputs.version }}-linux-x86_64
           path: |
             modules/minecraft/target/release/ferrum-minecraft-module
             modules/minecraft/target/release/fme
