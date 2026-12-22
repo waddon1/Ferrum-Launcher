@@ -8,17 +8,18 @@ Pin the upstream source to an exact commit rather than tracking `main`. The init
 
 ## Upstream application-behaviour isolation (shipping blocker)
 
-The upstream Theseus state initialisation is not a neutral library bootstrap. The audited revision creates a Modrinth analytics client from the stored `telemetry` setting; the initial SQLite schema defaults that setting to `TRUE`. The same settings schema defaults Discord RPC to `TRUE`. State startup also initialises Modrinth presence/friends and other application background services.
+Ferrum's policy is stricter than the upstream defaults: **no telemetry and no Discord integration**. These are disabled in the runtime build, not merely offered as user preferences.
 
-Ferrum must not inherit these defaults silently. Before shipping the runtime, use a reviewed upstream patch/fork or another supported upstream configuration mechanism to:
+The pinned upstream revision defaults both `telemetry` and `discord_rpc` to enabled. The runtime therefore builds from a reproducibly patched checkout using `prepare-upstream.sh` and the patch under `patches/`. The patch:
 
-- Disable Modrinth analytics and Modrinth installation-ID creation for Ferrum by default. Ferrum telemetry, if offered, must be separately controlled by Ferrum's own privacy setting and sent only to Ferrum's declared endpoint.
-- Disable Discord RPC and Modrinth friends/presence integrations unless Ferrum explicitly implements and exposes those features.
-- Disable Modrinth-specific ads/personalisation and app-only notifications.
-- Set an accurate Ferrum user-agent/contact identity for API requests where the upstream API permits it; retain any attribution or identification required by Modrinth's API terms.
-- Remove Modrinth app branding and avoid implying the Ferrum runtime is the official Modrinth App.
+- Forces `telemetry`, `discord_rpc`, and `personalized_ads` to false in the Theseus settings database on every startup.
+- Deletes any existing Theseus analytics installation identifier.
+- Does not initialise the Modrinth analytics SDK, so no analytics client or AppStart event is created.
+- Does not start Discord Rich Presence, Modrinth friends, presence sockets, or Modrinth credential refresh background work.
 
-Do not treat setting `telemetry=false` after `State::init` as sufficient: analytics initialisation happens during state startup, before the runtime can issue ordinary settings calls. This privacy/branding patch is a release blocker, not optional polish.
+These restrictions are unconditional in the Ferrum build. There is no telemetry or Discord toggle in the initial release. Any future reconsideration requires a separate explicit product decision and privacy review; it must never silently enable either integration. Standard API requests required to search/download Modrinth content are not telemetry.
+
+Keep the Ferrum user-agent accurate where the upstream API permits it, retain API-required identification, and remove Modrinth App branding. Never imply Ferrum is an official Modrinth product.
 
 ## Runtime boundary
 
