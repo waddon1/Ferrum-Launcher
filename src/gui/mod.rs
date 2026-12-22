@@ -960,16 +960,7 @@ impl App {
 
     // ---- background actions ---------------------------------------------------------------
 
-    fn start_install(&mut self) {
-        let source = self.source.trim().to_string();
-        if self.busy || source.is_empty() {
-            return;
-        }
-        let name = Some(self.name.trim().to_string()).filter(|n| !n.is_empty());
-        self.source.clear();
-        self.name.clear();
-        self.begin_install(source, name, None);
-    }
+
 
     fn check_launcher_update(&mut self) {
         if updater::is_flatpak_install() { return; }
