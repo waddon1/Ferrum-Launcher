@@ -243,7 +243,7 @@ impl App {
                                 });
                                 ui.add_space(6.0);
                                 if ui.add_enabled(can_play, primary("Play")).clicked() {
-                                    play_theseus = Some((*instance).clone());
+                                    play_theseus = Some((**instance).clone());
                                 }
                             });
                         });
