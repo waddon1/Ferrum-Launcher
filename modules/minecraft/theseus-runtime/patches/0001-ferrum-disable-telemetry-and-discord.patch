@@ -2,7 +2,7 @@ diff --git a/packages/app-lib/src/state/mod.rs b/packages/app-lib/src/state/mod.
 index 0000000..0000000 100644
 --- a/packages/app-lib/src/state/mod.rs
 +++ b/packages/app-lib/src/state/mod.rs
-@@ -132,6 +132,13 @@ impl State {
+@@ -132,5 +132,14 @@ impl State {
          let store_lock =
              content_store::ContentStore::lock_process(&settings_dir).await?;
          let pool = db::connect(&app_identifier).await?;
@@ -17,7 +17,7 @@ index 0000000..0000000 100644
 +            .await?;
  
          legacy_converter::migrate_legacy_data(&pool).await?;
-@@ -173,7 +180,9 @@ impl State {
+@@ -173,7 +182,10 @@ impl State {
  
          let presence = Presence::init()?;
  
@@ -29,7 +29,7 @@ index 0000000..0000000 100644
  
          tracing::info!("Initializing file watcher");
          let file_watcher = instances::watcher::init_watcher().await?;
-@@ -263,19 +272,11 @@ impl State {
+@@ -263,31 +275,14 @@ impl State {
              });
  
              let res = tokio::try_join!(
