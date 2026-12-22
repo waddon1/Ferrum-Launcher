@@ -245,7 +245,12 @@ if sqlx_dir.exists():
 checks = {
     "src": [
         "modrinth_app_analytics_sdk",
-        "analytics::add_event",
+        "analytics::",
+        "analytics/",
+        "AppEventType",
+        "MicrosoftSignInFailureReason",
+        "MinecraftAuthErrorCode",
+        "AnalyticsAuthStep",
         "to_analytics_instance_info",
         "track_instance_created",
         "analytics/minecraft-server-play",
