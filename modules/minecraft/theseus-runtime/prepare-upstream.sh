@@ -56,7 +56,7 @@ if [[ -e "$API_SOURCE/analytics.rs" || -e "$UPSTREAM_DIR/packages/app-lib/src/st
     echo "Analytics source modules were not removed; refusing to build Theseus." >&2
     exit 1
 fi
-if [[ -e "$UPSTREAM_DIR/packages/app-lib/src/state/discord.rs" || -e "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs" && grep -Fq 'DiscordGuard' "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs" ]]; then
+if [[ -e "$UPSTREAM_DIR/packages/app-lib/src/state/discord.rs" ]] || grep -Fq 'DiscordGuard' "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs"; then
     echo "Discord IPC source remains; refusing to build Theseus." >&2
     exit 1
 fi
