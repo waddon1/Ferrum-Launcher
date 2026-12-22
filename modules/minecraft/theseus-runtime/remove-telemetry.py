@@ -26,11 +26,16 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
 edit("Cargo.toml", lambda s: replace_once(
     s, 'modrinth-app-analytics-sdk = { workspace = true }\n', '',
     "analytics SDK dependency"))
+edit("Cargo.toml", lambda s: replace_once(
+    s, 'discord-rich-presence = { workspace = true }\n', '',
+    "Discord Rich Presence dependency"))
 edit("src/api/mod.rs", lambda s: replace_once(
     s, 'pub mod analytics;\n', '', "analytics API module declaration"))
 def patch_state_mod(s: str) -> str:
     s = replace_once(s, 'pub(crate) mod app_analytics;\n\n', '',
                      "analytics state module")
+    s = replace_once(s, 'mod discord;\npub use self::discord::*;\n\n', '',
+                     "Discord state module")
     s, count = re.subn(
         r'    /// App analytics client,.*?\n'
         r'    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\n\n',
@@ -49,6 +54,30 @@ def patch_state_mod(s: str) -> str:
 edit("src/state/mod.rs", patch_state_mod)
 (lib / "src/api/analytics.rs").unlink()
 (lib / "src/state/app_analytics.rs").unlink()
+
+# Remove Discord IPC implementation and keep only the friends/tunnel carrier.
+def patch_presence(s: str) -> str:
+    s = replace_once(
+        s,
+        'use super::{DiscordGuard, FriendsSocket};',
+        'use super::FriendsSocket;',
+        "Discord presence import",
+    )
+    s = replace_once(
+        s,
+        '    pub discord_rpc: DiscordGuard,\n',
+        '',
+        "Discord presence field",
+    )
+    s = replace_once(
+        s,
+        '            discord_rpc: DiscordGuard::init()?,\n',
+        '',
+        "Discord IPC initialization",
+    )
+    return s
+edit("src/state/presence.rs", patch_presence)
+(lib / "src/state/discord.rs").unlink()
 
 # Settings remain in the legacy database schema for migration compatibility,
 # but the runtime API can no longer re-enable telemetry or related integrations.
@@ -242,8 +271,14 @@ if sqlx_dir.exists():
             file.unlink()
 
 # Fail closed if any app-lib telemetry SDK/event/reporting path remains.
-if "modrinth-app-analytics-sdk" in (lib / "Cargo.toml").read_text():
+manifest = (lib / "Cargo.toml").read_text()
+if "modrinth-app-analytics-sdk" in manifest:
     raise SystemExit("analytics SDK dependency remains in app-lib Cargo.toml")
+if "discord-rich-presence" in manifest:
+    raise SystemExit("Discord IPC dependency remains in app-lib Cargo.toml")
+if (lib / "src/state/discord.rs").exists():
+    raise SystemExit("Discord IPC source file remains in app-lib")
+
 
 checks = {
     "src": [
@@ -262,6 +297,9 @@ checks = {
         "pub mod analytics;",
         "app_analytics::init",
         "state.analytics",
+        "DiscordGuard",
+        "discord_rich_presence",
+        "presence.discord_rpc",
     ],
 }
 for area, needles in checks.items():
@@ -276,4 +314,4 @@ for area, needles in checks.items():
             if needle in body:
                 raise SystemExit(f"telemetry source still present ({needle}) in {file}")
 
-print("Removed app telemetry SDK, event reporting, analytics identifiers and reporting hooks.")
+print("Removed app telemetry SDK, analytics identifiers/reporting hooks, and Discord IPC. Friends socket remains available only for tunnel transport.")
