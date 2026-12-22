@@ -4398,8 +4398,7 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
         let Some(link) = metadata.get("link") else { continue };
         let is_modpack = link.get("modrinth_modpack").is_some()
             || link.get("server_project_modpack").is_some()
-            || link.get("imported_modpack").is_some()
-            || link.get("shared_instance").is_some();
+            || link.get("imported_modpack").is_some();
         if !is_modpack { continue; }
         let Some(instance) = metadata.get("instance") else { continue };
         let Some(instance_id) = instance.get("id").and_then(Value::as_str) else { continue };
