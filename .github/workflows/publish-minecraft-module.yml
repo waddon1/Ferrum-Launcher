@@ -62,7 +62,7 @@ jobs:
           mkdir -p "$STAGE/bin"
           install -m 0755 target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
           install -m 0755 target/release/fme "$STAGE/bin/fme"
-          install -m 0755 modules/minecraft/theseus-runtime/target/release/ferrum-theseus-runtime "$STAGE/bin/ferrum-theseus-runtime"
+          install -m 0755 target/release/ferrum-theseus-runtime "$STAGE/bin/ferrum-theseus-runtime"
           python3 - "$STAGE/module.json" "$MODULE_VERSION" <<'PY'
           import json, pathlib, sys
           manifest = json.loads(pathlib.Path("modules/minecraft/module.json").read_text())
