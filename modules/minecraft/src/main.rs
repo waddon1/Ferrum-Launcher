@@ -68,7 +68,7 @@ fn validate_preferences(p: &MinecraftPreferences) -> Result<(), String> {
 pub(crate) fn instances_directory(root: &Path) -> Result<PathBuf, String> {
     let preferences = read_preferences(root)?;
     let directory = preferences.get("instance_directory").and_then(Value::as_str)
-        .map(PathBuf::from).unwrap_or_else(|| instances_directory(root)?);
+        .map(PathBuf::from).unwrap_or_else(|| root.join("instances"));
     if !directory.is_absolute() {
         return Err("Instance installation directory must be an absolute path".into());
     }
