@@ -1,0 +1,120 @@
+//! Client for the persistent Theseus sidecar.
+//!
+//! The host starts this module as a short-lived process, so the Theseus state
+//! must live in the sibling ferrum-theseus-runtime process instead.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::UnixStream,
+    time::{sleep, timeout},
+};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+
+fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let directory = root.join("modules").join("io.github.waddon1.minecraft").join("theseus-runtime");
+    fs::create_dir_all(&directory).map_err(|error| format!("could not create Theseus runtime directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&directory)
+        .map_err(|error| format!("could not inspect Theseus runtime directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("Theseus runtime directory must be a real directory".into());
+    }
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("could not secure Theseus runtime directory: {error}"))?;
+    Ok((directory.clone(), directory.join("runtime.sock")))
+}
+
+fn start_runtime(directory: &Path) -> Result<(), String> {
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("could not locate Minecraft module executable: {error}"))?
+        .with_file_name("ferrum-theseus-runtime");
+    let metadata = fs::symlink_metadata(&executable)
+        .map_err(|error| format!("Theseus runtime executable is missing ({}): {error}", executable.display()))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("Theseus runtime executable must be a regular file".into());
+    }
+    let log_path = directory.join("runtime.log");
+    let log = fs::OpenOptions::new().create(true).append(true).open(&log_path)
+        .map_err(|error| format!("could not open Theseus runtime log: {error}"))?;
+    Command::new(executable)
+        .env("FERRUM_THESEUS_RUNTIME_DIR", directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .spawn()
+        .map_err(|error| format!("could not start Theseus runtime: {error}"))?;
+    Ok(())
+}
+
+async fn connect_or_start(directory: &Path, socket: &Path) -> Result<UnixStream, String> {
+    if let Ok(stream) = UnixStream::connect(socket).await {
+        return Ok(stream);
+    }
+    start_runtime(directory)?;
+    let connect = async {
+        loop {
+            match UnixStream::connect(socket).await {
+                Ok(stream) => return Ok(stream),
+                Err(error) => {
+                    if !matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound
+                            | std::io::ErrorKind::ConnectionRefused
+                            | std::io::ErrorKind::ConnectionReset
+                    ) {
+                        return Err(format!("could not connect to Theseus runtime: {error}"));
+                    }
+                    sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    };
+    timeout(Duration::from_secs(90), connect).await
+        .map_err(|_| "timed out waiting for Theseus runtime startup".to_owned())?
+}
+
+pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, String> {
+    if method.is_empty() || method.len() > 128 || method.chars().any(char::is_control) {
+        return Err("invalid Theseus runtime method".into());
+    }
+    let (directory, socket) = runtime_paths(root)?;
+    let mut stream = connect_or_start(&directory, &socket).await?;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let request = json!({"id": id, "method": method, "params": params});
+    let mut encoded = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+    encoded.push(b'\n');
+    stream.write_all(&encoded).await
+        .map_err(|error| format!("could not send request to Theseus runtime: {error}"))?;
+    stream.flush().await.map_err(|error| error.to_string())?;
+
+    let mut reader = BufReader::new(stream);
+    let mut response_line = String::new();
+    let bytes = reader.read_line(&mut response_line).await
+        .map_err(|error| format!("could not read Theseus runtime response: {error}"))?;
+    if bytes == 0 {
+        return Err("Theseus runtime closed the connection without a response".into());
+    }
+    if bytes > MAX_RESPONSE_BYTES {
+        return Err("Theseus runtime response exceeded the size limit".into());
+    }
+    let response: Value = serde_json::from_str(&response_line)
+        .map_err(|error| format!("invalid Theseus runtime response: {error}"))?;
+    if response.get("id").and_then(Value::as_u64) != Some(id) {
+        return Err("Theseus runtime response ID did not match the request".into());
+    }
+    if let Some(error) = response.get("error").and_then(Value::as_str) {
+        return Err(error.to_owned());
+    }
+    response.get("result").cloned()
+        .ok_or_else(|| "Theseus runtime response did not contain a result".to_owned())
+}
