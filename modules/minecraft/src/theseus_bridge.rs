@@ -19,6 +19,7 @@ use tokio::{
 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
@@ -104,6 +105,9 @@ pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, 
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let request = json!({"id": id, "method": method, "params": params});
     let mut encoded = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+    if encoded.len() > MAX_REQUEST_BYTES {
+        return Err("Theseus runtime request exceeded the size limit".into());
+    }
     encoded.push(b'\n');
     stream.write_all(&encoded).await
         .map_err(|error| format!("could not send request to Theseus runtime: {error}"))?;
