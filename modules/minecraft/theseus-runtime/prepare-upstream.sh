@@ -6,6 +6,7 @@ UPSTREAM_DIR="$SCRIPT_DIR/vendor/theseus"
 UPSTREAM_URL="https://github.com/modrinth/code.git"
 UPSTREAM_REV="40db6f53103793ff08b8b725e09094a7091bba91"
 PATCH_FILE="$SCRIPT_DIR/patches/0001-ferrum-disable-telemetry-and-discord.patch"
+PREVIEW_PATCH_FILE="$SCRIPT_DIR/patches/0002-ferrum-preview-mod-install-plan.patch"
 
 if ! command -v git >/dev/null 2>&1; then
     echo "git is required to prepare the pinned Theseus source" >&2
@@ -33,6 +34,8 @@ cp "$UPSTREAM_DIR/packages/app-lib/.env.prod" "$UPSTREAM_DIR/packages/app-lib/.e
 
 git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply --check "$PREVIEW_PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply "$PREVIEW_PATCH_FILE"
 python3 "$SCRIPT_DIR/remove-telemetry.py" "$UPSTREAM_DIR"
 
 STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
@@ -41,6 +44,8 @@ API_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api"
 LIB_MANIFEST="$UPSTREAM_DIR/packages/app-lib/Cargo.toml"
 grep -Fq 'telemetry = 0, discord_rpc = 0, personalized_ads = 0' "$STATE_SOURCE"
 grep -Fq 'DELETE FROM app_analytics WHERE id = 0' "$STATE_SOURCE"
+grep -Fq 'pub async fn preview_install_project_with_dependencies' "$API_SOURCE/instance/projects.rs"
+grep -Fq 'preview_install_project_with_dependencies,' "$API_SOURCE/instance.rs"
 grep -Fq 'settings.telemetry = false;' "$API_SOURCE/settings.rs"
 grep -Fq 'settings.discord_rpc = false;' "$API_SOURCE/settings.rs"
 grep -Fq 'settings.personalized_ads = false;' "$API_SOURCE/settings.rs"
