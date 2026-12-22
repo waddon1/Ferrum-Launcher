@@ -42,7 +42,7 @@ edit("src/state/mod.rs", lambda s: (
                 '    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\n\n',
                 '',
                 "analytics state field"),
-            '        let analytics = app_analytics::init(&pool, settings.telemetry).await;\n\n',
+            '        let analytics = None;\n\n',
             '',
             "analytics initialization"),
         '            analytics,\n',
