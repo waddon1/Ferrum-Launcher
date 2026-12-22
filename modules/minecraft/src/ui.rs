@@ -24,7 +24,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.instances.list", "params": {}}},
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
          "primary_field": "name", "subtitle_field": "pack_summary",
-         "secondary_fields": [], "badge_fields": ["minecraft_version", "loader", "loader_version"],
+         "secondary_fields": [], "badge_fields": ["minecraft_version", "loader", "loader_version", "update_status", "update_version"],
          "refresh_action": {"method": "minecraft.instances.list", "params": {}}}
     ]});
 
