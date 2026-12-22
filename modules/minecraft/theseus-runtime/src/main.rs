@@ -16,7 +16,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
     sync::Mutex,
 };
@@ -336,7 +336,7 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 bail!("only Modrinth mods can be previewed through this operation");
             }
             let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
-                serde_json::from_value(raw_install_request)?;
+                serde_json::from_value(raw_install_request.clone())?;
             let plan = theseus::instance::preview_install_project_with_dependencies(
                 instance_id,
                 install_request,
