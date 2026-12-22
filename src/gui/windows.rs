@@ -34,11 +34,20 @@ pub(super) struct TheseusModsState {
     pub(super) filter: String,
     pub(super) message: Option<(bool, String)>,
     pub(super) confirm_remove: Option<String>,
+    pub(super) add_query: String,
+    pub(super) add_results: Vec<crate::mods::ModHit>,
+    pub(super) searching: bool,
+    pub(super) previewing: bool,
+    pub(super) preview: Option<(String, String, serde_json::Value)>,
+    pub(super) installing: bool,
 }
 
 enum TheseusModAction {
     Toggle(String, bool),
     Remove(String),
+    Search(String),
+    Preview(String),
+    Install(String, String, serde_json::Value),
 }
 
 pub(super) enum ModAction {
@@ -175,6 +184,12 @@ impl App {
             filter: String::new(),
             message: None,
             confirm_remove: None,
+            add_query: String::new(),
+            add_results: Vec::new(),
+            searching: false,
+            previewing: false,
+            preview: None,
+            installing: false,
         });
         self.reload_theseus_mods();
     }
