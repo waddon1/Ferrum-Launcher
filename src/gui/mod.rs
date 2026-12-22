@@ -1026,21 +1026,7 @@ impl App {
         });
     }
 
-    fn begin_install(&mut self, source: String, name: Option<String>, version: Option<String>) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        self.status = format!("Installing {source}...");
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h
-                .block_on(modrinth::install(&source, name, version))
-                .map(|n| format!("Installed '{n}'. Press Play in the Library tab."))
-                .map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
+
 
     fn begin_theseus_install(
         &mut self,
