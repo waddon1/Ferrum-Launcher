@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 pub const NO_INSTANCE: &str = "Choose an instance";
 pub const NO_MOD: &str = "Choose a mod";
 
-pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions: Vec<String>) -> Value {
+pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions: Vec<String>, installed_pack_nodes: Vec<Value>) -> Value {
     let latest = minecraft_versions.first().cloned().unwrap_or_default();
     let chosen = json!({"$input": "selected-instance-id"});
     let on_instance = |id: &str, label: &str, method: &str| json!({
@@ -18,39 +18,30 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     let status = |id: &str, key: &str| json!({"type": "status", "id": id, "key": key});
     let input = |id: &str, label: &str, placeholder: &str| json!({"type": "text_input", "id": id, "label": label, "placeholder": placeholder});
 
-    let library = json!({"id": "instances", "title": "Library", "nodes": [
-        {"type": "text", "id": "library-intro", "text": "Your installed modpacks. Theseus owns installation, instance state and launching."},
-        {"type": "text_input", "id": "library-rename-name", "label": "Rename selected card", "placeholder": "New modpack name"},
-        {"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected card", "placeholder": "Optional copy name"},
-        {"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to use automatic Java"},
-        {"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "4096"},
-        {"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["true", "false"]},
-        {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.theseus.instances.list", "params": {}}},
-        {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
-         "primary_field": "name", "subtitle_field": "pack_summary",
-         "badge_fields": ["minecraft_version", "loader", "loader_version"],
-         "secondary_fields": ["install_stage", "launch_blocked"],
-         "row_actions": [
-            {"label": "Play", "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$item": "id"}}}},
-            {"label": "Open folder", "action": {"method": "minecraft.theseus.instances.path", "params": {"instance_id": {"$item": "id"}}}},
-            {"label": "Check updates", "action": {"method": "minecraft.theseus.instances.modpack.info", "params": {"instance_id": {"$item": "id"}}}},
-            {"label": "Rename", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$item": "id"}, "name": {"$input": "library-rename-name"}}}},
-            {"label": "Duplicate", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$item": "id"}, "name": {"$input": "library-duplicate-name"}}}}
-         ],
-         "refresh_action": {"method": "minecraft.theseus.instances.list", "params": {}}},
-        {"type": "status", "id": "library-play-status", "key": "installed-packs-list-Play"},
-        {"type": "status", "id": "library-folder-status", "key": "installed-packs-list-Open folder"},
-        {"type": "status", "id": "library-update-status", "key": "installed-packs-list-Check updates"},
-        {"type": "status", "id": "library-rename-status", "key": "installed-packs-list-Rename"},
-        {"type": "status", "id": "library-duplicate-status", "key": "installed-packs-list-Duplicate"},
-        {"type": "select", "id": "selected-instance-id", "label": "Installed modpack", "options": ["Load installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"},
-        {"type": "action", "id": "manage-selected-pack-content", "label": "Manage mods and content", "action": {"method": "minecraft.theseus.instances.content.list", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
-        {"type": "status", "id": "manage-selected-pack-content-status", "key": "manage-selected-pack-content"},
-        {"type": "action", "id": "save-selected-pack-settings", "label": "Save instance settings", "action": {"method": "minecraft.theseus.instances.settings.update", "params": {"instance_id": {"$input": "selected-instance-id"}, "patch": {"launch_overrides": {"java_path": {"$input": "library-java-path"}, "memory": {"maximum": {"$input": "library-memory-maximum"}}, "force_fullscreen": {"$input": "library-force-fullscreen"}}}}}},
-        {"type": "status", "id": "save-selected-pack-settings-status", "key": "save-selected-pack-settings"},
-        {"type": "action", "id": "remove-selected-pack", "label": "Delete selected modpack", "action": {"method": "minecraft.theseus.instances.remove", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
-        {"type": "status", "id": "remove-selected-pack-status", "key": "remove-selected-pack"}
-    ]});
+    let mut library_nodes = vec![
+        json!({"type": "text", "id": "library-intro", "text": "Your installed modpacks. Select a card to launch it; use the controls below to manage its content and settings."}),
+    ];
+    library_nodes.extend(installed_pack_nodes);
+    library_nodes.extend(vec![
+        json!({"type": "text_input", "id": "library-rename-name", "label": "Rename selected modpack", "placeholder": "New modpack name"}),
+        json!({"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected modpack", "placeholder": "Optional copy name"}),
+        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to use automatic Java"}),
+        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "4096"}),
+        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["true", "false"]}),
+        json!({"type": "action", "id": "refresh-instances", "label": "Refresh installed modpacks", "action": {"method": "minecraft.theseus.instances.list", "params": {}}}),
+        json!({"type": "select", "id": "selected-instance-id", "label": "Selected installed modpack", "options": ["Refresh installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"}),
+        on_instance("manage-selected-pack-content", "Manage mods and content", "minecraft.theseus.instances.content.list"),
+        status("manage-selected-pack-content-status", "manage-selected-pack-content"),
+        json!({"type": "action", "id": "save-selected-pack-settings", "label": "Save instance settings", "action": {"method": "minecraft.theseus.instances.settings.update", "params": {"instance_id": {"$input": "selected-instance-id"}, "patch": {"launch_overrides": {"java_path": {"$input": "library-java-path"}, "memory": {"maximum": {"$input": "library-memory-maximum"}}, "force_fullscreen": {"$input": "library-force-fullscreen"}}}}}}),
+        status("save-selected-pack-settings-status", "save-selected-pack-settings"),
+        on_instance("rename-selected-pack", "Rename selected modpack", "minecraft.theseus.instances.rename"),
+        status("rename-selected-pack-status", "rename-selected-pack"),
+        on_instance("duplicate-selected-pack", "Duplicate selected modpack", "minecraft.theseus.instances.duplicate"),
+        status("duplicate-selected-pack-status", "duplicate-selected-pack"),
+        on_instance("remove-selected-pack", "Delete selected modpack", "minecraft.theseus.instances.remove"),
+        status("remove-selected-pack-status", "remove-selected-pack")
+    ]);
+    let library = json!({"id": "instances", "title": "Library", "nodes": library_nodes});
 
     let browse = json!({"id": "browse", "title": "Browse modpacks", "nodes": [
         {"type": "group", "id": "browse-modrinth", "label": "Modrinth", "children": [
@@ -300,24 +291,20 @@ mod tests {
 
     #[test]
     fn every_action_is_permitted_and_dispatchable_by_core() {
-        let ui = describe("test", Vec::new(), vec!["1.21.11".into()]);
+        let ui = describe("test", Vec::new(), vec!["1.21.11".into()], Vec::new());
         let manifest: Value = serde_json::from_str(include_str!("../module.json")).unwrap();
         let permitted: HashSet<&str> = manifest["rpc_permissions"].as_array().unwrap().iter().filter_map(|rule| rule["method"].as_str()).collect();
         let mut nodes = Vec::new();
         walk(&ui, &mut nodes);
         let library = ui["screens"].as_array().unwrap().iter()
             .find(|screen| screen["id"] == "instances").expect("Library screen");
-        let library_list = library["nodes"].as_array().unwrap().iter()
-            .find(|node| node["id"] == "installed-packs-list").expect("installed modpack list");
-        assert_eq!(library_list["collection"], "modpacks");
-        let library_actions = library_list["row_actions"].as_array().expect("per-card library actions");
-        for row in library_actions {
-            let method = row["action"]["method"].as_str().expect("library row action method");
-            assert!(permitted.contains(method), "Core must permit library row action {method}");
+        let library_nodes = library["nodes"].as_array().unwrap();
+        let library_cards = library_nodes.iter().filter(|node| node["type"] == "modpack_card").collect::<Vec<_>>();
+        for card in &library_cards {
+            assert_eq!(card["action_label"], "Play");
+            let method = card["action"]["method"].as_str().expect("library card action method");
+            assert!(permitted.contains(method), "Core must permit library card action {method}");
         }
-        assert!(library_actions.iter().any(|row| row["label"] == "Play"));
-        assert!(library_actions.iter().any(|row| row["label"] == "Rename"));
-        assert!(library_actions.iter().any(|row| row["label"] == "Duplicate"));
         let library_text = library.to_string();
         for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings"] {
             assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
@@ -375,9 +362,6 @@ mod tests {
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
 
-        let play_action = library_actions.iter().find(|row| row["label"] == "Play").unwrap();
-        assert_eq!(play_action["action"]["method"], "minecraft.theseus.instances.launch");
-        assert_eq!(play_action["action"]["params"]["instance_id"]["$item"], "id");
         assert!(permitted.contains("minecraft.theseus.instances.launch"));
         let mut ids = HashSet::new();
         for node in &nodes {
