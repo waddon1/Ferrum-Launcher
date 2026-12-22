@@ -2880,8 +2880,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
-                let (featured_nodes, minecraft_versions) = runtime.block_on(ui_data(&root));
-                Outcome::Success(ui::describe(ID, featured_nodes, minecraft_versions))
+                let (featured_nodes, minecraft_versions, installed_pack_nodes) = runtime.block_on(ui_data(&root));
+                Outcome::Success(ui::describe(ID, featured_nodes, minecraft_versions, installed_pack_nodes))
             },
             "minecraft.studio.project.import_mrpack" => {
                 let archive = request.params.get("archive_path").and_then(Value::as_str);
@@ -4360,18 +4360,21 @@ const UI_CACHE_SECONDS: u64 = 15 * 60;
 
 /// Network data for the UI, cached because each request runs in a new process.
 /// A stale copy is used when the services cannot be reached.
-async fn ui_data(root: &Path) -> (Vec<Value>, Vec<String>) {
+async fn ui_data(root: &Path) -> (Vec<Value>, Vec<String>, Vec<Value>) {
     let path = root.join("modules").join(ID).join("ui-cache.json");
     let cached: Option<(Vec<Value>, Vec<String>)> = fs::read(&path).ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok());
     let fresh = fs::metadata(&path).and_then(|meta| meta.modified()).ok()
         .and_then(|time| time.elapsed().ok())
         .is_some_and(|age| age.as_secs() < UI_CACHE_SECONDS);
-    if fresh && let Some(data) = cached.clone() { return data; }
+    if fresh && let Some((nodes, versions)) = cached.clone() {
+        let installed = installed_modpack_nodes(root).await;
+        return (nodes, versions, installed);
+    }
 
     let (nodes, versions) = futures_util::future::join(featured_modpack_nodes(), available_minecraft_versions()).await;
     let loaded = nodes.iter().any(|node| node["type"] == "modpack_card");
-    match versions {
+    let (nodes, versions) = match versions {
         Ok(versions) if loaded => {
             if let (Some(dir), Ok(bytes)) = (path.parent(), serde_json::to_vec(&(&nodes, &versions))) {
                 let _ = fs::create_dir_all(dir).and_then(|()| fs::write(&path, bytes));
@@ -4379,7 +4382,60 @@ async fn ui_data(root: &Path) -> (Vec<Value>, Vec<String>) {
             (nodes, versions)
         }
         versions => cached.unwrap_or_else(|| (nodes, versions.unwrap_or_else(|_| vec!["1.21.11".to_owned()]))),
+    };
+    let installed = installed_modpack_nodes(root).await;
+    (nodes, versions, installed)
+}
+
+async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
+    let instances = match theseus_bridge::request(root, "instances.list", json!({})).await {
+        Ok(Value::Array(instances)) => instances,
+        Ok(_) => return vec![json!({"type":"text","id":"library-load-error","text":"Theseus returned an invalid installed-instance list."})],
+        Err(error) => return vec![json!({"type":"text","id":"library-load-error","text":format!("Could not load installed modpacks from Theseus: {error}")})],
+    };
+    let mut cards = Vec::new();
+    for metadata in instances {
+        let Some(link) = metadata.get("link") else { continue };
+        let is_modpack = link.get("modrinth_modpack").is_some()
+            || link.get("server_project_modpack").is_some()
+            || link.get("imported_modpack").is_some()
+            || link.get("shared_instance").is_some();
+        if !is_modpack { continue; }
+        let Some(instance) = metadata.get("instance") else { continue };
+        let Some(instance_id) = instance.get("id").and_then(Value::as_str) else { continue };
+        let title = instance.get("name").and_then(Value::as_str).unwrap_or("Installed modpack");
+        let content = metadata.get("applied_content_set");
+        let game_version = content.and_then(|value| value.get("game_version")).and_then(Value::as_str).unwrap_or("Unknown Minecraft version");
+        let loader = content.and_then(|value| value.get("loader")).and_then(Value::as_str).unwrap_or("Unknown loader");
+        let loader_version = content.and_then(|value| value.get("loader_version")).and_then(Value::as_str).unwrap_or("");
+        let loader_badge = if loader_version.is_empty() { loader.to_owned() } else { format!("{loader} {loader_version}") };
+        let description = format!("Minecraft {game_version} · {loader_badge}");
+        let mut badges = vec![format!("Minecraft {game_version}"), loader_badge];
+        if instance.get("install_stage").is_some() {
+            if let Some(stage) = instance.get("install_stage").and_then(Value::as_str) {
+                badges.push(format!("Install: {stage}"));
+            }
+        }
+        cards.push(json!({
+            "type": "modpack_card",
+            "id": format!("installed-{instance_id}"),
+            "title": title,
+            "description": description,
+            "icon_data": null,
+            "badges": badges,
+            "versions": [],
+            "version_labels": [],
+            "action_label": "Play",
+            "action": {
+                "method": "minecraft.theseus.instances.launch",
+                "params": {"instance_id": instance_id}
+            }
+        }));
     }
+    if cards.is_empty() {
+        cards.push(json!({"type":"text","id":"library-empty","text":"No installed modpacks yet. Browse Modrinth or install a local .mrpack to get started."}));
+    }
+    cards
 }
 
 async fn featured_modpack_nodes() -> Vec<Value> {
