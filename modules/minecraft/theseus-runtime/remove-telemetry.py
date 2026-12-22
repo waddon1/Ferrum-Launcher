@@ -211,7 +211,7 @@ edit("src/state/friends.rs", patch_friends_tunnel_only)
 # remains in Ferrum's app-lib runtime.
 for source_file in (lib / "src").rglob("*.rs"):
     source = source_file.read_text()
-    renamed = source.replace("FriendsSocket", "TunnelTransport").replace("friends_socket", "tunnel_transport")
+    renamed = source.replace("FriendsSocket", "TunnelTransport").replace("friends_socket", "tunnel_transport").replace("state::friends::", "state::tunnel_transport::")
     if renamed != source:
         source_file.write_text(renamed)
 state_mod_file = lib / "src/state/mod.rs"
