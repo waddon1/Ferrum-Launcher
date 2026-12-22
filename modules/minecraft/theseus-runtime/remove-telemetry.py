@@ -100,7 +100,8 @@ def patch_launcher(s: str) -> str:
     if start < 0 or call - start > 600 or end < 0:
         raise SystemExit("could not bound launch presence publication hook")
     line_start = s.rfind("\\n", 0, start) + 1
-    return s[:line_start] + s[end - len("// Create Minecraft child") - 4:]
+    marker_line = s.rfind("\\n", 0, end) + 1
+    return s[:line_start] + s[marker_line:]
 edit("src/launcher/mod.rs", patch_launcher)
 
 def patch_process(s: str) -> str:
