@@ -22,6 +22,9 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "text", "id": "library-intro", "text": "Your installed modpacks. Theseus owns installation, instance state and launching."},
         {"type": "text_input", "id": "library-rename-name", "label": "Rename selected card", "placeholder": "New modpack name"},
         {"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected card", "placeholder": "Optional copy name"},
+        {"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to use automatic Java"},
+        {"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "4096"},
+        {"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["true", "false"]},
         {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.theseus.instances.list", "params": {}}},
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
          "primary_field": "name", "subtitle_field": "pack_summary",
@@ -43,6 +46,8 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "select", "id": "selected-instance-id", "label": "Installed modpack", "options": ["Load installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"},
         {"type": "action", "id": "manage-selected-pack-content", "label": "Manage mods and content", "action": {"method": "minecraft.theseus.instances.content.list", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
         {"type": "status", "id": "manage-selected-pack-content-status", "key": "manage-selected-pack-content"},
+        {"type": "action", "id": "save-selected-pack-settings", "label": "Save instance settings", "action": {"method": "minecraft.theseus.instances.settings.update", "params": {"instance_id": {"$input": "selected-instance-id"}, "patch": {"launch_overrides": {"java_path": {"$input": "library-java-path"}, "memory": {"maximum": {"$input": "library-memory-maximum"}}, "force_fullscreen": {"$input": "library-force-fullscreen"}}}}}},
+        {"type": "status", "id": "save-selected-pack-settings-status", "key": "save-selected-pack-settings"},
         {"type": "action", "id": "remove-selected-pack", "label": "Delete selected modpack", "action": {"method": "minecraft.theseus.instances.remove", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
         {"type": "status", "id": "remove-selected-pack-status", "key": "remove-selected-pack"}
     ]});
