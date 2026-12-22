@@ -53,12 +53,15 @@ where F: FnMut(Value) {
     let sha512 = hashes.and_then(|h| h.get("sha512")).and_then(Value::as_str);
     let version_number = version.get("version_number").and_then(Value::as_str).unwrap_or("latest")
         .chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.').take(64).collect::<String>();
+    let source_version_id = version.get("id").and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "selected Modrinth version has no stable version ID".to_owned())?;
     let cache = root.join("cache").join("modpacks");
     fs::create_dir_all(&cache).await.map_err(|e| format!("could not create modpack cache: {e}"))?;
     let archive = cache.join(format!("{project_slug}-{version_number}.mrpack"));
     progress(serde_json::json!({"stage":"Downloading modpack archive","current_file":file.get("filename").and_then(Value::as_str).unwrap_or("modpack.mrpack"),"completed_files":0,"total_files":1,"bytes_received":0,"bytes_total":size}));
     download_mod_file(&client, url, &archive, sha1, sha512, size).await?;
-    install_modrinth_pack(root, &archive, &instance_name, progress).await
+    install_modrinth_pack(root, &archive, &instance_name, progress, Some((project_id, source_version_id))).await
 }
 
 pub async fn install_curseforge_project<F>(
@@ -233,7 +236,7 @@ fn normalize_modpack_instance_name(title: &str, slug: &str) -> Result<String, St
     Ok(normalized)
 }
 
-pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &mut F) -> Result<Value, String>
+pub async fn install_modrinth_pack<F>(root: &Path, archive_path: &Path, instance_name: &str, progress: &mut F, source: Option<(&str, &str)>) -> Result<Value, String>
 where F: FnMut(Value) {
     if instance_name.trim().is_empty() || instance_name.len() > 100
         || instance_name != instance_name.trim()
@@ -314,7 +317,9 @@ where F: FnMut(Value) {
             "name": instance_name, "pack_name": manifest.name, "pack_version": manifest.version_id,
             "mc_version": manifest.dependencies.minecraft, "loader": loader, "loader_version": loader_version,
             "version_id": version_id, "game_directory": ".minecraft",
-            "project": null, "source_version": null, "icon_url": null, "modpack_engine": "fme",
+            "project": source.map(|(project_id, _)| project_id),
+            "source_version": source.map(|(_, version_id)| version_id),
+            "icon_url": null, "modpack_engine": "fme",
             "launch": { "java_path": "", "memory_mb": null, "min_memory_mb": null, "jvm_args": "", "game_args": "" },
             "pack_files": []
         });
