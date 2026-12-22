@@ -35,9 +35,9 @@ impl Drop for InstanceCreationGuard {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
-struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool }
+struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool, #[serde(default)] instance_directory: Option<String> }
 impl Default for MinecraftPreferences {
-    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false, migration_complete: false } }
+    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false, migration_complete: false, instance_directory: None } }
 }
 fn preferences_path(root: &Path) -> PathBuf { root.join("modules").join(ID).join("preferences.json") }
 fn read_preferences(root: &Path) -> Result<Value, String> {
@@ -57,13 +57,33 @@ fn validate_preferences(p: &MinecraftPreferences) -> Result<(), String> {
     if p.offline_name.is_empty() || p.offline_name.len() > 16 || !p.offline_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("Offline player name must be 1-16 letters, numbers or underscores".into());
     }
+    if let Some(directory) = &p.instance_directory {
+        let path = Path::new(directory);
+        if directory.trim().is_empty() || !path.is_absolute() || directory.len() > 4096 || directory.chars().any(char::is_control) {
+            return Err("Instance installation directory must be a valid absolute path".into());
+        }
+    }
     Ok(())
+}
+pub(crate) fn instances_directory(root: &Path) -> Result<PathBuf, String> {
+    let preferences = read_preferences(root)?;
+    let directory = preferences.get("instance_directory").and_then(Value::as_str)
+        .map(PathBuf::from).unwrap_or_else(|| instances_directory(root)?);
+    if !directory.is_absolute() {
+        return Err("Instance installation directory must be an absolute path".into());
+    }
+    fs::create_dir_all(&directory).map_err(|error| format!("could not create instance installation directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&directory).map_err(|error| format!("could not inspect instance installation directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("Instance installation directory must be a real directory, not a symbolic link".into());
+    }
+    directory.canonicalize().map_err(|error| format!("could not resolve instance installation directory: {error}"))
 }
 fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
     let saved = read_preferences(root)?;
     let mut params = params.clone();
     if let Some(object) = params.as_object_mut() {
-        for key in ["memory_gb", "offline", "offline_name", "sandbox"] {
+        for key in ["memory_gb", "offline", "offline_name", "sandbox", "instance_directory"] {
             if object.get(key).and_then(Value::as_str).is_some_and(|text| matches!(text.trim(), "" | "keep current")) {
                 let current = &saved[key];
                 let text = current.as_str().map(str::to_owned).unwrap_or_else(|| current.to_string());
@@ -76,10 +96,25 @@ fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
     let parse_bool = |key: &str| -> Result<bool, String> { match params.get(key).and_then(Value::as_str) {
         Some("true") => Ok(true), Some("false") => Ok(false), _ => Err(format!("{key} must be true or false"))
     }};
+    let mut instance_directory = params.get("instance_directory").and_then(Value::as_str)
+        .map(str::trim).filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| saved.get("instance_directory").and_then(Value::as_str).map(str::to_owned));
+    if let Some(directory) = instance_directory.as_mut() {
+        let path = PathBuf::from(&*directory);
+        if !path.is_absolute() { return Err("Instance installation directory must be an absolute path".into()); }
+        fs::create_dir_all(&path).map_err(|error| format!("could not create instance installation directory: {error}"))?;
+        let metadata = fs::symlink_metadata(&path).map_err(|error| format!("could not inspect instance installation directory: {error}"))?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("Instance installation directory must be a real directory, not a symbolic link".into());
+        }
+        *directory = path.canonicalize().map_err(|error| format!("could not resolve instance installation directory: {error}"))?
+            .to_string_lossy().into_owned();
+    }
     let prefs = MinecraftPreferences {
         memory_gb, offline: parse_bool("offline")?,
         offline_name: params.get("offline_name").and_then(Value::as_str).ok_or("offline_name is required")?.trim().to_string(),
-        sandbox: parse_bool("sandbox")?, migration_complete: true,
+        sandbox: parse_bool("sandbox")?, migration_complete: true, instance_directory,
     };
     validate_preferences(&prefs)?;
     let path = preferences_path(root);
@@ -540,7 +575,7 @@ fn remove_instance(root: &Path, name: &str) -> Result<Value, String> {
     {
         return Err("invalid instance identifier".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     let root_metadata = fs::symlink_metadata(&instances)
         .map_err(|error| format!("could not inspect instances directory: {error}"))?;
     if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
@@ -621,7 +656,7 @@ fn rename_instance(root: &Path, old_name: &str, new_name: &str) -> Result<Value,
     if old_name == new_name {
         return Err("new instance name is unchanged".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     let root_metadata = fs::symlink_metadata(&instances)
         .map_err(|error| format!("could not inspect instances directory: {error}"))?;
     if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
@@ -853,7 +888,7 @@ async fn create_instance(root: &Path, params: &Value) -> Result<Value, String> {
     if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
         return Err("data root must be a real directory, not a symbolic link".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     match fs::create_dir(&instances) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -976,7 +1011,7 @@ fn validate_archive_instance(root: &Path, name: &str) -> Result<PathBuf, String>
     if !valid_instance_name(name) || name.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')) {
         return Err("invalid instance identifier".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     let root_info = fs::symlink_metadata(&instances).map_err(|e| format!("could not inspect instances directory: {e}"))?;
     if root_info.file_type().is_symlink() || !root_info.is_dir() {
         return Err("instances path must be a real directory".into());
@@ -1097,7 +1132,7 @@ fn import_instance(root: &Path, archive_path: &str, new_name: &str) -> Result<Va
     if archive_info.file_type().is_symlink() || !archive_info.is_file() || archive_info.len() > MAX_ARCHIVE_COMPRESSED_BYTES {
         return Err("archive source must be a regular file no larger than 50 GiB".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     fs::create_dir_all(&instances).map_err(|e| format!("could not create instances directory: {e}"))?;
     let instances_info = fs::symlink_metadata(&instances).map_err(|e| e.to_string())?;
     if instances_info.file_type().is_symlink() || !instances_info.is_dir() { return Err("instances path must be a real directory".into()); }
@@ -1218,7 +1253,7 @@ fn duplicate_instance(root: &Path, source_name: &str, new_name: &str) -> Result<
     if !valid_portable(source_name) || !valid_portable(new_name) || source_name == new_name {
         return Err("invalid source or destination instance identifier".into());
     }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     let root_info = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound {
         "instance does not exist".to_owned()
     } else { format!("could not inspect instances directory: {e}") })?;
@@ -1273,7 +1308,7 @@ fn duplicate_instance(root: &Path, source_name: &str, new_name: &str) -> Result<
 
 fn read_instance_metadata(root: &Path, name: &str) -> Result<(PathBuf, Value), String> {
     if !valid_instance_name(name) { return Err("invalid instance identifier".into()); }
-    let instances = root.join("instances");
+    let instances = instances_directory(root)?;
     let im = fs::symlink_metadata(&instances).map_err(|e| if e.kind() == io::ErrorKind::NotFound { "instance does not exist".to_owned() } else { format!("could not inspect instances directory: {e}") })?;
     if im.file_type().is_symlink() || !im.is_dir() { return Err("instances path must be a real directory".into()); }
     let directory = instances.join(name);
@@ -1385,7 +1420,7 @@ fn instance_packwiz_path(root:&Path, instance_id:&str)->Result<PathBuf,String> {
     if !valid_instance_name(instance_id) || instance_id.chars().any(|c|matches!(c,':'|'<'|'>'|'"'|'|'|'?'|'*')) {
         return Err("invalid instance_id".into());
     }
-    let directory=root.join("instances").join(instance_id);
+    let directory=instances_directory(root)?.join(instance_id);
     let metadata_path=directory.join("instance.json");
     let dir_meta=fs::symlink_metadata(&directory).map_err(|e|if e.kind()==io::ErrorKind::NotFound{"instance does not exist".to_owned()}else{e.to_string()})?;
     if dir_meta.file_type().is_symlink()||!dir_meta.is_dir(){return Err("instance directory is not a regular directory".into())}
@@ -1426,7 +1461,7 @@ fn instance_packwiz_path(root:&Path, instance_id:&str)->Result<PathBuf,String> {
 
 fn instance_fme_path(root: &Path, instance_id: &str) -> Result<PathBuf, String> {
     let (_, metadata) = read_instance_metadata(root, instance_id)?;
-    let directory = root.join("instances").join(instance_id);
+    let directory = instances_directory(root)?.join(instance_id);
     let game_directory = metadata.get("game_directory").and_then(Value::as_str).unwrap_or(".minecraft");
     if game_directory != ".minecraft" {
         return Err("instance has an unsupported game directory layout".into());
@@ -1622,7 +1657,7 @@ fn inspect_instance_fme(root: &Path, instance_id: &str) -> Result<Value, String>
 }
 
 fn list_instances(root: &Path) -> Result<Value, String> {
-    let directory = root.join("instances");
+    let directory = instances_directory(root)?;
     let directory_metadata = match fs::symlink_metadata(&directory) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
