@@ -1,0 +1,27 @@
+diff --git a/packages/app-lib/src/api/instance.rs b/packages/app-lib/src/api/instance.rs
+--- a/packages/app-lib/src/api/instance.rs
++++ b/packages/app-lib/src/api/instance.rs
+@@ -65,3 +65,3 @@
+ pub use self::install::{get_optimal_jre_key, get_recommended_java_version};
+ pub(crate) use self::lifecycle::create;
+-pub use self::lifecycle::{edit, remove, set_synced_option};
++pub use self::lifecycle::{edit, remove, rename, set_synced_option};
+diff --git a/packages/app-lib/src/api/instance/lifecycle.rs b/packages/app-lib/src/api/instance/lifecycle.rs
+--- a/packages/app-lib/src/api/instance/lifecycle.rs
++++ b/packages/app-lib/src/api/instance/lifecycle.rs
+@@ -87,6 +87,13 @@
+ 
+     result
+ }
+ 
++/// Rename an instance without exposing the internal state patch type.
++pub async fn rename(
++    instance_id: &str,
++    name: &str,
++) -> crate::Result<InstanceMetadata> {
++    edit(instance_id, EditInstance { name: Some(name.to_owned()), ..Default::default() }).await
++}
++
+ pub async fn edit(
+     instance_id: &str,
+     patch: EditInstance,
