@@ -99,8 +99,8 @@ def patch_launcher(s: str) -> str:
     end = s.find("// Create Minecraft child", call)
     if start < 0 or call - start > 600 or end < 0:
         raise SystemExit("could not bound launch presence publication hook")
-    line_start = s.rfind("\\n", 0, start) + 1
-    marker_line = s.rfind("\\n", 0, end) + 1
+    line_start = s.rfind("\n", 0, start) + 1
+    marker_line = s.rfind("\n", 0, end) + 1
     return s[:line_start] + s[marker_line:]
 edit("src/launcher/mod.rs", patch_launcher)
 
@@ -114,7 +114,7 @@ def patch_process(s: str) -> str:
     end = s.find('#[cfg(feature = "tauri")]', call)
     if start < 0 or call - start > 600 or end < 0:
         raise SystemExit("could not bound process-exit presence cleanup hook")
-    line_start = s.rfind("\\n", 0, start) + 1
+    line_start = s.rfind("\n", 0, start) + 1
     return s[:line_start] + s[end:]
 edit("src/state/process.rs", patch_process)
 
