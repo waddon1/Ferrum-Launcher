@@ -7,7 +7,6 @@ UPSTREAM_URL="https://github.com/modrinth/code.git"
 UPSTREAM_REV="40db6f53103793ff08b8b725e09094a7091bba91"
 PATCH_FILE="$SCRIPT_DIR/patches/0001-ferrum-disable-telemetry-and-discord.patch"
 PREVIEW_PATCH_FILE="$SCRIPT_DIR/patches/0002-ferrum-preview-mod-install-plan.patch"
-RENAME_PATCH_FILE="$SCRIPT_DIR/patches/0003-ferrum-public-instance-rename.patch"
 
 if ! command -v git >/dev/null 2>&1; then
     echo "git is required to prepare the pinned Theseus source" >&2
@@ -37,8 +36,37 @@ git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount --check "$PREVIEW_PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount "$PREVIEW_PATCH_FILE"
-git -C "$UPSTREAM_DIR" apply --check "$RENAME_PATCH_FILE"
-git -C "$UPSTREAM_DIR" apply "$RENAME_PATCH_FILE"
+# Apply the small public rename wrapper after the preview patch. The preview
+# patch also edits instance.rs, so a separate line-numbered patch is brittle.
+python3 - "$API_SOURCE/instance.rs" "$API_SOURCE/instance/lifecycle.rs" <<'PY'
+from pathlib import Path
+import sys
+
+instance_api = Path(sys.argv[1])
+lifecycle_api = Path(sys.argv[2])
+
+export_old = "pub use self::lifecycle::{edit, remove, set_synced_option};"
+export_new = "pub use self::lifecycle::{edit, remove, rename, set_synced_option};"
+instance_text = instance_api.read_text()
+if instance_text.count(export_old) != 1:
+    raise SystemExit("Could not uniquely locate Theseus instance lifecycle exports")
+instance_api.write_text(instance_text.replace(export_old, export_new, 1))
+
+lifecycle_text = lifecycle_api.read_text()
+needle = "pub async fn edit("
+wrapper = """/// Rename an instance without exposing the internal state patch type.
+pub async fn rename(
+    instance_id: &str,
+    name: &str,
+) -> crate::Result<InstanceMetadata> {
+    edit(instance_id, EditInstance { name: Some(name.to_owned()), ..Default::default() }).await
+}
+
+"""
+if lifecycle_text.count(needle) != 1:
+    raise SystemExit("Could not uniquely locate Theseus instance edit function")
+lifecycle_api.write_text(lifecycle_text.replace(needle, wrapper + needle, 1))
+PY
 python3 "$SCRIPT_DIR/remove-telemetry.py" "$UPSTREAM_DIR"
 
 STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
