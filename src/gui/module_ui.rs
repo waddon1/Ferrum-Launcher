@@ -314,7 +314,7 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
-            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action } => {
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action_label, action } => {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
@@ -386,7 +386,7 @@ fn render_nodes(
                                 });
                                 ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
                             }
-                            if ui.add(primary_button("Install")).clicked() {
+                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install"))).clicked() {
                                 let mut install_action = action.clone();
                                 if !selected_version.is_empty() {
                                     replace_selected_version_tokens(&mut install_action.params, &selected_version);
