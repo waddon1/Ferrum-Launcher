@@ -240,6 +240,62 @@ impl App {
                 if let Some((ok, message)) = &state.message {
                     ui.label(RichText::new(message).color(if *ok { accent() } else { DANGER }));
                 }
+                ui.collapsing("Add a Modrinth mod", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut state.add_query)
+                            .hint_text("Search compatible mods...")
+                            .desired_width(300.0));
+                        if ui.add_enabled(!playing && !state.searching && !state.previewing && !state.installing,
+                            egui::Button::new("Search")).clicked() {
+                            action = Some(TheseusModAction::Search(state.add_query.clone()));
+                        }
+                        if state.searching || state.previewing || state.installing { ui.add(egui::Spinner::new()); }
+                    });
+                    for hit in &state.add_results {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&hit.title).strong());
+                            ui.label(dim(&format!("{} downloads", hit.downloads)));
+                            if ui.add_enabled(!playing && !state.previewing && !state.installing,
+                                egui::Button::new("Review")).clicked() {
+                                action = Some(TheseusModAction::Preview(hit.project_id.clone()));
+                            }
+                        });
+                        ui.label(dim(&hit.description));
+                    }
+                    if let Some((project_id, version_id, plan)) = &state.preview {
+                        ui.separator();
+                        ui.label(RichText::new("Dependency review").strong());
+                        ui.label(dim(&format!("Project {project_id} · version {version_id}")));
+                        let primary = plan.get("primary").map(Value::to_string).unwrap_or_else(|| "Unavailable".into());
+                        ui.label(format!("Selected mod: {primary}"));
+                        let dependencies = plan.get("dependencies").and_then(Value::as_array).map_or(0, Vec::len);
+                        let skipped = plan.get("skipped").and_then(Value::as_array).map_or(0, Vec::len);
+                        ui.label(format!("Required dependencies: {dependencies} · Skipped/conflicting items: {skipped}"));
+                        if let Some(items) = plan.get("dependencies").and_then(Value::as_array) {
+                            for item in items {
+                                ui.label(dim(&format!("Dependency: {}", item.get("project_id").and_then(Value::as_str).unwrap_or("unknown"))));
+                            }
+                        }
+                        if let Some(items) = plan.get("skipped").and_then(Value::as_array) {
+                            for item in items {
+                                ui.label(RichText::new(format!("Skipped: {} ({})",
+                                    item.get("project_id").and_then(Value::as_str).unwrap_or("unknown"),
+                                    item.get("reason").map(Value::to_string).unwrap_or_default())).color(WARN));
+                            }
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(!playing && !state.installing && !state.previewing,
+                                egui::Button::new("Install reviewed mod and dependencies")).clicked() {
+                                action = Some(TheseusModAction::Install(project_id.clone(), version_id.clone(),
+                                    serde_json::json!({"project_id":project_id,"version_id":version_id,"content_type":"mod",
+                                        "selected":{"game_versions":[state.instance.minecraft_version],"loaders":[state.instance.loader]}})));
+                            }
+                            if ui.button("Clear review").clicked() { state.preview = None; }
+                        });
+                        ui.label(dim("Nothing is installed until you approve the reviewed plan. Installation is checked against the Theseus inventory."));
+                    }
+                });
+                ui.separator();
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut state.filter)
                         .hint_text("Filter installed mods...")
@@ -312,6 +368,90 @@ impl App {
             self.reload_theseus_mods();
             return;
         }
+        if let Some(action) = action {
+            state.message = None;
+            let handle = self.handle.clone();
+            let id = instance_id.clone();
+            match action {
+                TheseusModAction::Search(query) => {
+                    state.searching = true;
+                    let mc = state.instance.minecraft_version.clone();
+                    let loader = state.instance.loader.clone();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(crate::mods::search_mods(&query, &mc, &loader))
+                            .map_err(|error| format!("{error:#}"));
+                        events::emit(Event::TheseusModSearch { instance_id: id, result });
+                    });
+                }
+                TheseusModAction::Preview(project_id) => {
+                    state.previewing = true;
+                    let mc = state.instance.minecraft_version.clone();
+                    let loader = state.instance.loader.clone();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(async {
+                            let loaders: Vec<&str> = if loader == "quilt" { vec!["quilt", "fabric"] } else { vec![loader.as_str()] };
+                            let versions = crate::modrinth::project_versions(&project_id, &loaders, Some(&mc)).await?;
+                            let version = versions.iter().find(|v| v.version_type == "release").or(versions.first())
+                                .ok_or_else(|| anyhow::anyhow!("No compatible version exists for Minecraft {mc} ({loader})."))?;
+                            let request = serde_json::json!({"project_id":project_id,"version_id":version.id,"content_type":"mod",
+                                "selected":{"game_versions":[mc],"loaders":loaders}});
+                            let plan = crate::module_system::minecraft_client::preview_theseus_mod_install(
+                                &crate::util::root(), &id, request
+                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module unavailable or preview permissions not approved"))?;
+                            Ok::<_, anyhow::Error>((project_id, version.id.clone(), plan))
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::TheseusModPreview { instance_id: id, result });
+                    });
+                }
+                TheseusModAction::Install(project_id, version_id, request) => {
+                    state.installing = true;
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(async {
+                            crate::module_system::minecraft_client::install_theseus_mod(
+                                &crate::util::root(), &id, request
+                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module unavailable or install permissions not approved"))?;
+                            for _ in 0..300 {
+                                let entries = crate::module_system::minecraft_client::list_theseus_mods(
+                                    &crate::util::root(), &id
+                                ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module became unavailable during installation"))?;
+                                if entries.iter().any(|entry| entry.project_id.as_deref() == Some(project_id.as_str())) {
+                                    return Ok::<_, anyhow::Error>(format!("Installed mod version {version_id}; verified in Theseus inventory."));
+                                }
+                                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                            }
+                            anyhow::bail!("Install was submitted, but the selected mod did not appear in the inventory within 10 minutes. Check the Theseus job status before retrying.")
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::TheseusModAction { instance_id: id, result });
+                    });
+                }
+                action @ (TheseusModAction::Toggle(_, _) | TheseusModAction::Remove(_)) => {
+                    state.working = true;
+                    std::thread::spawn(move || {
+                        let result: std::result::Result<String, anyhow::Error> = handle.block_on(async {
+                            match action {
+                                TheseusModAction::Toggle(path, enabled) => {
+                                    crate::module_system::minecraft_client::set_theseus_mod_enabled(
+                                        &crate::util::root(), &id, &path, enabled
+                                    ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
+                                    Ok(format!("Mod {}.", if enabled { "enabled" } else { "disabled" }))
+                                }
+                                TheseusModAction::Remove(path) => {
+                                    crate::module_system::minecraft_client::remove_theseus_mod(
+                                        &crate::util::root(), &id, &path
+                                    ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
+                                    Ok("Mod removed.".to_owned())
+                                }
+                                _ => unreachable!(),
+                            }
+                        });
+                        events::emit(Event::TheseusModAction { instance_id: id, result: result.map_err(|error| format!("{error:#}")) });
+                    });
+                }
+            }
+        }
+        self.theseus_mods = Some(state);
+        return;
+        /* legacy action dispatcher retained below for reference */
         if let Some(action) = action {
             state.working = true;
             state.message = None;
