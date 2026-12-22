@@ -345,7 +345,8 @@ mod tests {
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
         }
-        let search_results = manager["nodes"].as_array().unwrap().iter()
+        let search_results = nodes.iter()
+            .copied()
             .find(|node| node["id"] == "instance-mod-search-results").expect("mod search results");
         assert!(search_results.get("row_action").is_none(), "search result click must not install without preview");
         assert!(manager_text.contains("minecraft.theseus.instances.content.preview_install"));
