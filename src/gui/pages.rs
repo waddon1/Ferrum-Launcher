@@ -1335,7 +1335,10 @@ impl App {
         page_header(ui, module_title, "Choose a module page from the dropdown", |_| {});
         // The module owns its page list. Keep it in the content area rather than
         // duplicating every page as a nested sidebar entry.
-        let actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
+        let mut actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
+        if actions.is_empty() {
+            actions.extend(super::module_ui::take_refresh(ui.ctx(), &contribution, &mut self.module_ui_status));
+        }
         if let Some((action_id, action)) = actions.into_iter().next() {
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()

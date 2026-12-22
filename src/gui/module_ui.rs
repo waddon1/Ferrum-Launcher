@@ -4,6 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
+use super::theme::{accent, on_accent, CARD, STROKE};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -29,16 +30,17 @@ pub fn render(
     let mut active_screen = ui.ctx().data(|data| data.get_temp::<String>(navigation_id))
         .filter(|id| contribution.screens.iter().any(|screen| &screen.id == id))
         .unwrap_or_else(|| contribution.screens[0].id.clone());
-    let active_title = contribution.screens.iter().find(|screen| screen.id == active_screen)
-        .map(|screen| screen.title.as_str()).unwrap_or("Module");
-    egui::ComboBox::from_id_salt(navigation_id)
-        .selected_text(active_title)
-        .width(ui.available_width().min(320.0))
-        .show_ui(ui, |ui| {
-            for screen in &contribution.screens {
-                ui.selectable_value(&mut active_screen, screen.id.clone(), &screen.title);
-            }
-        });
+    ui.horizontal_wrapped(|ui| {
+        for screen in &contribution.screens {
+            let current = screen.id == active_screen;
+            let mut text = egui::RichText::new(&screen.title);
+            if current { text = text.strong().color(on_accent()); }
+            let mut button = egui::Button::new(text);
+            if current { button = button.fill(accent()); }
+            if ui.add(button).clicked() { active_screen = screen.id.clone(); }
+        }
+    });
+    ui.separator();
     let previous_screen = ui.ctx().data(|data| data.get_temp::<String>(egui::Id::new(("module-ui-last-screen", &contribution.module_id))));
     let screen_changed = previous_screen.as_deref() != Some(active_screen.as_str());
     ui.ctx().data_mut(|data| {
@@ -46,8 +48,6 @@ pub fn render(
         data.insert_temp(egui::Id::new(("module-ui-last-screen", &contribution.module_id)), active_screen.clone());
     });
     if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
-        ui.heading(&screen.title);
-        ui.add_space(6.0);
         render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected, screen_changed);
         ui.add_space(16.0);
     }
@@ -55,6 +55,54 @@ pub fn render(
         replace_input_tokens(&mut action.params, &inputs);
         (id, action)
     }).collect()
+}
+
+fn card() -> egui::Frame {
+    egui::Frame::new()
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0, STROKE))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(14))
+}
+
+fn primary_button(label: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(label).strong().color(on_accent())).fill(accent())
+}
+
+/// Marker the host stores when a module result asks for a list to be reloaded.
+pub const REFRESH_PREFIX: &str = "__refresh:";
+
+/// List keys named by a successful result's `ui_refresh` array.
+pub fn requested_refreshes(result: &serde_json::Value) -> Vec<String> {
+    result.get("ui_refresh").and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(serde_json::Value::as_str).map(str::to_owned).collect()
+}
+
+fn find_refresh(nodes: &[UiNode], wanted: &str) -> Option<UiAction> {
+    nodes.iter().find_map(|node| match node {
+        UiNode::DataList { key, refresh_action: Some(action), .. } if key == wanted => Some(action.clone()),
+        UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => find_refresh(children, wanted),
+        _ => None,
+    })
+}
+
+/// Takes one pending refresh marker and returns the declared action for it.
+pub fn take_refresh(
+    ctx: &egui::Context,
+    contribution: &UiContribution,
+    status_values: &mut HashMap<String, String>,
+) -> Option<(String, UiAction)> {
+    let marker = status_values.keys().find(|key| key.starts_with(REFRESH_PREFIX))?.clone();
+    status_values.remove(&marker);
+    let key = marker[REFRESH_PREFIX.len()..].to_owned();
+    let mut action = contribution.screens.iter().find_map(|screen| find_refresh(&screen.nodes, &key))?;
+    let mut inputs = HashMap::new();
+    for screen in &contribution.screens {
+        collect_saved_inputs(ctx, &screen.nodes, &contribution.module_id, &mut inputs);
+    }
+    replace_input_tokens(&mut action.params, &inputs);
+    ctx.request_repaint();
+    Some((key, action))
 }
 
 fn collect_saved_inputs(
@@ -267,7 +315,8 @@ fn render_nodes(
                 }
             }
             UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action } => {
-                ui.group(|ui| {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
                         if let Some(encoded) = icon_data {
                             let texture_key = egui::Id::new(("module-ui-modpack-icon", module_id, id));
@@ -337,7 +386,7 @@ fn render_nodes(
                                 });
                                 ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
                             }
-                            if ui.button("Install").clicked() {
+                            if ui.add(primary_button("Install")).clicked() {
                                 let mut install_action = action.clone();
                                 if let Some(params) = install_action.params.as_object_mut() {
                                     if !selected_version.is_empty() {
@@ -350,12 +399,12 @@ fn render_nodes(
                     });
                 });
             }
-            UiNode::TextInput { id, label, placeholder } => {
+            UiNode::TextInput { id, label, placeholder, secret } => {
                 let state_id = egui::Id::new(("module-ui-input", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
                 ui.horizontal(|ui| {
                     ui.label(label);
-                    ui.add(egui::TextEdit::singleline(&mut value).hint_text(placeholder.as_deref().unwrap_or("")));
+                    ui.add(egui::TextEdit::singleline(&mut value).password(*secret).hint_text(placeholder.as_deref().unwrap_or("")));
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -407,10 +456,12 @@ fn render_nodes(
                 inputs.insert(id.clone(), selected_value);
             }
             UiNode::Group { label, children, .. } => {
-                ui.group(|ui| {
+                ui.add_space(8.0);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     if let Some(label) = label {
-                        ui.strong(label);
-                        ui.add_space(4.0);
+                        ui.heading(label);
+                        ui.add_space(6.0);
                     }
                     render_nodes(ui, children, module_id, status_values, inputs, selected, screen_changed);
                 });
@@ -470,7 +521,8 @@ fn render_nodes(
                         let items = value.get(collection).and_then(serde_json::Value::as_array);
                         if let Some(items) = items {
                             for item in items {
-                                ui.group(|ui| {
+                                card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
                                     let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
                                     ui.horizontal_top(|ui| {
                                         if let Some(field) = image_field {
@@ -598,7 +650,7 @@ fn render_nodes(
                                             }
                                             if let Some(action) = row_action {
                                                 let label = row_action_label.as_deref().unwrap_or("Install");
-                                                if ui.button(label).clicked() {
+                                                if ui.add(primary_button(label)).clicked() {
                                                     let mut action = action.clone();
                                                     replace_item_tokens(&mut action.params, item);
                                                     if !selected_version.is_empty() {
@@ -623,32 +675,9 @@ fn render_nodes(
                 render_avatar_preview(ui, module_id, id, key, status_values);
             }
             UiNode::Status { key, .. } => {
-                let raw = status_values.get(key);
-                let value = raw.map(|raw| format_status_value(raw))
-                    .unwrap_or_else(|| "Not available".to_owned());
-                if let Some(raw) = raw {
-                    if let Ok(data) = serde_json::from_str::<serde_json::Value>(raw) {
-                        if data.get("user_code").and_then(serde_json::Value::as_str).is_some() {
-                            ui.label(value);
-                            render_microsoft_qr(ui, raw);
-                        } else {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.weak(key.replace('_', " "));
-                                ui.label(value);
-                            });
-                        }
-                    } else {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.weak(key.replace('_', " "));
-                            ui.label(value);
-                        });
-                    }
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.weak(key.replace('_', " "));
-                        ui.label(value);
-                    });
-                }
+                let Some(raw) = status_values.get(key) else { continue; };
+                ui.label(format_status_value(raw));
+                render_microsoft_qr(ui, raw);
             }
         }
     }
@@ -945,7 +974,7 @@ mod tests {
             UiNode::Group {
                 id: "search-group".into(),
                 label: None,
-                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None }],
+                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None, secret: false }],
             },
         ];
         let mut inputs = HashMap::new();

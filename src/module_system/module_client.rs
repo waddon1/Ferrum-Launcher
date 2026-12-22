@@ -172,8 +172,10 @@ fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
     nodes.iter().any(|node| match node {
         UiNode::Action { action, .. } | UiNode::ModpackCard { action, .. } =>
             declared_action_matches(action, requested),
-        UiNode::DataList { row_action: Some(action), .. } =>
-            declared_action_matches(action, requested),
+        UiNode::DataList { row_action, row_actions, refresh_action, .. } => row_action.iter()
+            .chain(row_actions.iter().map(|row| &row.action))
+            .chain(refresh_action.iter())
+            .any(|action| declared_action_matches(action, requested)),
         UiNode::Group { children, .. } | UiNode::Dialog { children, .. } =>
             contains_action(children, requested),
         _ => false,
@@ -363,4 +365,22 @@ pub async fn discover_ui_contributions(
         }
     }
     Ok((registry, report))
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn row_actions_declared_on_a_list_are_dispatchable() {
+        let node: UiNode = serde_json::from_value(serde_json::json!({
+            "type": "data_list", "id": "list", "key": "k", "collection": "items",
+            "primary_field": "name", "secondary_fields": [],
+            "row_actions": [{"label": "Go", "action": {"method": "m.go", "params": {"id": {"$item": "id"}}}}]
+        })).unwrap();
+        let mut action = UiAction { method: "m.go".into(), params: serde_json::json!({"id": "a"}) };
+        assert!(contains_action(std::slice::from_ref(&node), &action));
+        action.method = "m.other".into();
+        assert!(!contains_action(&[node], &action));
+    }
 }

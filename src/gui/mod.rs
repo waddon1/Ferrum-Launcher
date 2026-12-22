@@ -752,6 +752,9 @@ impl App {
                             let display = serde_json::to_string_pretty(&value)
                                 .unwrap_or_else(|_| value.to_string());
                             self.module_ui_status.insert(action_id.clone(), display);
+                            for key in module_ui::requested_refreshes(&value) {
+                                self.module_ui_status.insert(format!("{}{key}", module_ui::REFRESH_PREFIX), String::new());
+                            }
                             self.module_status = format!("Module action completed: {action_id}");
                         }
                         Err(error) => {
