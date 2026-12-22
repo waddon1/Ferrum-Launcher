@@ -2032,8 +2032,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let all = value.as_array().cloned().unwrap_or_default();
                     let modpacks = all.into_iter().filter_map(|metadata| {
                         let link = metadata.get("link")?;
-                        let link_type = link.get("type").and_then(Value::as_str)?;
-                        if !matches!(link_type, "modrinth_modpack" | "server_project_modpack") { return None; }
+                        let is_modpack = link.get("modrinth_modpack").is_some()
+                            || link.get("server_project_modpack").is_some()
+                            || link.get("imported_modpack").is_some()
+                            || link.get("shared_instance").is_some();
+                        if !is_modpack { return None; }
                         let instance = metadata.get("instance")?;
                         let content = metadata.get("applied_content_set")?;
                         let id = instance.get("id")?.as_str()?;
@@ -4389,7 +4392,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
                     "forge" => "Forge", other => other,
                 }).collect::<Vec<_>>().join(", ")
             }).unwrap_or_default();
-            versions.push(number.to_owned());
+            versions.push(version.get("id").and_then(Value::as_str).unwrap_or(number).to_owned());
             version_labels.push(format!("{number} - Minecraft {games} - {loaders}"));
         }
         if versions.is_empty() { return Vec::new(); }
@@ -4425,7 +4428,7 @@ async fn featured_modpack_nodes() -> Vec<Value> {
         let default_version = versions.get(default_index).cloned();
         let mut install_params = json!({"location":{
             "type":"fromVersionId",
-            "project_id":project.get("project_id").and_then(Value::as_str).unwrap_or(""),
+            "project_id":project.get("id").and_then(Value::as_str).unwrap_or(""),
             "version_id":default.get("id").and_then(Value::as_str).unwrap_or(""),
             "title":title,
             "icon_url":project.get("icon_url").cloned().unwrap_or(Value::Null)
