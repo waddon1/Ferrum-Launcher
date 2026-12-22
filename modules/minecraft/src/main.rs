@@ -2979,7 +2979,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     "type":"progress", "protocol":PROTOCOL, "id":request_id, "progress":progress
                                 });
                                 let _ = write_line(&mut output, &message);
-                            }
+                            },
+                            None
                         ));
                         match result {
                             Ok(result) => Outcome::Success(result),
@@ -3576,6 +3577,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if changes.is_empty() {
                         return Ok(json!({"instance_id":id,"updates_available":0,"changes":[],"pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.enabled && dependency.pinned).count(),"message":"No compatible updates are available for unpinned provider-managed dependencies."}));
                     }
+                    let apply = request.params.get("apply").and_then(Value::as_bool).unwrap_or(false);
+                    let change_rows = changes.iter().map(|(provider, project_id, version_id, path)| json!({
+                        "provider":provider,"project_id":project_id,"version_id":version_id,"path":path
+                    })).collect::<Vec<_>>();
+                    if !apply {
+                        return Ok(json!({
+                            "instance_id":id,"updates_available":change_rows.len(),"changes":change_rows,
+                            "pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.enabled && dependency.pinned).count(),
+                            "applied":false,
+                            "message":"Update preview only. Review the proposed compatible versions, then explicitly choose Apply compatible updates."
+                        }));
+                    }
                     let changed = changes.clone();
                     let updated = mutate_fme_project(&project_path, |current| {
                         for (provider, project_id, version_id, install_path) in &changed {
@@ -3589,14 +3602,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Ok(())
                     })?;
-                    let change_rows = changes.iter().map(|(provider, project_id, version_id, path)| json!({
-                        "provider":provider,"project_id":project_id,"version_id":version_id,"path":path
-                    })).collect::<Vec<_>>();
                     Ok(json!({
                         "instance_id":id,"updates_available":change_rows.len(),"changes":change_rows,
                         "pinned_skipped":manifest.mods.iter().filter(|dependency|dependency.pinned).count(),
-                        "mod_count":updated.mods.len(),
-                        "message":"Update versions have been written to the FME manifest. Run Install / update and reconcile FME mods to download, verify and safely publish them."
+                        "mod_count":updated.mods.len(),"applied":true,
+                        "message":"Approved versions were written to the FME manifest. Run Install / reconcile to download and verify them. The existing installation remains untouched until reconciliation succeeds."
                     }))
                 })();
                 match result {
