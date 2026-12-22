@@ -1,0 +1,452 @@
+//! Persistent, isolated bridge to the Modrinth Theseus runtime.
+//!
+//! This process is deliberately separate from Ferrum's short-lived Minecraft
+//! module RPC process. Theseus owns a process-global State singleton and must
+//! remain alive while installation jobs and background recovery are active.
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::{UnixListener, UnixStream},
+    sync::Mutex,
+};
+use uuid::Uuid;
+
+const APP_IDENTIFIER: &str = "io.github.waddon1.ferrum";
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
+#[derive(Deserialize)]
+struct Request {
+    id: Value,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Serialize)]
+struct Response {
+    id: Value,
+    result: Option<Value>,
+    error: Option<String>,
+}
+
+fn socket_path() -> Result<PathBuf> {
+    let raw = env::var_os("FERRUM_THESEUS_RUNTIME_DIR")
+        .context("FERRUM_THESEUS_RUNTIME_DIR must point to a dedicated private runtime directory")?;
+    let directory = PathBuf::from(raw);
+    if !directory.is_absolute() || directory.parent().is_none() {
+        bail!("runtime directory must be an absolute, dedicated child directory");
+    }
+    fs::create_dir_all(&directory)?;
+    let meta = fs::symlink_metadata(&directory)?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        bail!("runtime directory must be a real directory");
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        bail!("runtime directory permissions must be private (0700)");
+    }
+    Ok(directory.join("runtime.sock"))
+}
+
+fn prepare_socket(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_socket() => {
+            match StdUnixStream::connect(path) {
+                Ok(_) => bail!("a Theseus runtime is already listening on this socket"),
+                Err(error) if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) => fs::remove_file(path)?,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(_) => bail!("refusing to replace a non-socket runtime path"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
+static MUTATION_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+async fn dispatch(request: Request) -> Result<Value> {
+    let mutating = matches!(
+        request.method.as_str(),
+        "instances.launch"
+            | "instances.stop"
+            | "processes.kill"
+            | "packs.install_modrinth"
+            | "packs.update_existing"
+            | "instances.content.toggle"
+            | "instances.content.remove"
+            | "instances.content.install"
+            | "jobs.cancel"
+            | "jobs.pause"
+            | "jobs.resume"
+            | "jobs.retry"
+            | "auth.finish_login"
+            | "auth.set_default_user"
+            | "auth.remove_user"
+    );
+    if mutating {
+        let _guard = MUTATION_LOCK.lock().await;
+        dispatch_inner(request).await
+    } else {
+        dispatch_inner(request).await
+    }
+}
+
+async fn dispatch_inner(request: Request) -> Result<Value> {
+    match request.method.as_str() {
+        "runtime.health" => Ok(json!({
+            "status": "ready",
+            "backend": "theseus",
+            "protocol": 1,
+            "upstream_revision": "40db6f53103793ff08b8b725e09094a7091bba91"
+        })),
+        "instances.list" => {
+            let instances = theseus::instance::list().await?;
+            serde_json::to_value(instances).context("serializing Theseus instance list")
+        }
+        "instances.launch" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let process = theseus::instance::run(instance_id, theseus::instance::QuickPlayType::None).await?;
+            serde_json::to_value(process).context("serializing launched process metadata")
+        }
+        "instances.stop" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            theseus::instance::kill(instance_id).await?;
+            Ok(json!({"stopped": true, "instance_id": instance_id}))
+        }
+        "processes.list" => {
+            let processes = theseus::process::get_all().await?;
+            serde_json::to_value(processes).context("serializing Theseus process list")
+        }
+        "processes.kill" => {
+            let process_id = request.params.get("process_id").and_then(Value::as_str)
+                .context("process_id must be a UUID string")?;
+            let process_id = Uuid::parse_str(process_id)?;
+            theseus::process::kill(process_id).await?;
+            Ok(json!({"stopped": true, "process_id": process_id}))
+        }
+        "auth.begin_login" => {
+            let flow = theseus::minecraft_auth::begin_login().await?;
+            serde_json::to_value(flow).context("serializing Microsoft login flow")
+        }
+        "auth.finish_login" => {
+            let code = request.params.get("code").and_then(Value::as_str)
+                .context("authorization code is required")?;
+            let flow = serde_json::from_value(request.params.get("flow")
+                .cloned().context("login flow is required")?)?;
+            let credentials = theseus::minecraft_auth::finish_login(code, flow).await?;
+            Ok(json!({
+                "uuid": credentials.offline_profile.id,
+                "name": credentials.offline_profile.name,
+                "active": credentials.active
+            }))
+        }
+        "auth.users" => {
+            let users = theseus::minecraft_auth::users().await?;
+            let users = users.into_iter().map(|credentials| json!({
+                "uuid": credentials.offline_profile.id,
+                "name": credentials.offline_profile.name,
+                "active": credentials.active
+            })).collect::<Vec<_>>();
+            Ok(json!({"users": users}))
+        }
+        "auth.default_user" => {
+            let user = theseus::minecraft_auth::get_default_user().await?;
+            Ok(json!({"uuid": user}))
+        }
+        "auth.set_default_user" => {
+            let user = request.params.get("uuid").and_then(Value::as_str)
+                .context("uuid is required")?;
+            let user = Uuid::parse_str(user)?;
+            theseus::minecraft_auth::set_default_user(user).await?;
+            Ok(json!({"uuid": user, "active": true}))
+        }
+        "auth.remove_user" => {
+            let user = request.params.get("uuid").and_then(Value::as_str)
+                .context("uuid is required")?;
+            let user = Uuid::parse_str(user)?;
+            theseus::minecraft_auth::remove_user(user).await?;
+            Ok(json!({"uuid": user, "removed": true}))
+        }
+        "instances.content.list" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let items = theseus::instance::get_content_items(instance_id, None).await?;
+            serde_json::to_value(items).context("serializing Theseus content inventory")
+        }
+        "instances.content.toggle" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let project_path = request.params.get("project_path").and_then(Value::as_str)
+                .context("project_path is required")?;
+            let enabled = request.params.get("enabled").and_then(Value::as_bool)
+                .context("enabled must be a boolean")?;
+            let path = theseus::instance::toggle_disable_project(instance_id, project_path, Some(enabled)).await?;
+            Ok(json!({"project_path": path, "enabled": enabled}))
+        }
+        "instances.content.remove" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let project_path = request.params.get("project_path").and_then(Value::as_str)
+                .context("project_path is required")?;
+            theseus::instance::remove_project(instance_id, project_path).await?;
+            Ok(json!({"removed": true, "project_path": project_path}))
+        }
+        "instances.content.preview_install" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let raw_install_request = request.params.get("install_request")
+                .cloned().context("install_request is required")?;
+            if raw_install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+                bail!("only Modrinth mods can be previewed through this operation");
+            }
+            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(raw_install_request)?;
+            let plan = theseus::instance::preview_install_project_with_dependencies(
+                instance_id,
+                install_request,
+            ).await?;
+            serde_json::to_value(plan).context("serializing non-mutating mod installation preview")
+        }
+        "instances.content.install" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let raw_install_request = request.params.get("install_request")
+                .cloned().context("install_request is required")?;
+            if raw_install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+                bail!("only Modrinth mods can be added through this operation");
+            }
+            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(raw_install_request)?;
+            let plan = theseus::instance::install_project_with_dependencies(
+                instance_id,
+                install_request,
+            ).await?;
+            serde_json::to_value(plan).context("serializing approved mod installation plan")
+        }
+        "instances.linked_modpack_info" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let info = theseus::instance::get_linked_modpack_info(instance_id, Some(theseus::data::CacheBehaviour::Bypass)).await?;
+            serde_json::to_value(info).context("serializing linked modpack update information")
+        }
+        "packs.preview" => {
+            let location: theseus::pack::install_from::CreatePackLocation =
+                serde_json::from_value(request.params.get("location")
+                    .cloned().context("missing pack location")?)?;
+            let preview = theseus::pack::install_from::get_instance_from_pack(location).await?;
+            serde_json::to_value(preview).context("serializing Theseus modpack preview")
+        }
+        "packs.install_modrinth" => {
+            let location: theseus::pack::install_from::CreatePackLocation =
+                serde_json::from_value(request.params.get("location")
+                    .cloned().context("missing pack location")?)?;
+            let post_install_edit = request.params.get("post_install_edit")
+                .cloned().filter(|value| !value.is_null())
+                .map(serde_json::from_value).transpose()?;
+            let job = theseus::install::create_modpack_instance(location, post_install_edit).await?;
+            serde_json::to_value(job).context("serializing Theseus install job")
+        }
+        "packs.update_existing" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?.to_owned();
+            let location: theseus::pack::install_from::CreatePackLocation =
+                serde_json::from_value(request.params.get("location")
+                    .cloned().context("missing target pack location")?)?;
+            let post_install_edit = request.params.get("post_install_edit")
+                .cloned().filter(|value| !value.is_null())
+                .map(serde_json::from_value).transpose()?;
+            let job = theseus::install::install_pack_to_existing_instance(
+                instance_id, location, post_install_edit
+            ).await?;
+            serde_json::to_value(job).context("serializing Theseus pack update job")
+        }
+        "jobs.list" => {
+            let include_finished = request.params.get("include_finished")
+                .and_then(Value::as_bool).unwrap_or(true);
+            let jobs = theseus::install::list_jobs(include_finished).await?;
+            serde_json::to_value(jobs).context("serializing Theseus install jobs")
+        }
+        "jobs.get" => {
+            let id = parse_job_id(&request.params)?;
+            let job = theseus::install::get_job(id).await?;
+            serde_json::to_value(job).context("serializing Theseus install job")
+        }
+        "jobs.cancel" => {
+            let id = parse_job_id(&request.params)?;
+            let job = theseus::install::cancel_job(id).await?;
+            serde_json::to_value(job).context("serializing canceled install job")
+        }
+        "jobs.pause" => {
+            let id = parse_job_id(&request.params)?;
+            let job = theseus::install::pause_job(id).await?;
+            serde_json::to_value(job).context("serializing paused install job")
+        }
+        "jobs.resume" => {
+            let id = parse_job_id(&request.params)?;
+            let job = theseus::install::resume_job(id).await?;
+            serde_json::to_value(job).context("serializing resumed install job")
+        }
+        "jobs.retry" => {
+            let id = parse_job_id(&request.params)?;
+            let job = theseus::install::retry_job(id).await?;
+            serde_json::to_value(job).context("serializing retried install job")
+        }
+        other => bail!("unsupported runtime method: {other}"),
+    }
+}
+
+fn parse_job_id(params: &Value) -> Result<Uuid> {
+    let raw = params.get("job_id").and_then(Value::as_str)
+        .context("job_id must be a UUID string")?;
+    Ok(Uuid::parse_str(raw)?)
+}
+
+fn unix_time_seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs()).unwrap_or_default()
+}
+
+struct ConnectionGuard(Arc<AtomicUsize>);
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn handle_connection(stream: UnixStream, active: Arc<AtomicUsize>) -> Result<()> {
+    let _connection = ConnectionGuard(active);
+    let (read, mut write) = stream.into_split();
+    let mut reader = BufReader::new(read);
+    loop {
+        let mut line = Vec::new();
+        let mut complete = false;
+        loop {
+            let available = reader.fill_buf().await?;
+            if available.is_empty() {
+                break;
+            }
+            let newline = available.iter().position(|byte| *byte == b'\n');
+            let count = newline.map_or(available.len(), |index| index + 1);
+            if line.len().saturating_add(count) > MAX_REQUEST_BYTES + 1 {
+                bail!("runtime request exceeds size limit");
+            }
+            line.extend_from_slice(&available[..count]);
+            reader.consume(count);
+            if newline.is_some() {
+                complete = true;
+                break;
+            }
+        }
+        if line.is_empty() {
+            break;
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        let parsed = serde_json::from_slice::<Request>(&line);
+        let response = match parsed {
+            Ok(request) => {
+                let id = request.id.clone();
+                match dispatch(request).await {
+                    Ok(result) => Response { id, result: Some(result), error: None },
+                    Err(error) => Response { id, result: None, error: Some(format!("{error:#}")) },
+                }
+            }
+            Err(error) => Response {
+                id: Value::Null,
+                result: None,
+                error: Some(format!("invalid runtime request: {error}")),
+            },
+        };
+        let mut encoded = serde_json::to_vec(&response)?;
+        encoded.push(b'\n');
+        write.write_all(&encoded).await?;
+        write.flush().await?;
+        if !complete {
+            break;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let socket = socket_path()?;
+    prepare_socket(&socket)?;
+    let listener = UnixListener::bind(&socket)
+        .with_context(|| format!("binding runtime socket {}", socket.display()))?;
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
+
+    // Bind before expensive initialisation so concurrent module requests see
+    // the live socket and do not launch competing Theseus processes.
+    let initialization = async {
+        theseus::install_crypto_provider();
+        theseus::EventState::init().await.context("initializing Theseus event state")?;
+        theseus::State::init(APP_IDENTIFIER.to_owned()).await.context("initializing Theseus state")?;
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(error) = initialization.await {
+        let _ = fs::remove_file(&socket);
+        return Err(error);
+    }
+
+    let shutdown = tokio::signal::ctrl_c();
+    tokio::pin!(shutdown);
+    let active_connections = Arc::new(AtomicUsize::new(0));
+    let last_activity = Arc::new(AtomicU64::new(unix_time_seconds()));
+    let mut idle_check = tokio::time::interval(std::time::Duration::from_secs(10));
+    idle_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (stream, _peer) = accepted?;
+                last_activity.store(unix_time_seconds(), Ordering::Relaxed);
+                active_connections.fetch_add(1, Ordering::Relaxed);
+                let active = Arc::clone(&active_connections);
+                tokio::spawn(async move {
+                    if let Err(error) = handle_connection(stream, active).await {
+                        eprintln!("Theseus runtime connection error: {error:#}");
+                    }
+                });
+            }
+            _ = idle_check.tick() => {
+                let idle_for = unix_time_seconds().saturating_sub(last_activity.load(Ordering::Relaxed));
+                if idle_for >= 60 && active_connections.load(Ordering::Relaxed) == 0 {
+                    let (jobs, processes) = tokio::join!(
+                        theseus::install::list_jobs(false),
+                        theseus::process::get_all()
+                    );
+                    if let (Ok(jobs), Ok(processes)) = (jobs, processes)
+                        && jobs.is_empty()
+                        && processes.is_empty()
+                    {
+                        break;
+                    }
+                }
+            }
+            _ = &mut shutdown => break,
+        }
+    }
+
+    let _ = fs::remove_file(&socket);
+    Ok(())
+}

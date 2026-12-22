@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+UPSTREAM_DIR="$SCRIPT_DIR/vendor/theseus"
+UPSTREAM_URL="https://github.com/modrinth/code.git"
+UPSTREAM_REV="40db6f53103793ff08b8b725e09094a7091bba91"
+PATCH_FILE="$SCRIPT_DIR/patches/0001-ferrum-disable-telemetry-and-discord.patch"
+PREVIEW_PATCH_FILE="$SCRIPT_DIR/patches/0002-ferrum-preview-mod-install-plan.patch"
+
+if ! command -v git >/dev/null 2>&1; then
+    echo "git is required to prepare the pinned Theseus source" >&2
+    exit 1
+fi
+
+if [[ ! -d "$UPSTREAM_DIR/.git" ]]; then
+    mkdir -p "$SCRIPT_DIR/vendor"
+    git clone --filter=blob:none --no-checkout "$UPSTREAM_URL" "$UPSTREAM_DIR"
+fi
+
+git -C "$UPSTREAM_DIR" fetch --depth=1 origin "$UPSTREAM_REV"
+git -C "$UPSTREAM_DIR" checkout --detach "$UPSTREAM_REV"
+git -C "$UPSTREAM_DIR" reset --hard "$UPSTREAM_REV"
+git -C "$UPSTREAM_DIR" clean -fdx
+
+if [[ "$(git -C "$UPSTREAM_DIR" rev-parse HEAD)" != "$UPSTREAM_REV" ]]; then
+    echo "Theseus source does not match the pinned revision" >&2
+    exit 1
+fi
+
+# app-lib's build script reads its production API endpoint definitions from
+# this local dotenv file; keep the generated copy inside the ignored checkout.
+cp "$UPSTREAM_DIR/packages/app-lib/.env.prod" "$UPSTREAM_DIR/packages/app-lib/.env"
+
+git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply --recount --check "$PREVIEW_PATCH_FILE"
+git -C "$UPSTREAM_DIR" apply --recount "$PREVIEW_PATCH_FILE"
+python3 "$SCRIPT_DIR/remove-telemetry.py" "$UPSTREAM_DIR"
+
+STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
+RUN_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api/instance/run.rs"
+API_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api"
+LIB_MANIFEST="$UPSTREAM_DIR/packages/app-lib/Cargo.toml"
+grep -Fq 'telemetry = 0, discord_rpc = 0, personalized_ads = 0' "$STATE_SOURCE"
+grep -Fq 'DELETE FROM app_analytics WHERE id = 0' "$STATE_SOURCE"
+grep -Fq 'pub async fn preview_install_project_with_dependencies' "$API_SOURCE/instance/projects.rs"
+grep -Fq 'preview_install_project_with_dependencies,' "$API_SOURCE/instance.rs"
+grep -Fq 'settings.telemetry = false;' "$API_SOURCE/settings.rs"
+grep -Fq 'settings.discord_rpc = false;' "$API_SOURCE/settings.rs"
+grep -Fq 'settings.personalized_ads = false;' "$API_SOURCE/settings.rs"
+if grep -R -E 'modrinth_app_analytics_sdk|analytics::add_event|analytics/(app-events|playtime|minecraft-server-play)|app_analytics::init|state\.analytics|to_analytics_instance_info|track_instance_created' "$UPSTREAM_DIR/packages/app-lib/src" "$LIB_MANIFEST" \
+    || grep -Fq 'discord_rpc.clear_to_default' "$STATE_SOURCE" \
+    || grep -Fq 'FriendsSocket::socket_loop' "$STATE_SOURCE" \
+    || grep -R -E 'DiscordGuard|discord_rich_presence|presence\.discord_rpc' "$UPSTREAM_DIR/packages/app-lib/src"; then
+    echo "Ferrum privacy patch verification failed; refusing to build Theseus." >&2
+    exit 1
+fi
+if [[ -e "$API_SOURCE/analytics.rs" || -e "$UPSTREAM_DIR/packages/app-lib/src/state/app_analytics.rs" ]]; then
+    echo "Analytics source modules were not removed; refusing to build Theseus." >&2
+    exit 1
+fi
+if [[ -e "$UPSTREAM_DIR/packages/app-lib/src/state/discord.rs" ]] || grep -Fq 'DiscordGuard' "$UPSTREAM_DIR/packages/app-lib/src/state/presence.rs"; then
+    echo "Discord IPC source remains; refusing to build Theseus." >&2
+    exit 1
+fi
+if grep -Fq 'discord-rich-presence' "$LIB_MANIFEST"; then
+    echo "Discord IPC dependency remains; refusing to build Theseus." >&2
+    exit 1
+fi
+if grep -R -E 'reconnect_friends|FriendsSocket|friends_socket|state::friends::|socket_loop|api::friends|pub mod friends|mod friends;|UserFriend|UserStatus|FriendPayload|FriendStatusPayload|emit_friend|emit_notification|/v3/friends' "$UPSTREAM_DIR/packages/app-lib/src"; then
+    echo "Social presence/friends API source remains; refusing to build Theseus." >&2
+    exit 1
+fi
+if [[ ! -f "$API_SOURCE/tunnel.rs" ]] || ! grep -Fq '.connect(&state.pool, &state.api_semaphore)' "$API_SOURCE/tunnel.rs"; then
+    echo "Explicit on-demand tunnel API is missing; refusing to build Theseus." >&2
+    exit 1
+fi
+
+echo "Prepared Theseus $UPSTREAM_REV; telemetry, Discord IPC and social presence are removed. Tunnel transport connects only through the explicit tunnel API."

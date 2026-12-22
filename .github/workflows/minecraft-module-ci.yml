@@ -2,7 +2,7 @@ name: Minecraft module and FME CI
 
 on:
   push:
-    branches: [module-repository]
+    branches: [module-repository, theseus-runtime-integration]
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
@@ -33,13 +33,13 @@ jobs:
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin refs/heads/module-repository
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_REF"
           git checkout --detach FETCH_HEAD
 
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+          sudo apt-get install -y libseccomp-dev pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -58,11 +58,20 @@ jobs:
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
+      - name: Prepare and verify no-telemetry, no-Discord, no-social Theseus source
+        run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
+
+      - name: Build isolated Theseus runtime
+        env:
+          MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
+        run: cargo build --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
+
       - name: Upload Linux module and FME CLI binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ferrum-minecraft-module-0.1.47-linux-x86_64
+          name: ferrum-minecraft-module-0.1.48-linux-x86_64
           path: |
             modules/minecraft/target/release/ferrum-minecraft-module
             modules/minecraft/target/release/fme
+            modules/minecraft/theseus-runtime/target/release/ferrum-theseus-runtime
           if-no-files-found: error

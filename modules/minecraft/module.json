@@ -2,8 +2,8 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.48",
-  "description": "First-party Minecraft module with native Ferrum Modpack Engine support for modpack discovery, installation, instance management, development, import and export.",
+  "version": "0.1.50",
+  "description": "Minecraft module using the Modrinth Theseus runtime for modpack installation, instances, content management, updates and launching; Ferrum Mod Engine remains for supported individual-mod provider and Modpack Studio workflows.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
@@ -679,6 +679,188 @@
         "read_module_data",
         "network_access",
         "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.health",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.preview_install",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.preview",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.cancel",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.pause",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.resume",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.retry",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.launch",
+      "permissions": [
+        "read_module_data",
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.stop",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.kill",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.begin_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.finish_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.users",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.default_user",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.set_default_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.remove_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.modpack.info",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.update_existing",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.toggle",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
       ]
     }
   ]
