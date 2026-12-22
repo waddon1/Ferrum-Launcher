@@ -292,17 +292,12 @@ def patch_event_emit(s: str) -> str:
 edit("src/event/emit.rs", patch_event_emit)
 
 def patch_mr_auth_tunnel(s: str) -> str:
-    s = replace_once(
-        s,
-        '    reconnect_friends(&state).await?;\n\n',
+    reconnect_call = '    reconnect_friends(&state).await?;\n\n'
+    if s.count(reconnect_call) != 2:
+        raise SystemExit("expected exactly two account-change tunnel reconnect calls")
+    s = s.replace(
+        reconnect_call,
         '    state.presence.tunnel_transport.disconnect().await?;\n\n',
-        "disconnect existing tunnel after login without reconnecting",
-    )
-    s = replace_once(
-        s,
-        '    reconnect_friends(&state).await?;\n\n',
-        '    state.presence.tunnel_transport.disconnect().await?;\n\n',
-        "disconnect existing tunnel after account switch without reconnecting",
     )
     start = s.find('async fn reconnect_friends(state: &crate::State)')
     end = s.find('#[tracing::instrument]\npub async fn get_credentials()', start)
