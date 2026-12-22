@@ -653,28 +653,39 @@ pub async fn list_theseus_modpacks(
     for row in rows {
         let instance = row.get("instance").context("Theseus instance metadata is missing its instance")?;
         let id = instance.get("id").and_then(Value::as_str).context("Theseus instance has no ID")?;
-        let Some(info) = get_theseus_modpack_info(data_root, id).await? else {
-            continue;
-        };
-        if info.is_null() {
+        let link = row.get("link").context("Theseus instance metadata is missing its link")?;
+        let imported = link.get("imported_modpack").filter(|value| !value.is_null());
+        let modrinth_link = link.get("modrinth_modpack").is_some();
+        if !modrinth_link && imported.is_none() {
             continue;
         }
+
+        let info = if modrinth_link {
+            get_theseus_modpack_info(data_root, id).await?.filter(|value| !value.is_null())
+        } else {
+            None
+        };
         let content_set = row.get("applied_content_set")
             .context("Theseus instance metadata is missing its content set")?;
-        let version = info.get("version").filter(|value| !value.is_null());
-        let update = info.get("update_version").filter(|value| !value.is_null());
+        let version = info.as_ref().and_then(|value| value.get("version")).filter(|value| !value.is_null());
+        let update = info.as_ref().and_then(|value| value.get("update_version")).filter(|value| !value.is_null());
+        let imported_name = imported.and_then(|value| value.get("name")).and_then(Value::as_str);
+        let imported_version = imported.and_then(|value| value.get("version_number")).and_then(Value::as_str);
+        let pack_name = info.as_ref().and_then(|value| value.pointer("/project/title")).and_then(Value::as_str)
+            .or(imported_name)
+            .or_else(|| instance.get("name").and_then(Value::as_str))
+            .unwrap_or("Modpack");
         packs.push(TheseusModpackInstance {
             id: id.to_owned(),
             name: instance.get("name").and_then(Value::as_str).unwrap_or("Unnamed modpack").to_owned(),
-            pack_name: info.pointer("/project/title").and_then(Value::as_str)
-                .unwrap_or_else(|| instance.get("name").and_then(Value::as_str).unwrap_or("Modpack")).to_owned(),
+            pack_name: pack_name.to_owned(),
             pack_version: version.and_then(|value| value.get("version_number")).and_then(Value::as_str)
-                .unwrap_or("Imported").to_owned(),
+                .or(imported_version).unwrap_or("Imported").to_owned(),
             minecraft_version: content_set.get("game_version").and_then(Value::as_str).unwrap_or("Unknown").to_owned(),
             loader: content_set.get("loader").and_then(Value::as_str).unwrap_or("vanilla").to_owned(),
             loader_version: content_set.get("loader_version").and_then(Value::as_str).map(str::to_owned),
-            icon_url: info.pointer("/project/icon_url").and_then(Value::as_str).map(str::to_owned),
-            update_version: if info.get("has_update").and_then(Value::as_bool).unwrap_or(false) {
+            icon_url: info.as_ref().and_then(|value| value.pointer("/project/icon_url")).and_then(Value::as_str).map(str::to_owned),
+            update_version: if info.as_ref().and_then(|value| value.get("has_update")).and_then(Value::as_bool).unwrap_or(false) {
                 update.and_then(|value| value.get("version_number")).and_then(Value::as_str).map(str::to_owned)
             } else {
                 None
