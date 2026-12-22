@@ -5,7 +5,7 @@ FME is the native modpack engine for Ferrum Minecraft. It owns the internal proj
 ## Architecture
 
 - Native projects use `ferrum-modpack.toml` and `ferrum-modpack.lock`.
-- Modrinth and CurseForge are provider adapters. Provider IDs and exact version/file IDs are retained in the manifest.
+- Modrinth and CurseForge are provider adapters. Provider IDs and exact version/file IDs are retained in the manifest. Installed instances also record their originating provider so update checks never interpret CurseForge IDs as Modrinth IDs.
 - MRPack and CurseForge ZIP are import/export formats only. Neither is an internal project format.
 - Native instance manifests and lockfiles live in the instance's actual game directory (`.minecraft/`). Managed mod files therefore resolve to paths such as `.minecraft/mods/example.jar`.
 - The launcher calls FME through the Minecraft module protocol. Provider resolution and installation remain in the Rust module, not in the UI.
@@ -111,7 +111,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Applying individual mod updates requires a separate, explicit user action after reviewing the proposed versions.
 - Applying approved changes updates the manifest proposal; the user must then run Install / reconcile to download, verify, and publish the new files.
 - Pinned dependencies are excluded from update proposals and must remain unchanged unless the user explicitly changes their pin policy.
-- Modpack-level release checks are a separate feature: they may run automatically and notify the user, but applying a modpack release still requires explicit approval and a review of the proposed changes.
+- Modpack-level release checks are separate from individual mod checks. The launcher checks linked Modrinth modpack releases at startup, when it regains focus, and every 30 minutes while focused. Available releases are shown in the Library; applying a release still requires explicit approval and a review of the proposed changes. CurseForge-origin automatic release checks are not yet implemented; their provider identity is recorded and they are deliberately excluded from Modrinth checks.
 - Preserve worlds, user configuration, lockfiles, and reproducible dependency state. Failed checks must not be reported as successful or up to date.
 
 
