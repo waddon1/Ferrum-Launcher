@@ -820,6 +820,23 @@ pub async fn remove_theseus_mod(
     ).await
 }
 
+/// Resolve a selected Modrinth mod and its dependencies without changing the instance.
+pub async fn preview_theseus_mod_install(
+    data_root: &Path,
+    instance_id: &str,
+    install_request: Value,
+) -> Result<Option<Value>> {
+    if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+        bail!("only Modrinth mods can be previewed for installation");
+    }
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.preview_install",
+        serde_json::json!({ "instance_id": instance_id, "install_request": install_request }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    ).await
+}
+
 /// Install a selected Modrinth mod and its required dependencies into a Theseus instance.
 /// Calling this method is the explicit apply step; callers must show the selected version and
 /// dependency resolution to the user before invoking it.
