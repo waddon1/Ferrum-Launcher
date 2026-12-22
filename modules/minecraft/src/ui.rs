@@ -25,6 +25,8 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
          "primary_field": "name", "subtitle_field": "pack_summary",
          "secondary_fields": ["minecraft_version", "loader", "loader_version", "install_stage"],
+         "row_action_label": "Play",
+         "row_action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$item": "id"}}},
          "refresh_action": {"method": "minecraft.theseus.instances.list", "params": {}}},
         {"type": "select", "id": "selected-instance-id", "label": "Installed modpack", "options": ["Load installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"},
         {"type": "action", "id": "launch-selected-pack", "label": "Play", "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": {"$input": "selected-instance-id"}}}},
