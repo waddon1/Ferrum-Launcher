@@ -210,12 +210,13 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
         "instances.content.install" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
                 .context("instance_id is required")?;
-            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
-                serde_json::from_value(request.params.get("install_request")
-                    .cloned().context("install_request is required")?)?;
-            if install_request.content_type != theseus::modrinth_content_management::ContentType::Mod {
+            let raw_install_request = request.params.get("install_request")
+                .cloned().context("install_request is required")?;
+            if raw_install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
                 bail!("only Modrinth mods can be added through this operation");
             }
+            let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(raw_install_request)?;
             let plan = theseus::instance::install_project_with_dependencies(
                 instance_id,
                 install_request,
