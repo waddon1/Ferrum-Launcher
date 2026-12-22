@@ -2191,12 +2191,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                                     let project_id = hit.get("project_id").and_then(Value::as_str)?;
                                                     let slug = hit.get("slug").and_then(Value::as_str)?;
                                                     let title = hit.get("title").and_then(Value::as_str)?;
+                                                    let latest_version = hit.get("latest_version").and_then(Value::as_str).unwrap_or("");
+                                                    let versions = if latest_version.is_empty() { Vec::<Value>::new() } else {
+                                                        vec![json!({"id": latest_version, "name": "Latest compatible version"})]
+                                                    };
                                                     Some(json!({
                                                         "project_id": project_id, "slug": slug, "title": title,
                                                         "description": hit.get("description").and_then(Value::as_str).unwrap_or(""),
                                                         "downloads": hit.get("downloads").and_then(Value::as_u64).unwrap_or(0),
                                                         "icon_url": hit.get("icon_url").cloned().unwrap_or(Value::Null),
-                                                        "project_url": format!("https://modrinth.com/mod/{slug}")
+                                                        "project_url": format!("https://modrinth.com/mod/{slug}"),
+                                                        "versions": versions,
+                                                        "default_version": latest_version
                                                     }))
                                                 }).collect::<Vec<_>>();
                                                 let count = results.len();
