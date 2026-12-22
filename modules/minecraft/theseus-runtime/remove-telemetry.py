@@ -58,14 +58,19 @@ def patch_settings(s: str) -> str:
     s = replace_once(s, 'pub async fn set(settings: Settings) -> crate::Result<()> {',
                      'pub async fn set(mut settings: Settings) -> crate::Result<()> {',
                      "settings setter signature")
-    needle = '    let state = State::get().await?;\n    let _guard = state.synced_options.lock().await;\n'
+    start = s.find('pub async fn set(mut settings: Settings)')
+    if start < 0:
+        raise SystemExit("could not locate settings setter")
+    needle = '    let state = State::get().await?;\\n    let _guard = state.synced_options.lock().await;\\n'
     replacement = (
-        '    settings.telemetry = false;\n'
-        '    settings.discord_rpc = false;\n'
-        '    settings.personalized_ads = false;\n'
+        '    settings.telemetry = false;\\n'
+        '    settings.discord_rpc = false;\\n'
+        '    settings.personalized_ads = false;\\n'
         + needle
     )
-    s = replace_once(s, needle, replacement, "settings privacy enforcement")
+    prefix, suffix = s[:start], s[start:]
+    suffix = replace_once(suffix, needle, replacement, "settings privacy enforcement")
+    s = prefix + suffix
     start = s.find('    if !settings.telemetry {')
     if start < 0:
         raise SystemExit("could not find telemetry settings toggle block")
@@ -153,14 +158,25 @@ def patch_state_minecraft_auth(s: str) -> str:
         flags=re.S,
     )
     s = re.sub(
-        r'impl MinecraftAuthenticationError \{\n'
-        r'    pub\(crate\) fn code\(&self\) -> &\\x27static str \{.*?'
-        r'    fn is_invalid_grant\(&self\) -> bool \{',
+        r"impl MinecraftAuthenticationError \{\n"
+        r"    pub\(crate\) fn code\(&self\) -> &'static str \{.*?"
+        r"    fn is_invalid_grant\(&self\) -> bool \{",
         'impl MinecraftAuthenticationError {\n    fn is_invalid_grant(&self) -> bool {',
         s,
         count=1,
         flags=re.S,
     )
+    s = replace_once(
+        s,
+        '#[derive(Deserialize)]\\nstruct XboxErrorResponse {\\n    #[serde(rename = "XErr")]\\n    xerr: u64,\\n}\\n\\n',
+        '',
+        "Xbox analytics error payload type",
+    )
+    s = replace_once(s, 'use std::error::Error;\\n', '', "analytics error trait import")
+    s = replace_once(s, 'use std::{io, iter};\\n', '', "analytics IO/iterator imports")
+    s = replace_once(s, 'use crate::state::{\\n    Credentials, MinecraftAuthenticationError, MinecraftLoginFlow,\\n};',
+                     'use crate::state::{Credentials, MinecraftLoginFlow};',
+                     "Minecraft auth API error helper import")
     if 'MinecraftAuthErrorCode' in s or 'AnalyticsAuthStep' in s or 'error_code(&self)' in s:
         raise SystemExit("Minecraft authentication analytics helpers remain")
     return s
