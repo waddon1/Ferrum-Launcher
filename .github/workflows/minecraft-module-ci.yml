@@ -58,7 +58,7 @@ jobs:
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
-      - name: Prepare privacy-patched Theseus source
+      - name: Prepare and verify no-telemetry, no-Discord Theseus source
         run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
 
       - name: Build isolated Theseus runtime
