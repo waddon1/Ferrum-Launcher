@@ -3,7 +3,7 @@
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
   "version": "0.1.48",
-  "description": "First-party Minecraft module with native Ferrum Modpack Engine support for modpack discovery, installation, instance management, development, import and export.",
+  "description": "Minecraft module using the Modrinth Theseus runtime for modpack installation, instances, content management, updates and launching; Ferrum Mod Engine remains for supported individual-mod provider and Modpack Studio workflows.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
