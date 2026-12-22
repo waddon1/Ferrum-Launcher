@@ -126,8 +126,18 @@ def patch_friends_tunnel_only(s: str) -> str:
          '                    }\n\n', '', "automatic game presence publication"),
         ('                    let statuses = self.user_statuses.clone();\n', '', "friend status task state"),
         ('        self.user_statuses.clear();\n', '', "friend status disconnect cleanup"),
+        ('                    tracing::info!("Connected to friends socket");',
+         '                    tracing::info!("Connected to tunnel transport");',
+         "tunnel connection log label"),
     ]:
         s = replace_once(s, old, new, label)
+
+    s = replace_once(
+        s,
+        '        if self.is_connected().await {\n            return Ok(());\n        }\n\n',
+        '        if self.is_connected().await {\n            return Ok(());\n        }\n\n        self.tunnel_sockets.clear();\n\n',
+        "clear stale tunnel sockets before explicit reconnect",
+    )
 
     # Delete the social account model and all friend/status/notification APIs.
     s = re.sub(r'\n#\[derive\(Deserialize, Serialize\)\]\npub struct UserFriend \{.*?\n\}\n', '\n', s, count=1, flags=re.S)
@@ -208,8 +218,8 @@ state_mod_file = lib / "src/state/mod.rs"
 state_mod_source = state_mod_file.read_text()
 state_mod_source = replace_once(
     state_mod_source,
-    'mod friends;\\npub use self::friends::*;\\n',
-    'mod tunnel_transport;\\npub use self::tunnel_transport::*;\\n',
+    'mod friends;\npub use self::friends::*;\n',
+    'mod tunnel_transport;\npub use self::tunnel_transport::*;\n',
     "tunnel transport module declaration",
 )
 state_mod_file.write_text(state_mod_source)
