@@ -10,13 +10,11 @@ Pin the upstream source to an exact commit rather than tracking `main`. The init
 
 Ferrum's policy is stricter than the upstream defaults: **no telemetry and no Discord integration**. These are disabled in the runtime build, not merely offered as user preferences.
 
-The pinned upstream revision defaults both `telemetry` and `discord_rpc` to enabled. The runtime therefore builds from a reproducibly patched checkout using `prepare-upstream.sh` and the patch under `patches/`. The patch:
+The pinned upstream revision defaults both `telemetry` and `discord_rpc` to enabled. The runtime therefore builds from a reproducibly patched checkout using `prepare-upstream.sh` and the patch under `patches/`. The preparation step applies the privacy patch and then runs `remove-telemetry.py` against the exact pinned source. This removes the analytics SDK dependency, analytics client/state module, public analytics event/reset/drain API, installation-ID management code, account sign-out events, Minecraft authentication telemetry helpers, instance-created/instance-start events, and the server-play/playtime reporting requests. It also removes stale SQLx query metadata for the deleted analytics-ID queries.
 
-- Forces `telemetry`, `discord_rpc`, and `personalized_ads` to false in the Theseus settings database on every startup.
-- Deletes any existing Theseus analytics installation identifier.
-- Does not initialise the Modrinth analytics SDK, so no analytics client, installation ID, or AppStart event is created.
-- Removes the gameplay/server-play and playtime reporting requests to Modrinth analytics endpoints, as well as queued instance-start analytics events; local playtime accounting remains enabled.
-- Prevents Discord IPC connections at the shared Discord guard, and does not start Discord Rich Presence, Modrinth friends, or presence sockets. Modrinth credential refresh remains enabled where required for normal account/API functionality; it is not analytics or social presence.
+The database compatibility columns are retained so existing Theseus databases still migrate safely, but Ferrum forces `telemetry`, `discord_rpc`, and `personalized_ads` to false after legacy migration and on every settings write. Any existing analytics installation-ID row is deleted. Local playtime accounting remains enabled and is never submitted to Modrinth.
+
+The same preparation step prevents Discord IPC connections at the shared Discord guard and does not start Discord Rich Presence or Modrinth friends/presence sockets. Modrinth credential refresh remains enabled where required for normal account/API functionality; it is not analytics or social presence. CI checks fail closed if the analytics SDK, event hooks, reporting endpoints, or removed analytics modules reappear.
 
 These restrictions are unconditional in the Ferrum build. There is no telemetry or Discord toggle in the initial release. Any future reconsideration requires a separate explicit product decision and privacy review; it must never silently enable either integration. Standard API requests required to search/download Modrinth content are not telemetry.
 
