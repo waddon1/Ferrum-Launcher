@@ -48,7 +48,7 @@ instance_api = Path(sys.argv[1])
 lifecycle_api = Path(sys.argv[2])
 
 export_old = "pub use self::lifecycle::{edit, remove, set_synced_option};"
-export_new = "pub use self::lifecycle::{edit, remove, rename, set_synced_option};"
+export_new = "pub use self::lifecycle::{edit, edit_settings, remove, rename, set_synced_option};"
 instance_text = instance_api.read_text()
 if instance_text.count(export_old) != 1:
     raise SystemExit("Could not uniquely locate Theseus instance lifecycle exports")
