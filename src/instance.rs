@@ -44,8 +44,29 @@ pub struct Instance {
     /// Lets the Mods window tell pack mods from ones you added.
     #[serde(default)]
     pub pack_files: Vec<String>,
+    /// Set by the Minecraft module, whose installs use `.minecraft` rather than `minecraft`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_directory: Option<String>,
 }
 
+
+fn copy_missing(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_missing(&entry.path(), &target)?;
+        } else if kind.is_file() && !target.exists() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
 
 /// Validate names for portability across Windows, Linux and archive exports.
 fn validate_instance_name(name: &str) -> Result<()> {
@@ -80,7 +101,24 @@ impl Instance {
     }
 
     pub fn game_dir(&self) -> PathBuf {
-        util::instances_dir().join(&self.name).join("minecraft")
+        // Only the two known layouts are accepted; metadata never supplies a free-form path.
+        let folder = match self.game_directory.as_deref() {
+            Some(".minecraft") => ".minecraft",
+            _ => "minecraft",
+        };
+        util::instances_dir().join(&self.name).join(folder)
+    }
+
+    /// Copy loader profiles and libraries the module installed inside the instance
+    /// into the shared folder that launching reads from. Existing files are kept.
+    pub fn import_module_files(&self) -> Result<()> {
+        if self.game_directory.as_deref() != Some(".minecraft") {
+            return Ok(());
+        }
+        for folder in ["versions", "libraries"] {
+            copy_missing(&self.game_dir().join(folder), &util::shared().join(folder))?;
+        }
+        Ok(())
     }
 
     pub fn save(&self) -> Result<()> {
@@ -303,5 +341,24 @@ mod name_tests {
         for name in ["", " ", ".", "..", "../escape", "a/b", "a\\b", "name:", "name?", "trailing.", "trailing ", "CON", "nul.txt", "COM1", "LPT9"] {
             assert!(validate_instance_name(name).is_err(), "accepted {name:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod module_layout_tests {
+    use super::*;
+
+    #[test]
+    fn module_instances_launch_from_dot_minecraft() {
+        let mut value = serde_json::json!({"name":"a","pack_name":"","pack_version":"","mc_version":"1.21.11",
+            "loader":"vanilla","loader_version":null,"version_id":"1.21.11"});
+        let plain: Instance = serde_json::from_value(value.clone()).unwrap();
+        assert!(plain.game_dir().ends_with("a/minecraft"));
+        value["game_directory"] = ".minecraft".into();
+        let module: Instance = serde_json::from_value(value.clone()).unwrap();
+        assert!(module.game_dir().ends_with("a/.minecraft"));
+        value["game_directory"] = "../../etc".into();
+        let odd: Instance = serde_json::from_value(value).unwrap();
+        assert!(odd.game_dir().ends_with("a/minecraft"));
     }
 }

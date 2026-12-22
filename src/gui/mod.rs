@@ -1019,7 +1019,7 @@ impl App {
                     mc_version: mc, loader: loader.clone(),
                     loader_version: (loader != "vanilla").then_some(loader_version),
                     version_id, project: None, source_version: None, icon_url: None,
-                    launch: Default::default(), pack_files: vec![],
+                    launch: Default::default(), pack_files: vec![], game_directory: None,
                 };
                 let game = inst.game_dir();
                 for dir in ["mods", "resourcepacks", "shaderpacks", "config", "saves"] {

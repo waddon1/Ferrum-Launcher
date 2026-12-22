@@ -267,6 +267,7 @@ pub async fn install(
         icon_url: link.as_ref().and_then(|l| l.2.clone()),
         launch: Default::default(),
         pack_files,
+        game_directory: None,
         source_version: link.map(|l| l.1),
     }
     .save()?;

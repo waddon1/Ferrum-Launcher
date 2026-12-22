@@ -50,6 +50,7 @@ pub async fn run(inst: &Instance, o: Opts) -> Result<()> {
 
     let game_dir = inst.game_dir();
     std::fs::create_dir_all(&game_dir)?;
+    inst.import_module_files()?;
     let p = mojang::prepare(&inst.version_id).await?;
     // Native libraries get their own folder per instance, next to (not inside) the game folder, so that
     // a sandboxed game can write them without touching anything shared between instances.
