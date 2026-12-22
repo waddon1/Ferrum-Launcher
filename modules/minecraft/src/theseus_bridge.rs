@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
     time::{sleep, timeout},
 };
@@ -110,16 +110,28 @@ pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, 
     stream.flush().await.map_err(|error| error.to_string())?;
 
     let mut reader = BufReader::new(stream);
-    let mut response_line = String::new();
-    let bytes = reader.read_line(&mut response_line).await
-        .map_err(|error| format!("could not read Theseus runtime response: {error}"))?;
-    if bytes == 0 {
+    let mut response_line = Vec::new();
+    loop {
+        let available = reader.fill_buf().await
+            .map_err(|error| format!("could not read Theseus runtime response: {error}"))?;
+        if available.is_empty() {
+            break;
+        }
+        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let count = newline.map_or(available.len(), |index| index + 1);
+        if response_line.len().saturating_add(count) > MAX_RESPONSE_BYTES + 1 {
+            return Err("Theseus runtime response exceeded the size limit".into());
+        }
+        response_line.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if newline.is_some() {
+            break;
+        }
+    }
+    if response_line.is_empty() {
         return Err("Theseus runtime closed the connection without a response".into());
     }
-    if bytes > MAX_RESPONSE_BYTES {
-        return Err("Theseus runtime response exceeded the size limit".into());
-    }
-    let response: Value = serde_json::from_str(&response_line)
+    let response: Value = serde_json::from_slice(&response_line)
         .map_err(|error| format!("invalid Theseus runtime response: {error}"))?;
     if response.get("id").and_then(Value::as_u64) != Some(id) {
         return Err("Theseus runtime response ID did not match the request".into());
