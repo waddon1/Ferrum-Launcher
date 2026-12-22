@@ -874,6 +874,33 @@
         "read_module_data",
         "write_module_data"
       ]
+    },
+    {
+      "method": "minecraft.theseus.instances.rename",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.duplicate",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.path",
+      "permissions": [
+        "read_module_data"
+      ]
     }
   ]
 }
