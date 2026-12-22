@@ -209,7 +209,7 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
         "instances.linked_modpack_info" => {
             let instance_id = request.params.get("instance_id").and_then(Value::as_str)
                 .context("instance_id is required")?;
-            let info = theseus::instance::get_linked_modpack_info(instance_id, Some(theseus::state::CacheBehaviour::Bypass)).await?;
+            let info = theseus::instance::get_linked_modpack_info(instance_id, Some(theseus::data::CacheBehaviour::Bypass)).await?;
             serde_json::to_value(info).context("serializing linked modpack update information")
         }
         "packs.preview" => {
