@@ -2031,8 +2031,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         let link = metadata.get("link")?;
                         let is_modpack = link.get("modrinth_modpack").is_some()
                             || link.get("server_project_modpack").is_some()
-                            || link.get("imported_modpack").is_some()
-                            || link.get("shared_instance").is_some();
+                            || link.get("imported_modpack").is_some();
                         if !is_modpack { return None; }
                         let instance = metadata.get("instance")?;
                         let content = metadata.get("applied_content_set")?;
