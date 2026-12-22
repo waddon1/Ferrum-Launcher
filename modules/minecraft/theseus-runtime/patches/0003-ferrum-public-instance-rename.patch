@@ -1,7 +1,8 @@
 diff --git a/packages/app-lib/src/api/instance.rs b/packages/app-lib/src/api/instance.rs
 --- a/packages/app-lib/src/api/instance.rs
 +++ b/packages/app-lib/src/api/instance.rs
-@@ -66 +66 @@
+@@ -66,2 +66,2 @@
+ pub(crate) use self::lifecycle::create;
 -pub use self::lifecycle::{edit, remove, set_synced_option};
 +pub use self::lifecycle::{edit, remove, rename, set_synced_option};
 diff --git a/packages/app-lib/src/api/instance/lifecycle.rs b/packages/app-lib/src/api/instance/lifecycle.rs
