@@ -364,9 +364,9 @@ mod tests {
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
 
-        assert_eq!(library_list["row_action_label"], "Play");
-        assert_eq!(library_list["row_action"]["method"], "minecraft.theseus.instances.launch");
-        assert_eq!(library_list["row_action"]["params"]["instance_id"]["$item"], "id");
+        let play_action = library_actions.iter().find(|row| row["label"] == "Play").unwrap();
+        assert_eq!(play_action["action"]["method"], "minecraft.theseus.instances.launch");
+        assert_eq!(play_action["action"]["params"]["instance_id"]["$item"], "id");
         assert!(permitted.contains("minecraft.theseus.instances.launch"));
         let mut ids = HashSet::new();
         for node in &nodes {
