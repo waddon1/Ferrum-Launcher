@@ -517,7 +517,7 @@ def patch_instance_run(s: str) -> str:
                      "analytics-only JSON import")
     s = replace_once(s, 'use std::time::Duration;\n', '',
                      "analytics-only server request timeout import")
-    s = replace_once(s, 'use tracing::warn;\n', '',
+    s = replace_once(s, 'use tracing::{info, warn};\n', '',
                      "analytics-only server request logging import")
     start = s.find('    if let Some(project_id) = server_play_project_id(&context.link)')
     end = s.find('    crate::minecraft_skins::flush_pending_skin_change().await?;', start)
