@@ -242,6 +242,9 @@ if sqlx_dir.exists():
             file.unlink()
 
 # Fail closed if any app-lib telemetry SDK/event/reporting path remains.
+if "modrinth-app-analytics-sdk" in (lib / "Cargo.toml").read_text():
+    raise SystemExit("analytics SDK dependency remains in app-lib Cargo.toml")
+
 checks = {
     "src": [
         "modrinth_app_analytics_sdk",
