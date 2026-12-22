@@ -217,4 +217,27 @@ diff --git a/packages/app-lib/src/api/instance/run.rs b/packages/app-lib/src/api
 +    Ok(())
 -    res
  }
+diff --git a/packages/app-lib/src/state/discord.rs b/packages/app-lib/src/state/discord.rs
+--- a/packages/app-lib/src/state/discord.rs
++++ b/packages/app-lib/src/state/discord.rs
+@@ -29,18 +29,10 @@
+     /// If the client failed connecting during init(), this will check for connection and attempt to reconnect
+     /// This MUST be called first in any client method that requires a connection, because those can PANIC if the client is not connected
+     /// (No connection is different than a failed connection, the latter will not panic and can be retried)
+     pub async fn retry_if_not_ready(&self) -> bool {
++        // Ferrum does not connect to Discord or publish Rich Presence.
++        false
+-        let mut client = self.client.write().await;
+-        if !self.connected.load(std::sync::atomic::Ordering::Relaxed) {
+-            if client.connect().is_ok() {
+-                self.connected
+-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+-                return true;
+-            }
+-            return false;
+-        }
+-        true
+     }
  
+     /// Set the activity to the given message
+     /// First checks if discord is disabled, and if so, clear the activity instead
