@@ -3791,7 +3791,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => Outcome::Error(ProtocolError { code:"invalid_argument".into(), message:"instance_id, provider, project_id, version_id and path are required".into() }),
                 }
             },
-            // Transitional legacy FME instance-management handler. Replace with Theseus content APIs, then remove.\n            "minecraft.instances.fme.inspect" => {
+            // Transitional legacy FME instance-management handler. Replace with Theseus content APIs, then remove.
+            "minecraft.instances.fme.inspect" => {
                 match request.params.get("instance_id").and_then(Value::as_str) {
                     Some(id) => match inspect_instance_fme(&root, id) {
                         Ok(result) => Outcome::Success(result),
@@ -3962,7 +3963,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _=>Outcome::Error(ProtocolError {code:"invalid_argument".into(),message:"instance_id and project_id are required".into()}),
                 }
             },
-            // Transitional legacy FME-backed library handler. Switch the Library UI to minecraft.theseus.instances.list, then remove.\n            "minecraft.instances.list" => match list_instances(&root) {
+            // Transitional legacy FME-backed library handler. Switch the Library UI to minecraft.theseus.instances.list, then remove.
+            "minecraft.instances.list" => match list_instances(&root) {
                 Ok(instances) => Outcome::Success(instances),
                 Err(message) => Outcome::Error(ProtocolError {
                     code: "instance_discovery_failed".into(),
