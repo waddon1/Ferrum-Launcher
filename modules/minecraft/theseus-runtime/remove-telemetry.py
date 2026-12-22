@@ -90,8 +90,8 @@ edit("src/state/presence.rs", patch_presence)
 def patch_error(s: str) -> str:
     return replace_once(
         s,
-        '    #[error("Discord IPC error: {0}")]\\n'
-        '    DiscordRichPresenceError(#[from] discord_rich_presence::error::Error),\\n\\n',
+        '    #[error("Discord IPC error: {0}")]\n'
+        '    DiscordRichPresenceError(#[from] discord_rich_presence::error::Error),\n\n',
         '',
         "Discord IPC error conversion",
     )
