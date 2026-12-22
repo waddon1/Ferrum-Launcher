@@ -450,35 +450,6 @@ impl App {
             }
         }
         self.theseus_mods = Some(state);
-        return;
-        /* legacy action dispatcher retained below for reference */
-        if let Some(action) = action {
-            state.working = true;
-            state.message = None;
-            let handle = self.handle.clone();
-            let id = instance_id.clone();
-            std::thread::spawn(move || {
-                let result: std::result::Result<String, anyhow::Error> = handle.block_on(async {
-                    match action {
-                        TheseusModAction::Toggle(path, enabled) => {
-                            crate::module_system::minecraft_client::set_theseus_mod_enabled(
-                                &crate::util::root(), &id, &path, enabled
-                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
-                            Ok(format!("Mod {}.", if enabled { "enabled" } else { "disabled" }))
-                        }
-                        TheseusModAction::Remove(path) => {
-                            crate::module_system::minecraft_client::remove_theseus_mod(
-                                &crate::util::root(), &id, &path
-                            ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module is unavailable or its permissions are not approved"))?;
-                            Ok("Mod removed.".to_owned())
-                        }
-                    }
-                });
-                let result = result.map_err(|error| format!("{error:#}"));
-                events::emit(Event::TheseusModAction { instance_id: id, result });
-            });
-        }
-        self.theseus_mods = Some(state);
     }
 
     /// The per-modpack Mods window: switch mods on and off, and search Modrinth to add more.
