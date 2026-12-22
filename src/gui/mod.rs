@@ -1239,7 +1239,8 @@ impl App {
                 loop {
                     let snapshot = crate::module_system::minecraft_client::list_theseus_processes(&root)
                         .await?.context("Theseus process monitoring is unavailable")?;
-                    let active = snapshot.get("processes").and_then(serde_json::Value::as_array)
+                    // Theseus process::get_all() serializes directly to an array.
+                    let active = snapshot.as_array()
                         .is_some_and(|processes| processes.iter().any(|process| {
                             process.get("uuid").and_then(serde_json::Value::as_str) == Some(process_id.as_str())
                         }));
