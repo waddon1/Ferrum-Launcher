@@ -744,6 +744,8 @@ pub async fn list_theseus_accounts(data_root: &Path) -> Result<Option<Value>> {
 #[derive(Clone, Debug)]
 pub struct TheseusModEntry {
     pub id: String,
+    /// Modrinth project ID when the indexed entry has linked project metadata.
+    pub project_id: Option<String>,
     pub file_name: String,
     pub file_path: String,
     pub enabled: bool,
@@ -776,6 +778,7 @@ pub async fn list_theseus_mods(
         let project = item.get("project");
         TheseusModEntry {
             id: item.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            project_id: project.and_then(|value| value.get("id")).and_then(Value::as_str).map(str::to_owned),
             file_name: item.get("file_name").and_then(Value::as_str).unwrap_or("Unknown file").to_owned(),
             file_path: item.get("file_path").and_then(Value::as_str).unwrap_or_default().to_owned(),
             enabled: item.get("enabled").and_then(Value::as_bool).unwrap_or(true),
