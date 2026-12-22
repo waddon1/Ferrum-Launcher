@@ -111,102 +111,29 @@ impl App {
 
     pub(super) fn library_tab(&mut self, ui: &mut egui::Ui) {
         let updates = std::mem::take(&mut self.updates);
-        let mut check = false;
-        let mut pick = false;
-        let mut create = false;
-        let mut browse = false;
-        page_header(ui, "Library", "Your installed modpacks and custom instances", |ui| {
-            if ui.add(primary("Browse modpacks")).clicked() { browse = true; }
-            if ui.add_enabled(!self.busy && !self.picking, egui::Button::new("Import .mrpack")).clicked() { pick = true; }
-            if ui.add_enabled(!self.busy && !self.playing, egui::Button::new("Create instance")).clicked() { create = true; }
-            if ui.add_enabled(!self.checking, egui::Button::new("Check for updates")).clicked() {
-                check = true;
+        let mut reload = false;
+        page_header(ui, "Library", "Your installed modpacks", |ui| {
+            if ui.add_enabled(!self.busy, egui::Button::new("Reload")).clicked() {
+                reload = true;
             }
             if self.checking {
                 ui.add(egui::Spinner::new());
-            } else if self.check_failed > 0 {
-                ui.label(
-                    RichText::new(format!("Couldn't check {} pack(s)", self.check_failed))
-                        .color(DANGER),
-                );
-            } else if updates.is_empty() && !self.instances.is_empty() {
-                ui.label(dim("Everything is up to date"));
             }
         });
-        if check {
+        if reload {
+            self.refresh();
             self.check_updates();
         }
-        if pick { self.pick_file(); }
-        if create { self.create_instance_open = true; }
-        if browse { self.tab = Tab::Browse; }
-        if self.create_instance_open && !self.create_instance_choices_loaded && !self.create_instance_choices_loading {
-            self.load_instance_choices();
-        }
-        if self.create_instance_open {
-            let mut open = true;
-            let old_mc = self.create_instance_mc.clone();
-            let old_loader = self.create_instance_loader.clone();
-            let mut submit = false;
-            let mut cancel = false;
-            egui::Window::new("Create a new instance").open(&mut open).collapsible(false).resizable(false)
-                .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0)).show(ui.ctx(), |ui| {
-                    ui.set_min_width(380.0);
-                    ui.label(dim("Create an isolated Minecraft installation. You can add mods and packs after creation."));
-                    ui.add_space(8.0);
-                    ui.label("Instance name"); ui.text_edit_singleline(&mut self.create_instance_name);
-                    ui.add_space(4.0);
-                    ui.label("Minecraft version");
-                    if self.create_instance_versions.is_empty() {
-                        ui.text_edit_singleline(&mut self.create_instance_mc);
-                        ui.label(dim("Version list unavailable; enter an exact Mojang version ID."));
-                    } else {
-                        egui::ComboBox::from_id_salt("custom-instance-minecraft-version")
-                            .selected_text(&self.create_instance_mc).width(260.0).show_ui(ui, |ui| {
-                                for version in &self.create_instance_versions {
-                                    ui.selectable_value(&mut self.create_instance_mc, version.id.clone(),
-                                        format!("{} ({})", version.id, version.kind));
-                                }
-                            });
-                    }
-                    ui.add_space(4.0);
-                    ui.label("Mod loader");
-                    egui::ComboBox::from_id_salt("custom-instance-loader").selected_text(pretty_loader(&self.create_instance_loader)).show_ui(ui, |ui| {
-                        for (id, label) in [("vanilla", "Vanilla"), ("fabric", "Fabric"), ("quilt", "Quilt"), ("forge", "Forge"), ("neoforge", "NeoForge")] {
-                            ui.selectable_value(&mut self.create_instance_loader, id.to_string(), label);
-                        }
-                    });
-                    if self.create_instance_loader != "vanilla" {
-                        ui.label("Loader version");
-                        if self.create_instance_loader_versions.is_empty() {
-                            ui.text_edit_singleline(&mut self.create_instance_loader_version);
-                            ui.label(dim("No compatible versions were returned; enter a version manually."));
-                        } else {
-                            egui::ComboBox::from_id_salt("custom-instance-loader-version")
-                                .selected_text(&self.create_instance_loader_version).width(260.0).show_ui(ui, |ui| {
-                                    for version in &self.create_instance_loader_versions {
-                                        ui.selectable_value(&mut self.create_instance_loader_version, version.clone(), version.as_str());
-                                    }
-                                });
-                        }
-                    }
-                    if self.create_instance_choices_loading {
-                        ui.horizontal(|ui| { ui.add(egui::Spinner::new()); ui.label(dim("Loading compatible versions...")); });
-                    }
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| { if ui.button("Cancel").clicked() { cancel = true; }
-                        if ui.add_enabled(!self.busy, primary("Create")).clicked() { submit = true; } });
-                });
-            if cancel { open = false; }
-            self.create_instance_open = open;
-            if old_mc != self.create_instance_mc || old_loader != self.create_instance_loader {
-                self.create_instance_loader_versions.clear();
-                self.create_instance_loader_version.clear();
-                self.create_instance_choices_loading = false;
-                self.create_instance_choices_loaded = false;
-                self.load_instance_choices();
-            }
-            if submit { self.start_custom_instance(); }
-        }
+
+        let all_instances = std::mem::take(&mut self.instances);
+        // The Library is intentionally a modpack collection, not a list of arbitrary
+        // vanilla/custom Minecraft profiles. Keep those profiles in app state so
+        // other launcher workflows are unaffected.
+        let instances: Vec<Instance> = all_instances.iter()
+            .filter(|instance| instance.pack_name.trim() != "Custom instance"
+                && !instance.pack_name.trim().is_empty())
+            .cloned()
+            .collect();
         if self.instances.is_empty() {
             let mut browse = false;
             let mut pick_empty = false;
@@ -237,7 +164,6 @@ impl App {
         }
 
         let can_play = !self.busy && !self.playing;
-        let instances = std::mem::take(&mut self.instances);
         let default_gb = self.settings.memory_gb;
         let mut update_preview: Option<UpdateInfo> = None;
         let mut play = None;
@@ -291,14 +217,11 @@ impl App {
                 for i in filtered {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 68.0);
-                            ui.add_space(4.0);
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 84.0);
                             ui.vertical(|ui| {
-                                ui.set_min_width(120.0);
-                                ui.label(RichText::new(&i.name).size(18.0).strong());
+                                ui.label(RichText::new(&i.name).size(20.0).strong());
                                 ui.label(dim(&format!("{} · {}", i.pack_name, i.pack_version)));
-                                ui.add_space(3.0);
                                 ui.horizontal_wrapped(|ui| {
                                     chip(ui, &format!("Minecraft {}", i.mc_version), BLUE);
                                     let loader = format!("{}{}",
@@ -309,48 +232,49 @@ impl App {
                                         chip(ui, &format!("Update available · {}", update.version_number), WARN);
                                     }
                                 });
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let mut action = String::new();
-                                egui::ComboBox::from_id_salt(("library-manage", &i.name))
-                                    .selected_text("Manage")
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut action, "mods".to_owned(), "Manage mods");
-                                        ui.selectable_value(&mut action, "settings".to_owned(), "Instance settings");
-                                        ui.selectable_value(&mut action, "folder".to_owned(), "Open folder");
-                                        ui.selectable_value(&mut action, "resources".to_owned(), "Resource packs");
-                                        ui.selectable_value(&mut action, "shaders".to_owned(), "Shaders");
-                                        ui.separator();
-                                        ui.selectable_value(&mut action, "rename".to_owned(), "Rename");
-                                        ui.selectable_value(&mut action, "duplicate".to_owned(), "Duplicate");
-                                        ui.separator();
-                                        ui.selectable_value(&mut action, "delete".to_owned(), "Delete instance");
-                                    });
-                                match action.as_str() {
-                                    "mods" => mods_open = Some(i.clone()),
-                                    "settings" => edit = Some(i.clone()),
-                                    "folder" => open = Some(i.game_dir()),
-                                    "resources" => content_open = Some((i.clone(), ContentKind::ResourcePacks)),
-                                    "shaders" => content_open = Some((i.clone(), ContentKind::ShaderPacks)),
-                                    "rename" => instance_dialog = Some((i.clone(), false)),
-                                    "duplicate" => instance_dialog = Some((i.clone(), true)),
-                                    "delete" => ask_delete = Some(i.name.clone()),
-                                    _ => {}
-                                }
-                                if updates.contains_key(&i.name)
-                                    && ui.add_enabled(can_play, accent_outline("Update")).clicked()
-                                {
-                                    update_preview = updates.get(&i.name).cloned();
-                                }
-                                if ui.add_enabled(can_play, primary("Play")).clicked() {
-                                    play = Some(i.clone());
-                                }
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                        play = Some(i.clone());
+                                    }
+                                    if updates.contains_key(&i.name)
+                                        && ui.add_enabled(can_play, accent_outline("Update")).clicked()
+                                    {
+                                        update_preview = updates.get(&i.name).cloned();
+                                    }
+                                    let mut action = String::new();
+                                    egui::ComboBox::from_id_salt(("library-manage", &i.name))
+                                        .selected_text("Manage")
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut action, "mods".to_owned(), "Manage mods");
+                                            ui.selectable_value(&mut action, "settings".to_owned(), "Instance settings");
+                                            ui.selectable_value(&mut action, "folder".to_owned(), "Open folder");
+                                            ui.selectable_value(&mut action, "resources".to_owned(), "Resource packs");
+                                            ui.selectable_value(&mut action, "shaders".to_owned(), "Shaders");
+                                            ui.separator();
+                                            ui.selectable_value(&mut action, "rename".to_owned(), "Rename");
+                                            ui.selectable_value(&mut action, "duplicate".to_owned(), "Duplicate");
+                                            ui.separator();
+                                            ui.selectable_value(&mut action, "delete".to_owned(), "Delete instance");
+                                        });
+                                    match action.as_str() {
+                                        "mods" => mods_open = Some(i.clone()),
+                                        "settings" => edit = Some(i.clone()),
+                                        "folder" => open = Some(i.game_dir()),
+                                        "resources" => content_open = Some((i.clone(), ContentKind::ResourcePacks)),
+                                        "shaders" => content_open = Some((i.clone(), ContentKind::ShaderPacks)),
+                                        "rename" => instance_dialog = Some((i.clone(), false)),
+                                        "duplicate" => instance_dialog = Some((i.clone(), true)),
+                                        "delete" => ask_delete = Some(i.name.clone()),
+                                        _ => {}
+                                    }
+                                });
                             });
                         });
                         if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {
-                                ui.label(dim("Delete this instance and its worlds?"));
+                                ui.label(dim("Delete this modpack and its worlds?"));
                                 if ui.button("Cancel").clicked() {
                                     self.confirm_delete = None;
                                 }
@@ -360,10 +284,10 @@ impl App {
                             });
                         }
                     });
-                    ui.add_space(8.0);
+                    ui.add_space(6.0);
                 }
             });
-        self.instances = instances;
+        self.instances = all_instances;
         self.updates = updates;
         if let Some(info) = update_preview {
             self.pending_update = Some(info);
