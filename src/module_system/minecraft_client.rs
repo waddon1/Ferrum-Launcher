@@ -550,6 +550,14 @@ pub async fn install_theseus_modrinth(
             bail!("Minecraft module became unavailable while the modpack was installing");
         };
         job = snapshot;
+        let phase = job.get("phase").and_then(Value::as_str).unwrap_or("Preparing");
+        let label = format!("Installing modpack · {}", phase.replace('_', " "));
+        let progress = job.get("progress");
+        let done = progress.and_then(|value| value.get("current")).and_then(Value::as_u64)
+            .unwrap_or(0).min(usize::MAX as u64) as usize;
+        let total = progress.and_then(|value| value.get("total")).and_then(Value::as_u64)
+            .unwrap_or(0).min(usize::MAX as u64) as usize;
+        crate::events::emit(crate::events::Event::Progress { label, done, total });
         match job.get("status").and_then(Value::as_str).unwrap_or("unknown") {
             "succeeded" => return Ok(Some(job)),
             "failed" | "interrupted" | "canceled" => {
