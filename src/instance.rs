@@ -29,6 +29,10 @@ pub struct Instance {
     pub loader_version: Option<String>,
     /// Version id under shared/versions that is launched (vanilla id, or the loader's profile id).
     pub version_id: String,
+    /// Provider that owns this modpack source (modrinth, curseforge, or another adapter).
+    /// Prevents provider IDs from being interpreted by the wrong update adapter.
+    #[serde(default)]
+    pub source_provider: Option<String>,
     /// Modrinth project slug this instance was installed from (enables update checks).
     #[serde(default)]
     pub project: Option<String>,
