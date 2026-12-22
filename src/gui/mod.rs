@@ -1122,6 +1122,48 @@ impl App {
         });
     }
 
+    fn start_theseus_play(
+        &mut self,
+        instance: crate::module_system::minecraft_client::TheseusModpackInstance,
+    ) {
+        if self.busy || self.playing {
+            return;
+        }
+        if self.settings.offline {
+            self.fail("Offline mode is not supported for Theseus-managed modpacks yet.");
+            return;
+        }
+        self.playing = true;
+        self.status = format!("Starting {}...", instance.name);
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                use anyhow::{Context, bail};
+                let root = crate::util::root();
+                let launched = crate::module_system::minecraft_client::launch_theseus_instance(
+                    &root, &instance.id
+                ).await?.context("Theseus launch operation is unavailable; install/update the Minecraft module and approve its permissions")?;
+                let process_id = launched.get("uuid").and_then(serde_json::Value::as_str)
+                    .context("Theseus did not return a process UUID")?.to_owned();
+
+                loop {
+                    let snapshot = crate::module_system::minecraft_client::list_theseus_processes(&root)
+                        .await?.context("Theseus process monitoring is unavailable")?;
+                    let active = snapshot.get("processes").and_then(serde_json::Value::as_array)
+                        .is_some_and(|processes| processes.iter().any(|process| {
+                            process.get("uuid").and_then(serde_json::Value::as_str) == Some(process_id.as_str())
+                        }));
+                    if !active {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                Ok::<(), anyhow::Error>(())
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::GameExited(result));
+        });
+    }
+
     fn open_mods(&mut self, inst: &Instance) {
         self.mods = Some(ModsState {
             inst: inst.clone(),
