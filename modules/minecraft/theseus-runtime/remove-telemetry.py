@@ -99,41 +99,41 @@ edit("src/state/friends.rs", patch_friends)
 # protocol and local TCP bridge in FriendsSocket.
 def patch_friends_tunnel_only(s: str) -> str:
     for old, new, label in [
-        ('use crate::LabrinthError;\\n', '', "Labrinth friend API error import"),
-        ('use crate::event::FriendPayload;\\n', '', "friend event payload import"),
-        ('use crate::event::emit::{emit_friend, emit_notification};\\n', '', "friend event emitters"),
+        ('use crate::LabrinthError;\n', '', "Labrinth friend API error import"),
+        ('use crate::event::FriendPayload;\n', '', "friend event payload import"),
+        ('use crate::event::emit::{emit_friend, emit_notification};\n', '', "friend event emitters"),
         ('use crate::util::fetch::{FetchSemaphore, fetch_advanced, fetch_json};',
          'use crate::util::fetch::FetchSemaphore;', "friend API fetch helpers"),
-        ('use anyhow::bail;\\n', '', "friend API error helper"),
-        ('use ariadne::ids::UserId;\\n', '', "friend user ID type"),
-        ('use ariadne::users::UserStatus;\\n', '', "friend status type"),
-        ('use chrono::{DateTime, Utc};\\n', '', "social timestamps"),
-        ('use reqwest::Method;\\n', '', "friend API HTTP method"),
-        ('use serde::{Deserialize, Serialize};\\n', '', "friend API serde"),
-        ('use serde_json::Value;\\n', '', "notification JSON"),
-        ('    user_statuses: Arc<DashMap<UserId, UserStatus>>,\\n', '', "friend status state"),
-        ('            user_statuses: Arc::new(DashMap::new()),\\n', '', "friend status initialization"),
-        ('        process_manager: &ProcessManager,\\n', '', "process manager tunnel argument"),
-        ('                    if let Some(process) = process_manager.get_all().first() {\\n'
-         '                        let _ = self\\n'
-         '                            .update_status(Some(process.instance_name.clone()))\\n'
-         '                            .await;\\n'
-         '                    }\\n\\n', '', "automatic game presence publication"),
-        ('                    let statuses = self.user_statuses.clone();\\n', '', "friend status task state"),
-        ('        self.user_statuses.clear();\\n', '', "friend status disconnect cleanup"),
+        ('use anyhow::bail;\n', '', "friend API error helper"),
+        ('use ariadne::ids::UserId;\n', '', "friend user ID type"),
+        ('use ariadne::users::UserStatus;\n', '', "friend status type"),
+        ('use chrono::{DateTime, Utc};\n', '', "social timestamps"),
+        ('use reqwest::Method;\n', '', "friend API HTTP method"),
+        ('use serde::{Deserialize, Serialize};\n', '', "friend API serde"),
+        ('use serde_json::Value;\n', '', "notification JSON"),
+        ('    user_statuses: Arc<DashMap<UserId, UserStatus>>,\n', '', "friend status state"),
+        ('            user_statuses: Arc::new(DashMap::new()),\n', '', "friend status initialization"),
+        ('        process_manager: &ProcessManager,\n', '', "process manager tunnel argument"),
+        ('                    if let Some(process) = process_manager.get_all().first() {\n'
+         '                        let _ = self\n'
+         '                            .update_status(Some(process.instance_name.clone()))\n'
+         '                            .await;\n'
+         '                    }\n\n', '', "automatic game presence publication"),
+        ('                    let statuses = self.user_statuses.clone();\n', '', "friend status task state"),
+        ('        self.user_statuses.clear();\n', '', "friend status disconnect cleanup"),
     ]:
         s = replace_once(s, old, new, label)
 
     # Delete the social account model and all friend/status/notification APIs.
-    s = re.sub(r'\\n#\\[derive\\(Deserialize, Serialize\\)\\]\\npub struct UserFriend \\{.*?\\n\\}\\n', '\\n', s, count=1, flags=re.S)
+    s = re.sub(r'\n#\\[derive\\(Deserialize, Serialize\\)\\]\npub struct UserFriend \\{.*?\n\\}\n', '\n', s, count=1, flags=re.S)
     start = s.find('    async fn handle_notification(')
-    end = s.find('    #[tracing::instrument(skip(self))]\\n    pub async fn disconnect(', start)
+    end = s.find('    #[tracing::instrument(skip(self))]\n    pub async fn disconnect(', start)
     if start < 0 or end < 0:
         raise SystemExit("could not locate friend notification handler")
     s = s[:start] + s[end:]
 
-    start = s.find('    #[tracing::instrument(skip(self))]\\n    pub async fn update_status(')
-    end = s.find('    #[tracing::instrument(skip(self))]\\n    pub async fn open_port(', start)
+    start = s.find('    #[tracing::instrument(skip(self))]\n    pub async fn update_status(')
+    end = s.find('    #[tracing::instrument(skip(self))]\n    pub async fn open_port(', start)
     if start < 0 or end < 0:
         raise SystemExit("could not locate friend/status methods")
     s = s[:start] + s[end:]
@@ -146,44 +146,44 @@ def patch_friends_tunnel_only(s: str) -> str:
     s = s[:start] + s[end:]
     s = replace_once(
         s,
-        '                                            ServerToClientMessage::SocketData { socket, data } => {\\n'
-        '                                                if let Some(mut socket) = sockets.get_mut(&socket)\\n'
-        '                                                    && let InternalTunnelSocket::Connected(ref stream) = *socket.value_mut().clone() {\\n'
-        '                                                        let _ = stream.lock().await.write_all(&data).await;\\n'
-        '                                                    }\\n'
-        '                                            },\\n',
-        '                                            ServerToClientMessage::SocketData { socket, data } => {\\n'
-        '                                                if let Some(mut socket) = sockets.get_mut(&socket)\\n'
-        '                                                    && let InternalTunnelSocket::Connected(ref stream) = *socket.value_mut().clone() {\\n'
-        '                                                        let _ = stream.lock().await.write_all(&data).await;\\n'
-        '                                                    }\\n'
-        '                                            },\\n'
-        '                                            _ => {},\\n',
+        '                                            ServerToClientMessage::SocketData { socket, data } => {\n'
+        '                                                if let Some(mut socket) = sockets.get_mut(&socket)\n'
+        '                                                    && let InternalTunnelSocket::Connected(ref stream) = *socket.value_mut().clone() {\n'
+        '                                                        let _ = stream.lock().await.write_all(&data).await;\n'
+        '                                                    }\n'
+        '                                            },\n',
+        '                                            ServerToClientMessage::SocketData { socket, data } => {\n'
+        '                                                if let Some(mut socket) = sockets.get_mut(&socket)\n'
+        '                                                    && let InternalTunnelSocket::Connected(ref stream) = *socket.value_mut().clone() {\n'
+        '                                                        let _ = stream.lock().await.write_all(&data).await;\n'
+        '                                                    }\n'
+        '                                            },\n'
+        '                                            _ => {},\n',
         "social message ignore fallback",
     )
     # Do not interpret non-protocol payloads as social notifications.
     s = replace_once(
         s,
-        '                                                Err(_) => {\\n'
-        '                                                    if let Ok(notification) =\\n'
-        '                                                        serde_json::from_str::<Value>(&text)\\n'
-        '                                                    {\\n'
-        '                                                        let _ = Self::handle_notification(notification).await;\\n'
-        '                                                    }\\n'
-        '                                                    None\\n'
+        '                                                Err(_) => {\n'
+        '                                                    if let Ok(notification) =\n'
+        '                                                        serde_json::from_str::<Value>(&text)\n'
+        '                                                    {\n'
+        '                                                        let _ = Self::handle_notification(notification).await;\n'
+        '                                                    }\n'
+        '                                                    None\n'
         '                                                }',
         '                                                Err(_) => None',
         "text notification fallback",
     )
     s = replace_once(
         s,
-        '                                                Err(_) => {\\n'
-        '                                                    if let Ok(notification) =\\n'
-        '                                                        serde_json::from_slice::<Value>(&bytes)\\n'
-        '                                                    {\\n'
-        '                                                        let _ = Self::handle_notification(notification).await;\\n'
-        '                                                    }\\n'
-        '                                                    None\\n'
+        '                                                Err(_) => {\n'
+        '                                                    if let Ok(notification) =\n'
+        '                                                        serde_json::from_slice::<Value>(&bytes)\n'
+        '                                                    {\n'
+        '                                                        let _ = Self::handle_notification(notification).await;\n'
+        '                                                    }\n'
+        '                                                    None\n'
         '                                                }',
         '                                                Err(_) => None',
         "binary notification fallback",
@@ -193,15 +193,15 @@ edit("src/state/friends.rs", patch_friends_tunnel_only)
 (lib / "src/api/friends.rs").unlink()
 
 def patch_api_mod_social(s: str) -> str:
-    s = replace_once(s, 'pub mod friends;\\n', '', "social friends API module")
-    s = replace_once(s, '        SearchResults, SearchResultsV3, Settings, SharedInstanceAttachment,\\n'
-                        '        SharedInstanceRole, TeamMember, Theme, User, UserFriend, Version,\\n'
-                        '        WindowSize,\\n'
-                        '    };\\n'
-                        '    pub use ariadne::users::UserStatus;\\n',
-                     '        SearchResults, SearchResultsV3, Settings, SharedInstanceAttachment,\\n'
-                        '        SharedInstanceRole, TeamMember, Theme, User, Version, WindowSize,\\n'
-                        '    };\\n',
+    s = replace_once(s, 'pub mod friends;\n', '', "social friends API module")
+    s = replace_once(s, '        SearchResults, SearchResultsV3, Settings, SharedInstanceAttachment,\n'
+                        '        SharedInstanceRole, TeamMember, Theme, User, UserFriend, Version,\n'
+                        '        WindowSize,\n'
+                        '    };\n'
+                        '    pub use ariadne::users::UserStatus;\n',
+                     '        SearchResults, SearchResultsV3, Settings, SharedInstanceAttachment,\n'
+                        '        SharedInstanceRole, TeamMember, Theme, User, Version, WindowSize,\n'
+                        '    };\n',
                      "social data type exports")
     return s
 edit("src/api/mod.rs", patch_api_mod_social)
@@ -234,7 +234,7 @@ pub async fn open_port(port: u16) -> crate::Result<TunnelSocket> {
     state
         .presence
         .friends_socket
-        .connect(&state.pool, &state.api_semaphore, &state.process_manager)
+        .connect(&state.pool, &state.api_semaphore)
         .await?;
 
     if !state.presence.friends_socket.is_connected().await {
