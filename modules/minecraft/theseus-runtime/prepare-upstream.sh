@@ -63,7 +63,7 @@ if grep -Fq 'discord-rich-presence' "$LIB_MANIFEST"; then
     echo "Discord IPC dependency remains; refusing to build Theseus." >&2
     exit 1
 fi
-if grep -R -E 'reconnect_friends|FriendsSocket|friends_socket|socket_loop|api::friends|pub mod friends|mod friends;|UserFriend|UserStatus|FriendPayload|emit_friend|emit_notification|/v3/friends' "$UPSTREAM_DIR/packages/app-lib/src"; then
+if grep -R -E 'reconnect_friends|FriendsSocket|friends_socket|state::friends::|socket_loop|api::friends|pub mod friends|mod friends;|UserFriend|UserStatus|FriendPayload|FriendStatusPayload|emit_friend|emit_notification|/v3/friends' "$UPSTREAM_DIR/packages/app-lib/src"; then
     echo "Social presence/friends API source remains; refusing to build Theseus." >&2
     exit 1
 fi
