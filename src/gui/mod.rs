@@ -11,7 +11,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Layout, Margin, RichText, Stroke, TextStyle,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver};\nuse std::time::{Duration, Instant};
 use tokio::runtime::{Handle, Runtime};
 
 const TITLE: &str = "Ferrum Launcher";
