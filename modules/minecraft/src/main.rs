@@ -1906,6 +1906,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "fme.project.inspect" => {
                 match request.params.get("project_path").and_then(Value::as_str) {
+                    Some(path) if path.trim().is_empty() || matches!(path.trim(), "." | "./") => {
+                        Outcome::Success(json!({
+                            "engine":"fme",
+                            "project_selected":false,
+                            "message":"Choose an FME project folder or create a new project to inspect it.",
+                            "mods":[],
+                            "managed_files":[],
+                            "resource_packs":[],
+                            "managed_resource_packs":[],
+                            "resource_pack_count":0,
+                            "shader_packs":[],
+                            "shader_pack_count":0,
+                            "mod_count":0,
+                            "dependency_count":0,
+                            "lock_present":false,
+                            "lock_valid":false
+                        }))
+                    }
                     Some(path) => {
                         let root = Path::new(path);
                         let result = (|| -> Result<Value, String> {
