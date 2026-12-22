@@ -339,7 +339,10 @@ mod tests {
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
         assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
 
-        assert!(library_list.get("row_action").is_none());
+        assert_eq!(library_list["row_action_label"], "Play");
+        assert_eq!(library_list["row_action"]["method"], "minecraft.theseus.instances.launch");
+        assert_eq!(library_list["row_action"]["params"]["instance_id"]["$item"], "id");
+        assert!(permitted.contains("minecraft.theseus.instances.launch"));
         let mut ids = HashSet::new();
         for node in &nodes {
             if let Some(id) = node.get("id").and_then(Value::as_str) { assert!(ids.insert(id), "duplicate id {id}"); }
