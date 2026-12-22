@@ -78,7 +78,13 @@ fn prepare_socket(path: &Path) -> Result<()> {
 }
 
 static MUTATION_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-static PENDING_CONTENT_PREVIEWS: LazyLock<Mutex<HashMap<String, u64>>> =
+#[derive(Clone)]
+struct PendingContentPreview {
+    expires_at: u64,
+    plan: Value,
+}
+
+static PENDING_CONTENT_PREVIEWS: LazyLock<Mutex<HashMap<String, PendingContentPreview>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn content_preview_key(instance_id: &str, install_request: &Value) -> Result<String> {
@@ -263,12 +269,17 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 instance_id,
                 install_request,
             ).await?;
+            let plan = serde_json::to_value(plan)
+                .context("serializing non-mutating mod installation preview")?;
             let key = content_preview_key(instance_id, &raw_install_request)?;
             let expires_at = unix_time_seconds().saturating_add(600);
             {
                 let mut pending = PENDING_CONTENT_PREVIEWS.lock().await;
-                pending.retain(|_, expiry| *expiry > unix_time_seconds());
-                pending.insert(key, expires_at);
+                pending.retain(|_, preview| preview.expires_at > unix_time_seconds());
+                pending.insert(key, PendingContentPreview {
+                    expires_at,
+                    plan: plan.clone(),
+                });
             }
             Ok(json!({
                 "plan": plan,
@@ -285,13 +296,24 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 bail!("only Modrinth mods can be added through this operation");
             }
             let key = content_preview_key(instance_id, &raw_install_request)?;
-            {
+            let approved = {
                 let mut pending = PENDING_CONTENT_PREVIEWS.lock().await;
-                let expires_at = pending.remove(&key)
-                    .context("preview this exact mod installation and review its dependency plan before applying it")?;
-                if expires_at <= unix_time_seconds() {
-                    bail!("the mod installation preview expired; preview it again before applying");
-                }
+                pending.remove(&key)
+                    .context("preview this exact mod installation and review its dependency plan before applying it")?
+            };
+            if approved.expires_at <= unix_time_seconds() {
+                bail!("the mod installation preview expired; preview it again before applying");
+            }
+            let preview_request: theseus::instance::InstallProjectWithDependenciesRequest =
+                serde_json::from_value(raw_install_request.clone())?;
+            let current_plan = theseus::instance::preview_install_project_with_dependencies(
+                instance_id,
+                preview_request,
+            ).await?;
+            let current_plan = serde_json::to_value(current_plan)
+                .context("serializing current mod installation plan")?;
+            if current_plan != approved.plan {
+                bail!("the dependency plan changed after preview; review a fresh preview before applying");
             }
             let install_request: theseus::instance::InstallProjectWithDependenciesRequest =
                 serde_json::from_value(raw_install_request)?;
