@@ -74,7 +74,7 @@ Check public signatures and serialisation types against the pinned revision duri
 
 ## Delivery sequence
 
-1. Build the standalone runtime against a pinned Theseus revision and validate state initialisation, private IPC, clean shutdown/restart and job recovery.
+1. Build the standalone runtime against a pinned Theseus revision and validate state initialisation, private IPC, clean shutdown/restart, account flow, process supervision and job recovery.
 2. Prove a real Modrinth modpack can be installed and listed using the Theseus APIs.
 3. Prove launch and gameplay with a real authenticated Minecraft account.
 4. Wire the Ferrum module adapter to the runtime and replace only Modrinth modpack install/library/launch paths.
