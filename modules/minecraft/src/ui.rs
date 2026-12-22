@@ -34,9 +34,9 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         status("manage-selected-pack-content-status", "manage-selected-pack-content"),
         json!({"type": "action", "id": "save-selected-pack-settings", "label": "Save instance settings", "action": {"method": "minecraft.theseus.instances.settings.update", "params": {"instance_id": {"$input": "selected-instance-id"}, "patch": {"launch_overrides": {"java_path": {"$input": "library-java-path"}, "memory": {"maximum": {"$input": "library-memory-maximum"}}, "force_fullscreen": {"$input": "library-force-fullscreen"}}}}}}),
         status("save-selected-pack-settings-status", "save-selected-pack-settings"),
-        on_instance("rename-selected-pack", "Rename selected modpack", "minecraft.theseus.instances.rename"),
+        json!({"type": "action", "id": "rename-selected-pack", "label": "Rename selected modpack", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "library-rename-name"}}}}),
         status("rename-selected-pack-status", "rename-selected-pack"),
-        on_instance("duplicate-selected-pack", "Duplicate selected modpack", "minecraft.theseus.instances.duplicate"),
+        json!({"type": "action", "id": "duplicate-selected-pack", "label": "Duplicate selected modpack", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "library-duplicate-name"}}}}),
         status("duplicate-selected-pack-status", "duplicate-selected-pack"),
         on_instance("remove-selected-pack", "Delete selected modpack", "minecraft.theseus.instances.remove"),
         status("remove-selected-pack-status", "remove-selected-pack")
@@ -291,7 +291,14 @@ mod tests {
 
     #[test]
     fn every_action_is_permitted_and_dispatchable_by_core() {
-        let ui = describe("test", Vec::new(), vec!["1.21.11".into()], Vec::new());
+        let installed_card = json!({
+            "type": "modpack_card", "id": "installed-test", "title": "Test pack",
+            "description": "Minecraft 1.21.11 · Fabric", "icon_data": null,
+            "badges": ["Minecraft 1.21.11", "Fabric"], "versions": [],
+            "version_labels": [], "action_label": "Play",
+            "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": "test-instance"}}
+        });
+        let ui = describe("test", Vec::new(), vec!["1.21.11".into()], vec![installed_card]);
         let manifest: Value = serde_json::from_str(include_str!("../module.json")).unwrap();
         let permitted: HashSet<&str> = manifest["rpc_permissions"].as_array().unwrap().iter().filter_map(|rule| rule["method"].as_str()).collect();
         let mut nodes = Vec::new();
