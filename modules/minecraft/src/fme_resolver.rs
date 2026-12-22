@@ -448,14 +448,41 @@ pub async fn resolve_manifest_with_dependencies_and_key(
         }
         for dependency in version.dependencies.into_iter().filter(|item| item.dependency_type == "required") {
             if let Some(requested_project) = dependency.project_id.as_deref() {
-                if let Some(existing) = expanded.mods.iter().find(|item| {
+                if let Some(existing_index) = expanded.mods.iter().position(|item| {
                     item.provider == Provider::Modrinth && item.project_id == requested_project
                 }) {
-                    if dependency.version_id.as_deref().is_some_and(|required| required != existing.version_id) {
-                        return Err(ResolveError(format!(
-                            "conflicting Modrinth version requirements for project {requested_project}: manifest pins {}, dependency requires {}",
-                            existing.version_id, dependency.version_id.as_deref().unwrap_or_default()
-                        )));
+                    let existing = &expanded.mods[existing_index];
+                    if let Some(required_version) = dependency.version_id.as_deref()
+                        .filter(|required| *required != existing.version_id)
+                    {
+                        if existing.pinned {
+                            return Err(ResolveError(format!(
+                                "pinned Modrinth dependency conflict for project {requested_project}: manifest pins {}, required dependency needs {}. Unpin or update this mod in the project before installing.",
+                                existing.version_id, required_version
+                            )));
+                        }
+                        let selected = modrinth_dependency_version(
+                            &client, &expanded, Some(requested_project), Some(required_version)
+                        ).await?;
+                        let file = selected.files.iter().find(|item| item.primary)
+                            .or_else(|| selected.files.first())
+                            .ok_or_else(|| ResolveError(format!("Modrinth dependency {requested_project} has no downloadable file")))?;
+                        validate_filename(&file.filename)?;
+                        validate_artifact_url(&file.url)?;
+                        if file.size == 0 || (!file.hashes.contains_key("sha1") && !file.hashes.contains_key("sha512")) {
+                            return Err(ResolveError(format!("Modrinth dependency {requested_project} has invalid size or missing integrity hashes")));
+                        }
+                        let path = format!("mods/{}", file.filename);
+                        if expanded.mods.iter().enumerate().any(|(index, item)| index != existing_index && item.path.eq_ignore_ascii_case(&path)) {
+                            return Err(ResolveError(format!("required Modrinth dependency {requested_project} would collide with destination {path}")));
+                        }
+                        let existing = &mut expanded.mods[existing_index];
+                        existing.version_id = selected.id.clone();
+                        existing.path = path;
+                        existing.direct_url = None;
+                        existing.expected_size = None;
+                        existing.expected_hashes.clear();
+                        queue.push((requested_project.to_owned(), selected.id));
                     }
                     continue;
                 }
@@ -464,12 +491,33 @@ pub async fn resolve_manifest_with_dependencies_and_key(
                 &client, &expanded, dependency.project_id.as_deref(), dependency.version_id.as_deref()
             ).await?;
             let id = selected.project_id.clone();
-            if let Some(existing) = expanded.mods.iter().find(|item| item.provider == Provider::Modrinth && item.project_id == id) {
-                if existing.version_id != selected.id {
-                    return Err(ResolveError(format!(
-                        "conflicting Modrinth version requirements for project {id}: manifest pins {}, dependency requires {}",
-                        existing.version_id, selected.id
-                    )));
+            if let Some(existing_index) = expanded.mods.iter().position(|item| item.provider == Provider::Modrinth && item.project_id == id) {
+                if expanded.mods[existing_index].version_id != selected.id {
+                    if expanded.mods[existing_index].pinned {
+                        return Err(ResolveError(format!(
+                            "pinned Modrinth dependency conflict for project {id}: manifest pins {}, required dependency needs {}. Unpin or update this mod in the project before installing.",
+                            expanded.mods[existing_index].version_id, selected.id
+                        )));
+                    }
+                    let file = selected.files.iter().find(|item| item.primary)
+                        .or_else(|| selected.files.first())
+                        .ok_or_else(|| ResolveError(format!("Modrinth dependency {id} has no downloadable file")))?;
+                    validate_filename(&file.filename)?;
+                    validate_artifact_url(&file.url)?;
+                    if file.size == 0 || (!file.hashes.contains_key("sha1") && !file.hashes.contains_key("sha512")) {
+                        return Err(ResolveError(format!("Modrinth dependency {id} has invalid size or missing integrity hashes")));
+                    }
+                    let path = format!("mods/{}", file.filename);
+                    if expanded.mods.iter().enumerate().any(|(index, item)| index != existing_index && item.path.eq_ignore_ascii_case(&path)) {
+                        return Err(ResolveError(format!("required Modrinth dependency {id} would collide with destination {path}")));
+                    }
+                    let existing = &mut expanded.mods[existing_index];
+                    existing.version_id = selected.id.clone();
+                    existing.path = path;
+                    existing.direct_url = None;
+                    existing.expected_size = None;
+                    existing.expected_hashes.clear();
+                    queue.push((id, selected.id));
                 }
                 continue;
             }
