@@ -1042,7 +1042,7 @@ impl App {
                     location,
                 ).await? {
                     Some(_) => Ok(format!("Installed '{name}' through Theseus. Press Play in the Library tab.")),
-                    None => bail!("The Minecraft module is unavailable or its required permissions have not been approved. Install/update the module and approve the requested permissions."),
+                    None => anyhow::bail!("The Minecraft module is unavailable or its required permissions have not been approved. Install/update the module and approve the requested permissions."),
                 }
             }).map_err(|e| format!("{e:#}"));
             events::emit(Event::TaskDone(result));
