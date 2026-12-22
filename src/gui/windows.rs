@@ -216,6 +216,7 @@ impl App {
         let mut open = true;
         let mut action: Option<TheseusModAction> = None;
         let mut reload_requested = false;
+        let mut clear_preview = false;
         let playing = self.playing;
         let instance_id = state.instance.id.clone();
         egui::Window::new(format!("{} — Manage mods", state.instance.name))
@@ -290,7 +291,7 @@ impl App {
                                     serde_json::json!({"project_id":project_id,"version_id":version_id,"content_type":"mod",
                                         "selected":{"game_versions":[state.instance.minecraft_version],"loaders":[state.instance.loader]}})));
                             }
-                            if ui.button("Clear review").clicked() { state.preview = None; }
+                            if ui.button("Clear review").clicked() { clear_preview = true; }
                         });
                         ui.label(dim("Nothing is installed until you approve the reviewed plan. Installation is checked against the Theseus inventory."));
                     }
@@ -362,6 +363,7 @@ impl App {
             });
 
         if !open { self.theseus_mods = None; return; }
+        if clear_preview { state.preview = None; }
         if reload_requested {
             state.loading = false;
             self.theseus_mods = Some(state);
