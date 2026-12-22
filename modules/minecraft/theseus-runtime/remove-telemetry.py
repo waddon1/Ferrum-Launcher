@@ -502,7 +502,7 @@ edit("src/state/minecraft_auth.rs", patch_state_minecraft_auth)
 def patch_instance_run(s: str) -> str:
     s = replace_once(
         s,
-        '    Credentials, InstanceLink, ProcessMetadata, Settings, State,\\n',
+        '    Credentials, InstanceLink, ProcessMetadata, Settings, State,\n',
         '    Credentials, ProcessMetadata, Settings, State,\\n',
         "analytics-only instance link import",
     )
