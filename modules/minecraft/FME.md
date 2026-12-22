@@ -85,7 +85,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Provider-qualified dependencies with exact version IDs, client/server/both side metadata and per-mod update pins.
 - Modrinth and CurseForge provider resolution, including recursive required-dependency expansion and compatible version selection.
 - Instance-level FME management exposes Modrinth/CurseForge search, compatible version selection, dependency add/remove and required/optional plus pinned/unpinned policy controls.
-- Instance update discovery checks the installed lock and files first, then prepares the latest compatible Modrinth/CurseForge release for unpinned dependencies. Pinned dependencies and direct-file dependencies are left unchanged; installation/reconciliation is a separate explicit action.
+- Update discovery is strictly user-initiated: FME must not poll providers for mod updates in the background, on launcher startup, when opening an instance, or when launching Minecraft. A check runs only when the user explicitly requests **Check for updates**, or as part of a user-initiated modpack update. The check inspects the installed lock and files, then reports compatible candidates for unpinned dependencies; pinned dependencies and direct-file dependencies remain unchanged unless the user explicitly changes their policy.
 - When an installed instance manifest is edited, FME preserves the exact previous manifest alongside its lockfile. The install/update operation verifies that previous manifest and every old managed file, downloads and verifies the new set in a staging directory, then transactionally replaces changed managed files, removes obsolete managed files, and publishes the new lockfile. Unmanaged destination collisions are refused; a failed publish rolls back replaced files. Existing installations without a trustworthy previous-manifest snapshot are refused for automatic reconciliation.
 - Native FME Modrinth and CurseForge catalog search and compatible version listing. Search results are filtered to the project's Minecraft version and loader; exact provider project and version/file IDs are then stored in the native manifest.
 - Modpack Studio provider results support row actions: choose a project to load compatible versions, then choose a version to add it to the manifest. The provider response supplies a default `mods/<filename>` install path; the manifest remains editable for side and required/optional policy.
@@ -102,6 +102,36 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Client instance installation excludes server-only MRPack dependencies and applies shared/client overrides to the game directory.
 - Older instances without an FME manifest are migrated lazily when their FME instance manager is opened; existing unmanaged mods are not silently adopted into the manifest.
 - Repeated instance install requests verify an existing valid lockfile and installed files rather than attempting to overwrite them.
+
+## Mod update policy
+
+FME does not perform automatic mod-update checks. It must not contact Modrinth,
+CurseForge or another provider to check for newer mod versions in the background,
+on launcher startup, when an instance is opened, or when Minecraft is launched.
+
+Update checks are permitted only in these cases:
+
+- The user explicitly selects **Check for mod updates** (or an equivalent
+  clearly labelled manual action).
+- The user explicitly starts a **modpack update**, in which case update
+  discovery is part of that requested workflow.
+
+Users may choose to update an individual mod manually, or select multiple
+mods, but each check and update must be initiated by the user. FME must show
+the current and proposed versions, compatibility/dependency changes and any
+resulting lockfile changes before applying them. No candidate is installed
+until the user confirms the proposed change.
+
+A modpack update is likewise never automatic. It must be explicitly requested,
+and its proposed changes must be presented for approval before installation.
+Pinned versions remain fixed unless the user explicitly changes or overrides
+the pin. Preserve the manifest and lockfile until the approved update is
+successfully resolved and installed; do not silently rewrite either file.
+
+This policy applies to the launcher UI, module RPC operations, FME CLI and
+any future scheduled/background services. A command such as `fme update check`
+is an explicit user request; it must not be invoked automatically by routine
+instance or launch workflows.
 
 ## Archive interoperability
 
