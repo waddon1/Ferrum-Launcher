@@ -1075,6 +1075,37 @@ impl App {
         });
     }
 
+    fn begin_theseus_install_from_source(&mut self, source: String, custom_name: Option<String>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Resolving modpack '{source}'...");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                let (project_id, title, icon_url, version_id) =
+                    crate::modrinth::latest_modpack_install_target(&source).await?;
+                let title = custom_name.filter(|name| !name.trim().is_empty())
+                    .unwrap_or(title);
+                let location = serde_json::json!({
+                    "type": "fromVersionId",
+                    "projectId": project_id,
+                    "versionId": version_id,
+                    "title": title,
+                    "iconUrl": icon_url,
+                });
+                crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(), location
+                ).await?.ok_or_else(|| anyhow::anyhow!(
+                    "The Minecraft module is unavailable or its required permissions have not been approved."
+                ))?;
+                Ok::<String, anyhow::Error>(format!("Installed '{title}' through Theseus."))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
     fn begin_theseus_import(&mut self, path: String) {
         if self.busy {
             return;
