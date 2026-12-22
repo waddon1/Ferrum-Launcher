@@ -128,10 +128,7 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
             if name.trim().is_empty() || name.len() > 80 {
                 bail!("instance name must be between 1 and 80 characters");
             }
-            let updated = theseus::instance::edit(instance_id, theseus::state::EditInstance {
-                name: Some(name.trim().to_owned()),
-                ..Default::default()
-            }).await?;
+            let updated = theseus::instance::rename(instance_id, name.trim()).await?;
             serde_json::to_value(updated).context("serializing renamed Theseus instance")
         }
         "instances.remove" => {
