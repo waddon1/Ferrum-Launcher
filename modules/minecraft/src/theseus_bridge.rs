@@ -60,7 +60,8 @@ fn start_runtime(directory: &Path) -> Result<(), String> {
     let log = fs::OpenOptions::new().create(true).append(true).open(&log_path)
         .map_err(|error| format!("could not open Theseus runtime log: {error}"))?;
     Command::new(executable)
-        .env("FERRUM_THESEUS_RUNTIME_DIR", directory)\n        .env("THESEUS_CONFIG_DIR", directory.join("data"))
+        .env("FERRUM_THESEUS_RUNTIME_DIR", directory)
+        .env("THESEUS_CONFIG_DIR", directory.join("data"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log))
@@ -121,7 +122,7 @@ pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, 
         if available.is_empty() {
             break;
         }
-        let newline = available.iter().position(|byte| *byte == b'\\n');
+        let newline = available.iter().position(|byte| *byte == b'\n');
         let count = newline.map_or(available.len(), |index| index + 1);
         if response_line.len().saturating_add(count) > MAX_RESPONSE_BYTES + 1 {
             return Err("Theseus runtime response exceeded the size limit".into());
