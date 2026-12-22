@@ -272,15 +272,15 @@ impl App {
                         let dependencies = plan.get("dependencies").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
                         let skipped = plan.get("skipped").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
                         ui.label(format!("Required dependencies: {dependencies} · Skipped/conflicting items: {skipped}"));
-                        if let Some(items) = plan.get("dependencies").and_then(Value::as_array) {
+                        if let Some(items) = plan.get("dependencies").and_then(serde_json::Value::as_array) {
                             for item in items {
-                                ui.label(dim(&format!("Dependency: {}", item.get("project_id").and_then(Value::as_str).unwrap_or("unknown"))));
+                                ui.label(dim(&format!("Dependency: {}", item.get("project_id").and_then(serde_json::Value::as_str).unwrap_or("unknown"))));
                             }
                         }
-                        if let Some(items) = plan.get("skipped").and_then(Value::as_array) {
+                        if let Some(items) = plan.get("skipped").and_then(serde_json::Value::as_array) {
                             for item in items {
                                 ui.label(RichText::new(format!("Skipped: {} ({})",
-                                    item.get("project_id").and_then(Value::as_str).unwrap_or("unknown"),
+                                    item.get("project_id").and_then(serde_json::Value::as_str).unwrap_or("unknown"),
                                     item.get("reason").map(serde_json::Value::to_string).unwrap_or_default())).color(WARN));
                             }
                         }
