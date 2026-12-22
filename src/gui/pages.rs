@@ -33,7 +33,8 @@ impl App {
             });
         }
         let packs = std::mem::take(&mut self.featured); // moved out while drawing: no per-frame copy
-        let installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        let mut installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        installed.extend(self.theseus_instances.iter().map(|instance| instance.name.clone()));
         let can_install = !self.busy;
         let mut install: Option<(String, String, Option<String>, String)> = None;
         let mut open: Option<String> = None;
