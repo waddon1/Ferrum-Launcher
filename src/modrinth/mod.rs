@@ -304,6 +304,24 @@ pub async fn project_versions(
         .await?)
 }
 
+/// Resolve a Modrinth pack URL, slug or project ID to the latest supported version for Theseus.
+pub async fn latest_modpack_install_target(
+    source: &str,
+) -> Result<(String, String, Option<String>, String)> {
+    let slug = normalize_slug(source.trim());
+    let project: Project = util::get_json(&format!("{API}/project/{slug}"))
+        .await
+        .with_context(|| format!("Modrinth modpack '{slug}' was not found"))?;
+    if project.project_type != "modpack" {
+        bail!("'{}' is a {}, not a modpack", project.title, project.project_type);
+    }
+    let versions = project_versions(&slug, &[], None).await?;
+    let index = pick_default(&versions)
+        .context("this modpack has no supported version for the current launcher")?;
+    let version = versions.get(index).context("selected Modrinth version is missing")?;
+    Ok((project.id, project.title, project.icon_url, version.id.clone()))
+}
+
 async fn fetch_pack(slug: &str, wanted: Option<&str>) -> Result<Fetched> {
     let slug = normalize_slug(slug);
     let proj: Project = util::get_json(&format!("{API}/project/{slug}"))
