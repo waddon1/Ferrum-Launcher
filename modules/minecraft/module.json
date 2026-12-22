@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "description": "First-party Minecraft module with native Ferrum Modpack Engine support for modpack discovery, installation, instance management, development, import and export.",
   "protocol": {
     "major": 1,
