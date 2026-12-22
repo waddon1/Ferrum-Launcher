@@ -36,6 +36,12 @@ def patch_state_mod(s: str) -> str:
                      "analytics state module")
     s = replace_once(s, 'mod discord;\npub use self::discord::*;\n\n', '',
                      "Discord state module")
+    s = replace_once(
+        s,
+        '            let _ = state\n                .presence\n                .friends_socket\n                .connect(\n                    &state.pool,\n                    &state.api_semaphore,\n                    &state.process_manager,\n                )\n                .await;\n            let _ = FriendsSocket::socket_loop(Arc::clone(state)).await;\n',
+        '',
+        "automatic friends and tunnel socket startup",
+    )
     s, count = re.subn(
         r'    /// App analytics client,.*?\n'
         r'    pub analytics: Option<modrinth_app_analytics_sdk::AppAnalytics>,\n\n',
@@ -78,6 +84,60 @@ def patch_presence(s: str) -> str:
     return s
 edit("src/state/presence.rs", patch_presence)
 (lib / "src/state/discord.rs").unlink()
+
+# Keep the shared friends WebSocket only as an explicit tunnel transport.
+# It must never reconnect automatically at startup or during account changes.
+def patch_friends(s: str) -> str:
+    start = s.find('    #[tracing::instrument(skip_all)]\n    pub async fn socket_loop(')
+    end = s.find('    #[tracing::instrument(skip(self))]\n    pub async fn disconnect(', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate automatic friends socket loop")
+    return s[:start] + s[end:]
+edit("src/state/friends.rs", patch_friends)
+
+def patch_mr_auth_tunnel(s: str) -> str:
+    s = replace_once(s, '    reconnect_friends(&state).await?;\n\n', '',
+                     "automatic tunnel reconnect after login")
+    s = replace_once(s, '    reconnect_friends(&state).await?;\n\n', '',
+                     "automatic tunnel reconnect after account switch")
+    start = s.find('async fn reconnect_friends(state: &crate::State)')
+    end = s.find('#[tracing::instrument]\npub async fn get_credentials()', start)
+    if start < 0 or end < 0:
+        raise SystemExit("could not locate automatic tunnel reconnect helper")
+    return s[:start] + s[end:]
+edit("src/api/mr_auth.rs", patch_mr_auth_tunnel)
+
+def patch_api_mod(s: str) -> str:
+    return replace_once(s, 'pub mod tags;\n', 'pub mod tags;\npub mod tunnel;\n',
+                        "explicit tunnel API module")
+edit("src/api/mod.rs", patch_api_mod)
+
+tunnel_source = '''use crate::state::TunnelSocket;
+
+/// Opens a Modrinth tunnel to a local TCP port.
+///
+/// This is the only entry point that establishes the shared friends WebSocket.
+/// The socket is created on demand and is not kept alive for social presence.
+pub async fn open_port(port: u16) -> crate::Result<TunnelSocket> {
+    let state = crate::State::get().await?;
+    state
+        .presence
+        .friends_socket
+        .connect(&state.pool, &state.api_semaphore, &state.process_manager)
+        .await?;
+
+    if !state.presence.friends_socket.is_connected().await {
+        anyhow::bail!("Modrinth tunnel requires an authenticated account");
+    }
+
+    state.presence.friends_socket.open_port(port).await
+}
+'''
+tunnel_path = lib / "src/api/tunnel.rs"
+if tunnel_path.exists():
+    raise SystemExit("refusing to overwrite existing tunnel API")
+tunnel_path.write_text(tunnel_source)
+
 
 # Settings remain in the legacy database schema for migration compatibility,
 # but the runtime API can no longer re-enable telemetry or related integrations.
@@ -300,6 +360,8 @@ checks = {
         "DiscordGuard",
         "discord_rich_presence",
         "presence.discord_rpc",
+        "FriendsSocket::socket_loop",
+        "reconnect_friends(&state)",
     ],
 }
 for area, needles in checks.items():
@@ -314,4 +376,4 @@ for area, needles in checks.items():
             if needle in body:
                 raise SystemExit(f"telemetry source still present ({needle}) in {file}")
 
-print("Removed app telemetry SDK, analytics identifiers/reporting hooks, and Discord IPC. Friends socket remains available only for tunnel transport.")
+print("Removed app telemetry and Discord IPC. Friends/tunnel transport now connects only through the explicit tunnel API.")
