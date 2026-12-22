@@ -1902,6 +1902,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.instances.content.list".into(),
                 "minecraft.theseus.instances.content.toggle".into(),
                 "minecraft.theseus.instances.content.remove".into(),
+                "minecraft.theseus.instances.content.install".into(),
                 "minecraft.theseus.instances.modpack.info".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
@@ -2066,6 +2067,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }))) {
                         Ok(value) => Outcome::Success(value),
                         Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_remove_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.content.install" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let install_request = request.params.get("install_request").cloned().unwrap_or(Value::Null);
+                if instance_id.is_empty() || install_request.is_null() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and install_request are required".into() })
+                } else if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+                    Outcome::Error(ProtocolError { code: "unsupported_content_type".into(), message: "Only Modrinth mods can be added to an instance through this operation".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, "instances.content.install", json!({
+                        "instance_id": instance_id, "install_request": install_request
+                    }))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_content_install_failed".into(), message }),
                     }
                 }
             },
