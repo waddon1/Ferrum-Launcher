@@ -172,6 +172,7 @@ impl App {
         let mut update_preview: Option<UpdateInfo> = None;
         let mut play = None;
         let mut play_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
+        let mut manage_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
         let mut open = None;
         let mut ask_delete = None;
         let mut do_delete = None;
@@ -245,9 +246,14 @@ impl App {
                                     }
                                 });
                                 ui.add_space(6.0);
-                                if ui.add_enabled(can_play, primary("Play")).clicked() {
-                                    play_theseus = Some((**instance).clone());
-                                }
+                                ui.horizontal(|ui| {
+                                    if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                        play_theseus = Some((**instance).clone());
+                                    }
+                                    if ui.button("Manage mods").clicked() {
+                                        manage_theseus = Some((**instance).clone());
+                                    }
+                                });
                             });
                         });
                     });
@@ -377,6 +383,9 @@ impl App {
         }
         if let Some(instance) = play_theseus {
             self.start_theseus_play(instance);
+        }
+        if let Some(instance) = manage_theseus {
+            self.open_theseus_mods(instance);
         }
         if let Some(p) = open {
             open_url(&p.to_string_lossy());
