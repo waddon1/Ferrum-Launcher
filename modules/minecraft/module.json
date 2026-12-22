@@ -680,6 +680,82 @@
         "network_access",
         "use_stored_credentials"
       ]
+    },
+    {
+      "method": "minecraft.theseus.health",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.preview",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.cancel",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.pause",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.resume",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.retry",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
     }
   ]
 }
