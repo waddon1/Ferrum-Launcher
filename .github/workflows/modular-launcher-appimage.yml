@@ -2,7 +2,7 @@ name: Build Ferrum Core AppImage
 
 on:
   push:
-    branches: [Linux-Vulkan]
+    branches: [Linux-Vulkan, theseus-launcher-integration]
   workflow_dispatch:
     inputs:
       publish_rolling_channel:
@@ -25,7 +25,7 @@ jobs:
       - name: Check out Linux-Vulkan release branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: Linux-Vulkan
+          ref: ${{ github.sha }}
 
       - name: Install native build dependencies
         run: |

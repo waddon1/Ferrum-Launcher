@@ -33,9 +33,10 @@ impl App {
             });
         }
         let packs = std::mem::take(&mut self.featured); // moved out while drawing: no per-frame copy
-        let installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        let mut installed: HashSet<String> = self.instances.iter().map(|i| i.name.clone()).collect();
+        installed.extend(self.theseus_instances.iter().map(|instance| instance.name.clone()));
         let can_install = !self.busy;
-        let mut install: Option<(String, String, String)> = None;
+        let mut install: Option<(String, String, Option<String>, String)> = None;
         let mut open: Option<String> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -82,8 +83,9 @@ impl App {
                                         .clicked()
                                     {
                                         install = Some((
-                                            f.slug.clone(),
+                                            f.project_id.clone(),
                                             inst_name.clone(),
+                                            f.icon_url.clone(),
                                             current.id.clone(),
                                         ));
                                     }
@@ -104,8 +106,8 @@ impl App {
         if let Some(u) = open {
             open_url(&u);
         }
-        if let Some((slug, name, vid)) = install {
-            self.begin_install(slug, Some(name), Some(vid));
+        if let Some((project_id, name, icon_url, version_id)) = install {
+            self.begin_theseus_install(project_id, name, icon_url, version_id);
         }
     }
 
@@ -126,6 +128,7 @@ impl App {
         }
 
         let all_instances = std::mem::take(&mut self.instances);
+        let theseus_instances = self.theseus_instances.clone();
         // The Library is intentionally a modpack collection, not a list of arbitrary
         // vanilla/custom Minecraft profiles. Keep those profiles in app state so
         // other launcher workflows are unaffected.
@@ -134,7 +137,7 @@ impl App {
                 && !instance.pack_name.trim().is_empty())
             .cloned()
             .collect();
-        if instances.is_empty() {
+        if instances.is_empty() && theseus_instances.is_empty() && !self.theseus_loading {
             let mut browse = false;
             let mut pick_empty = false;
             card().show(ui, |ui| {
@@ -168,6 +171,8 @@ impl App {
         let default_gb = self.settings.memory_gb;
         let mut update_preview: Option<UpdateInfo> = None;
         let mut play = None;
+        let mut play_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
+        let mut manage_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
         let mut open = None;
         let mut ask_delete = None;
         let mut do_delete = None;
@@ -184,10 +189,15 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut search)
                 .hint_text("Search your installed modpacks...")
                 .desired_width((ui.available_width() - 110.0).max(180.0)));
-            ui.label(dim(&format!("{} installed", instances.len())));
+            ui.label(dim(&format!("{} installed", instances.len() + theseus_instances.len())));
         });
         ui.ctx().data_mut(|data| data.insert_temp(search_id, search.clone()));
         let needle = search.trim().to_lowercase();
+        let filtered_theseus: Vec<_> = theseus_instances.iter().filter(|instance| {
+            needle.is_empty() || format!("{} {} {} {} {}", instance.name, instance.pack_name,
+                instance.pack_version, instance.minecraft_version, pretty_loader(&instance.loader))
+                .to_lowercase().contains(&needle)
+        }).collect();
         let filtered: Vec<&Instance> = instances.iter().filter(|instance| {
             needle.is_empty() || format!("{} {} {} {} {}",
                 instance.name, instance.pack_name, instance.pack_version,
@@ -199,12 +209,15 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 gutter(ui);
-                if filtered.is_empty() {
+                if filtered.is_empty() && filtered_theseus.is_empty() {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.vertical_centered(|ui| {
                             ui.add_space(16.0);
-                            if instances.is_empty() {
+                            if self.theseus_loading && instances.is_empty() && theseus_instances.is_empty() {
+                                ui.add(egui::Spinner::new());
+                                ui.label(dim("Loading installed modpacks..."));
+                            } else if instances.is_empty() && theseus_instances.is_empty() {
                                 ui.label(RichText::new("Your library is empty").size(20.0).strong());
                                 ui.label(dim("Install a modpack from Featured or Browse, or import a .mrpack file."));
                             } else {
@@ -214,6 +227,40 @@ impl App {
                             ui.add_space(16.0);
                         });
                     });
+                }
+                for instance in &filtered_theseus {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, instance.icon_url.as_deref(), &instance.pack_name, 84.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&instance.name).size(20.0).strong());
+                                ui.label(dim(&format!("{} · {}", instance.pack_name, instance.pack_version)));
+                                ui.horizontal_wrapped(|ui| {
+                                    chip(ui, &format!("Minecraft {}", instance.minecraft_version), BLUE);
+                                    let loader = format!("{}{}", pretty_loader(&instance.loader),
+                                        instance.loader_version.as_ref().map_or_default(|v| format!(" {v}")));
+                                    chip(ui, &loader, accent());
+                                    if let Some(version) = &instance.update_version {
+                                        chip(ui, &format!("Update available · {version}"), WARN);
+                                    }
+                                    if instance.update_check_failed {
+                                        chip(ui, "Update check failed", WARN);
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    if ui.add_enabled(can_play, primary("Play")).clicked() {
+                                        play_theseus = Some((**instance).clone());
+                                    }
+                                    if ui.button("Manage mods").clicked() {
+                                        manage_theseus = Some((**instance).clone());
+                                    }
+                                });
+                            });
+                        });
+                    });
+                    ui.add_space(6.0);
                 }
                 for i in filtered {
                     card().show(ui, |ui| {
@@ -337,6 +384,12 @@ impl App {
         if let Some(i) = play {
             self.start_play(i);
         }
+        if let Some(instance) = play_theseus {
+            self.start_theseus_play(instance);
+        }
+        if let Some(instance) = manage_theseus {
+            self.open_theseus_mods(instance);
+        }
         if let Some(p) = open {
             open_url(&p.to_string_lossy());
         }
@@ -374,6 +427,7 @@ impl App {
             |_| {},
         );
 
+        let mut install_from_source: Option<(String, Option<String>)> = None;
         card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             section_title(ui, "Install from a link or file");
@@ -389,7 +443,7 @@ impl App {
                         .desired_width(160.0),
                 );
                 if ui.add_enabled(!self.busy, primary("Install")).clicked() {
-                    self.start_install();
+                    install_from_source = Some((self.source.trim().to_owned(), Some(self.name.trim().to_owned())));
                 }
                 if ui
                     .add_enabled(
@@ -405,6 +459,13 @@ impl App {
                 "Tip: you can also drag a .mrpack file onto this window.",
             ));
         });
+        if let Some((source, name)) = install_from_source {
+            if source.to_ascii_lowercase().ends_with(".mrpack") {
+                self.begin_theseus_import(source);
+            } else if !source.trim().is_empty() {
+                self.begin_theseus_install_from_source(source, name);
+            }
+        }
         ui.add_space(8.0);
 
         let mut go = false;
@@ -427,7 +488,7 @@ impl App {
         ui.add_space(6.0);
 
         let hits = std::mem::take(&mut self.hits);
-        let mut install = None;
+        let mut install: Option<String> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -458,8 +519,7 @@ impl App {
             });
         self.hits = hits;
         if let Some(slug) = install {
-            self.source = slug;
-            self.start_install();
+            self.begin_theseus_install_from_source(slug, None);
         }
     }
 
@@ -473,6 +533,43 @@ impl App {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
  gutter(ui);
+            let mut begin_theseus_login = false;
+            let mut finish_theseus_login = false;
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Minecraft account");
+                if let Some((name, _)) = &self.theseus_account {
+                    ui.label(RichText::new(format!("Signed in as {name}")).strong());
+                } else {
+                    ui.label(dim("Sign in with Microsoft to launch modpacks installed through Theseus."));
+                }
+                if let Some(flow) = &self.theseus_login_flow {
+                    if let Some(uri) = flow.get("auth_request_uri").and_then(serde_json::Value::as_str) {
+                        ui.hyperlink_to("Open Microsoft sign-in", uri);
+                    }
+                    ui.add(egui::TextEdit::singleline(&mut self.theseus_login_code)
+                        .hint_text("Paste the authorization code returned after sign-in")
+                        .desired_width(360.0));
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!self.theseus_login_loading && !self.theseus_login_code.trim().is_empty(), primary("Complete sign-in")).clicked() {
+                            finish_theseus_login = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.theseus_login_flow = None;
+                            self.theseus_login_code.clear();
+                        }
+                    });
+                } else if ui.add_enabled(!self.theseus_login_loading, primary("Sign in with Microsoft")).clicked() {
+                    begin_theseus_login = true;
+                }
+                if self.theseus_login_loading {
+                    ui.horizontal(|ui| { ui.spinner(); ui.label("Connecting to Microsoft..."); });
+                }
+            });
+            if begin_theseus_login { self.start_theseus_login(); }
+            if finish_theseus_login { self.finish_theseus_login(); }
+            ui.add_space(8.0);
+
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Launcher updates");

@@ -28,7 +28,7 @@ mod windows;
 use browser::open_url;
 use icons::IconCache;
 use theme::*;
-use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab, PackwizStudioState};
+use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, ModsTab, PackwizStudioState, TheseusModsState};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -59,6 +59,14 @@ pub struct App {
     checking: bool,
     check_failed: usize,
     instances: Vec<Instance>,
+    theseus_instances: Vec<crate::module_system::minecraft_client::TheseusModpackInstance>,
+    theseus_loading: bool,
+    last_theseus_refresh: Instant,
+    theseus_login_flow: Option<serde_json::Value>,
+    theseus_login_code: String,
+    theseus_account: Option<(String, String)>,
+    theseus_login_loading: bool,
+    theseus_mods: Option<TheseusModsState>,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
@@ -231,6 +239,14 @@ impl App {
             checking: false,
             check_failed: 0,
             instances: vec![],
+            theseus_instances: vec![],
+            theseus_loading: false,
+            last_theseus_refresh: Instant::now(),
+            theseus_login_flow: None,
+            theseus_login_code: String::new(),
+            theseus_account: None,
+            theseus_login_loading: false,
+            theseus_mods: None,
             confirm_delete: None,
             editing: None,
             mods: None,
@@ -310,6 +326,31 @@ impl App {
 
     fn refresh(&mut self) {
         self.instances = Instance::list().unwrap_or_default();
+        self.refresh_theseus_instances();
+    }
+
+    fn refresh_theseus_instances(&mut self) {
+        if self.theseus_loading {
+            return;
+        }
+        self.theseus_loading = true;
+        self.last_theseus_refresh = Instant::now();
+        let h = self.handle.clone();
+        std::thread::spawn(move || {
+            let root = crate::util::root();
+            let result = h.block_on(
+                crate::module_system::minecraft_client::list_theseus_modpacks(&root)
+            )
+            .map(|instances| instances.unwrap_or_default())
+            .map_err(|error| format!("{error:#}"));
+            events::emit(Event::TheseusInstances(result));
+            let accounts = h.block_on(
+                crate::module_system::minecraft_client::list_theseus_accounts(&root)
+            )
+            .map(|accounts| accounts.unwrap_or(serde_json::Value::Null))
+            .map_err(|error| format!("{error:#}"));
+            events::emit(Event::TheseusAccounts(accounts));
+        });
     }
 
     fn push_log(&mut self, line: String) {
@@ -337,6 +378,124 @@ impl App {
                         open_url(&uri);
                     }
                     self.device = Some((uri, code));
+                }
+                Event::TheseusModsLoaded { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.loading = false;
+                        match result {
+                            Ok(entries) => {
+                                state.entries = entries;
+                                state.message = None;
+                            }
+                            Err(error) => state.message = Some((false, error)),
+                        }
+                    }
+                }
+                Event::TheseusModSearch { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.searching = false;
+                        match result {
+                            Ok(results) => {
+                                state.add_results = results;
+                                state.message = Some((true, format!("Found {} compatible mod(s).", state.add_results.len())));
+                            }
+                            Err(error) => state.message = Some((false, format!("Mod search failed: {error}"))),
+                        }
+                    }
+                }
+                Event::TheseusModPreview { instance_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.previewing = false;
+                        match result {
+                            Ok(preview) => {
+                                state.preview = Some(preview);
+                                state.message = Some((true, "Dependency plan ready. Review it before installing.".into()));
+                            }
+                            Err(error) => state.message = Some((false, format!("Dependency preview failed: {error}"))),
+                        }
+                    }
+                }
+                Event::TheseusModAction { instance_id, result } => {
+                    let mut reload = false;
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.working = false;
+                        state.installing = false;
+                        match result {
+                            Ok(message) => {
+                                state.message = Some((true, message));
+                                state.confirm_remove = None;
+                                reload = true;
+                            }
+                            Err(error) => state.message = Some((false, error)),
+                        }
+                    }
+                    if reload { self.reload_theseus_mods(); }
+                }
+                Event::TheseusAccounts(result) => {
+                    if let Ok(snapshot) = result {
+                        let active = snapshot.get("users").and_then(serde_json::Value::as_array)
+                            .and_then(|users| users.iter().find(|user| user.get("active").and_then(serde_json::Value::as_bool).unwrap_or(false)));
+                        self.theseus_account = active.and_then(|user| Some((
+                            user.get("name")?.as_str()?.to_owned(),
+                            user.get("uuid")?.as_str()?.to_owned(),
+                        )));
+                    }
+                }
+                Event::TheseusLoginStarted(result) => {
+                    self.theseus_login_loading = false;
+                    match result {
+                        Ok(flow) => {
+                            if let Some(uri) = flow.get("auth_request_uri").and_then(serde_json::Value::as_str) {
+                                open_url(uri);
+                            }
+                            self.theseus_login_flow = Some(flow);
+                            self.status = "Complete Microsoft sign-in in your browser, then paste the returned code.".into();
+                        }
+                        Err(error) => self.fail(&format!("Could not start Microsoft sign-in: {error}")),
+                    }
+                }
+                Event::TheseusLoginFinished(result) => {
+                    self.theseus_login_loading = false;
+                    match result {
+                        Ok(account) => {
+                            let name = account.get("name").and_then(serde_json::Value::as_str).unwrap_or("Microsoft account").to_owned();
+                            let uuid = account.get("uuid").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                            self.theseus_account = Some((name.clone(), uuid));
+                            self.theseus_login_flow = None;
+                            self.theseus_login_code.clear();
+                            self.status = format!("Signed in to Minecraft as {name}.");
+                            self.refresh();
+                        }
+                        Err(error) => self.fail(&format!("Microsoft sign-in failed: {error}")),
+                    }
+                }
+                Event::TheseusInstances(result) => {
+                    self.theseus_loading = false;
+                    match result {
+                        Ok(instances) => {
+                            let previous = std::mem::take(&mut self.theseus_instances);
+                            self.theseus_instances = instances.into_iter().map(|mut current| {
+                                if current.update_check_failed {
+                                    if let Some(last_good) = previous.iter().find(|old| old.id == current.id) {
+                                        current.pack_name.clone_from(&last_good.pack_name);
+                                        current.pack_version.clone_from(&last_good.pack_version);
+                                        current.icon_url.clone_from(&last_good.icon_url);
+                                        current.update_version.clone_from(&last_good.update_version);
+                                    }
+                                }
+                                current
+                            }).collect();
+                        },
+                        Err(error) => self.push_log(format!("Theseus Library refresh failed: {error}")),
+                    }
                 }
                 Event::Featured(list) => {
                     self.featured_loading = false;
@@ -557,8 +716,8 @@ impl App {
                     self.picking = false;
                     match r {
                         Ok(Some(path)) => {
-                            self.source = path;
-                            self.start_install();
+                            self.source = path.clone();
+                            self.begin_theseus_import(path);
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
@@ -843,16 +1002,7 @@ impl App {
 
     // ---- background actions ---------------------------------------------------------------
 
-    fn start_install(&mut self) {
-        let source = self.source.trim().to_string();
-        if self.busy || source.is_empty() {
-            return;
-        }
-        let name = Some(self.name.trim().to_string()).filter(|n| !n.is_empty());
-        self.source.clear();
-        self.name.clear();
-        self.begin_install(source, name, None);
-    }
+
 
     fn check_launcher_update(&mut self) {
         if updater::is_flatpak_install() { return; }
@@ -918,19 +1068,99 @@ impl App {
         });
     }
 
-    fn begin_install(&mut self, source: String, name: Option<String>, version: Option<String>) {
+
+
+    fn begin_theseus_install(
+        &mut self,
+        project_id: String,
+        name: String,
+        icon_url: Option<String>,
+        version_id: String,
+    ) {
         if self.busy {
             return;
         }
         self.busy = true;
-        self.status = format!("Installing {source}...");
+        self.status = format!("Installing {name}...");
         let h = self.handle.clone();
         std::thread::spawn(move || {
-            let r = h
-                .block_on(modrinth::install(&source, name, version))
-                .map(|n| format!("Installed '{n}'. Press Play in the Library tab."))
-                .map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
+            let result = h.block_on(async {
+                let location = serde_json::json!({
+                    "type": "fromVersionId",
+                    "projectId": project_id,
+                    "versionId": version_id,
+                    "title": name,
+                    "iconUrl": icon_url,
+                });
+                match crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(),
+                    location,
+                ).await? {
+                    Some(_) => Ok(format!("Installed '{name}' through Theseus. Press Play in the Library tab.")),
+                    None => anyhow::bail!("The Minecraft module is unavailable or its required permissions have not been approved. Install/update the module and approve the requested permissions."),
+                }
+            }).map_err(|e| format!("{e:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
+    fn begin_theseus_install_from_source(&mut self, source: String, custom_name: Option<String>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Resolving modpack '{source}'...");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                let (project_id, title, icon_url, version_id) =
+                    crate::modrinth::latest_modpack_install_target(&source).await?;
+                let title = custom_name.filter(|name| !name.trim().is_empty())
+                    .unwrap_or(title);
+                let location = serde_json::json!({
+                    "type": "fromVersionId",
+                    "projectId": project_id,
+                    "versionId": version_id,
+                    "title": title,
+                    "iconUrl": icon_url,
+                });
+                crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(), location
+                ).await?.ok_or_else(|| anyhow::anyhow!(
+                    "The Minecraft module is unavailable or its required permissions have not been approved."
+                ))?;
+                Ok::<String, anyhow::Error>(format!("Installed '{title}' through Theseus."))
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
+    fn begin_theseus_import(&mut self, path: String) {
+        if self.busy {
+            return;
+        }
+        if !path.to_ascii_lowercase().ends_with(".mrpack") {
+            self.fail("Only .mrpack modpack archives can be imported here.");
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Importing {} through Theseus...", std::path::Path::new(&path)
+            .file_name().and_then(|name| name.to_str()).unwrap_or("modpack"));
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                let location = serde_json::json!({
+                    "type": "fromFile",
+                    "path": path,
+                });
+                crate::module_system::minecraft_client::install_theseus_modrinth(
+                    &crate::util::root(), location
+                ).await?.ok_or_else(|| anyhow::anyhow!(
+                    "The Minecraft module is unavailable or its required permissions have not been approved."
+                ))?;
+                Ok::<String, anyhow::Error>("Modpack imported through Theseus.".into())
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::TaskDone(result));
         });
     }
 
@@ -1057,6 +1287,89 @@ impl App {
         });
     }
 
+    fn start_theseus_login(&mut self) {
+        if self.theseus_login_loading {
+            return;
+        }
+        self.theseus_login_loading = true;
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::begin_theseus_login(&crate::util::root())
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|flow| flow.ok_or_else(|| "Minecraft module is not installed or the required permissions are not approved.".into()));
+            events::emit(Event::TheseusLoginStarted(result));
+        });
+    }
+
+    fn finish_theseus_login(&mut self) {
+        if self.theseus_login_loading {
+            return;
+        }
+        let Some(flow) = self.theseus_login_flow.clone() else {
+            return;
+        };
+        let code = self.theseus_login_code.trim().to_owned();
+        if code.is_empty() {
+            self.fail("Paste the authorization code returned by Microsoft.");
+            return;
+        }
+        self.theseus_login_loading = true;
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::finish_theseus_login(
+                    &crate::util::root(), &code, flow
+                )
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|account| account.ok_or_else(|| "Minecraft module is not installed or the required permissions are not approved.".into()));
+            events::emit(Event::TheseusLoginFinished(result));
+        });
+    }
+
+    fn start_theseus_play(
+        &mut self,
+        instance: crate::module_system::minecraft_client::TheseusModpackInstance,
+    ) {
+        if self.busy || self.playing {
+            return;
+        }
+        if self.settings.offline {
+            self.fail("Offline mode is not supported for Theseus-managed modpacks yet.");
+            return;
+        }
+        self.playing = true;
+        self.status = format!("Starting {}...", instance.name);
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(async {
+                use anyhow::{Context, bail};
+                let root = crate::util::root();
+                let launched = crate::module_system::minecraft_client::launch_theseus_instance(
+                    &root, &instance.id
+                ).await?.context("Theseus launch operation is unavailable; install/update the Minecraft module and approve its permissions")?;
+                let process_id = launched.get("uuid").and_then(serde_json::Value::as_str)
+                    .context("Theseus did not return a process UUID")?.to_owned();
+
+                loop {
+                    let snapshot = crate::module_system::minecraft_client::list_theseus_processes(&root)
+                        .await?.context("Theseus process monitoring is unavailable")?;
+                    // Theseus process::get_all() serializes directly to an array.
+                    let active = snapshot.as_array()
+                        .is_some_and(|processes| processes.iter().any(|process| {
+                            process.get("uuid").and_then(serde_json::Value::as_str) == Some(process_id.as_str())
+                        }));
+                    if !active {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                Ok::<(), anyhow::Error>(())
+            }).map_err(|error| format!("{error:#}"));
+            events::emit(Event::GameExited(result));
+        });
+    }
+
     fn open_mods(&mut self, inst: &Instance) {
         self.mods = Some(ModsState {
             inst: inst.clone(),
@@ -1163,13 +1476,22 @@ impl eframe::App for App {
         let screen = ui.max_rect();
         self.pump(ctx);
 
+        // Refresh pack-level Modrinth links periodically while the Library is in use.
+        // This does not query individual mod updates; those remain user-initiated.
+        if self.tab == Tab::Library
+            && !self.theseus_loading
+            && self.last_theseus_refresh.elapsed() >= Duration::from_secs(30 * 60)
+        {
+            self.refresh_theseus_instances();
+        }
+
         // Drag & drop a .mrpack to install it.
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         for f in dropped {
             let p = f.path();
             if p.extension().is_some_and(|e| e == "mrpack") {
                 self.source = p.display().to_string();
-                self.start_install();
+                self.begin_theseus_import(p.display().to_string());
             } else {
                 self.status = "That isn't a .mrpack file.".into();
             }
@@ -1318,6 +1640,7 @@ impl eframe::App for App {
 
         self.edit_window(ctx);
         self.mods_window(ctx);
+        self.theseus_mods_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
 

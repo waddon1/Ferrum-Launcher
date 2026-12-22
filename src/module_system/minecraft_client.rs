@@ -511,3 +511,351 @@ fn current_platform() -> (OperatingSystem, Architecture) {
     };
     (os, architecture)
 }
+
+/// Install a Modrinth modpack through the Theseus runtime and wait for its durable job to finish.
+/// Returns None when the first-party module is unavailable or its required permissions are not approved.
+pub async fn install_theseus_modrinth(
+    data_root: &Path,
+    location: Value,
+) -> Result<Option<Value>> {
+    let permissions = [
+        ModulePermission::ReadModuleData,
+        ModulePermission::WriteModuleData,
+        ModulePermission::NetworkAccess,
+    ];
+    let Some(mut job) = request_module::<Value>(
+        data_root,
+        "minecraft.theseus.modpacks.install",
+        serde_json::json!({ "location": location }),
+        &permissions,
+    )
+    .await? else {
+        return Ok(None);
+    };
+
+    let job_id = job
+        .get("job_id")
+        .and_then(Value::as_str)
+        .context("Theseus install did not return a job ID")?
+        .to_owned();
+
+    for _ in 0..1800 {
+        let Some(snapshot) = request_module::<Value>(
+            data_root,
+            "minecraft.theseus.jobs.get",
+            serde_json::json!({ "job_id": job_id }),
+            &[ModulePermission::ReadModuleData],
+        )
+        .await? else {
+            bail!("Minecraft module became unavailable while the modpack was installing");
+        };
+        job = snapshot;
+        let phase = job.get("phase").and_then(Value::as_str).unwrap_or("Preparing");
+        let label = format!("Installing modpack · {}", phase.replace('_', " "));
+        let progress = job.get("progress");
+        let done = progress.and_then(|value| value.get("current")).and_then(Value::as_u64)
+            .unwrap_or(0).min(usize::MAX as u64) as usize;
+        let total = progress.and_then(|value| value.get("total")).and_then(Value::as_u64)
+            .unwrap_or(0).min(usize::MAX as u64) as usize;
+        crate::events::emit(crate::events::Event::Progress { label, done, total });
+        match job.get("status").and_then(Value::as_str).unwrap_or("unknown") {
+            "succeeded" => return Ok(Some(job)),
+            "failed" | "interrupted" | "canceled" => {
+                let detail = job
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| job.get("error").map(Value::to_string)
+                        .unwrap_or_else(|| "no error details were provided".into()));
+                bail!("Theseus modpack installation failed: {detail}");
+            }
+            _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+    bail!("Theseus modpack installation did not finish within 30 minutes (job {job_id})")
+}
+
+/// Read installed instance metadata from Theseus.
+pub async fn list_theseus_instances(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.list",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+
+/// Read the linked Modrinth modpack metadata for one Theseus instance.
+pub async fn get_theseus_modpack_info(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.modpack.info",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Launch a Theseus-managed Minecraft instance.
+pub async fn launch_theseus_instance(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.launch",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess, ModulePermission::UseStoredCredentials],
+    )
+    .await
+}
+
+/// List running Theseus-managed game processes.
+pub async fn list_theseus_processes(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.processes.list",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+#[derive(Clone, Debug)]
+pub struct TheseusModpackInstance {
+    pub id: String,
+    pub name: String,
+    pub pack_name: String,
+    pub pack_version: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub icon_url: Option<String>,
+    pub update_version: Option<String>,
+    pub update_check_failed: bool,
+}
+
+/// Return only Theseus instances linked to a modpack. Ordinary vanilla profiles are excluded.
+pub async fn list_theseus_modpacks(
+    data_root: &Path,
+) -> Result<Option<Vec<TheseusModpackInstance>>> {
+    let Some(response) = list_theseus_instances(data_root).await? else {
+        return Ok(None);
+    };
+    // Theseus serializes instance::list() as Vec<InstanceMetadata> directly.
+    let rows = response
+        .as_array()
+        .context("Theseus instance list did not contain an array")?;
+    let mut packs = Vec::new();
+    for row in rows {
+        let instance = row.get("instance").context("Theseus instance metadata is missing its instance")?;
+        let id = instance.get("id").and_then(Value::as_str).context("Theseus instance has no ID")?;
+        let link = row.get("link").context("Theseus instance metadata is missing its link")?;
+        let imported = link.get("imported_modpack").filter(|value| !value.is_null());
+        let modrinth_link = link.get("modrinth_modpack").is_some();
+        let imported_has_version = imported.is_some_and(|value| {
+            value.get("project_id").and_then(Value::as_str).is_some()
+                && value.get("version_id").and_then(Value::as_str).is_some()
+        });
+        if !modrinth_link && imported.is_none() {
+            continue;
+        }
+
+        let (info, update_check_failed) = if modrinth_link || imported_has_version {
+            match get_theseus_modpack_info(data_root, id).await {
+                Ok(Some(value)) if !value.is_null() => (Some(value), false),
+                Ok(_) => (None, true),
+                Err(_) => (None, true),
+            }
+        } else {
+            (None, false)
+        };
+        let content_set = row.get("applied_content_set")
+            .context("Theseus instance metadata is missing its content set")?;
+        let version = info.as_ref().and_then(|value| value.get("version")).filter(|value| !value.is_null());
+        let update = info.as_ref().and_then(|value| value.get("update_version")).filter(|value| !value.is_null());
+        let imported_name = imported.and_then(|value| value.get("name")).and_then(Value::as_str);
+        let imported_version = imported.and_then(|value| value.get("version_number")).and_then(Value::as_str);
+        let pack_name = info.as_ref().and_then(|value| value.pointer("/project/title")).and_then(Value::as_str)
+            .or(imported_name)
+            .or_else(|| instance.get("name").and_then(Value::as_str))
+            .unwrap_or("Modpack");
+        packs.push(TheseusModpackInstance {
+            id: id.to_owned(),
+            name: instance.get("name").and_then(Value::as_str).unwrap_or("Unnamed modpack").to_owned(),
+            pack_name: pack_name.to_owned(),
+            pack_version: version.and_then(|value| value.get("version_number")).and_then(Value::as_str)
+                .or(imported_version).unwrap_or("Imported").to_owned(),
+            minecraft_version: content_set.get("game_version").and_then(Value::as_str).unwrap_or("Unknown").to_owned(),
+            loader: content_set.get("loader").and_then(Value::as_str).unwrap_or("vanilla").to_owned(),
+            loader_version: content_set.get("loader_version").and_then(Value::as_str).map(str::to_owned),
+            icon_url: info.as_ref().and_then(|value| value.pointer("/project/icon_url")).and_then(Value::as_str).map(str::to_owned),
+            update_check_failed,
+            update_version: if info.as_ref().and_then(|value| value.get("has_update")).and_then(Value::as_bool).unwrap_or(false) {
+                update.and_then(|value| value.get("version_number")).and_then(Value::as_str).map(str::to_owned)
+            } else {
+                None
+            },
+        });
+    }
+    packs.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    Ok(Some(packs))
+}
+/// Start Microsoft authentication inside the isolated Theseus account store.
+pub async fn begin_theseus_login(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.begin_login",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Complete Microsoft authentication and store the account in Theseus.
+pub async fn finish_theseus_login(
+    data_root: &Path,
+    code: &str,
+    flow: Value,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.finish_login",
+        serde_json::json!({ "code": code, "flow": flow }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    )
+    .await
+}
+
+/// Return the non-secret account identities stored by Theseus.
+pub async fn list_theseus_accounts(data_root: &Path) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.account.users",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+#[derive(Clone, Debug)]
+pub struct TheseusModEntry {
+    pub id: String,
+    /// Modrinth project ID when the indexed entry has linked project metadata.
+    pub project_id: Option<String>,
+    pub file_name: String,
+    pub file_path: String,
+    pub enabled: bool,
+    pub locked: bool,
+    pub title: String,
+    pub version: Option<String>,
+    pub icon_url: Option<String>,
+    pub has_update: bool,
+}
+
+/// Read the mod entries from Theseus' indexed content inventory.
+pub async fn list_theseus_mods(
+    data_root: &Path,
+    instance_id: &str,
+) -> Result<Option<Vec<TheseusModEntry>>> {
+    let Some(snapshot) = request_module::<Value>(
+        data_root,
+        "minecraft.theseus.instances.content.list",
+        serde_json::json!({ "instance_id": instance_id }),
+        &[ModulePermission::ReadModuleData],
+    ).await? else {
+        return Ok(None);
+    };
+    let items = snapshot.get("items").and_then(Value::as_array)
+        .context("Theseus content inventory did not contain an items array")?;
+    let mods = items.iter().filter(|item| {
+        item.get("project_type").and_then(Value::as_str) == Some("mod")
+            && item.get("file_path").and_then(Value::as_str).is_some_and(|path| !path.is_empty())
+    }).map(|item| {
+        let project = item.get("project");
+        TheseusModEntry {
+            id: item.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            project_id: project.and_then(|value| value.get("id")).and_then(Value::as_str).map(str::to_owned),
+            file_name: item.get("file_name").and_then(Value::as_str).unwrap_or("Unknown file").to_owned(),
+            file_path: item.get("file_path").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            enabled: item.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            locked: item.get("locked").and_then(Value::as_bool).unwrap_or(false),
+            title: project.and_then(|value| value.get("title")).and_then(Value::as_str)
+                .unwrap_or_else(|| item.get("file_name").and_then(Value::as_str).unwrap_or("Unknown mod")).to_owned(),
+            version: item.pointer("/version/version_number").and_then(Value::as_str).map(str::to_owned)
+                .or_else(|| item.pointer("/embedded_metadata/version").and_then(Value::as_str).map(str::to_owned)),
+            icon_url: project.and_then(|value| value.get("icon_url")).and_then(Value::as_str).map(str::to_owned),
+            has_update: item.get("has_update").and_then(Value::as_bool).unwrap_or(false),
+        }
+    }).collect();
+    Ok(Some(mods))
+}
+
+/// Enable or disable a managed mod without touching files outside Theseus.
+pub async fn set_theseus_mod_enabled(
+    data_root: &Path,
+    instance_id: &str,
+    project_path: &str,
+    enabled: bool,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.toggle",
+        serde_json::json!({ "instance_id": instance_id, "project_path": project_path, "enabled": enabled }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
+
+/// Remove a managed mod through Theseus' content manager.
+pub async fn remove_theseus_mod(
+    data_root: &Path,
+    instance_id: &str,
+    project_path: &str,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.remove",
+        serde_json::json!({ "instance_id": instance_id, "project_path": project_path }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData],
+    ).await
+}
+
+/// Resolve a selected Modrinth mod and its dependencies without changing the instance.
+pub async fn preview_theseus_mod_install(
+    data_root: &Path,
+    instance_id: &str,
+    install_request: Value,
+) -> Result<Option<Value>> {
+    if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+        bail!("only Modrinth mods can be previewed for installation");
+    }
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.preview_install",
+        serde_json::json!({ "instance_id": instance_id, "install_request": install_request }),
+        &[ModulePermission::ReadModuleData, ModulePermission::NetworkAccess],
+    ).await
+}
+
+/// Install a selected Modrinth mod and its required dependencies into a Theseus instance.
+/// Calling this method is the explicit apply step; callers must show the selected version and
+/// dependency resolution to the user before invoking it.
+pub async fn install_theseus_mod(
+    data_root: &Path,
+    instance_id: &str,
+    install_request: Value,
+) -> Result<Option<Value>> {
+    if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
+        bail!("only Modrinth mods can be installed through this operation");
+    }
+    request_module(
+        data_root,
+        "minecraft.theseus.instances.content.install",
+        serde_json::json!({ "instance_id": instance_id, "install_request": install_request }),
+        &[ModulePermission::ReadModuleData, ModulePermission::WriteModuleData, ModulePermission::NetworkAccess],
+    ).await
+}
+
