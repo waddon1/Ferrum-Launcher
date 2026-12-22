@@ -56,6 +56,12 @@ async fn download_libraries(
         if !url.starts_with("https://") {
             return Err("loader library URLs must use HTTPS".into());
         }
+        if let Some(expected) = expected_sha1.as_deref() {
+            if let Ok(bytes) = fs::read(&path).await {
+                let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+                if actual.eq_ignore_ascii_case(expected) { continue; }
+            }
+        }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
         }
