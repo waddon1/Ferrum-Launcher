@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 const MAX_CATALOGUE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Official catalogue hosted temporarily on the Ferrum-Launcher repository branch.
-pub const OFFICIAL_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Ferrum-Launcher/module-repository/repository.json";
+/// Official catalogue published by the standalone Ferrum Modules repository.
+pub const OFFICIAL_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Official-Ferrum-Modules/Mass-Effect-Module/repository.json";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +32,9 @@ pub struct CatalogueModule {
     pub homepage: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+    /// Optional CI workflow for source builds that are not published as installable releases yet.
+    #[serde(default)]
+    pub build_workflow: Option<String>,
     pub versions: Vec<CatalogueVersion>,
 }
 
@@ -87,10 +90,10 @@ impl RepositoryCatalogue {
             }
             validate_optional_https_url(module.homepage.as_deref(), "module homepage")?;
             validate_optional_https_url(module.source.as_deref(), "module source")?;
+            validate_optional_https_url(module.build_workflow.as_deref(), "module build workflow")?;
 
-            if module.versions.is_empty() {
-                bail!("module '{}' has no published versions", module.id);
-            }
+            // A source module may be discoverable before its first installable release.
+            // The Module Store displays its source/build workflow until versions are published.
             let mut versions = HashSet::new();
             for version in &module.versions {
                 if !valid_version(&version.version) {
@@ -212,6 +215,35 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn accepts_source_module_with_ci_build_but_no_published_release() {
+        let source_only = VALID.replace(
+            r#""versions": [{
+                "version": "0.1.0",
+                "release_metadata": "https://example.org/releases/0.1.0.json"
+            }]"#,
+            r#""source": "https://github.com/example/modules/tree/main/modules/game",
+            "build_workflow": "https://github.com/example/modules/actions/workflows/build.yml",
+            "versions": []"#,
+        );
+        let catalogue = RepositoryCatalogue::parse(source_only.as_bytes()).unwrap();
+        assert_eq!(catalogue.modules[0].versions.len(), 0);
+        assert_eq!(
+            catalogue.modules[0].build_workflow.as_deref(),
+            Some("https://github.com/example/modules/actions/workflows/build.yml")
+        );
+    }
+
+    #[test]
+    fn rejects_non_https_build_workflow() {
+        let invalid = VALID.replace(
+            r#""versions": ["#,
+            r#""build_workflow": "http://example.org/actions/build.yml",
+            "versions": ["#,
+        );
+        assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err());
     }
 
     #[test]
