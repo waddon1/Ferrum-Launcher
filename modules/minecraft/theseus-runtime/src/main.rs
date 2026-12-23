@@ -101,6 +101,8 @@ static PENDING_PACK_UPDATE_PREVIEWS: LazyLock<Mutex<HashMap<String, PendingPackU
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 const MAX_MODPACK_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_MODPACK_OVERRIDE_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_SINGLE_OVERRIDE_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -189,6 +191,7 @@ async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
 
     // Include overrides in the same diff. Hash their archive contents so a
     // changed config/resource file is visible even when its path is unchanged.
+    let mut total_override_bytes = 0_u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let name = entry.name().to_owned();
@@ -202,7 +205,15 @@ async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
         {
             bail!("modpack archive contains an unsafe override path");
         }
-        let mut content = Vec::new();
+        let entry_size = entry.size();
+        if entry_size > MAX_SINGLE_OVERRIDE_BYTES {
+            bail!("a modpack override exceeds the 128 MiB per-file preview limit");
+        }
+        total_override_bytes = total_override_bytes.saturating_add(entry_size);
+        if total_override_bytes > MAX_MODPACK_OVERRIDE_BYTES {
+            bail!("modpack overrides exceed the 512 MiB total preview limit");
+        }
+        let mut content = Vec::with_capacity(entry_size as usize);
         entry.read_to_end(&mut content)?;
         let digest = sha2::Sha256::digest(&content);
         managed_files.insert(relative.to_owned(), format!("sha256:{digest:x}"));
