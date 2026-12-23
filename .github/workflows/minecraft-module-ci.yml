@@ -62,7 +62,9 @@ jobs:
           }
 
           gradle.settingsEvaluated { settings ->
-              addMirrorFirst(settings.pluginManagement.repositories)
+              # Plugin marker artifacts such as com.diffplug.spotless are resolved
+              # through the Gradle Plugin Portal, not Maven Central. Do not alter
+              # pluginManagement repositories; mirror normal Maven dependencies only.
               try {
                   addMirrorFirst(settings.dependencyResolutionManagement.repositories)
               } catch (MissingPropertyException ignored) {
