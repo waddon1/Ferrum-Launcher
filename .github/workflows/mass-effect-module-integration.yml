@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mass-effect-module-integration-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Core tests and release build
