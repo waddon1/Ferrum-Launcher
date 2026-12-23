@@ -323,6 +323,19 @@ async fn preview_modpack_update(instance_id: &str) -> Result<Value> {
     }))
 }
 
+fn pack_update_approval_matches(
+    approved: &PendingPackUpdatePreview,
+    current_version_id: &str,
+    target_version_id: &str,
+    current_diff: &Value,
+    now: u64,
+) -> bool {
+    approved.expires_at > now
+        && approved.current_version_id == current_version_id
+        && approved.target_version_id == target_version_id
+        && approved.diff == *current_diff
+}
+
 async fn apply_previewed_modpack_update(instance_id: &str) -> Result<Value> {
     let approved = PENDING_PACK_UPDATE_PREVIEWS.lock().await.remove(instance_id)
         .context("preview this modpack update and review its file changes before applying")?;
@@ -331,10 +344,13 @@ async fn apply_previewed_modpack_update(instance_id: &str) -> Result<Value> {
     }
     let (current_version_id, target_version_id, current_diff) =
         build_modpack_update_preview(instance_id).await?;
-    if current_version_id != approved.current_version_id
-        || target_version_id != approved.target_version_id
-        || current_diff != approved.diff
-    {
+    if !pack_update_approval_matches(
+        &approved,
+        &current_version_id,
+        &target_version_id,
+        &current_diff,
+        unix_time_seconds(),
+    ) {
         bail!("the modpack update changed after preview; review a fresh preview before applying");
     }
     let job = theseus::instance::update_managed_modrinth_version(
@@ -941,6 +957,28 @@ mod update_preview_tests {
         assert_eq!(diff["dependencies"]["fabric-loader"]["target"], "0.16.0");
         assert_eq!(diff["current_pack"]["version_id"], "v1");
         assert_eq!(diff["target_pack"]["version_id"], "v2");
+    }
+
+    #[test]
+    fn update_approval_rejects_expired_or_changed_versions_and_diffs() {
+        let approved = PendingPackUpdatePreview {
+            expires_at: 100,
+            current_version_id: "v1".into(),
+            target_version_id: "v2".into(),
+            diff: json!({"files": {"added_count": 1}}),
+        };
+        assert!(pack_update_approval_matches(
+            &approved, "v1", "v2", &json!({"files": {"added_count": 1}}), 99
+        ));
+        assert!(!pack_update_approval_matches(
+            &approved, "v1", "v2", &json!({"files": {"added_count": 1}}), 100
+        ));
+        assert!(!pack_update_approval_matches(
+            &approved, "changed", "v2", &json!({"files": {"added_count": 1}}), 99
+        ));
+        assert!(!pack_update_approval_matches(
+            &approved, "v1", "v2", &json!({"files": {"added_count": 2}}), 99
+        ));
     }
 
     #[test]
