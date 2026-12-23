@@ -103,6 +103,9 @@ static PENDING_PACK_UPDATE_PREVIEWS: LazyLock<Mutex<HashMap<String, PendingPackU
 const MAX_MODPACK_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_MODPACK_OVERRIDE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SINGLE_OVERRIDE_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_MODPACK_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_MODPACK_MANIFEST_FILES: usize = 100_000;
+const MAX_DIFF_ENTRIES_PER_KIND: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,18 +167,24 @@ async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
     let manifest = {
         let mut entry = archive.by_name("modrinth.index.json")
             .context("modpack archive does not contain modrinth.index.json")?;
+        if entry.size() > MAX_MODPACK_MANIFEST_BYTES {
+            bail!("modrinth.index.json exceeds the 16 MiB preview limit");
+        }
         let mut contents = String::new();
         entry.read_to_string(&mut contents)?;
         serde_json::from_str::<MrpackManifest>(&contents)
             .context("parsing modrinth.index.json")?
     };
 
+    if manifest.files.len() > MAX_MODPACK_MANIFEST_FILES {
+        bail!("modpack manifest contains more than 100,000 managed files");
+    }
     let mut managed_files = BTreeMap::new();
     for file in manifest.files {
         if file.env.as_ref().and_then(|env| env.get("client")).is_some_and(|side| side == "unsupported") {
             continue;
         }
-        if file.path.is_empty() || file.path.contains('\\')
+        if file.path.is_empty() || file.path.len() > 1024 || file.path.contains('\\')
             || std::path::Path::new(&file.path).is_absolute()
             || std::path::Path::new(&file.path).components()
                 .any(|part| !matches!(part, std::path::Component::Normal(_)))
@@ -255,6 +264,12 @@ fn compare_pack_manifests(current: &PackManifestSnapshot, target: &PackManifestS
     let added_count = added.len();
     let removed_count = removed.len();
     let changed_count = changed.len();
+    let added_truncated = added_count > MAX_DIFF_ENTRIES_PER_KIND;
+    let removed_truncated = removed_count > MAX_DIFF_ENTRIES_PER_KIND;
+    let changed_truncated = changed_count > MAX_DIFF_ENTRIES_PER_KIND;
+    added.truncate(MAX_DIFF_ENTRIES_PER_KIND);
+    removed.truncate(MAX_DIFF_ENTRIES_PER_KIND);
+    changed.truncate(MAX_DIFF_ENTRIES_PER_KIND);
     json!({
         "current_pack": {"name": current.name, "version_id": current.version_id},
         "target_pack": {"name": target.name, "version_id": target.version_id},
@@ -264,7 +279,10 @@ fn compare_pack_manifests(current: &PackManifestSnapshot, target: &PackManifestS
             "changed": changed,
             "added_count": added_count,
             "removed_count": removed_count,
-            "changed_count": changed_count
+            "changed_count": changed_count,
+            "added_truncated": added_truncated,
+            "removed_truncated": removed_truncated,
+            "changed_truncated": changed_truncated
         },
         "dependencies": dependency_changes,
         "current_file_count": current.files.len(),
