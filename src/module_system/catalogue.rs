@@ -35,6 +35,9 @@ pub struct CatalogueModule {
     /// Optional CI workflow for source builds that are not published as installable releases yet.
     #[serde(default)]
     pub build_workflow: Option<String>,
+    /// Optional manually dispatched workflow that publishes an installable release.
+    #[serde(default)]
+    pub release_workflow: Option<String>,
     pub versions: Vec<CatalogueVersion>,
 }
 
@@ -91,6 +94,7 @@ impl RepositoryCatalogue {
             validate_optional_https_url(module.homepage.as_deref(), "module homepage")?;
             validate_optional_https_url(module.source.as_deref(), "module source")?;
             validate_optional_https_url(module.build_workflow.as_deref(), "module build workflow")?;
+            validate_optional_https_url(module.release_workflow.as_deref(), "module release workflow")?;
 
             // A source module may be discoverable before its first installable release.
             // The Module Store displays its source/build workflow until versions are published.
