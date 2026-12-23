@@ -1714,6 +1714,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             
             "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },
             "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },
+            "module.ui.describe" => Outcome::Success(ui::describe(ID, Vec::new(), Vec::new(), Vec::new())),
             "module.describe" => Outcome::Success(json!({
                 "id": ID,
                 "name": "Ferrum Minecraft",
@@ -2164,3 +2165,20 @@ fn main() {
 }
 
 
+
+#[cfg(test)]
+mod module_ui_rpc_tests {
+    use super::*;
+
+    #[test]
+    fn module_ui_describe_returns_a_valid_contribution() {
+        let contribution = ui::describe(ID, Vec::new(), Vec::new(), Vec::new());
+        assert_eq!(contribution["schema_version"], 1);
+        assert_eq!(contribution["module_id"], ID);
+        assert!(contribution["screens"].as_array().is_some_and(|screens| !screens.is_empty()));
+        let manifest: Value = serde_json::from_str(include_str!("../module.json")).unwrap();
+        assert!(manifest["rpc_permissions"].as_array().unwrap().iter()
+            .any(|rule| rule["method"] == "module.ui.describe"));
+        serde_json::from_value::<crate::protocol::UiContribution>(contribution).unwrap();
+    }
+}
