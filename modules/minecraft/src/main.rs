@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     io::{self, BufRead, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use ferrum_minecraft_module::{fme, fme_archive, fme_resolver, mrpack, packwiz_fme};
@@ -17,8 +17,6 @@ mod skin;
 mod ui;
 mod installer;
 mod loaders;
-mod packwiz;
-mod packwiz_import;
 mod server;
 mod theseus_bridge;
 
@@ -26,14 +24,6 @@ const ID: &str = "io.github.waddon1.minecraft";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
-const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
-
-struct InstanceCreationGuard(PathBuf);
-impl Drop for InstanceCreationGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool, #[serde(default)] instance_directory: Option<String> }
