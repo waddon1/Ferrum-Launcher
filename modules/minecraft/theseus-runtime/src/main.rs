@@ -760,6 +760,18 @@ fn unix_time_seconds() -> u64 {
         .map(|duration| duration.as_secs()).unwrap_or_default()
 }
 
+async fn has_live_pending_approvals() -> bool {
+    let now = unix_time_seconds();
+    let mut content_previews = PENDING_CONTENT_PREVIEWS.lock().await;
+    content_previews.retain(|_, preview| preview.expires_at > now);
+    let has_content_preview = !content_previews.is_empty();
+    drop(content_previews);
+
+    let mut pack_previews = PENDING_PACK_UPDATE_PREVIEWS.lock().await;
+    pack_previews.retain(|_, preview| preview.expires_at > now);
+    has_content_preview || !pack_previews.is_empty()
+}
+
 struct ConnectionGuard(Arc<AtomicUsize>);
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
@@ -868,7 +880,9 @@ async fn main() -> Result<()> {
             }
             _ = idle_check.tick() => {
                 let idle_for = unix_time_seconds().saturating_sub(last_activity.load(Ordering::Relaxed));
-                if idle_for >= 60 && active_connections.load(Ordering::Relaxed) == 0 {
+                if idle_for >= 60 && active_connections.load(Ordering::Relaxed) == 0
+                    && !has_live_pending_approvals().await
+                {
                     let (jobs, processes) = tokio::join!(
                         theseus::install::list_jobs(false),
                         theseus::process::get_all()
