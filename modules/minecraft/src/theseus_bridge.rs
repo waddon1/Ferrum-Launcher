@@ -47,8 +47,10 @@ fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
                 return Err("legacy Theseus runtime directory must be a real directory".into());
             }
-            if directory.exists() {
-                return Err("both legacy and current Theseus runtime directories exist; refusing to overwrite either".into());
+            match fs::symlink_metadata(&directory) {
+                Ok(_) => return Err("both legacy and current Theseus runtime directories exist; refusing to overwrite either".into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("could not inspect current Theseus runtime directory: {error}")),
             }
             fs::rename(&legacy_directory, &directory)
                 .map_err(|error| format!("could not migrate existing Theseus runtime data: {error}"))?;
