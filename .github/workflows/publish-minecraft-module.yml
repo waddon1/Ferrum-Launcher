@@ -3,11 +3,6 @@ name: Publish Minecraft module development package
 # Deliberately manual: this does not re-enable automatic Ferrum builds.
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: Must match modules/minecraft/module.json
-        required: true
-        default: "0.1.53"
 
 permissions:
   contents: write
@@ -20,6 +15,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Read and validate module version
+        id: module-version
+        run: |
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("modules/minecraft/Cargo.toml", "rb"))["package"]["version"])')"
+          MANIFEST_VERSION="$(python3 -c 'import json; print(json.load(open("modules/minecraft/module.json"))["version"])')"
+          if [[ "$VERSION" != "$MANIFEST_VERSION" ]]; then
+            echo "Cargo.toml version ($VERSION) does not match module.json version ($MANIFEST_VERSION)." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install native build dependencies
         run: |
@@ -64,7 +70,7 @@ jobs:
       - name: Assemble package and release metadata
         id: package
         env:
-          MODULE_VERSION: ${{ inputs.version }}
+          MODULE_VERSION: ${{ steps.module-version.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -135,7 +141,7 @@ jobs:
       - name: Update temporary official module catalogue
         env:
           GH_TOKEN: ${{ github.token }}
-          MODULE_VERSION: ${{ inputs.version }}
+          MODULE_VERSION: ${{ steps.module-version.outputs.version }}
           TAG: ${{ steps.package.outputs.tag }}
         run: |
           set -euo pipefail
