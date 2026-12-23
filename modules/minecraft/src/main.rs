@@ -1714,7 +1714,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             
             "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },
             "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },
-            "module.ui.describe" => Outcome::Success(ui::describe(ID, Vec::new(), Vec::new(), Vec::new())),
+            "module.ui.describe" => match theseus_bridge::prepare_runtime_data(&root) {
+                Ok(()) => Outcome::Success(ui::describe(ID, Vec::new(), Vec::new(), Vec::new())),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: "theseus_runtime_storage_unavailable".into(),
+                    message,
+                }),
+            },
             "module.describe" => Outcome::Success(json!({
                 "id": ID,
                 "name": "Ferrum Minecraft",
