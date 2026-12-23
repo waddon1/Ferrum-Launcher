@@ -36,6 +36,54 @@ git -C "$UPSTREAM_DIR" apply --check "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply "$PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount --check "$PREVIEW_PATCH_FILE"
 git -C "$UPSTREAM_DIR" apply --recount "$PREVIEW_PATCH_FILE"
+API_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/api"
+
+# Apply the small public rename wrapper after the preview patch. The preview
+# patch also edits instance.rs, so a separate line-numbered patch is brittle.
+python3 - "$API_SOURCE/instance.rs" "$API_SOURCE/instance/lifecycle.rs" <<'PY'
+from pathlib import Path
+import sys
+
+instance_api = Path(sys.argv[1])
+lifecycle_api = Path(sys.argv[2])
+
+export_old = "pub use self::lifecycle::{edit, remove, set_synced_option};"
+export_new = "pub use self::lifecycle::{edit, edit_settings, remove, rename, set_synced_option};"
+instance_text = instance_api.read_text()
+if instance_text.count(export_old) != 1:
+    raise SystemExit("Could not uniquely locate Theseus instance lifecycle exports")
+instance_api.write_text(instance_text.replace(export_old, export_new, 1))
+
+lifecycle_text = lifecycle_api.read_text()
+settings_wrapper = """/// Apply a JSON-encoded per-instance settings patch without exposing
+/// Theseus' internal patch type to downstream integrations.
+pub async fn edit_settings(
+    instance_id: &str,
+    patch: serde_json::Value,
+) -> crate::Result<InstanceMetadata> {
+    let patch: EditInstance = serde_json::from_value(patch)?;
+    edit(instance_id, patch).await
+}
+
+"""
+settings_needle = "pub async fn edit("
+if lifecycle_text.count(settings_needle) != 1:
+    raise SystemExit("Could not uniquely locate Theseus instance edit function")
+lifecycle_text = lifecycle_text.replace(settings_needle, settings_wrapper + settings_needle, 1)
+needle = "pub async fn edit("
+wrapper = """/// Rename an instance without exposing the internal state patch type.
+pub async fn rename(
+    instance_id: &str,
+    name: &str,
+) -> crate::Result<InstanceMetadata> {
+    edit(instance_id, EditInstance { name: Some(name.to_owned()), ..Default::default() }).await
+}
+
+"""
+if lifecycle_text.count(needle) != 1:
+    raise SystemExit("Could not uniquely locate Theseus instance edit function")
+lifecycle_api.write_text(lifecycle_text.replace(needle, wrapper + needle, 1))
+PY
 python3 "$SCRIPT_DIR/remove-telemetry.py" "$UPSTREAM_DIR"
 
 STATE_SOURCE="$UPSTREAM_DIR/packages/app-lib/src/state/mod.rs"
@@ -46,6 +94,9 @@ grep -Fq 'telemetry = 0, discord_rpc = 0, personalized_ads = 0' "$STATE_SOURCE"
 grep -Fq 'DELETE FROM app_analytics WHERE id = 0' "$STATE_SOURCE"
 grep -Fq 'pub async fn preview_install_project_with_dependencies' "$API_SOURCE/instance/projects.rs"
 grep -Fq 'preview_install_project_with_dependencies,' "$API_SOURCE/instance.rs"
+grep -Fq 'pub async fn rename(' "$API_SOURCE/instance/lifecycle.rs"
+grep -Fq 'pub async fn edit_settings(' "$API_SOURCE/instance/lifecycle.rs"
+grep -Fq 'edit_settings, remove, rename' "$API_SOURCE/instance.rs"
 grep -Fq 'settings.telemetry = false;' "$API_SOURCE/settings.rs"
 grep -Fq 'settings.discord_rpc = false;' "$API_SOURCE/settings.rs"
 grep -Fq 'settings.personalized_ads = false;' "$API_SOURCE/settings.rs"

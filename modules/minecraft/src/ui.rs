@@ -1,16 +1,14 @@
 //! Declarative screens rendered by Ferrum Core.
 //!
-//! Core only authorises actions declared by `action`, `modpack_card` and
-//! `data_list.row_action` nodes, so per-instance commands are plain buttons
-//! driven by a picker rather than `row_actions`.
+//! Core authorises actions declared by `action`, `modpack_card`, and
+//! `data_list` row actions. The installed library uses per-card actions.
 
 use serde_json::{json, Value};
 
 pub const NO_INSTANCE: &str = "Choose an instance";
 pub const NO_MOD: &str = "Choose a mod";
 
-pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions: Vec<String>) -> Value {
-    let latest = minecraft_versions.first().cloned().unwrap_or_default();
+pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions: Vec<String>, installed_pack_nodes: Vec<Value>) -> Value {
     let chosen = json!({"$input": "selected-instance-id"});
     let on_instance = |id: &str, label: &str, method: &str| json!({
         "type": "action", "id": id, "label": label,
@@ -19,68 +17,88 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     let status = |id: &str, key: &str| json!({"type": "status", "id": id, "key": key});
     let input = |id: &str, label: &str, placeholder: &str| json!({"type": "text_input", "id": id, "label": label, "placeholder": placeholder});
 
-    let library = json!({"id": "instances", "title": "Library", "nodes": [
-        {"type": "text", "id": "library-intro", "text": "Your installed modpacks"},
-        {"type": "action", "id": "refresh-instances", "label": "Refresh", "action": {"method": "minecraft.instances.list", "params": {}}},
-        {"type": "data_list", "id": "installed-packs-list", "key": "refresh-instances", "collection": "modpacks",
-         "primary_field": "name", "subtitle_field": "pack_summary",
-         "secondary_fields": [], "badge_fields": ["minecraft_version", "loader", "loader_version", "update_status", "update_version"],
-         "refresh_action": {"method": "minecraft.instances.list", "params": {}}}
-    ]});
+    let mut library_nodes = vec![
+        json!({"type": "text", "id": "library-intro", "text": "Your installed modpacks. Select a card to launch it; use the controls below to manage its content and settings."}),
+    ];
+    library_nodes.extend(installed_pack_nodes);
+    library_nodes.extend(vec![
+        json!({"type": "text_input", "id": "library-rename-name", "label": "Rename selected modpack", "placeholder": "New modpack name"}),
+        json!({"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected modpack", "placeholder": "Optional copy name"}),
+        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to keep current setting", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/java_path"}),
+        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "Leave blank to keep current setting", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/memory/maximum"}),
+        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["unchanged", "true", "false"], "default": "unchanged", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/force_fullscreen"}),
+        json!({"type": "action", "id": "refresh-instances", "label": "Refresh installed modpacks", "action": {"method": "minecraft.theseus.instances.list", "params": {}}}),
+        json!({"type": "select", "id": "selected-instance-id", "label": "Selected installed modpack", "options": ["Refresh installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"}),
+        on_instance("load-selected-pack-settings", "Load current instance settings", "minecraft.theseus.instances.settings.get"),
+        status("load-selected-pack-settings-status", "load-selected-pack-settings"),
+        on_instance("open-selected-pack-folder", "Open selected modpack folder", "minecraft.theseus.instances.path"),
+        status("open-selected-pack-folder-status", "open-selected-pack-folder"),
+        on_instance("check-selected-pack-updates", "Check modpack updates", "minecraft.theseus.instances.modpack.info"),
+        status("check-selected-pack-updates-status", "check-selected-pack-updates"),
+        json!({"type": "text", "id": "library-update-preview-guidance", "text": "Preview compares the current and target Modrinth pack manifests, including override files. Review the added, removed and changed paths before selecting Apply. Approval expires after ten minutes."}),
+        on_instance("preview-selected-pack-update", "Preview modpack update", "minecraft.theseus.instances.modpack.preview_update"),
+        status("preview-selected-pack-update-status", "preview-selected-pack-update"),
+        on_instance("apply-selected-pack-update", "Apply approved modpack update", "minecraft.theseus.instances.modpack.apply_update"),
+        status("apply-selected-pack-update-status", "apply-selected-pack-update"),
+        on_instance("manage-selected-pack-content", "Manage mods and content", "minecraft.theseus.instances.content.list"),
+        status("manage-selected-pack-content-status", "manage-selected-pack-content"),
+        json!({"type": "action", "id": "save-selected-pack-settings", "label": "Save instance settings", "action": {"method": "minecraft.theseus.instances.settings.update", "params": {"instance_id": {"$input": "selected-instance-id"}, "patch": {"launch_overrides": {"java_path": {"$input": "library-java-path"}, "memory": {"maximum": {"$input": "library-memory-maximum"}}, "force_fullscreen": {"$input": "library-force-fullscreen"}}}}}}),
+        status("save-selected-pack-settings-status", "save-selected-pack-settings"),
+        json!({"type": "action", "id": "rename-selected-pack", "label": "Rename selected modpack", "action": {"method": "minecraft.theseus.instances.rename", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "library-rename-name"}}}}),
+        status("rename-selected-pack-status", "rename-selected-pack"),
+        json!({"type": "action", "id": "duplicate-selected-pack", "label": "Duplicate selected modpack", "action": {"method": "minecraft.theseus.instances.duplicate", "params": {"instance_id": {"$input": "selected-instance-id"}, "name": {"$input": "library-duplicate-name"}}}}),
+        status("duplicate-selected-pack-status", "duplicate-selected-pack"),
+        on_instance("remove-selected-pack", "Delete selected modpack", "minecraft.theseus.instances.remove"),
+        status("remove-selected-pack-status", "remove-selected-pack")
+    ]);
+    let library = json!({"id": "instances", "title": "Library", "nodes": library_nodes});
 
     let browse = json!({"id": "browse", "title": "Browse modpacks", "nodes": [
         {"type": "group", "id": "browse-modrinth", "label": "Modrinth", "children": [
             input("modrinth-query", "Search", "Cobblemon, performance, tech…"),
             {"type": "action", "id": "browse-modrinth-search", "label": "Search Modrinth", "action": {"method": "minecraft.modpacks.search_modrinth", "params": {"query": {"$input": "modrinth-query"}}}},
             {"type": "data_list", "id": "browse-modrinth-results", "key": "browse-modrinth-search", "collection": "results",
-             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "row_action_label": "Install",
-             "row_action": {"method": "minecraft.modpacks.install_modrinth", "params": {"project_slug": {"$item": "slug"}, "instance_name": {"$item": "title"}}}}
+             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"], "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install with Theseus",
+             "row_action": {"method": "minecraft.theseus.modpacks.install", "params": {"location": {"type": "fromVersionId", "project_id": {"$item": "project_id"}, "version_id": {"$selected_version": true}, "title": {"$item": "title"}, "icon_url": {"$item": "icon_url"}}}}}
         ]},
-        {"type": "group", "id": "browse-curseforge", "label": "CurseForge", "children": [
-            {"type": "text", "id": "browse-curseforge-help", "text": "Needs an API key, which you can add under Settings."},
-            input("curseforge-query", "Search", "Modpack name"),
-            {"type": "action", "id": "browse-curseforge-search", "label": "Search CurseForge", "action": {"method": "minecraft.modpacks.search_curseforge", "params": {"query": {"$input": "curseforge-query"}}}},
-            {"type": "data_list", "id": "browse-curseforge-results", "key": "browse-curseforge-search", "collection": "results",
-             "primary_field": "title", "subtitle_field": "description", "secondary_fields": ["downloads", "project_url"],
-             "versions_field": "versions", "default_version_field": "default_version", "row_action_label": "Install",
-             "row_action": {"method": "minecraft.modpacks.install_curseforge", "params": {"project_id": {"$item": "project_id"}, "file_id": {"$selected_version": true}, "instance_name": {"$item": "title"}}}}
-        ]}
+        {"type":"group","id":"browse-local-modpack","label":"Install a local modpack file","children":[
+            input("local-modpack-path","Modpack archive path","/path/to/modpack.mrpack"),
+            {"type":"action","id":"install-local-modpack","label":"Install local modpack with Theseus","action":{"method":"minecraft.theseus.modpacks.install","params":{"location":{"type":"fromFile","path":{"$input":"local-modpack-path"}}}}},
+            {"type":"status","id":"install-local-modpack-status","key":"install-local-modpack"}
+        ]},
+                {"type":"text","id":"browse-provider-roadmap","text":"Modrinth modpack installation is handled by Theseus. CurseForge modpack runtime support is intentionally unavailable until it can use the same Theseus-owned instance lifecycle."}
     ]});
 
-    let instance_mods = json!({"id": "instance-mods", "title": "Mod manager", "nodes": [
-        {"type":"text","id":"instance-mods-intro","text":"Manage the content in an installed modpack. Changes to managed dependencies are applied only when you run Install / reconcile."},
-        {"type":"action","id":"instance-mod-refresh-options","label":"Load installed modpacks","action":{"method":"minecraft.instances.list","params":{}}},
+    let instance_mods = json!({"id": "instance-mods", "title": "Manage content", "nodes": [
+        {"type":"text","id":"instance-mods-intro","text":"Manage mods and other content using Theseus. Content changes are applied to the selected installed modpack."},
+        {"type":"action","id":"instance-mod-refresh-options","label":"Load installed modpacks","action":{"method":"minecraft.theseus.instances.list","params":{}}},
         {"type":"status","id":"instance-mod-refresh-status","key":"instance-mod-refresh-options"},
         {"type":"select","id":"instance-mod-selected-instance","label":"Installed modpack","options":["Load installed modpacks first"],"options_from":"instance-mod-refresh-options","options_field":"modpack_ids"},
-        {"type":"action","id":"instance-mod-inspect","label":"Refresh installed content","action":{"method":"minecraft.instances.fme.inspect","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+        {"type":"action","id":"instance-mod-inspect","label":"Refresh installed content","action":{"method":"minecraft.theseus.instances.content.list","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
         {"type":"status","id":"instance-mod-inspect-status","key":"instance-mod-inspect"},
-        {"type":"group","id":"instance-mod-inventory","label":"Installed mods","children":[
-            {"type":"data_list","id":"instance-mod-inventory-list","key":"instance-mod-inspect","collection":"mods","primary_field":"name","secondary_fields":["provider","version_id","path","side","enabled","required","pinned"],"row_action_label":"Enable / disable","row_action":{"method":"minecraft.instances.fme.mods.set_enabled","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"}}},"refresh_action":{"method":"minecraft.instances.fme.inspect","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
-            {"type":"select","id":"instance-mod-remove-selection","label":"Managed dependency to remove","options":["Select a dependency"],"options_from":"instance-mod-inspect","options_field":"dependency_options"},
-            {"type":"action","id":"instance-mod-remove","label":"Remove selected dependency","action":{"method":"minecraft.instances.fme.mods.remove","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"dependency":{"$input":"instance-mod-remove-selection"}}}},
-            {"type":"status","id":"instance-mod-remove-status","key":"instance-mod-remove"},
-            {"type":"data_list","id":"instance-resource-packs-list","key":"instance-mod-inspect","collection":"managed_resource_packs","primary_field":"name","secondary_fields":["provider","version_id","path","enabled","installed"]},
-            {"type":"data_list","id":"instance-shader-packs-list","key":"instance-mod-inspect","collection":"shader_packs","primary_field":"name","secondary_fields":["provider","version_id","path","enabled"]}
-        ]},
-        {"type":"group","id":"instance-mod-discovery","label":"Discover and install mods","children":[
-            {"type":"text","id":"instance-mod-discovery-help","text":"Searches are filtered to the selected pack's Minecraft version and mod loader. CurseForge requires an API key in Settings."},
-            {"type":"select","id":"instance-mod-provider","label":"Provider","options":["modrinth","curseforge"],"default":"modrinth"},
+        {"type":"group","id":"instance-mod-discovery","label":"Find and add Modrinth mods","children":[
             {"type":"text_input","id":"instance-mod-query","label":"Search mods","placeholder":"Sodium, JEI, Create…"},
-            {"type":"action","id":"instance-mod-search","label":"Search compatible mods","action":{"method":"minecraft.instances.fme.provider.search","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$input":"instance-mod-provider"},"query":{"$input":"instance-mod-query"},"limit":30}}},
+            {"type":"action","id":"instance-mod-search","label":"Search compatible mods","action":{"method":"minecraft.theseus.instances.content.search","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"query":{"$input":"instance-mod-query"}}}},
             {"type":"status","id":"instance-mod-search-status","key":"instance-mod-search"},
-            {"type":"data_list","id":"instance-mod-search-results","key":"instance-mod-search","collection":"results","primary_field":"name","subtitle_field":"summary","secondary_fields":["provider","downloads","project_id"],"row_action_label":"Choose version","row_action":{"method":"minecraft.instances.fme.provider.versions","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"},"limit":50}}},
-            {"type":"data_list","id":"instance-mod-version-results","key":"instance-mod-search-results","collection":"versions","primary_field":"name","secondary_fields":["version_number","version_type","date_published","install_path"],"row_action_label":"Add to modpack","row_action":{"method":"minecraft.instances.fme.mods.add","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"provider":{"$item":"provider"},"project_id":{"$item":"project_id"},"version_id":{"$item":"version_id"},"path":{"$item":"install_path"},"side":"both","required":true}}}
+            {"type":"data_list","id":"instance-mod-search-results","key":"instance-mod-search","collection":"results","primary_field":"title","subtitle_field":"description","secondary_fields":["downloads","project_url"]}
         ]},
-        {"type":"group","id":"instance-mod-apply","label":"Apply and update","children":[
-            {"type":"action","id":"instance-mod-check-updates","label":"Preview compatible mod updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"apply":false}}},
-            {"type":"status","id":"instance-mod-check-updates-status","key":"instance-mod-check-updates"},
-            {"type":"text","id":"instance-mod-update-approval-help","text":"The check is preview-only. Review the proposed versions above before explicitly applying them."},
-            {"type":"action","id":"instance-mod-apply-updates","label":"Apply compatible updates","action":{"method":"minecraft.instances.fme.update","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"apply":true}}},
-            {"type":"status","id":"instance-mod-apply-updates-status","key":"instance-mod-apply-updates"},
-            {"type":"text","id":"instance-mod-update-help","text":"After approving updates, run Install / reconcile to download compatible files, verify hashes and safely apply the changes."},
-            {"type":"action","id":"instance-mod-install","label":"Install / reconcile modpack","action":{"method":"minecraft.instances.fme.install","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
-            {"type":"status","id":"instance-mod-install-status","key":"instance-mod-install"}
-        ]}
+        {"type":"text","id":"instance-mod-install-preview-help","text":"Copy the project ID from a search result. Preview the installation and review the dependency plan before applying it. Apply is blocked unless the exact reviewed plan is still current; previews expire after 10 minutes."},
+        {"type":"text_input","id":"instance-mod-install-project-id","label":"Modrinth project ID","placeholder":"Project ID from search results"},
+        {"type":"text_input","id":"instance-mod-install-version-id","label":"Optional exact version ID","placeholder":"Leave blank for compatible default version"},
+        {"type":"action","id":"instance-mod-preview-install","label":"Preview mod installation","action":{"method":"minecraft.theseus.instances.content.preview_install","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"install_request":{"project_id":{"$input":"instance-mod-install-project-id"},"version_id":{"$input":"instance-mod-install-version-id"},"content_type":"mod","selected":{}}}}},
+        {"type":"status","id":"instance-mod-preview-install-status","key":"instance-mod-preview-install"},
+        {"type":"action","id":"instance-mod-apply-install","label":"Apply mod installation","action":{"method":"minecraft.theseus.instances.content.install","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"install_request":{"project_id":{"$input":"instance-mod-install-project-id"},"version_id":{"$input":"instance-mod-install-version-id"},"content_type":"mod","selected":{}}}}},
+        {"type":"status","id":"instance-mod-apply-install-status","key":"instance-mod-apply-install"},
+        {"type":"data_list","id":"instance-mod-inventory-list","key":"instance-mod-inspect","collection":"items","primary_field":"file_name","secondary_fields":["project_type","enabled","locked","has_update","file_path"],"row_action_label":"Remove","row_action":{"method":"minecraft.theseus.instances.content.remove","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$item":"file_path"}}},"refresh_action":{"method":"minecraft.theseus.instances.content.list","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+        {"type":"text","id":"instance-mod-content-toggle-help","text":"To enable or disable a file, enter its exact path from the inventory and choose the desired state."},
+        {"type":"text_input","id":"instance-mod-content-path","label":"Content file path","placeholder":"Exact file_path from the inventory"},
+        {"type":"action","id":"instance-mod-content-enable","label":"Enable selected file","action":{"method":"minecraft.theseus.instances.content.toggle","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$input":"instance-mod-content-path"},"enabled":true}}},
+        {"type":"status","id":"instance-mod-content-enable-status","key":"instance-mod-content-enable"},
+        {"type":"action","id":"instance-mod-content-disable","label":"Disable selected file","action":{"method":"minecraft.theseus.instances.content.toggle","params":{"instance_id":{"$input":"instance-mod-selected-instance"},"project_path":{"$input":"instance-mod-content-path"},"enabled":false}}},
+        {"type":"status","id":"instance-mod-content-disable-status","key":"instance-mod-content-disable"},
+        {"type":"action","id":"instance-mod-check-updates","label":"Check linked modpack update","action":{"method":"minecraft.theseus.instances.modpack.info","params":{"instance_id":{"$input":"instance-mod-selected-instance"}}}},
+        {"type":"status","id":"instance-mod-check-updates-status","key":"instance-mod-check-updates"},
+        {"type":"text","id":"instance-mod-update-approval-help","text":"Update checks are read-only. Applying an update will require an explicit version selection and confirmation."}
     ]});
     let mut screens = vec![json!({"id": "featured", "title": "Featured", "nodes": featured_nodes}), browse, library, instance_mods];
     let Value::Array(studio_and_settings) = json!([
@@ -257,12 +275,11 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
 /// Lists to reload after a method changes what they show.
 pub fn refreshed_by(method: &str) -> Option<&'static str> {
     match method {
-        "minecraft.instances.create" | "minecraft.instances.duplicate" | "minecraft.instances.remove"
-        | "minecraft.instances.rename" | "minecraft.modpacks.install_modrinth"
-        | "minecraft.modpacks.install_curseforge" => Some("refresh-instances"),
-        "minecraft.instances.fme.mods.add" | "minecraft.instances.fme.mods.remove"
-        | "minecraft.instances.fme.mods.set_enabled" | "minecraft.instances.fme.update"
-        | "minecraft.instances.fme.install" => Some("instance-mod-inspect"),
+        "minecraft.theseus.modpacks.install" | "minecraft.theseus.instances.modpack.apply_update"
+        | "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.remove"
+        | "minecraft.theseus.instances.duplicate" => Some("refresh-instances"),
+        "minecraft.theseus.instances.content.install" | "minecraft.theseus.instances.content.remove"
+        | "minecraft.theseus.instances.content.toggle" => Some("instance-mod-inspect"),
         "fme.mods.add" | "fme.mods.remove" | "fme.mods.set_policy" => Some("studio-fme-refresh-inventory"),
         "minecraft.skin.library.import_url" | "minecraft.skin.library.import_username" => Some("skin-library-list"),
         _ => None,
@@ -284,20 +301,53 @@ mod tests {
 
     #[test]
     fn every_action_is_permitted_and_dispatchable_by_core() {
-        let ui = describe("test", Vec::new(), vec!["1.21.11".into()]);
+        let installed_card = json!({
+            "type": "modpack_card", "id": "installed-test", "title": "Test pack",
+            "description": "Minecraft 1.21.11 · Fabric", "icon_data": null,
+            "badges": ["Minecraft 1.21.11", "Fabric"], "versions": [],
+            "version_labels": [], "action_label": "Play",
+            "action": {"method": "minecraft.theseus.instances.launch", "params": {"instance_id": "test-instance"}}
+        });
+        let ui = describe("test", Vec::new(), vec!["1.21.11".into()], vec![installed_card]);
         let manifest: Value = serde_json::from_str(include_str!("../module.json")).unwrap();
         let permitted: HashSet<&str> = manifest["rpc_permissions"].as_array().unwrap().iter().filter_map(|rule| rule["method"].as_str()).collect();
         let mut nodes = Vec::new();
         walk(&ui, &mut nodes);
         let library = ui["screens"].as_array().unwrap().iter()
             .find(|screen| screen["id"] == "instances").expect("Library screen");
-        let library_list = library["nodes"].as_array().unwrap().iter()
-            .find(|node| node["id"] == "installed-packs-list").expect("installed modpack list");
-        assert_eq!(library_list["collection"], "modpacks");
-        assert!(library_list.get("row_actions").is_none());
+        let library_nodes = library["nodes"].as_array().unwrap();
+        let library_cards = library_nodes.iter().filter(|node| node["type"] == "modpack_card").collect::<Vec<_>>();
+        for card in &library_cards {
+            assert_eq!(card["action_label"], "Play");
+            let method = card["action"]["method"].as_str().expect("library card action method");
+            assert!(permitted.contains(method), "Core must permit library card action {method}");
+        }
+        for node in library_nodes.iter().filter(|node| node["type"] == "action") {
+            let method = node["action"]["method"].as_str().expect("Library action method");
+            assert!(permitted.contains(method), "Core must permit Library action {method}");
+        }
+        let library_text = library.to_string();
+        for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings", "load-selected-pack-settings"] {
+            assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
+        }
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-java-path").unwrap()["value_from"], "load-selected-pack-settings");
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-memory-maximum").unwrap()["value_path"], "/launch_overrides/memory/maximum");
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-force-fullscreen").unwrap()["value_path"], "/launch_overrides/force_fullscreen");
+        assert!(permitted.contains("minecraft.theseus.instances.settings.get"));
+        assert!(library_text.contains("minecraft.theseus.instances.settings.update"));
+        assert!(permitted.contains("minecraft.theseus.instances.settings.update"));
         let manager = ui["screens"].as_array().unwrap().iter()
             .find(|screen| screen["id"] == "instance-mods").expect("instance mod manager screen");
         let manager_text = manager.to_string();
+        for method in [
+            "minecraft.theseus.instances.content.list",
+            "minecraft.theseus.instances.content.toggle",
+            "minecraft.theseus.instances.content.remove",
+            "minecraft.theseus.instances.modpack.info",
+        ] {
+            assert!(manager_text.contains(method), "mod manager must expose {method}");
+            assert!(permitted.contains(method), "Core must permit {method}");
+        }
         for method in [
             "minecraft.instances.fme.inspect",
             "minecraft.instances.fme.provider.search",
@@ -307,34 +357,41 @@ mod tests {
             "minecraft.instances.fme.update",
             "minecraft.instances.fme.install",
         ] {
-            assert!(manager_text.contains(method), "mod manager must expose {method}");
-            assert!(permitted.contains(method), "Core must permit {method}");
+            assert!(!manager_text.contains(method), "mod manager must not expose legacy FME method {method}");
         }
         for node_id in [
             "instance-mod-refresh-options",
             "instance-mod-selected-instance",
             "instance-mod-inspect",
-            "instance-mod-inventory-list",
-            "instance-mod-remove",
+            "instance-mod-query",
             "instance-mod-search",
             "instance-mod-search-results",
-            "instance-mod-version-results",
+            "instance-mod-preview-install",
+            "instance-mod-apply-install",
+            "instance-mod-install-project-id",
+            "instance-mod-inventory-list",
+            "instance-mod-content-path",
+            "instance-mod-content-enable",
+            "instance-mod-content-disable",
             "instance-mod-check-updates",
-            "instance-mod-apply-updates",
-            "instance-mod-install",
         ] {
             assert!(manager_text.contains(node_id), "mod manager must include {node_id}");
         }
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.add"), Some("instance-mod-inspect"));
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.remove"), Some("instance-mod-inspect"));
-        assert_eq!(refreshed_by("minecraft.instances.fme.mods.set_enabled"), Some("instance-mod-inspect"));
+        let search_results = nodes.iter()
+            .copied()
+            .find(|node| node["id"] == "instance-mod-search-results").expect("mod search results");
+        assert!(search_results.get("row_action").is_none(), "search result click must not install without preview");
+        assert!(manager_text.contains("minecraft.theseus.instances.content.preview_install"));
+        assert!(manager_text.contains("minecraft.theseus.instances.content.install"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.install"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.remove"), Some("instance-mod-inspect"));
+        assert_eq!(refreshed_by("minecraft.theseus.instances.content.toggle"), Some("instance-mod-inspect"));
 
-        assert!(library_list.get("row_action").is_none());
+        assert!(permitted.contains("minecraft.theseus.instances.launch"));
         let mut ids = HashSet::new();
         for node in &nodes {
             if let Some(id) = node.get("id").and_then(Value::as_str) { assert!(ids.insert(id), "duplicate id {id}"); }
             if let Some(method) = node.get("method").and_then(Value::as_str) { assert!(permitted.contains(method), "{method} is not in module.json"); }
-            assert!(node.get("row_actions").is_none(), "Core rejects row_actions");
             if let Some(refresh) = node.get("refresh_action") {
                 assert!(nodes.iter().any(|other| other["type"] == "action" && &other["action"] == refresh), "refresh_action has no matching button");
             }
