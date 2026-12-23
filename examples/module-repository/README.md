@@ -16,7 +16,9 @@ The catalogue is static JSON served from the raw
 `waddon1/Official-Ferrum-Modules/Mass-Effect-Module` branch. Module binaries and
 release metadata are hosted as immutable GitHub Release assets in the module
 repository. Source modules may be listed with an empty `versions` array and a
-`build_workflow` URL before their first installable release is published. The catalogue contains explicit asset URLs and SHA-256
+`build_workflow` URL before their first installable release is published.
+A separate `release_workflow` URL can link to the manually dispatched publisher
+that creates immutable release assets and updates the catalogue. The catalogue contains explicit asset URLs and SHA-256
 digests; the client must verify the digest before extraction.
 
 A SHA-256 digest detects corruption or substitution relative to the catalogue, but
