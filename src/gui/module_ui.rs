@@ -1005,7 +1005,7 @@ mod tests {
             UiNode::Group {
                 id: "search-group".into(),
                 label: None,
-                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None, secret: false }],
+                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None, secret: false, value_from: None, value_path: None }],
             },
         ];
         let mut inputs = HashMap::new();
