@@ -35,6 +35,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         status("open-selected-pack-folder-status", "open-selected-pack-folder"),
         on_instance("check-selected-pack-updates", "Check modpack updates", "minecraft.theseus.instances.modpack.info"),
         status("check-selected-pack-updates-status", "check-selected-pack-updates"),
+        json!({"type": "text", "id": "library-update-preview-guidance", "text": "Preview compares the current and target Modrinth pack manifests, including override files. Review the added, removed and changed paths before selecting Apply. Approval expires after ten minutes."}),
         on_instance("preview-selected-pack-update", "Preview modpack update", "minecraft.theseus.instances.modpack.preview_update"),
         status("preview-selected-pack-update-status", "preview-selected-pack-update"),
         on_instance("apply-selected-pack-update", "Apply approved modpack update", "minecraft.theseus.instances.modpack.apply_update"),
