@@ -30,6 +30,8 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
         json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["unchanged", "true", "false"], "default": "unchanged"}),
         json!({"type": "action", "id": "refresh-instances", "label": "Refresh installed modpacks", "action": {"method": "minecraft.theseus.instances.list", "params": {}}}),
         json!({"type": "select", "id": "selected-instance-id", "label": "Selected installed modpack", "options": ["Refresh installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"}),
+        on_instance("load-selected-pack-settings", "Load current instance settings", "minecraft.theseus.instances.settings.get"),
+        status("load-selected-pack-settings-status", "load-selected-pack-settings"),
         on_instance("open-selected-pack-folder", "Open selected modpack folder", "minecraft.theseus.instances.path"),
         status("open-selected-pack-folder-status", "open-selected-pack-folder"),
         on_instance("check-selected-pack-updates", "Check modpack updates", "minecraft.theseus.instances.modpack.info"),
