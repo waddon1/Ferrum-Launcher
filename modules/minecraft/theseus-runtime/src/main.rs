@@ -11,7 +11,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     env, fs,
     io::{Cursor, Read},
-    os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
+    os::unix::{fs::{FileTypeExt, MetadataExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
