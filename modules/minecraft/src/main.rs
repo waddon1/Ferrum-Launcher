@@ -2009,11 +2009,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(value) => Outcome::Success(value),
                 Err(message) => Outcome::Error(ProtocolError { code: "theseus_remove_account_failed".into(), message }),
             },
-            "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.settings.update"
+            "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.settings.get" | "minecraft.theseus.instances.settings.update"
             | "minecraft.theseus.instances.remove" | "minecraft.theseus.instances.duplicate"
             | "minecraft.theseus.instances.path" => {
                 let method = match request.method.as_str() {
                     "minecraft.theseus.instances.rename" => "instances.rename",
+                    "minecraft.theseus.instances.settings.get" => "instances.settings.get",
                     "minecraft.theseus.instances.settings.update" => "instances.settings.update",
                     "minecraft.theseus.instances.remove" => "instances.remove",
                     "minecraft.theseus.instances.duplicate" => "instances.duplicate",
