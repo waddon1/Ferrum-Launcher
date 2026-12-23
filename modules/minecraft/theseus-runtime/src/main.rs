@@ -8,8 +8,9 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     env, fs,
+    io::{Cursor, Read},
     os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
@@ -21,6 +22,7 @@ use tokio::{
     sync::Mutex,
 };
 use uuid::Uuid;
+use sha2::Digest;
 
 const APP_IDENTIFIER: &str = "io.github.waddon1.ferrum";
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
@@ -87,6 +89,250 @@ struct PendingContentPreview {
 static PENDING_CONTENT_PREVIEWS: LazyLock<Mutex<HashMap<String, PendingContentPreview>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[derive(Clone)]
+struct PendingPackUpdatePreview {
+    expires_at: u64,
+    current_version_id: String,
+    target_version_id: String,
+    diff: Value,
+}
+
+static PENDING_PACK_UPDATE_PREVIEWS: LazyLock<Mutex<HashMap<String, PendingPackUpdatePreview>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+const MAX_MODPACK_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MrpackManifest {
+    name: String,
+    version_id: String,
+    dependencies: BTreeMap<String, String>,
+    files: Vec<MrpackManifestFile>,
+}
+
+#[derive(Deserialize)]
+struct MrpackManifestFile {
+    path: String,
+    hashes: HashMap<String, String>,
+    env: Option<HashMap<String, String>>,
+}
+
+struct PackManifestSnapshot {
+    name: String,
+    version_id: String,
+    dependencies: BTreeMap<String, String>,
+    files: BTreeMap<String, String>,
+}
+
+async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
+    let files = version.get("files").and_then(Value::as_array)
+        .context("Modrinth version has no file list")?;
+    let file = files.iter().find(|file| file.get("primary").and_then(Value::as_bool) == Some(true))
+        .or_else(|| files.first())
+        .context("Modrinth version has no downloadable file")?;
+    let raw_url = file.get("url").and_then(Value::as_str)
+        .context("Modrinth version file has no URL")?;
+    let parsed_url = reqwest::Url::parse(raw_url).context("invalid Modrinth pack URL")?;
+    let allowed_host = parsed_url.host_str().is_some_and(|host|
+        host == "modrinth.com" || host.ends_with(".modrinth.com"));
+    if parsed_url.scheme() != "https" || !allowed_host {
+        bail!("refusing to download a modpack archive from an untrusted URL");
+    }
+    let response = reqwest::get(parsed_url).await.context("downloading modpack archive")?;
+    if !response.status().is_success() {
+        bail!("Modrinth pack download returned HTTP {}", response.status());
+    }
+    let final_host = response.url().host_str().unwrap_or_default();
+    if response.url().scheme() != "https"
+        || !(final_host == "modrinth.com" || final_host.ends_with(".modrinth.com"))
+    {
+        bail!("Modrinth pack download redirected to an untrusted host");
+    }
+    if response.content_length().is_some_and(|size| size > MAX_MODPACK_ARCHIVE_BYTES) {
+        bail!("modpack archive exceeds the 512 MiB preview limit");
+    }
+    let bytes = response.bytes().await.context("reading modpack archive")?;
+    if bytes.len() as u64 > MAX_MODPACK_ARCHIVE_BYTES {
+        bail!("modpack archive exceeds the 512 MiB preview limit");
+    }
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+        .context("reading Modrinth modpack ZIP archive")?;
+    let manifest = {
+        let mut entry = archive.by_name("modrinth.index.json")
+            .context("modpack archive does not contain modrinth.index.json")?;
+        let mut contents = String::new();
+        entry.read_to_string(&mut contents)?;
+        serde_json::from_str::<MrpackManifest>(&contents)
+            .context("parsing modrinth.index.json")?
+    };
+
+    let mut managed_files = BTreeMap::new();
+    for file in manifest.files {
+        if file.env.as_ref().and_then(|env| env.get("client")).is_some_and(|side| side == "unsupported") {
+            continue;
+        }
+        if file.path.is_empty() || file.path.contains('\\')
+            || std::path::Path::new(&file.path).is_absolute()
+            || std::path::Path::new(&file.path).components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            bail!("modpack manifest contains an unsafe content path");
+        }
+        let fingerprint = file.hashes.get("sha1")
+            .or_else(|| file.hashes.get("sha512"))
+            .cloned()
+            .unwrap_or_else(|| "hash-unavailable".into());
+        managed_files.insert(file.path, fingerprint);
+    }
+
+    // Include overrides in the same diff. Hash their archive contents so a
+    // changed config/resource file is visible even when its path is unchanged.
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry.name().to_owned();
+        let relative = name.strip_prefix("overrides/")
+            .or_else(|| name.strip_prefix("client-overrides/"));
+        let Some(relative) = relative else { continue };
+        if relative.is_empty() || relative.ends_with('/') { continue; }
+        if relative.contains('\\') || std::path::Path::new(relative).is_absolute()
+            || std::path::Path::new(relative).components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            bail!("modpack archive contains an unsafe override path");
+        }
+        let mut content = Vec::new();
+        entry.read_to_end(&mut content)?;
+        let digest = sha2::Sha256::digest(&content);
+        managed_files.insert(relative.to_owned(), format!("sha256:{digest:x}"));
+    }
+
+    Ok(PackManifestSnapshot {
+        name: manifest.name,
+        version_id: manifest.version_id,
+        dependencies: manifest.dependencies,
+        files: managed_files,
+    })
+}
+
+fn compare_pack_manifests(current: &PackManifestSnapshot, target: &PackManifestSnapshot) -> Value {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut changed = Vec::new();
+    for (path, target_hash) in &target.files {
+        match current.files.get(path) {
+            None => added.push(json!({"path": path, "hash": target_hash})),
+            Some(current_hash) if current_hash != target_hash =>
+                changed.push(json!({"path": path, "previous_hash": current_hash, "target_hash": target_hash})),
+            Some(_) => {}
+        }
+    }
+    for (path, current_hash) in &current.files {
+        if !target.files.contains_key(path) {
+            removed.push(json!({"path": path, "previous_hash": current_hash}));
+        }
+    }
+    let mut dependency_changes = BTreeMap::new();
+    for key in current.dependencies.keys().chain(target.dependencies.keys()) {
+        let old = current.dependencies.get(key);
+        let new = target.dependencies.get(key);
+        if old != new {
+            dependency_changes.insert(key.clone(), json!({"current": old, "target": new}));
+        }
+    }
+    let added_count = added.len();
+    let removed_count = removed.len();
+    let changed_count = changed.len();
+    json!({
+        "current_pack": {"name": current.name, "version_id": current.version_id},
+        "target_pack": {"name": target.name, "version_id": target.version_id},
+        "files": {
+            "added": added,
+            "removed": removed,
+            "changed": changed,
+            "added_count": added_count,
+            "removed_count": removed_count,
+            "changed_count": changed_count
+        },
+        "dependencies": dependency_changes,
+        "current_file_count": current.files.len(),
+        "target_file_count": target.files.len()
+    })
+}
+
+async fn build_modpack_update_preview(instance_id: &str) -> Result<(String, String, Value)> {
+    let info = theseus::instance::get_linked_modpack_info(
+        instance_id,
+        Some(theseus::data::CacheBehaviour::Bypass),
+    ).await?.context("instance is not linked to a Modrinth modpack")?;
+    let current_version = serde_json::to_value(
+        info.version.context("current modpack version metadata is unavailable")?
+    )?;
+    let target_version = serde_json::to_value(
+        info.update_version.context("no modpack update is currently available")?
+    )?;
+    let current_version_id = current_version.get("id").and_then(Value::as_str)
+        .context("current modpack version has no ID")?.to_owned();
+    let target_version_id = target_version.get("id").and_then(Value::as_str)
+        .context("target modpack version has no ID")?.to_owned();
+    if current_version_id == target_version_id {
+        bail!("the installed modpack is already on the latest version");
+    }
+    let current_manifest = fetch_pack_manifest(&current_version).await?;
+    let target_manifest = fetch_pack_manifest(&target_version).await?;
+    let diff = compare_pack_manifests(&current_manifest, &target_manifest);
+    Ok((current_version_id, target_version_id, diff))
+}
+
+async fn preview_modpack_update(instance_id: &str) -> Result<Value> {
+    if instance_id.trim().is_empty() {
+        bail!("instance_id is required");
+    }
+    let (current_version_id, target_version_id, diff) =
+        build_modpack_update_preview(instance_id).await?;
+    let expires_at = unix_time_seconds().saturating_add(600);
+    PENDING_PACK_UPDATE_PREVIEWS.lock().await.insert(
+        instance_id.to_owned(),
+        PendingPackUpdatePreview {
+            expires_at,
+            current_version_id: current_version_id.clone(),
+            target_version_id: target_version_id.clone(),
+            diff: diff.clone(),
+        },
+    );
+    Ok(json!({
+        "previewed": true,
+        "instance_id": instance_id,
+        "current_version_id": current_version_id,
+        "target_version_id": target_version_id,
+        "expires_in_seconds": 600,
+        "diff": diff,
+        "approval_required": true
+    }))
+}
+
+async fn apply_previewed_modpack_update(instance_id: &str) -> Result<Value> {
+    let approved = PENDING_PACK_UPDATE_PREVIEWS.lock().await.remove(instance_id)
+        .context("preview this modpack update and review its file changes before applying")?;
+    if approved.expires_at <= unix_time_seconds() {
+        bail!("the modpack update preview expired; preview it again before applying");
+    }
+    let (current_version_id, target_version_id, current_diff) =
+        build_modpack_update_preview(instance_id).await?;
+    if current_version_id != approved.current_version_id
+        || target_version_id != approved.target_version_id
+        || current_diff != approved.diff
+    {
+        bail!("the modpack update changed after preview; review a fresh preview before applying");
+    }
+    let job = theseus::instance::update_managed_modrinth_version(
+        instance_id,
+        &approved.target_version_id,
+    ).await?;
+    serde_json::to_value(job).context("serializing approved modpack update job")
+}
+
 fn content_preview_key(instance_id: &str, install_request: &Value) -> Result<String> {
     Ok(format!("{instance_id}:{}", serde_json::to_string(install_request)?))
 }
@@ -107,6 +353,8 @@ async fn dispatch(request: Request) -> Result<Value> {
             | "instances.content.remove"
             | "instances.content.preview_install"
             | "instances.content.install"
+            | "packs.preview_update"
+            | "packs.apply_update"
             | "jobs.cancel"
             | "jobs.pause"
             | "jobs.resume"
@@ -412,6 +660,16 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
                 .context("instance_id is required")?;
             let info = theseus::instance::get_linked_modpack_info(instance_id, Some(theseus::data::CacheBehaviour::Bypass)).await?;
             serde_json::to_value(info).context("serializing linked modpack update information")
+        }
+        "packs.preview_update" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            preview_modpack_update(instance_id).await
+        }
+        "packs.apply_update" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            apply_previewed_modpack_update(instance_id).await
         }
         "packs.preview" => {
             let location: theseus::pack::install_from::CreatePackLocation =
