@@ -1015,6 +1015,28 @@ mod tests {
     }
 
     #[test]
+    fn status_backed_inputs_read_loaded_instance_settings() {
+        let statuses = HashMap::from([(
+            "load-selected-pack-settings".to_owned(),
+            r#"{"launch_overrides":{"java_path":"/usr/lib/jvm/java-21/bin/java","memory":{"maximum":8192},"force_fullscreen":true}}"#.to_owned(),
+        )]);
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/java_path".to_owned())),
+            Some((statuses["load-selected-pack-settings"].clone(), "/usr/lib/jvm/java-21/bin/java".to_owned()))
+        );
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/memory/maximum".to_owned()))
+                .map(|(_, value)| value),
+            Some("8192".to_owned())
+        );
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/force_fullscreen".to_owned()))
+                .map(|(_, value)| value),
+            Some("true".to_owned())
+        );
+    }
+
+    #[test]
     fn renderer_returns_actions_without_executing_them() {
         let contribution = UiContribution {
             schema_version: 1,
