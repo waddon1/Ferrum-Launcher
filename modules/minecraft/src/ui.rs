@@ -323,7 +323,7 @@ mod tests {
             assert!(permitted.contains(method), "Core must permit Library action {method}");
         }
         let library_text = library.to_string();
-        for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings"] {
+        for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings", "load-selected-pack-settings"] {
             assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
         }
         assert!(library_text.contains("minecraft.theseus.instances.settings.update"));
