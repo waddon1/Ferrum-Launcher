@@ -673,14 +673,6 @@
       ]
     },
     {
-      "method": "minecraft.theseus.modpacks.update_existing",
-      "permissions": [
-        "read_module_data",
-        "write_module_data",
-        "network_access"
-      ]
-    },
-    {
       "method": "minecraft.theseus.instances.content.toggle",
       "permissions": [
         "read_module_data",
