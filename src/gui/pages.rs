@@ -173,6 +173,7 @@ impl App {
         let mut play = None;
         let mut play_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
         let mut manage_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
+        let mut configure_theseus: Option<crate::module_system::minecraft_client::TheseusModpackInstance> = None;
         let mut open = None;
         let mut ask_delete = None;
         let mut do_delete = None;
@@ -255,6 +256,9 @@ impl App {
                                     }
                                     if ui.button("Manage mods").clicked() {
                                         manage_theseus = Some((**instance).clone());
+                                    }
+                                    if ui.button("Settings").clicked() {
+                                        configure_theseus = Some((**instance).clone());
                                     }
                                 });
                             });
@@ -389,6 +393,9 @@ impl App {
         }
         if let Some(instance) = manage_theseus {
             self.open_theseus_mods(instance);
+        }
+        if let Some(instance) = configure_theseus {
+            self.open_theseus_manage(instance);
         }
         if let Some(p) = open {
             open_url(&p.to_string_lossy());
@@ -548,7 +555,7 @@ impl App {
                         ui.hyperlink_to("Open Microsoft sign-in", uri);
                     }
                     ui.add(egui::TextEdit::singleline(&mut self.theseus_login_code)
-                        .hint_text("Paste the authorization code returned after sign-in")
+                        .hint_text("Paste the address of the page you land on after signing in")
                         .desired_width(360.0));
                     ui.horizontal(|ui| {
                         if ui.add_enabled(!self.theseus_login_loading && !self.theseus_login_code.trim().is_empty(), primary("Complete sign-in")).clicked() {

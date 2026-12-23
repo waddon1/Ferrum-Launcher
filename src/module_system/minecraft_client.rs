@@ -859,3 +859,32 @@ pub async fn install_theseus_mod(
     ).await
 }
 
+
+/// Per-instance management call. `method` is the suffix after `minecraft.theseus.instances.`.
+pub async fn manage_theseus_instance(data_root: &Path, method: &str, params: Value) -> Result<Value> {
+    use ModulePermission::{ReadModuleData as Read, WriteModuleData as Write};
+    let permissions: &[ModulePermission] = match method {
+        "settings.get" | "path" => &[Read],
+        "stop" => &[Read],
+        _ => &[Read, Write],
+    };
+    request_module(data_root, &format!("minecraft.theseus.instances.{method}"), params, permissions)
+        .await?
+        .context("Install or update the Minecraft module and approve its permissions")
+}
+
+/// Wait for a background Theseus job, such as duplicating an instance.
+pub async fn wait_for_theseus_job(data_root: &Path, job: &Value) -> Result<()> {
+    let job_id = job.get("job_id").and_then(Value::as_str).context("Theseus did not return a job ID")?;
+    for _ in 0..1800 {
+        let snapshot: Value = request_module(data_root, "minecraft.theseus.jobs.get",
+            serde_json::json!({ "job_id": job_id }), &[ModulePermission::ReadModuleData])
+            .await?.context("Minecraft module became unavailable")?;
+        match snapshot.get("status").and_then(Value::as_str) {
+            Some("succeeded") => return Ok(()),
+            Some("failed" | "interrupted" | "canceled") => bail!("Theseus job failed: {}", snapshot["error"]),
+            _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+    bail!("Theseus job did not finish within 30 minutes")
+}

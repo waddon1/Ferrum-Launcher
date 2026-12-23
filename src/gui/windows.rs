@@ -289,7 +289,8 @@ impl App {
                                 egui::Button::new("Install reviewed mod and dependencies")).clicked() {
                                 action = Some(TheseusModAction::Install(project_id.clone(), version_id.clone(),
                                     serde_json::json!({"project_id":project_id,"version_id":version_id,"content_type":"mod",
-                                        "selected":{"game_versions":[state.instance.minecraft_version],"loaders":[state.instance.loader]}})));
+                                        "selected":{"game_versions":[state.instance.minecraft_version],"loaders":
+                                            if state.instance.loader == "quilt" { vec!["quilt", "fabric"] } else { vec![state.instance.loader.as_str()] }}})));
                             }
                             if ui.button("Clear review").clicked() { clear_preview = true; }
                         });
