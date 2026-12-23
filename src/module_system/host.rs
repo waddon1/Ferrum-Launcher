@@ -42,6 +42,7 @@ impl ModuleProcess {
         host_version: &str,
     ) -> Result<Self> {
         manifest.validate().map_err(anyhow::Error::msg)?;
+        manifest.ensure_core_compatible(host_version).map_err(anyhow::Error::msg)?;
         if !manifest.protocol.supports(HOST_PROTOCOL) {
             bail!(
                 "module '{}' does not support host protocol {}.{}",
