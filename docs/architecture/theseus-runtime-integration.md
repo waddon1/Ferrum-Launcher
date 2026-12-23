@@ -24,7 +24,7 @@ Keep the Ferrum user-agent accurate where the upstream API permits it, retain AP
 
 The Minecraft module is invoked as a short-lived process for each RPC request. Its UI cache comments explicitly document that lifecycle. Therefore, Theseus must not be initialised inside an ordinary module request: its global `State` is a process-wide singleton, and it owns a SQLite database, content-store process lock, filesystem watcher, process manager, recovery tasks, and background workers.
 
-Run Theseus in a dedicated, persistent `ferrum-theseus-runtime` process. The Minecraft module remains the host-facing RPC adapter and communicates with the runtime over a local Unix-domain socket. The runtime owns all Theseus state and is started on demand by the module adapter (with a single-instance lock and stale-socket recovery). It must not share its SQLite database or content-store directories with FME.
+Run Theseus in a dedicated, persistent `ferrum-theseus-runtime` process. The Minecraft module remains the host-facing RPC adapter and communicates with the runtime over a local Unix-domain socket. Runtime state lives under `<data-root>/runtime/modules/io.github.waddon1.minecraft/theseus-runtime`, outside Core's versioned module installation tree. The module migrates the earlier `modules/<module-id>/theseus-runtime` directory into this location on first UI registration, preserving existing data. The runtime owns all Theseus state and is started on demand by the module adapter (with a single-instance lock and stale-socket recovery). It must not share its SQLite database or content-store directories with FME.
 
 Initial runtime requirements:
 
