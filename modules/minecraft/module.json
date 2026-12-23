@@ -659,6 +659,20 @@
       ]
     },
     {
+      "method": "minecraft.theseus.instances.modpack.preview_update",
+      "permissions": [
+        "network_access",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.modpack.apply_update",
+      "permissions": [
+        "network_access",
+        "write_module_data"
+      ]
+    },
+    {
       "method": "minecraft.theseus.modpacks.update_existing",
       "permissions": [
         "read_module_data",
