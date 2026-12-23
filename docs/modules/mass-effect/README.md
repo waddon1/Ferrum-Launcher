@@ -163,6 +163,20 @@ The initial manual workflow must also cover individual Mass Effect mods, not onl
 - Keep the initial package source configurable so an authorised mirror or alternative official source can be supported without redesigning the installer.
 - Verify downloaded packages against trusted release metadata and hashes before installation.
 
+### Nexus mod discovery with manual download handoff
+
+The Mass Effect module should include a Nexus discovery experience, separate from Nexus file downloading:
+
+- Let users search/browse Mass Effect Legendary Edition mods from within the module when authorised Nexus metadata access is available.
+- Show available metadata such as mod title, thumbnail, author, summary, version/update information and Nexus mod page.
+- Selecting a result opens that mod's official Nexus page in the user's browser. The user downloads the archive there and imports it through Ferrum's manual archive importer.
+- Do not trigger API file downloads from a result in this manual-first workflow.
+- Keep discovery and archive import provider-neutral enough that the same local import flow works for files obtained from other legitimate sources.
+
+**Approval constraint:** Do not assume live in-app Nexus search is available before Ferrum has the required Nexus application registration/API credentials. Nexus API documentation says API requests identify the user and application, and an application must be registered to receive its app ID. Do not scrape Nexus HTML, use undocumented/private search endpoints, or rely on browser cookies to manufacture an in-app catalogue. Until authorised metadata access is available, provide a clearly labelled **Search Nexus in Browser** action that opens the official Mass Effect Legendary Edition Nexus search/browse page. Live in-module result cards can be enabled once Nexus authorises Ferrum's metadata access.
+
+This preserves the desired workflow: browse/search Nexus, open the mod page, download manually, then import and install in Ferrum—without waiting for API download integration.
+
 ### Later milestone: Nexus application registration and user login
 
 Nexus integration is deliberately deferred until after the manual workflows are working. It must not block initial LMP installation or individual mod archive importing.
