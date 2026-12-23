@@ -61,13 +61,43 @@ Core owns only shared platform capabilities:
 - Module process lifecycle, protocol negotiation and version compatibility.
 - Host-enforced permissions, user consent and secure credential storage.
 - Shared file-picker, download/cache, logging, diagnostics and progress primitives.
+- Shared provider integrations that are genuinely reusable across games. Nexus Mods is a planned Core-owned service: account connection/SSO and secure credential lifecycle, API communication, mod search/browse, metadata and file discovery, download-link handling, download transport, caching, rate limits and provider error reporting. This is shared infrastructure, not game-specific mod installation logic.
 - A stable, game-neutral module UI contribution and RPC host.
 
-Core must not own game tabs, game accounts, game data models, game-specific settings,
-game launchers, mod managers, modpack formats, game-specific network clients or
-game-specific CLI commands. Shared services must remain genuinely game-neutral;
+Core must not own game tabs, game data models, game-specific settings,
+game launchers, game-specific mod managers, modpack formats, game-specific network
+clients or game-specific CLI commands. A shared provider service such as Nexus is
+permitted in Core only when its responsibilities remain game-neutral and are reused
+through a declared module contract; Core must not decide how a particular game's
+mods are installed. Shared services must remain genuinely game-neutral;
 a convenience wrapper around game-specific logic does not make that logic a Core
 responsibility.
+
+### Shared mod-provider services
+
+Cross-game provider integrations belong in Ferrum Core when multiple modules need
+the same account, search, metadata or download infrastructure. Nexus Mods is the
+first planned example because games such as Mass Effect Legendary Edition and
+Fallout: New Vegas can reuse one authenticated connection and provider client.
+
+The Core Nexus service should own the provider-facing concerns: user-authorised
+account connection/SSO, secure credential storage through host facilities, API
+requests, search and browse, mod metadata, file listings, download-link requests,
+download transport, caching, rate-limit handling and provider errors. It must not
+own game-specific compatibility decisions, dependency resolution, archive layout
+interpretation, destination paths or installation/removal operations.
+
+Modules declare their provider capabilities and game identifiers, then request
+provider operations through a versioned, permission-checked Core service contract.
+Each module remains responsible for deciding whether a result is compatible and
+how its files are installed. FME may provide provider-neutral archive inspection,
+staging and mod-management primitives, but must not duplicate the Nexus API client
+or account integration inside each game module.
+
+Manual browser downloads and local archive imports remain supported independently
+of provider authentication and public API approval. Nexus functionality can be
+introduced incrementally: authorised metadata/search access first, followed by
+file discovery and direct downloads when the public Ferrum application is approved.
 
 ### Game modules
 
