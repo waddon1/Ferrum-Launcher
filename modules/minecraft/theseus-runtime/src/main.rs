@@ -876,3 +876,78 @@ async fn main() -> Result<()> {
     let _ = fs::remove_file(&socket);
     Ok(())
 }
+
+
+#[cfg(test)]
+mod update_preview_tests {
+    use super::*;
+
+    fn snapshot(
+        version_id: &str,
+        dependencies: &[(&str, &str)],
+        files: &[(&str, &str)],
+    ) -> PackManifestSnapshot {
+        PackManifestSnapshot {
+            name: "Test Pack".into(),
+            version_id: version_id.into(),
+            dependencies: dependencies.iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+            files: files.iter()
+                .map(|(path, hash)| ((*path).to_owned(), (*hash).to_owned()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn update_diff_reports_added_removed_changed_and_loader_changes() {
+        let current = snapshot(
+            "v1",
+            &[("minecraft", "1.20.1"), ("fabric-loader", "0.15.0")],
+            &[
+                ("mods/keep.jar", "same"),
+                ("mods/replace.jar", "old"),
+                ("mods/remove.jar", "gone"),
+                ("config/example.json", "sha256:old"),
+            ],
+        );
+        let target = snapshot(
+            "v2",
+            &[("minecraft", "1.20.1"), ("fabric-loader", "0.16.0")],
+            &[
+                ("mods/keep.jar", "same"),
+                ("mods/replace.jar", "new"),
+                ("mods/add.jar", "new-file"),
+                ("config/example.json", "sha256:new"),
+            ],
+        );
+
+        let diff = compare_pack_manifests(&current, &target);
+        assert_eq!(diff["files"]["added_count"], 1);
+        assert_eq!(diff["files"]["removed_count"], 1);
+        assert_eq!(diff["files"]["changed_count"], 2);
+        assert_eq!(diff["dependencies"]["fabric-loader"]["current"], "0.15.0");
+        assert_eq!(diff["dependencies"]["fabric-loader"]["target"], "0.16.0");
+        assert_eq!(diff["current_pack"]["version_id"], "v1");
+        assert_eq!(diff["target_pack"]["version_id"], "v2");
+    }
+
+    #[test]
+    fn identical_pack_manifests_produce_empty_diff() {
+        let current = snapshot(
+            "v1",
+            &[("minecraft", "1.20.1")],
+            &[("mods/one.jar", "hash")],
+        );
+        let target = snapshot(
+            "v2",
+            &[("minecraft", "1.20.1")],
+            &[("mods/one.jar", "hash")],
+        );
+        let diff = compare_pack_manifests(&current, &target);
+        assert_eq!(diff["files"]["added_count"], 0);
+        assert_eq!(diff["files"]["removed_count"], 0);
+        assert_eq!(diff["files"]["changed_count"], 0);
+        assert!(diff["dependencies"].as_object().unwrap().is_empty());
+    }
+}
