@@ -5,12 +5,21 @@
 //! the permission-checked module client, never executed directly here.
 
 use super::theme::{accent, on_accent, CARD, STROKE};
-use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
+use crate::module_system::protocol::{UiAction, UiContribution, UiNode, UiScreen};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
 
-/// Render every contributed screen and return the actions explicitly selected
-/// by the user. The caller is responsible for permission-checked dispatch.
+const MODPACK_STUDIO_COMING_SOON: &str = "__modpack_studio_coming_soon";
+
+fn is_modpack_studio_screen(screen: &UiScreen) -> bool {
+    screen.id.starts_with("studio-")
+        || screen.title.starts_with("Studio:")
+        || screen.title.eq_ignore_ascii_case("Modpack Studio")
+}
+
+/// Render contributed screens, temporarily replacing Modpack Studio with a
+/// non-interactive Coming Soon page while installation and gameplay are
+/// prioritised. Hidden Studio actions are never returned for dispatch.
 pub fn render(
     ui: &mut egui::Ui,
     contribution: &UiContribution,
@@ -18,26 +27,38 @@ pub fn render(
 ) -> Vec<(String, UiAction)> {
     let mut selected = Vec::new();
     let mut inputs = HashMap::new();
-    if contribution.screens.is_empty() { return selected; }
-    // Inputs are rendered on their owning screen, but actions on other screens
-    // may refer to them (for example, the active project folder in Modpack Studio).
-    // Restore every saved input before rendering the active screen so a shared
-    // workspace context does not need duplicate path fields on every screen.
-    for screen in &contribution.screens {
+    let visible_screens: Vec<&UiScreen> = contribution.screens.iter()
+        .filter(|screen| !is_modpack_studio_screen(screen)).collect();
+    let has_studio = contribution.screens.iter().any(is_modpack_studio_screen);
+    if visible_screens.is_empty() && !has_studio { return selected; }
+
+    // Restore shared inputs only from screens that remain available.
+    for screen in &visible_screens {
         collect_saved_inputs(ui.ctx(), &screen.nodes, &contribution.module_id, &mut inputs);
     }
     let navigation_id = egui::Id::new(("module-ui-screen", &contribution.module_id));
-    let mut active_screen = ui.ctx().data(|data| data.get_temp::<String>(navigation_id))
-        .filter(|id| contribution.screens.iter().any(|screen| &screen.id == id))
-        .unwrap_or_else(|| contribution.screens[0].id.clone());
+    let previous_selection = ui.ctx().data(|data| data.get_temp::<String>(navigation_id));
+    let mut active_screen = previous_selection.clone()
+        .filter(|id| id == MODPACK_STUDIO_COMING_SOON
+            || visible_screens.iter().any(|screen| &screen.id == id)
+            || (has_studio && contribution.screens.iter().any(|screen| screen.id == *id && is_modpack_studio_screen(screen))))
+        .unwrap_or_else(|| visible_screens.first().map_or(MODPACK_STUDIO_COMING_SOON.to_owned(), |screen| screen.id.clone()));
     ui.horizontal_wrapped(|ui| {
-        for screen in &contribution.screens {
+        for screen in &visible_screens {
             let current = screen.id == active_screen;
             let mut text = egui::RichText::new(&screen.title);
             if current { text = text.strong().color(on_accent()); }
             let mut button = egui::Button::new(text);
             if current { button = button.fill(accent()); }
             if ui.add(button).clicked() { active_screen = screen.id.clone(); }
+        }
+        if has_studio {
+            let current = active_screen == MODPACK_STUDIO_COMING_SOON;
+            let mut text = egui::RichText::new("Modpack Studio");
+            if current { text = text.strong().color(on_accent()); }
+            let mut button = egui::Button::new(text);
+            if current { button = button.fill(accent()); }
+            if ui.add(button).clicked() { active_screen = MODPACK_STUDIO_COMING_SOON.to_owned(); }
         }
     });
     ui.separator();
@@ -47,7 +68,17 @@ pub fn render(
         data.insert_temp(navigation_id, active_screen.clone());
         data.insert_temp(egui::Id::new(("module-ui-last-screen", &contribution.module_id)), active_screen.clone());
     });
-    if let Some(screen) = contribution.screens.iter().find(|screen| screen.id == active_screen) {
+    if active_screen == MODPACK_STUDIO_COMING_SOON {
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add_space(12.0);
+            ui.heading("Modpack Studio");
+            ui.label(egui::RichText::new("Coming Soon").strong().color(accent()));
+            ui.add_space(6.0);
+            ui.label("Modpack Studio is temporarily unavailable while we focus on reliable modpack installation and gameplay. Your projects and Studio functionality have not been removed.");
+            ui.add_space(12.0);
+        });
+    } else if let Some(screen) = visible_screens.iter().find(|screen| screen.id == active_screen) {
         render_nodes(ui, &screen.nodes, &contribution.module_id, status_values, &mut inputs, &mut selected, screen_changed);
         ui.add_space(16.0);
     }
@@ -95,9 +126,11 @@ pub fn take_refresh(
     let marker = status_values.keys().find(|key| key.starts_with(REFRESH_PREFIX))?.clone();
     status_values.remove(&marker);
     let key = marker[REFRESH_PREFIX.len()..].to_owned();
-    let mut action = contribution.screens.iter().find_map(|screen| find_refresh(&screen.nodes, &key))?;
+    let available_screens: Vec<&UiScreen> = contribution.screens.iter()
+        .filter(|screen| !is_modpack_studio_screen(screen)).collect();
+    let mut action = available_screens.iter().find_map(|screen| find_refresh(&screen.nodes, &key))?;
     let mut inputs = HashMap::new();
-    for screen in &contribution.screens {
+    for screen in &available_screens {
         collect_saved_inputs(ctx, &screen.nodes, &contribution.module_id, &mut inputs);
     }
     replace_input_tokens(&mut action.params, &inputs);
@@ -961,6 +994,18 @@ fn replace_input_tokens(value: &mut serde_json::Value, inputs: &HashMap<String, 
 mod tests {
     use super::*;
     use crate::module_system::protocol::{UiScreen};
+
+    #[test]
+    fn modpack_studio_screens_are_gated_but_account_and_runtime_screens_remain() {
+        let studio = UiScreen { id: "studio-project".into(), title: "Studio: Project".into(), nodes: vec![] };
+        let studio_mods = UiScreen { id: "studio-mods".into(), title: "Studio: Mods".into(), nodes: vec![] };
+        let library = UiScreen { id: "instances".into(), title: "Library".into(), nodes: vec![] };
+        let skins = UiScreen { id: "account-skins".into(), title: "Account & Skins".into(), nodes: vec![] };
+        assert!(is_modpack_studio_screen(&studio));
+        assert!(is_modpack_studio_screen(&studio_mods));
+        assert!(!is_modpack_studio_screen(&library));
+        assert!(!is_modpack_studio_screen(&skins));
+    }
 
     #[test]
     fn input_tokens_are_replaced_recursively() {
