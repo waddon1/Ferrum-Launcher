@@ -34,9 +34,9 @@
         "description": { "type": "string", "maxLength": 2000 },
         "homepage": { "type": "string", "format": "uri" },
         "source": { "type": "string", "format": "uri" },
+        "build_workflow": { "type": "string", "format": "uri" },
         "versions": {
           "type": "array",
-          "minItems": 1,
           "items": { "$ref": "#/$defs/version" }
         }
       }
