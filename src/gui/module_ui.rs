@@ -113,11 +113,24 @@ fn collect_saved_inputs(
 ) {
     for node in nodes {
         match node {
-            UiNode::TextInput { id, .. } => {
+            UiNode::TextInput { id, label, placeholder, secret, value_from, value_path } => {
                 let state_id = egui::Id::new(("module-ui-input", module_id, id));
-                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
-                    inputs.insert(id.clone(), value);
-                }
+                let source_id = state_id.with("value-source");
+                let seeded = status_input_value(status_values, value_from.as_ref(), value_path.as_ref());
+                let (saved_value, previous_source) = ui.ctx().data(|data| (data.get_temp::<String>(state_id), data.get_temp::<String>(source_id)));
+                let mut value = match seeded {
+                    Some((raw, seeded_value)) if previous_source.as_deref() != Some(raw.as_str()) => {
+                        ui.ctx().data_mut(|data| data.insert_temp(source_id, raw));
+                        seeded_value
+                    }
+                    _ => saved_value.unwrap_or_default(),
+                };
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.add(egui::TextEdit::singleline(&mut value).password(*secret).hint_text(placeholder.as_deref().unwrap_or("")));
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
             }
             UiNode::FolderPicker { id, .. } => {
                 let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
@@ -125,11 +138,41 @@ fn collect_saved_inputs(
                     inputs.insert(id.clone(), value);
                 }
             }
-            UiNode::Select { id, .. } => {
+            UiNode::Select { id, label, options, default, options_from, options_field, value_from, value_path } => {
                 let state_id = egui::Id::new(("module-ui-select", module_id, id));
-                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
-                    inputs.insert(id.clone(), value);
-                }
+                let source_id = state_id.with("value-source");
+                let seeded = status_input_value(status_values, value_from.as_ref(), value_path.as_ref());
+                let dynamic_options = options_from.as_ref()
+                    .and_then(|key| status_values.get(key))
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                    .and_then(|value| value.get(options_field.as_deref().unwrap_or("versions"))
+                        .and_then(serde_json::Value::as_array)
+                        .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()))
+                    .unwrap_or_default();
+                let effective_options = if dynamic_options.is_empty() { options } else { &dynamic_options };
+                let (saved_value, previous_source) = ui.ctx().data(|data| (data.get_temp::<String>(state_id), data.get_temp::<String>(source_id)));
+                let seeded_value = seeded.and_then(|(raw, value)| {
+                    if previous_source.as_deref() != Some(raw.as_str()) {
+                        ui.ctx().data_mut(|data| data.insert_temp(source_id, raw));
+                        Some(value)
+                    } else { None }
+                });
+                let mut selected_value = seeded_value.filter(|value| effective_options.contains(value))
+                    .or_else(|| saved_value.filter(|saved| effective_options.contains(saved)))
+                    .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
+                    .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default());
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    egui::ComboBox::from_id_salt(state_id)
+                        .selected_text(&selected_value)
+                        .show_ui(ui, |ui| {
+                            for option in effective_options {
+                                ui.selectable_value(&mut selected_value, option.clone(), option);
+                            }
+                        });
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, selected_value.clone()));
+                inputs.insert(id.clone(), selected_value);
             }
             UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
                 collect_saved_inputs(ctx, children, module_id, inputs);
@@ -285,6 +328,21 @@ fn dialog_has_signed_in_result(nodes: &[UiNode], status_values: &HashMap<String,
         }
     }
     false
+}
+
+fn status_input_value(
+    status_values: &HashMap<String, String>,
+    source: Option<&String>,
+    path: Option<&String>,
+) -> Option<(String, String)> {
+    let raw = status_values.get(source?)?;
+    let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    let selected = match path { Some(path) => value.pointer(path)?, None => &value };
+    let text = selected.as_str().map(str::to_owned)
+        .or_else(|| selected.as_bool().map(|v| v.to_string()))
+        .or_else(|| selected.as_u64().map(|v| v.to_string()))
+        .or_else(|| selected.as_i64().map(|v| v.to_string()))?;
+    Some((raw.clone(), text))
 }
 
 fn render_nodes(
