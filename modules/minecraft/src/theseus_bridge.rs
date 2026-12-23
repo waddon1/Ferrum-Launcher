@@ -252,6 +252,18 @@ mod tests {
     }
 
     #[test]
+    fn socket_path_stays_short_for_deep_data_roots() {
+        let root = test_root()
+            .join("a-very-long-parent-directory-name")
+            .join("another-long-directory-name")
+            .join("deeply-nested-ferrum-data-root");
+        fs::create_dir_all(&root).unwrap();
+        let (_directory, socket) = runtime_paths(&root).unwrap();
+        assert!(socket.as_os_str().as_encoded_bytes().len() <= MAX_UNIX_SOCKET_PATH_BYTES);
+        fs::remove_dir_all(root.ancestors().nth(2).unwrap()).unwrap();
+    }
+
+    #[test]
     fn migrates_legacy_runtime_state_without_losing_data() {
         let root = test_root();
         let legacy = root.join("modules/io.github.waddon1.minecraft/theseus-runtime");
