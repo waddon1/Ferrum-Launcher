@@ -6,10 +6,12 @@ on:
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   pull_request:
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   workflow_dispatch:
 
 permissions:
