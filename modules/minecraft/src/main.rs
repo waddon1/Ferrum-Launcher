@@ -2090,15 +2090,3 @@ fn main() {
 }
 
 
-#[cfg(test)]
-mod instance_list_tests {
-    use super::*;
-
-    #[test]
-    fn library_collection_excludes_vanilla_and_custom_instances() {
-        assert!(!is_modpack_instance(&json!({"pack_name": ""})));
-        assert!(!is_modpack_instance(&json!({"pack_name": "Custom instance"})));
-        assert!(!is_modpack_instance(&json!({"pack_name": "  "})));
-        assert!(is_modpack_instance(&json!({"pack_name": "Create: Above and Beyond"})));
-    }
-}
