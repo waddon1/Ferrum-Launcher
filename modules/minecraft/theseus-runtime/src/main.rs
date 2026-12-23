@@ -431,7 +431,7 @@ fn normalize_instance_collection(value: Value) -> Result<Value> {
                 }
             }
             let values = object.into_values().collect::<Vec<_>>();
-            if values.iter().all(|item| item.get("instance").is_some()) {
+            if values.iter().all(Value::is_object) {
                 Ok(Value::Array(values))
             } else {
                 bail!("Theseus instance list did not contain an array or a recognized instance map");
@@ -1044,3 +1044,24 @@ mod update_preview_tests {
         assert!(diff["dependencies"].as_object().unwrap().is_empty());
     }
 }
+
+
+#[cfg(test)]
+mod instance_list_shape_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_array_wrapped_array_and_keyed_metadata_map() {
+        let metadata = json!({"instance":{"id":"instance-1"},"link":{}});
+        assert_eq!(normalize_instance_collection(json!([metadata.clone()])).unwrap(), json!([metadata.clone()]));
+        assert_eq!(normalize_instance_collection(json!({"instances":[metadata.clone()]})).unwrap(), json!([metadata.clone()]));
+        assert_eq!(normalize_instance_collection(json!({"instance-1":metadata.clone()})).unwrap(), json!([metadata]));
+    }
+
+    #[test]
+    fn rejects_unrecognized_instance_list_values() {
+        assert!(normalize_instance_collection(json!({"unexpected":true})).is_err());
+        assert!(normalize_instance_collection(Value::Null).is_err());
+    }
+}
+
