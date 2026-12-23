@@ -315,4 +315,23 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn modpack_studio_is_gated_by_the_module_ui() {
+        let ui = describe("io.github.waddon1.minecraft", Vec::new(), Vec::new(), Vec::new());
+        let screens = ui["screens"].as_array().expect("module screens");
+        let studio = screens.iter().find(|screen| screen["id"] == "modpack-studio-coming-soon")
+            .expect("Coming Soon screen");
+        assert_eq!(studio["title"], "Modpack Studio");
+        let studio_text = studio.to_string();
+        assert!(studio_text.contains("Coming Soon"));
+        assert!(studio_text.contains("temporarily unavailable"));
+        assert!(!screens.iter().any(|screen| matches!(
+            screen["id"].as_str(),
+            Some("modpack-project" | "modpack-mods" | "modpack-import-export")
+        )));
+        assert!(screens.iter().any(|screen| screen["id"] == "instances"));
+        assert!(screens.iter().any(|screen| screen["id"] == "settings"));
+        assert!(screens.iter().any(|screen| screen["id"] == "account"));
+    }
+
 }
