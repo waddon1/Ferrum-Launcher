@@ -1,5 +1,8 @@
 //! Module metadata and process protocol. This layer is deliberately game-neutral.
 
+/// Stable identity of the first-party Mass Effect Legendary Edition module.
+pub const MASS_EFFECT_MODULE_ID: &str = "io.github.waddon1.mass-effect";
+
 pub mod catalogue;
 pub mod host;
 pub mod installer;
