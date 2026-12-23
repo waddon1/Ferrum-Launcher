@@ -275,7 +275,7 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
 /// Lists to reload after a method changes what they show.
 pub fn refreshed_by(method: &str) -> Option<&'static str> {
     match method {
-        "minecraft.theseus.modpacks.install" | "minecraft.theseus.modpacks.update_existing"
+        "minecraft.theseus.modpacks.install"
         | "minecraft.theseus.instances.rename" | "minecraft.theseus.instances.remove"
         | "minecraft.theseus.instances.duplicate" => Some("refresh-instances"),
         "minecraft.theseus.instances.content.install" | "minecraft.theseus.instances.content.remove"
