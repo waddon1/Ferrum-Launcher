@@ -1880,6 +1880,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.skin.preview_assets".into(),
                 "minecraft.theseus.health".into(),
                 "minecraft.theseus.instances.list".into(),
+                "minecraft.theseus.instances.settings.get".into(),
                 "minecraft.theseus.instances.rename".into(),
                 "minecraft.theseus.instances.settings.update".into(),
                 "minecraft.theseus.instances.remove".into(),
