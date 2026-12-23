@@ -767,6 +767,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "minecraft.theseus.instances.content.preview_install".into(),
                 "minecraft.theseus.instances.content.install".into(),
                 "minecraft.theseus.instances.modpack.info".into(),
+                "minecraft.theseus.instances.modpack.preview_update".into(),
+                "minecraft.theseus.instances.modpack.apply_update".into(),
                 "minecraft.theseus.modpacks.preview".into(),
                 "minecraft.theseus.modpacks.install".into(),
                 "minecraft.theseus.modpacks.update_existing".into(),
@@ -931,6 +933,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     match runtime.block_on(theseus_bridge::request(&root, "instances.linked_modpack_info", json!({"instance_id": instance_id}))) {
                         Ok(value) => Outcome::Success(value),
                         Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_update_info_failed".into(), message }),
+                    }
+                }
+            },
+            "minecraft.theseus.instances.modpack.preview_update"
+            | "minecraft.theseus.instances.modpack.apply_update" => {
+                let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
+                let method = if request.method.ends_with("preview_update") {
+                    "packs.preview_update"
+                } else {
+                    "packs.apply_update"
+                };
+                if instance_id.is_empty() {
+                    Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id is required".into() })
+                } else {
+                    match runtime.block_on(theseus_bridge::request(&root, method, json!({"instance_id": instance_id}))) {
+                        Ok(value) => Outcome::Success(value),
+                        Err(message) => Outcome::Error(ProtocolError { code: "theseus_modpack_update_failed".into(), message }),
                     }
                 }
             },
