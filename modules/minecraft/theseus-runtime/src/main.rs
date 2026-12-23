@@ -203,7 +203,7 @@ async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
     let mut total_override_bytes = 0_u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         let relative = name.strip_prefix("overrides/")
             .or_else(|| name.strip_prefix("client-overrides/"));
         let Some(relative) = relative else { continue };
@@ -225,7 +225,8 @@ async fn fetch_pack_manifest(version: &Value) -> Result<PackManifestSnapshot> {
         let mut content = Vec::with_capacity(entry_size as usize);
         entry.read_to_end(&mut content)?;
         let digest = sha2::Sha256::digest(&content);
-        managed_files.insert(relative.to_owned(), format!("sha256:{digest:x}"));
+        let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        managed_files.insert(relative.to_owned(), format!("sha256:{digest_hex}"));
     }
 
     Ok(PackManifestSnapshot {
