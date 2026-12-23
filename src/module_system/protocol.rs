@@ -179,7 +179,7 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::Select { id, label, options, default, options_from, options_field } => {
+            UiNode::Select { id, label, options, default, options_from, options_field, .. } => {
                 if label.trim().is_empty() || label.len() > 120 || options.is_empty()
                     || options.iter().any(|option| option.is_empty() || option.len() > 120)
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
