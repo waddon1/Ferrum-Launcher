@@ -13,6 +13,11 @@
       "source": "https://github.com/waddon1/Ferrum-Launcher/tree/Linux-Vulkan",
       "versions": [
         {
+          "version": "0.1.53",
+          "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.53/module-release.json",
+          "yanked": false
+        },
+        {
           "version": "0.1.52",
           "release_metadata": "https://github.com/waddon1/Ferrum-Launcher/releases/download/minecraft-module-v0.1.52/module-release.json",
           "yanked": false
