@@ -25,9 +25,9 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     library_nodes.extend(vec![
         json!({"type": "text_input", "id": "library-rename-name", "label": "Rename selected modpack", "placeholder": "New modpack name"}),
         json!({"type": "text_input", "id": "library-duplicate-name", "label": "Duplicate selected modpack", "placeholder": "Optional copy name"}),
-        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to keep current setting"}),
-        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "Leave blank to keep current setting"}),
-        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["unchanged", "true", "false"], "default": "unchanged"}),
+        json!({"type": "text_input", "id": "library-java-path", "label": "Java executable path", "placeholder": "Leave blank to keep current setting", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/java_path"}),
+        json!({"type": "text_input", "id": "library-memory-maximum", "label": "Maximum memory (MiB)", "placeholder": "Leave blank to keep current setting", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/memory/maximum"}),
+        json!({"type": "select", "id": "library-force-fullscreen", "label": "Fullscreen", "options": ["unchanged", "true", "false"], "default": "unchanged", "value_from": "load-selected-pack-settings", "value_path": "/launch_overrides/force_fullscreen"}),
         json!({"type": "action", "id": "refresh-instances", "label": "Refresh installed modpacks", "action": {"method": "minecraft.theseus.instances.list", "params": {}}}),
         json!({"type": "select", "id": "selected-instance-id", "label": "Selected installed modpack", "options": ["Refresh installed modpacks"], "options_from": "refresh-instances", "options_field": "modpack_ids"}),
         on_instance("load-selected-pack-settings", "Load current instance settings", "minecraft.theseus.instances.settings.get"),
