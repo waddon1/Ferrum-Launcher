@@ -12,8 +12,6 @@ on:
 permissions:
   contents: write
 
-env:
-  CARGO_TARGET_DIR: target
 
 jobs:
   package-linux:
@@ -30,6 +28,19 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+
+      - name: Cache Cargo builds (module and Theseus)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            modules/minecraft -> target
+            modules/minecraft/theseus-runtime -> target
+
+      - name: Cache pinned Theseus source checkout
+        uses: actions/cache@v4
+        with:
+          path: modules/minecraft/theseus-runtime/vendor/theseus
+          key: theseus-source-${{ runner.os }}-40db6f53103793ff08b8b725e09094a7091bba91-${{ hashFiles('modules/minecraft/theseus-runtime/patches/*.patch', 'modules/minecraft/theseus-runtime/remove-telemetry.py') }}
 
       - name: Generate the standalone module lockfile
         run: cargo generate-lockfile --manifest-path modules/minecraft/Cargo.toml
@@ -65,9 +76,9 @@ jobs:
           ASSET_BASE="https://github.com/${REPOSITORY}/releases/download/${TAG}"
           STAGE="$RUNNER_TEMP/minecraft-module"
           mkdir -p "$STAGE/bin"
-          install -m 0755 target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
-          install -m 0755 target/release/fme "$STAGE/bin/fme"
-          install -m 0755 target/release/ferrum-theseus-runtime "$STAGE/bin/ferrum-theseus-runtime"
+          install -m 0755 modules/minecraft/target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
+          install -m 0755 modules/minecraft/target/release/fme "$STAGE/bin/fme"
+          install -m 0755 modules/minecraft/theseus-runtime/target/release/ferrum-theseus-runtime "$STAGE/bin/ferrum-theseus-runtime"
           python3 - "$STAGE/module.json" "$MODULE_VERSION" <<'PY'
           import json, pathlib, sys
           manifest = json.loads(pathlib.Path("modules/minecraft/module.json").read_text())

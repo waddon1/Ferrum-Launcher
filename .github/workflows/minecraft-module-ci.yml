@@ -6,10 +6,12 @@ on:
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   pull_request:
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   workflow_dispatch:
 
 permissions:
@@ -78,10 +80,18 @@ jobs:
           }
           GRADLE
 
-      - name: Cache Cargo build
+      - name: Cache Cargo builds (module and Theseus)
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: modules/minecraft
+          workspaces: |
+            modules/minecraft -> target
+            modules/minecraft/theseus-runtime -> target
+
+      - name: Cache pinned Theseus source checkout
+        uses: actions/cache@v4
+        with:
+          path: modules/minecraft/theseus-runtime/vendor/theseus
+          key: theseus-source-${{ runner.os }}-40db6f53103793ff08b8b725e09094a7091bba91-${{ hashFiles('modules/minecraft/theseus-runtime/patches/*.patch', 'modules/minecraft/theseus-runtime/remove-telemetry.py') }}
 
       - name: Run all module, FME and CLI tests
         env:

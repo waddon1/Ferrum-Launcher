@@ -18,7 +18,11 @@ if [[ ! -d "$UPSTREAM_DIR/.git" ]]; then
     git clone --filter=blob:none --no-checkout "$UPSTREAM_URL" "$UPSTREAM_DIR"
 fi
 
-git -C "$UPSTREAM_DIR" fetch --depth=1 origin "$UPSTREAM_REV"
+# A restored CI cache already contains the pinned commit. Avoid another
+# remote fetch in that case; fetch only when the object is genuinely absent.
+if ! git -C "$UPSTREAM_DIR" cat-file -e "${UPSTREAM_REV}^{commit}" 2>/dev/null; then
+    git -C "$UPSTREAM_DIR" fetch --depth=1 origin "$UPSTREAM_REV"
+fi
 git -C "$UPSTREAM_DIR" checkout --detach "$UPSTREAM_REV"
 git -C "$UPSTREAM_DIR" reset --hard "$UPSTREAM_REV"
 git -C "$UPSTREAM_DIR" clean -fdx
