@@ -358,6 +358,27 @@ mod tests {
     }
 
     #[test]
+    fn file_picker_node_round_trips_and_validates() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "imports".into(),
+                title: "Imports".into(),
+                nodes: vec![UiNode::FilePicker {
+                    id: "package-archive".into(),
+                    label: "Package archive".into(),
+                    placeholder: Some("Select a package".into()),
+                }],
+            }],
+        };
+        contribution.validate("example.module").unwrap();
+        let encoded = serde_json::to_string(&contribution).unwrap();
+        let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, contribution);
+    }
+
+    #[test]
     fn external_link_node_round_trips_and_rejects_unsafe_urls() {
         let contribution = UiContribution {
             schema_version: 1,
