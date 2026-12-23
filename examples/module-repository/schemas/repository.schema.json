@@ -35,6 +35,7 @@
         "homepage": { "type": "string", "format": "uri" },
         "source": { "type": "string", "format": "uri" },
         "build_workflow": { "type": "string", "format": "uri" },
+        "release_workflow": { "type": "string", "format": "uri" },
         "versions": {
           "type": "array",
           "items": { "$ref": "#/$defs/version" }
