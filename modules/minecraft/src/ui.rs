@@ -9,7 +9,6 @@ pub const NO_INSTANCE: &str = "Choose an instance";
 pub const NO_MOD: &str = "Choose a mod";
 
 pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions: Vec<String>, installed_pack_nodes: Vec<Value>) -> Value {
-    let latest = minecraft_versions.first().cloned().unwrap_or_default();
     let chosen = json!({"$input": "selected-instance-id"});
     let on_instance = |id: &str, label: &str, method: &str| json!({
         "type": "action", "id": id, "label": label,
@@ -326,6 +325,10 @@ mod tests {
         for node_id in ["library-java-path", "library-memory-maximum", "library-force-fullscreen", "save-selected-pack-settings", "load-selected-pack-settings"] {
             assert!(library_text.contains(node_id), "Library must include settings control {node_id}");
         }
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-java-path").unwrap()["value_from"], "load-selected-pack-settings");
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-memory-maximum").unwrap()["value_path"], "/launch_overrides/memory/maximum");
+        assert_eq!(library_nodes.iter().find(|node| node["id"] == "library-force-fullscreen").unwrap()["value_path"], "/launch_overrides/force_fullscreen");
+        assert!(permitted.contains("minecraft.theseus.instances.settings.get"));
         assert!(library_text.contains("minecraft.theseus.instances.settings.update"));
         assert!(permitted.contains("minecraft.theseus.instances.settings.update"));
         let manager = ui["screens"].as_array().unwrap().iter()
