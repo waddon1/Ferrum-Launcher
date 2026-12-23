@@ -26,9 +26,9 @@ const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
-struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool, #[serde(default)] instance_directory: Option<String> }
+struct MinecraftPreferences { memory_gb: u32, offline: bool, offline_name: String, sandbox: bool, migration_complete: bool }
 impl Default for MinecraftPreferences {
-    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false, migration_complete: false, instance_directory: None } }
+    fn default() -> Self { Self { memory_gb: 4, offline: false, offline_name: "Player".into(), sandbox: false, migration_complete: false, } }
 }
 fn preferences_path(root: &Path) -> PathBuf { root.join("modules").join(ID).join("preferences.json") }
 fn read_preferences(root: &Path) -> Result<Value, String> {
@@ -48,27 +48,8 @@ fn validate_preferences(p: &MinecraftPreferences) -> Result<(), String> {
     if p.offline_name.is_empty() || p.offline_name.len() > 16 || !p.offline_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err("Offline player name must be 1-16 letters, numbers or underscores".into());
     }
-    if let Some(directory) = &p.instance_directory {
-        let path = Path::new(directory);
-        if directory.trim().is_empty() || !path.is_absolute() || directory.len() > 4096 || directory.chars().any(char::is_control) {
-            return Err("Instance installation directory must be a valid absolute path".into());
-        }
-    }
+
     Ok(())
-}
-pub(crate) fn instances_directory(root: &Path) -> Result<PathBuf, String> {
-    let preferences = read_preferences(root)?;
-    let directory = preferences.get("instance_directory").and_then(Value::as_str)
-        .map(PathBuf::from).unwrap_or_else(|| root.join("instances"));
-    if !directory.is_absolute() {
-        return Err("Instance installation directory must be an absolute path".into());
-    }
-    fs::create_dir_all(&directory).map_err(|error| format!("could not create instance installation directory: {error}"))?;
-    let metadata = fs::symlink_metadata(&directory).map_err(|error| format!("could not inspect instance installation directory: {error}"))?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err("Instance installation directory must be a real directory, not a symbolic link".into());
-    }
-    directory.canonicalize().map_err(|error| format!("could not resolve instance installation directory: {error}"))
 }
 fn update_preferences(root: &Path, params: &Value) -> Result<Value, String> {
     let saved = read_preferences(root)?;
