@@ -715,6 +715,12 @@
       ]
     },
     {
+      "method": "minecraft.theseus.instances.settings.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
       "method": "minecraft.theseus.instances.settings.update",
       "permissions": [
         "read_module_data",
