@@ -1714,6 +1714,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             
             "minecraft.settings.preferences.get" => match read_preferences(&root) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "preferences_read_failed".into(), message }) },
             "minecraft.settings.preferences.update" => match update_preferences(&root, &request.params) { Ok(v) => Outcome::Success(v), Err(message) => Outcome::Error(ProtocolError { code: "invalid_argument".into(), message }) },
+            "module.ui.describe" => match describe_module_ui(&root) {
+                Ok(contribution) => Outcome::Success(contribution),
+                Err(message) => Outcome::Error(ProtocolError {
+                    code: "theseus_runtime_storage_unavailable".into(),
+                    message,
+                }),
+            },
             "module.describe" => Outcome::Success(json!({
                 "id": ID,
                 "name": "Ferrum Minecraft",
@@ -2156,6 +2163,11 @@ async fn featured_modpack_nodes() -> Vec<Value> {
     nodes
 }
 
+fn describe_module_ui(root: &Path) -> Result<Value, String> {
+    theseus_bridge::prepare_runtime_data(root)?;
+    Ok(ui::describe(ID, Vec::new(), Vec::new(), Vec::new()))
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("Ferrum Minecraft module: {error}");
@@ -2164,3 +2176,24 @@ fn main() {
 }
 
 
+
+#[cfg(test)]
+mod module_ui_rpc_tests {
+    use super::*;
+
+    #[test]
+    fn module_ui_describe_returns_a_valid_contribution() {
+        let root = std::env::temp_dir().join(format!("ferrum-module-ui-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let contribution = describe_module_ui(&root).unwrap();
+        assert_eq!(contribution["schema_version"], 1);
+        assert_eq!(contribution["module_id"], ID);
+        assert!(contribution["screens"].as_array().is_some_and(|screens| !screens.is_empty()));
+        let manifest: Value = serde_json::from_str(include_str!("../module.json")).unwrap();
+        assert!(manifest["rpc_permissions"].as_array().unwrap().iter()
+            .any(|rule| rule["method"] == "module.ui.describe"));
+        assert!(contribution["screens"].as_array().unwrap().iter().all(|screen| screen["id"].is_string() && screen["title"].is_string()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
