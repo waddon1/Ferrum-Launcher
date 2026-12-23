@@ -25,8 +25,40 @@ const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     fs::create_dir_all(root).map_err(|error| format!("could not create Ferrum data root: {error}"))?;
     let root = root.canonicalize().map_err(|error| format!("could not resolve Ferrum data root: {error}"))?;
-    let directory = root.join("modules").join("io.github.waddon1.minecraft").join("theseus-runtime");
-    fs::create_dir_all(&directory).map_err(|error| format!("could not create Theseus runtime directory: {error}"))?;
+    // Runtime state must not live under modules/<id>: Core scans that directory
+    // for versioned module installations and would mistake this sidecar folder
+    // for another module version.
+    let module_id = "io.github.waddon1.minecraft";
+    let parent = root.join("runtime").join("modules").join(module_id);
+    fs::create_dir_all(&parent).map_err(|error| format!("could not create Theseus runtime parent: {error}"))?;
+    for path in [root.join("runtime"), root.join("runtime").join("modules"), parent.clone()] {
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("could not inspect Theseus runtime path {}: {error}", path.display()))?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(format!("Theseus runtime path must be a real directory: {}", path.display()));
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("could not secure Theseus runtime path {}: {error}", path.display()))?;
+    }
+    let directory = parent.join("theseus-runtime");
+    let legacy_directory = root.join("modules").join(module_id).join("theseus-runtime");
+    match fs::symlink_metadata(&legacy_directory) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err("legacy Theseus runtime directory must be a real directory".into());
+            }
+            if directory.exists() {
+                return Err("both legacy and current Theseus runtime directories exist; refusing to overwrite either".into());
+            }
+            fs::rename(&legacy_directory, &directory)
+                .map_err(|error| format!("could not migrate existing Theseus runtime data: {error}"))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(&directory)
+                .map_err(|error| format!("could not create Theseus runtime directory: {error}"))?;
+        }
+        Err(error) => return Err(format!("could not inspect legacy Theseus runtime directory: {error}")),
+    }
     let metadata = fs::symlink_metadata(&directory)
         .map_err(|error| format!("could not inspect Theseus runtime directory: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -97,6 +129,10 @@ async fn connect_or_start(directory: &Path, socket: &Path) -> Result<UnixStream,
         .map_err(|_| "timed out waiting for Theseus runtime startup".to_owned())?
 }
 
+pub fn prepare_runtime_data(root: &Path) -> Result<(), String> {
+    runtime_paths(root).map(|_| ())
+}
+
 pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, String> {
     if method.is_empty() || method.len() > 128 || method.chars().any(char::is_control) {
         return Err("invalid Theseus runtime method".into());
@@ -146,4 +182,43 @@ pub async fn request(root: &Path, method: &str, params: Value) -> Result<Value, 
     }
     response.get("result").cloned()
         .ok_or_else(|| "Theseus runtime response did not contain a result".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_root() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "ferrum-theseus-bridge-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    #[test]
+    fn runtime_state_is_outside_the_module_installation_tree() {
+        let root = test_root();
+        fs::create_dir_all(&root).unwrap();
+        let (directory, socket) = runtime_paths(&root).unwrap();
+        assert!(directory.starts_with(root.join("runtime")));
+        assert!(!directory.starts_with(root.join("modules")));
+        assert_eq!(socket, directory.join("runtime.sock"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn migrates_legacy_runtime_state_without_losing_data() {
+        let root = test_root();
+        let legacy = root.join("modules/io.github.waddon1.minecraft/theseus-runtime");
+        fs::create_dir_all(legacy.join("data")).unwrap();
+        fs::write(legacy.join("data/marker"), b"preserve me").unwrap();
+
+        prepare_runtime_data(&root).unwrap();
+
+        let current = root.join("runtime/modules/io.github.waddon1.minecraft/theseus-runtime");
+        assert_eq!(fs::read(current.join("data/marker")).unwrap(), b"preserve me");
+        assert!(!legacy.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
