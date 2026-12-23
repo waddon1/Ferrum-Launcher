@@ -129,38 +129,66 @@ Incremental downloading and atomic application are separate requirements; Ferrum
 Do not claim an update is atomic unless failure testing demonstrates that the old installation remains usable after failures at each deployment stage. Filesystem semantics and cross-device moves must be handled explicitly.
 
 
-## 4. Initial LMP distribution and Nexus Mods authentication
+## 4. Initial LMP distribution and Nexus Mods integration
 
-Nexus Mods integration may be required in the first usable release if the official full LMP installer/package is distributed through Nexus Mods. This is a conditional requirement: confirm the current official LMP download location, supported download method, and any redistribution or API restrictions before committing the implementation to Nexus as the only source.
+Nexus Mods integration is a potential Phase 1 dependency because the official [Legendary Edition Multiplayer listing](https://www.nexusmods.com/masseffectlegendaryedition/mods/2009) currently directs users to download both the LMP package and its Launcher Mod from Nexus Mods. Confirm the current official distribution route, file IDs, file categories, and download permissions during implementation; do not hard-code assumptions about which file is the main installer.
 
 ### Separate initial installation from LMP updates
 
-- Treat the initial full LMP package download as a distribution/provider workflow.
+- Treat the initial full LMP package and Launcher Mod downloads as a Nexus/provider distribution workflow.
 - Treat LMP version-to-version updates as a separate workflow driven by the authoritative LMP update service and its manifests/delta bundles.
-- Do not assume Nexus Mods provides the incremental update metadata or delta payloads.
-- Keep the initial package source configurable so an official mirror or alternative authorised source can be supported without redesigning the installer.
-- Verify the downloaded full package against trusted release metadata and hashes before installation.
+- Do not assume Nexus supplies LMP's incremental update metadata or delta payloads.
+- Keep the initial package source configurable so an authorised mirror or alternative official source can be supported without redesigning the installer.
+- Verify downloaded packages against trusted release metadata and hashes before installation.
 
-### User authentication and permissions
+### Nexus application registration and user login
 
-Plan for the user to authenticate their own Nexus Mods account if the selected official download route requires authenticated access or Nexus API access. Do not embed a developer's personal API key or shared account credentials in Ferrum.
+For a public Ferrum release, do not ship a developer's personal API key or ask every user to paste a personal key as the permanent integration design.
 
-The implementation must first verify the current Nexus Mods API and download requirements. In particular, establish whether the supported flow requires a user-generated API key, an OAuth-style account authorisation flow, browser-based login, or another official mechanism; do not assume these mechanisms are interchangeable.
+Nexus's published API guidance describes this flow:
 
-- Provide an explicit connect/disconnect account flow if authentication is required.
-- Store credentials/tokens using Ferrum's secure credential facilities; never write secrets to logs, module settings in plaintext, crash reports or exported installation metadata.
-- Request only the permissions/scopes needed for the required download workflow.
-- Explain when the user is being sent to Nexus Mods for authentication and return control safely to Ferrum.
-- Handle expired/revoked credentials, rate limits, API errors, download restrictions and account entitlement requirements without corrupting an installation.
-- Do not silently fall back to scraping private endpoints, reusing browser cookies, or bypassing Nexus Mods access controls.
-- If the official route permits unauthenticated/manual downloads for some users, consider that as a supported fallback, but preserve integrity verification and clearly explain any manual step.
-- Make clear that having a Nexus account, having API access, and having a Nexus Premium subscription may be distinct requirements. Confirm which, if any, are actually needed for the official LMP package before presenting them as mandatory.
+1. During development, use a personal API key only for testing/personal use as allowed by Nexus policy.
+2. Submit a test build and intended API usage to Nexus Mods support for public application registration.
+3. Provide the requested application name, description and logo; Nexus issues an application slug for SSO.
+4. Ferrum opens a WebSocket connection to `wss://sso.nexusmods.com`, sends a generated unique session ID and the registered application slug, and keeps the connection alive with periodic pings.
+5. Ferrum opens the corresponding Nexus SSO page in the user's browser. The user signs in if needed and explicitly authorises Ferrum.
+6. Nexus returns an application-specific API key through the WebSocket. Ferrum stores it securely and closes the SSO session.
+
+The user therefore should expect to log in to their own Nexus account and authorise Ferrum once, then reconnect only if the key is revoked or otherwise invalid. Nexus users can revoke the application's key from their account. SSO is optional for registered applications, but Nexus describes it as the most convenient way to provide the key. A manual application-specific key entry can be a development or fallback path if policy permits; never use a shared key belonging to the developer or another user.
+
+### API use and download entitlement
+
+- Use the current Nexus API and its documented endpoints; do not use the retired legacy API, scrape website pages, replay private browser requests, or extract/reuse browser cookies.
+- Nexus identifies its REST v3 API as the actively developed API, but the current Vortex OpenAPI schema marks the file-download-link endpoint as **Experimental**. Keep this integration isolated behind the FME Nexus adapter and expect API changes; verify endpoint status and terms with Nexus before release.
+- Public mod/file metadata may be retrievable without a user credential on supported endpoints. User-specific functions and API access require the appropriate credential.
+- The documented v3 download-link endpoint issues signed CDN URLs. Its current schema says Premium users, files with direct download enabled, and official files are eligible without the free-user website key; other free users must supply the `key` and `expires` values generated by the Nexus website. The signed links expire after four hours.
+- Therefore, **do not assume Premium is required for LMP**, and do not assume a free account can always use a direct API download. The actual LMP file flags/eligibility and whether its files are classed as official must be confirmed. If a free user needs the website-generated key/expiry pair, use a supported user-mediated website flow rather than attempting to invent or bypass those values.
+- A Nexus account/API authorisation and Premium download entitlement are different things. Ferrum must explain the exact restriction returned by Nexus instead of presenting Premium as mandatory without evidence.
+- If API download is unavailable for a user, offer an official browser/manual download path and allow the user to import the downloaded archive into Ferrum, then validate it before installation.
+
+### Credentials, download security and error handling
+
+- Request only the API access needed for LMP package discovery and download.
+- Store user API keys/tokens using Ferrum's secure credential facilities; never write secrets to logs, module settings in plaintext, crash reports or exported installation metadata.
+- Include accurate `Application-Name` and `Application-Version` headers as requested by Nexus.
+- Respect Nexus API quotas and rate limits; handle HTTP 401, 403, 410, 429 and transient CDN/network errors distinctly.
+- Treat signed CDN links as short-lived secrets. Do not persist them as durable download references or expose them in logs.
+- Support resumable downloads only where the CDN and response headers safely support byte ranges; otherwise restart cleanly.
+- Verify final archive size and cryptographic hashes where trusted hashes are available. Do not treat a successful HTTP response as proof that the package is valid.
+- Never bypass account restrictions, Premium gates, file moderation/quarantine, or Nexus access controls.
 
 ### FME provider boundary
 
-Use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass Effect module should declare that it supports the Nexus provider and define the LMP-specific package identity, compatibility checks, destination and installation rules. FME should own the generic provider interaction and credential mediation; the Mass Effect module must retain control of game-specific validation and installation.
+Use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass Effect module should declare that it supports the Nexus provider and define the LMP-specific package identity, compatibility checks, required files, destination and installation rules. FME should own generic provider interaction and credential mediation; the Mass Effect module must retain control of game-specific validation and installation.
 
-Nexus integration should initially cover only what is needed to obtain the official LMP full installer/package. Broader Nexus mod search, individual mod installation and general Mass Effect mod management remain later expansion work unless they are independently required for LMP.
+Nexus integration should initially cover only what is required to obtain the official LMP package and Launcher Mod. Broader Nexus search, individual mod installation and general Mass Effect mod management remain later expansion work unless independently required for LMP.
+
+### Primary references
+
+- [Nexus Mods API Acceptable Use Policy](https://help.nexusmods.com/article/114-api-terms-of-use) — public application registration, testing with personal keys, SSO and credential handling expectations.
+- [Nexus Mods API client documentation](https://github.com/Nexus-Mods/node-nexus-api/blob/master/docs/README.md) — API-key model and WebSocket SSO sequence.
+- [Nexus Mods Vortex API v3 OpenAPI schema](https://github.com/Nexus-Mods/Vortex/blob/master/packages/nexus-api-v3/schema/openapi.yaml) — current mod-file download-link endpoint and free/Premium eligibility rules.
+- [Official LMP Nexus listing](https://www.nexusmods.com/masseffectlegendaryedition/mods/2009) — current package and Launcher Mod installation instructions.
 
 
 ## 5. Versioning, manifests and local state
