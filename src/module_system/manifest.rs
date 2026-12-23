@@ -133,6 +133,55 @@ impl ModuleManifest {
         }
         Ok(())
     }
+
+    /// Refuse modules that declare a Core version range this launcher does not satisfy.
+    pub fn ensure_core_compatible(&self, current_version: &str) -> Result<(), String> {
+        let minimum = numeric_version(&self.core_compatibility.minimum_version)
+            .ok_or_else(|| "module minimum Core version is not numeric".to_owned())?;
+        let current = numeric_version(current_version)
+            .ok_or_else(|| "running Core version is not numeric".to_owned())?;
+        if compare_numeric_versions(&current, &minimum).is_lt() {
+            return Err(format!(
+                "module '{}' requires Ferrum Core {}, but this launcher is {}",
+                self.id, self.core_compatibility.minimum_version, current_version
+            ));
+        }
+        if let Some(maximum_version) = self.core_compatibility.maximum_version.as_deref() {
+            let maximum = numeric_version(maximum_version)
+                .ok_or_else(|| "module maximum Core version is not numeric".to_owned())?;
+            if compare_numeric_versions(&current, &maximum).is_gt() {
+                return Err(format!(
+                    "module '{}' supports Ferrum Core up to {}, but this launcher is {}",
+                    self.id, maximum_version, current_version
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn numeric_version(value: &str) -> Option<Vec<u64>> {
+    let parts: Vec<u64> = value.split('.')
+        .map(|part| {
+            if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                None
+            } else {
+                part.parse().ok()
+            }
+        })
+        .collect::<Option<_>>()?;
+    if !(2..=4).contains(&parts.len()) { return None; }
+    Some(parts)
+}
+
+fn compare_numeric_versions(left: &[u64], right: &[u64]) -> std::cmp::Ordering {
+    for index in 0..left.len().max(right.len()) {
+        match left.get(index).copied().unwrap_or(0).cmp(&right.get(index).copied().unwrap_or(0)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    std::cmp::Ordering::Equal
 }
 
 fn valid_rpc_method(method: &str) -> bool {
@@ -214,6 +263,24 @@ mod tests {
     #[test]
     fn validates_manifest_fixture() {
         assert!(fixture().validate().is_ok());
+    }
+
+    #[test]
+    fn enforces_declared_core_compatibility_range() {
+        let mut manifest = fixture();
+        manifest.core_compatibility.minimum_version = "1.0.39".into();
+        assert!(manifest.ensure_core_compatible("1.0.39").is_ok());
+        assert!(manifest.ensure_core_compatible("1.0.40").is_ok());
+        assert!(manifest.ensure_core_compatible("1.0.38").is_err());
+        manifest.core_compatibility.maximum_version = Some("1.0.40".into());
+        assert!(manifest.ensure_core_compatible("1.0.40").is_ok());
+        assert!(manifest.ensure_core_compatible("1.0.41").is_err());
+    }
+
+    #[test]
+    fn rejects_non_numeric_core_compatibility_versions() {
+        let manifest = fixture();
+        assert!(manifest.ensure_core_compatible("1.0.39-beta").is_err());
     }
 
     #[test]
