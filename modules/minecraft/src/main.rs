@@ -556,6 +556,93 @@ pub(crate) fn module_root() -> PathBuf {
     data_root().unwrap_or_else(|_| PathBuf::from("."))
 }
 
+fn scan_resource_packs(game_dir: &Path, manifest: &fme::Manifest) -> Result<Vec<Value>, String> {
+    use std::collections::HashSet;
+    let mut packs = Vec::new();
+    let mut seen = HashSet::new();
+
+    // Include declared FME resource packs even if not installed yet, so the
+    // manager can show missing managed assets and their expected destinations.
+    for dependency in manifest.mods.iter().filter(|item|
+        fme::asset_type_for_path(&item.path) == "resource_pack") {
+        seen.insert(dependency.path.to_ascii_lowercase());
+        packs.push(json!({
+            "name": dependency.path.rsplit('/').next().unwrap_or(&dependency.path),
+            "path": dependency.path,
+            "provider": match &dependency.provider {
+                fme::Provider::Modrinth => "modrinth",
+                fme::Provider::CurseForge => "curseforge",
+                fme::Provider::Direct => "direct"
+            },
+            "project_id": dependency.project_id,
+            "version_id": dependency.version_id,
+            "managed": true,
+            "enabled": dependency.enabled,
+            "installed": fs::symlink_metadata(game_dir.join(&dependency.path))
+                .is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink())
+        }));
+    }
+
+    let root = game_dir.join("resourcepacks");
+    match fs::symlink_metadata(&root) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(packs),
+        Err(error) => return Err(format!("could not inspect resource packs directory: {error}")),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
+            return Err("resourcepacks path must be a real directory, not a symbolic link".into()),
+        Ok(_) => {}
+    }
+    for entry in fs::read_dir(&root).map_err(|error| format!("could not read resource packs directory: {error}"))? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        if file_type.is_symlink() { continue; }
+        let path = entry.path();
+        let relative = format!("resourcepacks/{}", entry.file_name().to_string_lossy());
+        let is_pack = if file_type.is_file() {
+            path.extension().and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case("zip"))
+        } else if file_type.is_dir() {
+            let metadata = path.join("pack.mcmeta");
+            fs::symlink_metadata(&metadata).is_ok_and(|meta|
+                meta.is_file() && !meta.file_type().is_symlink())
+        } else {
+            false
+        };
+        if !is_pack || !seen.insert(relative.to_ascii_lowercase()) { continue; }
+        packs.push(json!({
+            "name": entry.file_name().to_string_lossy(),
+            "path": relative,
+            "provider": "local",
+            "managed": false,
+            "enabled": null,
+            "installed": true
+        }));
+    }
+    packs.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+    Ok(packs)
+}
+
+fn managed_asset_value(dependency: &fme::ModDependency, instance_id: Option<&str>) -> Value {
+    let mut value = serde_json::to_value(dependency).unwrap_or_else(|_| json!({}));
+    if let Some(object) = value.as_object_mut() {
+        object.insert("asset_type".into(), json!(fme::asset_type_for_path(&dependency.path)));
+        object.insert("name".into(), json!(dependency.path.rsplit('/').next().unwrap_or(&dependency.path)));
+        if let Some(instance_id) = instance_id {
+            object.insert("instance_id".into(), json!(instance_id));
+        }
+        object.insert("provider".into(), json!(match &dependency.provider {
+            fme::Provider::Modrinth => "modrinth",
+            fme::Provider::CurseForge => "curseforge",
+            fme::Provider::Direct => "direct",
+        }));
+        object.insert("side".into(), json!(match &dependency.side {
+            fme::ModSide::Both => "both",
+            fme::ModSide::Client => "client",
+            fme::ModSide::Server => "server",
+        }));
+    }
+    value
+}
+
 fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     let mut bytes = Vec::new();
     loop {
