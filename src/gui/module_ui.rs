@@ -298,7 +298,8 @@ fn status_input_value(
     let text = selected.as_str().map(str::to_owned)
         .or_else(|| selected.as_bool().map(|v| v.to_string()))
         .or_else(|| selected.as_u64().map(|v| v.to_string()))
-        .or_else(|| selected.as_i64().map(|v| v.to_string()))?;
+        .or_else(|| selected.as_i64().map(|v| v.to_string()))
+        .or_else(|| selected.is_null().then(String::new))?;
     Some((raw.clone(), text))
 }
 
@@ -469,10 +470,18 @@ fn render_nodes(
                         Some(value)
                     } else { None }
                 });
-                let mut selected_value = seeded_value.filter(|value| effective_options.contains(value))
-                    .or_else(|| saved_value.filter(|saved| effective_options.contains(saved)))
-                    .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
-                    .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default());
+                let mut selected_value = if let Some(value) = seeded_value {
+                    if effective_options.contains(&value) {
+                        value
+                    } else {
+                        default.clone().filter(|value| effective_options.contains(value))
+                            .or_else(|| effective_options.first().cloned()).unwrap_or_default()
+                    }
+                } else {
+                    saved_value.filter(|saved| effective_options.contains(saved))
+                        .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
+                        .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default())
+                };
                 ui.horizontal(|ui| {
                     ui.label(label);
                     egui::ComboBox::from_id_salt(state_id)
