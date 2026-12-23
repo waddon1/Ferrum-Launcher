@@ -61,6 +61,10 @@ jobs:
       - name: Prepare and verify no-telemetry, no-Discord, no-social Theseus source
         run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
 
+      - name: Test Theseus runtime update preview
+        env:
+          MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
+        run: cargo test --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --bin ferrum-theseus-runtime
       - name: Build isolated Theseus runtime
         env:
           MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
