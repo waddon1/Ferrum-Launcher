@@ -38,11 +38,13 @@ pub fn render(
     }
     let navigation_id = egui::Id::new(("module-ui-screen", &contribution.module_id));
     let previous_selection = ui.ctx().data(|data| data.get_temp::<String>(navigation_id));
-    let mut active_screen = previous_selection.clone()
-        .filter(|id| id == MODPACK_STUDIO_COMING_SOON
-            || visible_screens.iter().any(|screen| &screen.id == id)
-            || (has_studio && contribution.screens.iter().any(|screen| screen.id == *id && is_modpack_studio_screen(screen))))
-        .unwrap_or_else(|| visible_screens.first().map_or(MODPACK_STUDIO_COMING_SOON.to_owned(), |screen| screen.id.clone()));
+    let mut active_screen = match previous_selection {
+        Some(id) if id == MODPACK_STUDIO_COMING_SOON => id,
+        Some(id) if visible_screens.iter().any(|screen| screen.id == id) => id,
+        Some(id) if has_studio && contribution.screens.iter()
+            .any(|screen| screen.id == id && is_modpack_studio_screen(screen)) => MODPACK_STUDIO_COMING_SOON.to_owned(),
+        _ => visible_screens.first().map_or(MODPACK_STUDIO_COMING_SOON.to_owned(), |screen| screen.id.clone()),
+    };
     ui.horizontal_wrapped(|ui| {
         for screen in &visible_screens {
             let current = screen.id == active_screen;
