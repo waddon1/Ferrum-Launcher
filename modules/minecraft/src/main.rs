@@ -1005,7 +1005,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
             "minecraft.theseus.instances.content.install" => {
                 let instance_id = request.params.get("instance_id").and_then(Value::as_str).unwrap_or("");
-                let install_request = request.params.get("install_request").cloned().unwrap_or(Value::Null);
+                let mut install_request = request.params.get("install_request").cloned().unwrap_or(Value::Null);
+                // Match the preview, which drops a blank version: approval compares the exact request.
+                if let Some(fields) = install_request.as_object_mut() {
+                    if fields.get("version_id").and_then(Value::as_str).is_some_and(|id| id.trim().is_empty()) {
+                        fields.remove("version_id");
+                    }
+                }
                 if instance_id.is_empty() || install_request.is_null() {
                     Outcome::Error(ProtocolError { code: "invalid_argument".into(), message: "instance_id and a valid install_request with project_id are required".into() })
                 } else if install_request.get("content_type").and_then(Value::as_str) != Some("mod") {
