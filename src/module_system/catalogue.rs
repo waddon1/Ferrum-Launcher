@@ -126,7 +126,7 @@ impl RepositoryCatalogue {
     }
 }
 
-/// Fetch the official catalogue while it is hosted on the temporary Git branch.
+/// Fetch and verify the identity of the configured official module catalogue.
 pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
     let catalogue = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
     if catalogue.repository_id != "io.github.waddon1.ferrum-modules" {
