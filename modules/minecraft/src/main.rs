@@ -1027,10 +1027,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     match runtime.block_on(theseus_bridge::request(&root, "instances.list", json!({}))) {
                         Ok(instances) => {
-                            let selected = instances.as_array().and_then(|items| items.iter().find(|item|
+                            let selected = normalize_theseus_instances(instances).and_then(|items| items.into_iter().find(|item|
                                 item.get("instance").and_then(|instance| instance.get("id")).and_then(Value::as_str) == Some(instance_id)
                             ));
-                            match selected {
+                            match selected.as_ref() {
                                 Some(metadata) => {
                                     let content = metadata.get("applied_content_set");
                                     let game_version = content.and_then(|value| value.get("game_version")).and_then(Value::as_str).unwrap_or("");
@@ -1963,10 +1963,36 @@ async fn ui_data(root: &Path) -> (Vec<Value>, Vec<String>, Vec<Value>) {
     (nodes, versions, installed)
 }
 
+
+// Theseus versions may expose the instance collection as a JSON array or as
+// an object containing the collection. Normalize both forms at the runtime
+// boundary so all module consumers receive one stable array shape.
+fn normalize_theseus_instances(value: Value) -> Option<Vec<Value>> {
+    match value {
+        Value::Array(items) => Some(items),
+        Value::Object(mut object) => {
+            for key in ["instances", "items", "data"] {
+                if let Some(Value::Array(items)) = object.remove(key) {
+                    return Some(items);
+                }
+            }
+            let values = object.into_values().collect::<Vec<_>>();
+            if values.iter().all(|item| item.get("instance").is_some()) {
+                Some(values)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
     let instances = match theseus_bridge::request(root, "instances.list", json!({})).await {
-        Ok(Value::Array(instances)) => instances,
-        Ok(_) => return vec![json!({"type":"text","id":"library-load-error","text":"Theseus returned an invalid installed-instance list."})],
+        Ok(value) => match normalize_theseus_instances(value) {
+            Some(instances) => instances,
+            None => return vec![json!({"type":"text","id":"library-load-error","text":"Theseus returned an unsupported installed-instance list format."})],
+        },
         Err(error) => return vec![json!({"type":"text","id":"library-load-error","text":format!("Could not load installed modpacks from Theseus: {error}")})],
     };
     let mut cards = Vec::new();
@@ -1994,7 +2020,7 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
             "id": format!("installed-{instance_id}"),
             "title": title,
             "description": description,
-            "icon_data": null,
+            "icon_data": metadata.get("icon_data").and_then(Value::as_str),
             "badges": badges,
             "versions": [],
             "version_labels": [],
