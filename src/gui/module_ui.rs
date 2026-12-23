@@ -125,6 +125,12 @@ fn collect_saved_inputs(
                     inputs.insert(id.clone(), value);
                 }
             }
+            UiNode::FilePicker { id, .. } => {
+                let state_id = egui::Id::new(("module-ui-file-picker", module_id, id));
+                if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
+                    inputs.insert(id.clone(), value);
+                }
+            }
             UiNode::Select { id, .. } => {
                 let state_id = egui::Id::new(("module-ui-select", module_id, id));
                 if let Some(value) = ctx.data(|data| data.get_temp::<String>(state_id)) {
@@ -443,6 +449,25 @@ fn render_nodes(
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_folder()
+                        {
+                            value = path.display().to_string();
+                        }
+                    }
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
+                inputs.insert(id.clone(), value);
+            }
+            UiNode::FilePicker { id, label, placeholder } => {
+                let state_id = egui::Id::new(("module-ui-file-picker", module_id, id));
+                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
+                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
+                    if ui.button("Browse…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_title(label)
+                            .pick_file()
                         {
                             value = path.display().to_string();
                         }

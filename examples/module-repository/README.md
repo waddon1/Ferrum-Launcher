@@ -1,7 +1,8 @@
 # Ferrum Module Repository
 
-This directory is a starter template for the separate `waddon1/Ferrum-Modules`
-repository. It is kept in Ferrum Launcher until that repository exists.
+This directory documents the static catalogue format used by
+`waddon1/Official-Ferrum-Modules`. The official catalogue is fetched from that
+repository's `Mass-Effect-Module` branch; this example remains a schema/template.
 
 ## Files
 
@@ -11,9 +12,13 @@ repository. It is kept in Ferrum Launcher until that repository exists.
 
 ## Hosting model
 
-The catalogue is static JSON and can be served from GitHub Pages or the raw
-`main` branch. Module binaries are hosted as GitHub Release assets in each
-module's source repository. The catalogue contains explicit asset URLs and SHA-256
+The catalogue is static JSON served from the raw
+`waddon1/Official-Ferrum-Modules/Mass-Effect-Module` branch. Module binaries and
+release metadata are hosted as immutable GitHub Release assets in the module
+repository. Source modules may be listed with an empty `versions` array and a
+`build_workflow` URL before their first installable release is published.
+A separate `release_workflow` URL can link to the manually dispatched publisher
+that creates immutable release assets and updates the catalogue. The catalogue contains explicit asset URLs and SHA-256
 digests; the client must verify the digest before extraction.
 
 A SHA-256 digest detects corruption or substitution relative to the catalogue, but
@@ -35,5 +40,6 @@ trusted update mechanism.
 
 ## Initial catalogue
 
-The example catalogue is intentionally empty. Minecraft and Mass Effect entries
-must only be added once their independently installable packages actually exist.
+The example catalogue is intentionally empty. The live official catalogue may
+list source-only modules with a CI build link; those entries are discoverable but
+cannot be installed until a verified release is published.

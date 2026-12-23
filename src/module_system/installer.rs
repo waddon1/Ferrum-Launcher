@@ -47,6 +47,7 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
     let manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
     manifest.validate().map_err(anyhow::Error::msg)?;
+    manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
     if manifest.id != release.module_id || manifest.version != release.version {
         bail!("release metadata and module manifest identity/version do not match");
     }

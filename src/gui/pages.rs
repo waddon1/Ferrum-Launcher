@@ -759,6 +759,7 @@ impl App {
                 let manifest: crate::module_system::manifest::ModuleManifest =
                     serde_json::from_slice(&bytes).map_err(|error| anyhow::anyhow!("module manifest is invalid JSON: {error}"))?;
                 manifest.validate().map_err(anyhow::Error::msg)?;
+                manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
                 if manifest.id != release.module_id || manifest.version != release.version {
                     anyhow::bail!("release metadata and manifest identity/version do not match");
                 }
@@ -854,14 +855,15 @@ impl App {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("No modules have been published yet").strong());
-                    ui.label(dim("The official repository is connected, but its catalogue is currently empty. Minecraft will be the first official module."));
+                    ui.label(dim("The official repository is connected, but no modules have been registered yet."));
                 });
             }
             let modules: Vec<_> = catalogue.modules.iter().map(|module| {
                 let versions: Vec<(String, String)> = catalogue.available_versions(&module.id)
                     .map(|version| (version.version.clone(), version.release_metadata.clone())).collect();
                 (module.id.clone(), module.name.clone(), module.description.clone(),
-                 module.homepage.clone(), module.source.clone(), versions)
+                 module.homepage.clone(), module.source.clone(), module.build_workflow.clone(),
+                 module.release_workflow.clone(), versions)
             }).collect();
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -871,14 +873,18 @@ impl App {
                 }
             });
             let mut preview_request: Option<(String, String, String)> = None;
-            for (id, name, description, homepage, source, versions) in modules {
+            for (id, name, description, homepage, source, build_workflow, release_workflow, versions) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new(name).size(17.0).strong());
                     ui.label(dim(&id));
                     ui.label(&description);
                     if versions.is_empty() {
-                        ui.label(dim("No currently available versions."));
+                        ui.label(dim(if build_workflow.is_some() {
+                        "Source module detected. Its CI build is available, but no installable release has been published yet."
+                    } else {
+                        "No currently available versions."
+                    }));
                     } else {
                         let latest = versions.iter()
                             .max_by(|a, b| compare_module_versions(&a.0, &b.0))
@@ -920,6 +926,16 @@ impl App {
                         }
                         if let Some(url) = source.as_deref()
                             && ui.link("Source").clicked()
+                        {
+                            open_url(url);
+                        }
+                        if let Some(url) = build_workflow.as_deref()
+                            && ui.link("CI build").clicked()
+                        {
+                            open_url(url);
+                        }
+                        if let Some(url) = release_workflow.as_deref()
+                            && ui.link("Publish release").clicked()
                         {
                             open_url(url);
                         }
@@ -1283,10 +1299,10 @@ impl App {
         } else {
             for module_id in &available_modules {
                 let selected = self.active_module.as_ref() == Some(module_id);
-                let module_label = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
-                    "Minecraft"
-                } else {
-                    module_id.as_str()
+                let module_label = match module_id.as_str() {
+                    crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft",
+                    crate::module_system::MASS_EFFECT_MODULE_ID => "Mass Effect",
+                    _ => module_id.as_str(),
                 };
                 if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_label, 0).clicked() {
                     self.active_module = Some(module_id.clone());
@@ -1351,10 +1367,10 @@ impl App {
             page_header(ui, &module_id, "This module has not contributed any screens yet", |_| {});
             return;
         }
-        let module_title = if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID {
-            "Minecraft"
-        } else {
-            module_id.as_str()
+        let module_title = match module_id.as_str() {
+            crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft",
+            "io.github.waddon1.mass-effect" => "Mass Effect",
+            _ => module_id.as_str(),
         };
         page_header(ui, module_title, "Choose a module page from the dropdown", |_| {});
         // The module owns its page list. Keep it in the content area rather than

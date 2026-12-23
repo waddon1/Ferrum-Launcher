@@ -28,6 +28,7 @@ pub async fn request<T: DeserializeOwned>(
     }
     let module = find_installed_module(data_root, module_id)?;
     ensure_supported_platform(&module.manifest)?;
+    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
 
     let permissions = PermissionStore::load(data_root)
         .context("cannot load module permission approvals; refusing module access")?;
@@ -149,6 +150,7 @@ where F: FnMut(Value) {
     }
     let module = find_installed_module(data_root, &contribution.module_id)?;
     ensure_supported_platform(&module.manifest)?;
+    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
     let permissions = PermissionStore::load(data_root)
         .context("cannot load module permission approvals; refusing module access")?;
     let args = vec!["--data-root".to_owned(), data_root.to_string_lossy().into_owned()];

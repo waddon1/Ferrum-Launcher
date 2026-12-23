@@ -87,6 +87,7 @@ pub enum UiNode {
     Action { id: String, label: String, action: UiAction },
     TextInput { id: String, label: String, placeholder: Option<String>, #[serde(default)] secret: bool, #[serde(default)] value_from: Option<String>, #[serde(default)] value_path: Option<String> },
     FolderPicker { id: String, label: String, placeholder: Option<String> },
+    FilePicker { id: String, label: String, placeholder: Option<String> },
     Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String>, #[serde(default)] value_from: Option<String>, #[serde(default)] value_path: Option<String> },
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] row_actions: Vec<UiRowAction>, #[serde(default)] subtitle_field: Option<String>, #[serde(default)] badge_fields: Vec<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String>, #[serde(default)] refresh_action: Option<UiAction>, #[serde(default)] image_field: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
@@ -183,9 +184,10 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::FolderPicker { id, label, placeholder } => {
+            UiNode::FolderPicker { id, label, placeholder }
+            | UiNode::FilePicker { id, label, placeholder } => {
                 if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
-                    return Err("invalid text input");
+                    return Err("invalid file or folder picker");
                 }
                 (id, None)
             }
@@ -346,6 +348,27 @@ mod tests {
                 nodes: vec![UiNode::AvatarPreview {
                     id: "avatar".into(),
                     key: "avatar-data".into(),
+                }],
+            }],
+        };
+        contribution.validate("example.module").unwrap();
+        let encoded = serde_json::to_string(&contribution).unwrap();
+        let decoded: UiContribution = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, contribution);
+    }
+
+    #[test]
+    fn file_picker_node_round_trips_and_validates() {
+        let contribution = UiContribution {
+            schema_version: 1,
+            module_id: "example.module".into(),
+            screens: vec![UiScreen {
+                id: "imports".into(),
+                title: "Imports".into(),
+                nodes: vec![UiNode::FilePicker {
+                    id: "package-archive".into(),
+                    label: "Package archive".into(),
+                    placeholder: Some("Select a package".into()),
                 }],
             }],
         };
