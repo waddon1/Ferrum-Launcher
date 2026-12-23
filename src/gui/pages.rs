@@ -862,7 +862,8 @@ impl App {
                 let versions: Vec<(String, String)> = catalogue.available_versions(&module.id)
                     .map(|version| (version.version.clone(), version.release_metadata.clone())).collect();
                 (module.id.clone(), module.name.clone(), module.description.clone(),
-                 module.homepage.clone(), module.source.clone(), module.build_workflow.clone(), versions)
+                 module.homepage.clone(), module.source.clone(), module.build_workflow.clone(),
+                 module.release_workflow.clone(), versions)
             }).collect();
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -872,7 +873,7 @@ impl App {
                 }
             });
             let mut preview_request: Option<(String, String, String)> = None;
-            for (id, name, description, homepage, source, build_workflow, versions) in modules {
+            for (id, name, description, homepage, source, build_workflow, release_workflow, versions) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new(name).size(17.0).strong());
@@ -930,6 +931,11 @@ impl App {
                         }
                         if let Some(url) = build_workflow.as_deref()
                             && ui.link("CI build").clicked()
+                        {
+                            open_url(url);
+                        }
+                        if let Some(url) = release_workflow.as_deref()
+                            && ui.link("Publish release").clicked()
                         {
                             open_url(url);
                         }
