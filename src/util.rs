@@ -46,9 +46,33 @@ fn env_path(key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Data root. Override with WADDON1_LAUNCHER_DIR.
+/// Move an existing legacy data directory to the current product name without
+/// overwriting an existing destination. A failed migration leaves the old data intact.
+fn named_data_root(base: &Path, current_name: &str, legacy_names: &[&str]) -> PathBuf {
+    let current = base.join(current_name);
+    if current.exists() {
+        return current;
+    }
+    for legacy_name in legacy_names {
+        let legacy = base.join(legacy_name);
+        if legacy.exists() {
+            if std::fs::rename(&legacy, &current).is_ok() {
+                return current;
+            }
+            // Keep using the existing directory if it cannot be renamed. This avoids
+            // silently creating a fresh profile beside data the user already has.
+            return legacy;
+        }
+    }
+    current
+}
+
+/// Ferrum data root. Override with FERRUM_LAUNCHER_DIR.
 pub fn root() -> PathBuf {
-    if let Some(p) = env_path("WADDON1_LAUNCHER_DIR").or_else(|| env_path("RUSTLAUNCH_DIR")) {
+    if let Some(p) = env_path("FERRUM_LAUNCHER_DIR")
+        .or_else(|| env_path("WADDON1_LAUNCHER_DIR"))
+        .or_else(|| env_path("RUSTLAUNCH_DIR"))
+    {
         return p;
     }
     #[cfg(target_os = "windows")]
@@ -56,7 +80,11 @@ pub fn root() -> PathBuf {
         let base = env_path("LOCALAPPDATA")
             .or_else(|| env_path("APPDATA"))
             .unwrap_or_else(|| PathBuf::from("."));
-        return base.join("Waddon1Launcher");
+        return named_data_root(
+            &base,
+            "FerrumLauncher",
+            &["Waddon1Launcher", "Waddon1-Launcher", "RustLaunch"],
+        );
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -64,12 +92,11 @@ pub fn root() -> PathBuf {
             .filter(|p| p.is_absolute())
             .or_else(|| env_path("HOME").map(|h| h.join(".local/share")))
             .unwrap_or_else(|| PathBuf::from("."));
-        let new = base.join("waddon1-launcher");
-        let old = base.join("rustlaunch");
-        if !new.exists() && old.exists() {
-            let _ = std::fs::rename(&old, &new);
-        }
-        new
+        named_data_root(
+            &base,
+            "ferrum-launcher",
+            &["waddon1-launcher", "Waddon1-Launcher", "rustlaunch"],
+        )
     }
 }
 
@@ -89,7 +116,7 @@ pub fn http() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent(concat!(
-                "waddon1-launcher/",
+                "ferrum-launcher/",
                 env!("CARGO_PKG_VERSION"),
                 " (open-source launcher)"
             ))
@@ -623,6 +650,28 @@ mod tests {
 
     const SHA1_ABC: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
     const SHA512_ABC: &str = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+
+    #[test]
+    fn ferrum_data_root_migrates_legacy_names_without_overwriting() {
+        let base = std::env::temp_dir().join(format!("ferrum-root-migration-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let legacy = base.join("Waddon1-Launcher");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("keep.txt"), "preserve").unwrap();
+
+        let current = named_data_root(&base, "ferrum-launcher", &["waddon1-launcher", "Waddon1-Launcher"]);
+        assert_eq!(current, base.join("ferrum-launcher"));
+        assert_eq!(std::fs::read_to_string(current.join("keep.txt")).unwrap(), "preserve");
+        assert!(!legacy.exists());
+
+        let second_legacy = base.join("waddon1-launcher");
+        std::fs::create_dir_all(&second_legacy).unwrap();
+        std::fs::write(second_legacy.join("old.txt"), "do not overwrite").unwrap();
+        let selected = named_data_root(&base, "ferrum-launcher", &["waddon1-launcher"]);
+        assert_eq!(selected, base.join("ferrum-launcher"));
+        assert!(second_legacy.join("old.txt").exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn hex_is_lowercase_and_padded() {
