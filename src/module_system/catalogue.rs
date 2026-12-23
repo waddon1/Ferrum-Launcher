@@ -241,13 +241,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_https_build_workflow() {
-        let invalid = VALID.replace(
+    fn rejects_non_https_build_and_release_workflows() {
+        let invalid_build = VALID.replace(
             r#""versions": ["#,
             r#""build_workflow": "http://example.org/actions/build.yml",
             "versions": ["#,
         );
-        assert!(RepositoryCatalogue::parse(invalid.as_bytes()).is_err());
+        assert!(RepositoryCatalogue::parse(invalid_build.as_bytes()).is_err());
+
+        let invalid_release = VALID.replace(
+            r#""versions": ["#,
+            r#""release_workflow": "http://example.org/actions/release.yml",
+            "versions": ["#,
+        );
+        assert!(RepositoryCatalogue::parse(invalid_release.as_bytes()).is_err());
     }
 
     #[test]
