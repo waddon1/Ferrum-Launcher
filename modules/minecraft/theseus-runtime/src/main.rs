@@ -131,6 +131,18 @@ async fn dispatch_inner(request: Request) -> Result<Value> {
             "protocol": 1,
             "upstream_revision": "40db6f53103793ff08b8b725e09094a7091bba91"
         })),
+        "instances.settings.get" => {
+            let instance_id = request.params.get("instance_id").and_then(Value::as_str)
+                .context("instance_id is required")?;
+            let metadata = theseus::instance::get(instance_id).await?
+                .context("unknown Theseus instance")?;
+            Ok(json!({
+                "instance_id": metadata.instance.id,
+                "name": metadata.instance.name,
+                "launch_overrides": metadata.launch_overrides,
+                "applied_content_set": metadata.applied_content_set
+            }))
+        }
         "instances.list" => {
             let instances = theseus::instance::list().await?;
             serde_json::to_value(instances).context("serializing Theseus instance list")
