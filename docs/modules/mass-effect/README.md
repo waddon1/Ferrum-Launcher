@@ -18,8 +18,10 @@ The initial priority is LMP. Do not expand the first milestone into a general-pu
 ### Ferrum architecture
 
 - Game-specific functionality belongs in independently versioned Ferrum modules, not Ferrum Core.
-- Ferrum Core remains responsible for the launcher, UI, security, module management and shared application services.
-- The Mass Effect module owns Mass Effect / LMP detection, compatibility, file layouts, installation, update operations, repair and launch integration.
+- Ferrum Core remains responsible for the launcher, UI, security, module management and shared application services. Cross-game provider integrations—especially Nexus Mods account connectivity, search, metadata/file discovery and download handling—belong in Core so every supported game can reuse one implementation.
+- The Mass Effect module owns Mass Effect / LMP detection, compatibility, file layouts, game-specific mod rules, installation destinations, LMP update operations, repair and launch integration.
+- A shared Core Nexus service must not contain Mass Effect- or Fallout-specific installation logic. Modules declare their Nexus game identifier and supported capabilities, then consume the shared provider service.
+- Keep FME focused on provider-neutral mod/archive installation primitives and reusable mod-management workflows. It should consume shared provider services rather than maintain a separate Nexus client per game; Core remains the owner of the shared Nexus connection, API, search and download integration.
 - Implement natively in Rust for Linux. Do not make the module depend on running ME3Tweaks or its Windows application through Wine.
 - Keep the module separable so it can be moved into the planned `Ferrum-Modules` repository when the Minecraft module is complete.
 - Do not couple this work to Minecraft module internals or change the Minecraft release workflow.
@@ -165,7 +167,7 @@ The initial manual workflow must also cover individual Mass Effect mods, not onl
 
 ### Nexus mod discovery with manual download handoff
 
-The Mass Effect module should include a Nexus discovery experience, separate from Nexus file downloading:
+The Mass Effect module should expose the shared Ferrum Core Nexus discovery service, separate from Nexus file downloading. This is a cross-game Core capability, not a Mass Effect-only integration:
 
 - Let users search/browse Mass Effect Legendary Edition mods from within the module when authorised Nexus metadata access is available.
 - Show available metadata such as mod title, thumbnail, author, summary, version/update information and Nexus mod page.
@@ -177,9 +179,9 @@ The Mass Effect module should include a Nexus discovery experience, separate fro
 
 This preserves the desired workflow: browse/search Nexus, open the mod page, download manually, then import and install in Ferrum—without waiting for API download integration.
 
-### Later milestone: Nexus application registration and user login
+### Later milestone: shared Core Nexus service and application registration
 
-Nexus integration is deliberately deferred until after the manual workflows are working. It must not block initial LMP installation or individual mod archive importing.
+The Nexus connector is a shared Ferrum Core service intended for reuse by multiple game modules, including Mass Effect Legendary Edition and Fallout: New Vegas. Implement the manual download/import workflow first; public Nexus application registration and authenticated API integration must not block initial LMP installation or individual mod archive importing.
 
 For a public Ferrum release, do not ship a developer's personal API key or ask every user to paste a personal key as the permanent integration design.
 
@@ -215,11 +217,16 @@ The user therefore should expect to log in to their own Nexus account and author
 - Verify final archive size and cryptographic hashes where trusted hashes are available. Do not treat a successful HTTP response as proof that the package is valid.
 - Never bypass account restrictions, Premium gates, file moderation/quarantine, or Nexus access controls.
 
-### FME provider boundary
+### Shared Core provider boundary and FME responsibilities
 
-When Nexus integration is introduced, use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass Effect module should declare that it supports the Nexus provider and define the LMP-specific package identity, compatibility checks, required files, destination and installation rules. FME should own generic provider interaction and credential mediation; the Mass Effect module must retain control of game-specific validation and installation.
+- Ferrum Core owns the shared Nexus integration: account connection/SSO, secure credential lifecycle, API client, search and browse, mod metadata, file listings, download-link requests, download transport, caching, rate limits and provider error handling.
+- Core exposes a stable, permission-controlled provider service to modules. A module declares its Nexus game domain and capabilities; Core must not hardcode game-specific installation behaviour.
+- Game modules own game-specific compatibility, mod types, dependencies, package interpretation, destination paths, conflict rules and installation/removal procedures.
+- FME supplies provider-neutral archive inspection, staging and mod-management primitives where appropriate. It should not duplicate Nexus authentication, search or API clients in each game module.
+- Manual browser downloads and local archive imports remain first-class and work without a Nexus account or API approval. The shared Nexus service augments rather than replaces that path.
+- Initial Nexus functionality can be delivered in stages: first the authorised shared discovery/search service with links to Nexus pages; later authenticated file discovery and direct downloads when the public application is approved.
 
-Nexus integration should initially cover only what is required to obtain the official LMP package and Launcher Mod. Broader Nexus search, individual mod installation and general Mass Effect mod management remain later expansion work unless independently required for LMP.
+The same Core Nexus service should be reusable by Mass Effect, Fallout: New Vegas and future supported modules. Each module contributes its own game identifier and installation rules; it does not implement its own Nexus connector.
 
 ### Primary references
 
@@ -358,7 +365,7 @@ ME3Tweaks Mod Manager is GPL-3.0 licensed. Treat its implementation as a referen
 8. Implement the delta manifest parser, downloader and each operation type.
 9. Implement staged application, integrity verification, repair and rollback.
 10. Implement launch integration and test real installations and update chains on Linux.
-11. Pursue Nexus public application registration in parallel where practical, then add authenticated Nexus discovery/downloads behind the FME adapter after approval. This is an enhancement to the working manual workflow, not a prerequisite for the first usable release.
+11. Build Nexus support as a shared Ferrum Core service for all supported games. First pursue the authorised in-app discovery/search capability; add authenticated file discovery and direct downloads after public application approval. Keep manual browser downloads and archive imports fully usable throughout. FME provides provider-neutral archive/mod-management primitives, while game modules supply game-specific installation rules.
 12. Move the module and its documentation into the planned standalone Ferrum modules repository when the Minecraft module is complete.
 
 **Priority rule:** Minecraft Modrinth installation and playing must be fully functional first. This branch is for preserving the Mass Effect design and requirements in the meantime; it does not authorize diverting current Minecraft implementation effort.
