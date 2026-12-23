@@ -1294,7 +1294,7 @@ impl App {
                 let selected = self.active_module.as_ref() == Some(module_id);
                 let module_label = match module_id.as_str() {
                     crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft",
-                    "io.github.waddon1.mass-effect" => "Mass Effect",
+                    crate::module_system::MASS_EFFECT_MODULE_ID => "Mass Effect",
                     _ => module_id.as_str(),
                 };
                 if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_label, 0).clicked() {
