@@ -129,9 +129,31 @@ Incremental downloading and atomic application are separate requirements; Ferrum
 Do not claim an update is atomic unless failure testing demonstrates that the old installation remains usable after failures at each deployment stage. Filesystem semantics and cross-device moves must be handled explicitly.
 
 
-## 4. Initial LMP distribution and Nexus Mods integration
+## 4. Manual-first downloads and archive importing
 
-Nexus Mods integration is a potential Phase 1 dependency because the official [Legendary Edition Multiplayer listing](https://www.nexusmods.com/masseffectlegendaryedition/mods/2009) currently directs users to download both the LMP package and its Launcher Mod from Nexus Mods. Confirm the current official distribution route, file IDs, file categories, and download permissions during implementation; do not hard-code assumptions about which file is the main installer.
+**Manual acquisition is the first implementation milestone. Do not make the initial Mass Effect module or its first usable release dependent on Nexus Mods application approval.** Public Nexus application registration may take time, so manual browser downloads and local archive imports must be implemented and tested first.
+
+### Manual LMP installation
+
+- Let users open the official LMP distribution page in their browser and download the required LMP package and Launcher Mod themselves.
+- Let users select the downloaded files from disk and import them into Ferrum without a Nexus account, API key or connected provider.
+- Support the documented package/archive formats actually used by the current official release; confirm formats during implementation rather than assuming every file is a ZIP.
+- Validate package identity, expected contents, version and trusted hashes where available before installation. A filename or successful extraction is not proof of authenticity.
+- Explain missing, unsupported, corrupt or mismatched files and allow the user to retry with another download.
+- Keep downloaded source archives separate from the managed installation and preserve them only according to an explicit storage policy.
+- Never scrape Nexus pages, extract browser cookies or bypass account, download or file-access restrictions. The user performs the download through the normal browser flow.
+
+### Individual mod downloads and imports
+
+The initial manual workflow must also cover individual Mass Effect mods, not only the LMP installer:
+
+- Users can download an individual mod through its normal browser download page and import the resulting local archive into Ferrum.
+- Provide an import flow that identifies the archive, inspects its contents and presents the proposed installation actions before writing to the game or mod-managed directories.
+- Validate supported archive formats, path safety, file collisions, required dependencies and game/LE3 compatibility where metadata is available.
+- Preserve source archives and record installed mod identity, version, source information and file ownership so Ferrum can verify, update or remove managed files safely.
+- Do not assume every Mass Effect mod is compatible with LMP. Clearly distinguish LMP-compatible mods from single-player-only or unverified packages.
+- Require explicit confirmation before installation, replacement, update or removal. Never overwrite user files silently.
+- Start with reliable local archive import and installation; broad in-app Nexus search and one-click provider downloads can follow later.
 
 ### Separate initial installation from LMP updates
 
@@ -141,7 +163,9 @@ Nexus Mods integration is a potential Phase 1 dependency because the official [L
 - Keep the initial package source configurable so an authorised mirror or alternative official source can be supported without redesigning the installer.
 - Verify downloaded packages against trusted release metadata and hashes before installation.
 
-### Nexus application registration and user login
+### Later milestone: Nexus application registration and user login
+
+Nexus integration is deliberately deferred until after the manual workflows are working. It must not block initial LMP installation or individual mod archive importing.
 
 For a public Ferrum release, do not ship a developer's personal API key or ask every user to paste a personal key as the permanent integration design.
 
@@ -179,7 +203,7 @@ The user therefore should expect to log in to their own Nexus account and author
 
 ### FME provider boundary
 
-Use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass Effect module should declare that it supports the Nexus provider and define the LMP-specific package identity, compatibility checks, required files, destination and installation rules. FME should own generic provider interaction and credential mediation; the Mass Effect module must retain control of game-specific validation and installation.
+When Nexus integration is introduced, use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass Effect module should declare that it supports the Nexus provider and define the LMP-specific package identity, compatibility checks, required files, destination and installation rules. FME should own generic provider interaction and credential mediation; the Mass Effect module must retain control of game-specific validation and installation.
 
 Nexus integration should initially cover only what is required to obtain the official LMP package and Launcher Mod. Broader Nexus search, individual mod installation and general Mass Effect mod management remain later expansion work unless independently required for LMP.
 
@@ -208,6 +232,8 @@ These are conceptual boundaries; exact crate/module names can be decided during 
 |---|---|
 | Installation discovery | Locate LE3 and LMP installations; support manual selection. |
 | Installation validator | Identify LMP, verify version, paths, files and hashes. |
+| Manual archive importer | Import local LMP packages, Launcher Mod files and individual mod archives; inspect, validate and stage proposed changes. |
+| Mod installation manager | Track mod identity, version, compatibility, dependencies and owned files; install, verify and remove only managed files. |
 | Adoption manager | Register an existing installation in place, read-only until confirmation. |
 | Remote update client | Fetch and validate release metadata, changelogs and delta availability. |
 | Delta planner | Select a valid source-to-target update and produce a reviewable operation plan. |
@@ -225,6 +251,7 @@ Keep these services testable independently of the UI. The UI should display plan
 - Show detected Mass Effect and LMP installations with their paths and detected versions.
 - Make adoption a clear, explicit action.
 - Explain validation failures in actionable language.
+- Before importing a package or mod, show detected identity/version, compatibility, required dependencies, target paths and proposed file changes.
 - Before an update or repair, show the target version, source version, download size, required disk space and categories of file changes.
 - Require confirmation before applying update, repair, removal or other destructive file operations.
 - Display progress for discovery, download, verification, reconstruction, staging and deployment.
@@ -233,6 +260,16 @@ Keep these services testable independently of the UI. The UI should display plan
 - Never imply that an update succeeded until final validation and deployment have succeeded.
 
 ## 8. Testing requirements and acceptance criteria
+
+### Manual downloads and mod imports
+
+- Complete LMP installation using browser-downloaded local files without Nexus authentication.
+- Import and validate the LMP package and Launcher Mod as separate required inputs where the current release requires them.
+- Import supported individual mod archives without a connected provider account.
+- Reject unsafe paths, malformed archives, unsupported formats and incompatible packages without modifying the live installation.
+- Show a reviewable file-change plan and require approval before applying it.
+- Track managed file ownership so removal does not delete unrelated user files.
+- Distinguish LMP-compatible mods from single-player-only and unverified mods.
 
 ### Discovery and adoption
 
@@ -298,14 +335,16 @@ ME3Tweaks Mod Manager is GPL-3.0 licensed. Treat its implementation as a referen
 ## 10. Work sequence
 
 1. Complete and validate the Minecraft Modrinth installation and actual gameplay workflow first.
-2. When the Mass Effect work is resumed, audit the Ferrum module SDK and existing module contracts.
+2. When Mass Effect work begins, audit the Ferrum module SDK and existing module contracts.
 3. Confirm LMP's authoritative release metadata, manifest formats, package tooling and Linux runtime requirements.
 4. Implement discovery, validation and read-only adoption.
-5. Implement full LMP installation as a reliable baseline.
-6. Implement the delta manifest parser, downloader and each operation type.
-7. Implement staged application, integrity verification and rollback.
-8. Implement repair and launch integration.
-9. Test with real existing installations and real LMP update chains on Linux.
-10. Move the completed module and its documentation into the planned standalone Ferrum modules repository when the Minecraft module is complete.
+5. Implement manual browser-download import for the official LMP package and Launcher Mod; do not wait for Nexus application approval.
+6. Implement individual mod archive importing, compatibility checks, dependency reporting, safe installation and managed-file tracking.
+7. Implement a reliable full LMP installation baseline and verify it on Linux.
+8. Implement the delta manifest parser, downloader and each operation type.
+9. Implement staged application, integrity verification, repair and rollback.
+10. Implement launch integration and test real installations and update chains on Linux.
+11. Pursue Nexus public application registration in parallel where practical, then add authenticated Nexus discovery/downloads behind the FME adapter after approval. This is an enhancement to the working manual workflow, not a prerequisite for the first usable release.
+12. Move the module and its documentation into the planned standalone Ferrum modules repository when the Minecraft module is complete.
 
 **Priority rule:** Minecraft Modrinth installation and playing must be fully functional first. This branch is for preserving the Mass Effect design and requirements in the meantime; it does not authorize diverting current Minecraft implementation effort.
