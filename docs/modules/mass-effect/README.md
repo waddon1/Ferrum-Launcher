@@ -163,7 +163,7 @@ Use FME's provider-neutral adapter architecture for Nexus Mods access. The Mass 
 Nexus integration should initially cover only what is needed to obtain the official LMP full installer/package. Broader Nexus mod search, individual mod installation and general Mass Effect mod management remain later expansion work unless they are independently required for LMP.
 
 
-## 4. Versioning, manifests and local state
+## 5. Versioning, manifests and local state
 
 - Use versioned JSON for portable update manifests, file inventories, lock/verification metadata and import/export interchange.
 - Validate schemas and reject unsupported major formats safely.
@@ -172,7 +172,7 @@ Nexus integration should initially cover only what is needed to obtain the offic
 - Keep user configuration separate from downloaded payloads and generated staging data.
 - Never infer that an installation is pristine merely because its stored local metadata says it is.
 
-## 5. Suggested Rust component boundaries
+## 6. Suggested Rust component boundaries
 
 These are conceptual boundaries; exact crate/module names can be decided during implementation.
 
@@ -192,7 +192,7 @@ These are conceptual boundaries; exact crate/module names can be decided during 
 
 Keep these services testable independently of the UI. The UI should display plans and results, not contain file patching logic.
 
-## 6. User experience requirements
+## 7. User experience requirements
 
 - Show detected Mass Effect and LMP installations with their paths and detected versions.
 - Make adoption a clear, explicit action.
@@ -204,7 +204,7 @@ Keep these services testable independently of the UI. The UI should display plan
 - Distinguish a resumable download from an installation that has been modified.
 - Never imply that an update succeeded until final validation and deployment have succeeded.
 
-## 7. Testing requirements and acceptance criteria
+## 8. Testing requirements and acceptance criteria
 
 ### Discovery and adoption
 
@@ -250,7 +250,7 @@ The first usable release is not complete until a Linux user can:
 
 CI tests alone do not prove Linux gameplay compatibility. End-to-end testing on the target Linux environment is required.
 
-## 8. ME3Tweaks / Project Milan source study
+## 9. ME3Tweaks / Project Milan source study
 
 The implementation study was performed against the `Milan` branch of the public ME3Tweaks Mod Manager repository. These files are the primary references for the LMP delta architecture:
 
@@ -267,7 +267,7 @@ The source comments state that the LMP manifest format is ported from Project Mi
 
 ME3Tweaks Mod Manager is GPL-3.0 licensed. Treat its implementation as a reference for research. Before copying, translating or adapting any implementation code or substantial protectable expression, review the applicable licence obligations and compatibility with Ferrum's intended licensing. Prefer an independently written Rust implementation based on documented formats and observable behaviour, with provenance recorded for any reused code.
 
-## 9. Work sequence
+## 10. Work sequence
 
 1. Complete and validate the Minecraft Modrinth installation and actual gameplay workflow first.
 2. When the Mass Effect work is resumed, audit the Ferrum module SDK and existing module contracts.
