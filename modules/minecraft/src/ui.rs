@@ -103,93 +103,11 @@ pub fn describe(module_id: &str, featured_nodes: Vec<Value>, minecraft_versions:
     let mut screens = vec![json!({"id": "featured", "title": "Featured", "nodes": featured_nodes}), browse, library, instance_mods];
     let Value::Array(studio_and_settings) = json!([
                         {
-                            "id": "modpack-project",
-                            "title": "Studio: Project",
+                            "id": "modpack-studio-coming-soon",
+                            "title": "Modpack Studio",
                             "nodes": [
-                                { "type": "text", "id": "studio-project-intro", "text": "Create or open a native Ferrum Modpack Engine project. The selected project folder is shared with the other Studio screens, so choose it here once." },
-                                { "type": "group", "id": "studio-fme-project-group", "label": "Project setup", "children": [
-                                    { "type": "text", "id": "studio-fme-project-note", "text": "FME manifests and lockfiles are the source of truth. Creating or editing a manifest does not automatically change installed files; use the explicit resolve and install action on the Mods screen." },
-                                    { "type": "folder_picker", "id": "studio-fme-project-path", "label": "Active FME project folder", "placeholder": "Choose a new or existing FME project folder…" },
-                                    { "type": "text_input", "id": "studio-fme-project-name", "label": "Modpack name", "placeholder": "My Modpack" },
-                                    { "type": "text_input", "id": "studio-fme-project-author", "label": "Author", "placeholder": "Author name" },
-                                    { "type": "text_input", "id": "studio-fme-project-minecraft", "label": "Minecraft version", "placeholder": "1.21.11" },
-                                    { "type": "select", "id": "studio-fme-project-loader", "label": "Mod loader", "options": ["neoforge", "fabric", "forge", "quilt", "vanilla"], "default": "neoforge" },
-                                    { "type": "text_input", "id": "studio-fme-project-loader-version", "label": "Exact loader version", "placeholder": "Required for modded projects" },
-                                    { "type": "action", "id": "studio-fme-create-project", "label": "Create native FME project", "action": { "method": "fme.project.create", "params": { "project_path": { "$input": "studio-fme-project-path" }, "name": { "$input": "studio-fme-project-name" }, "author": { "$input": "studio-fme-project-author" }, "minecraft_version": { "$input": "studio-fme-project-minecraft" }, "loader": { "$input": "studio-fme-project-loader" }, "loader_version": { "$input": "studio-fme-project-loader-version" } } } },
-                                    { "type": "status", "id": "studio-fme-create-status", "key": "studio-fme-create-project" },
-                                    { "type": "action", "id": "studio-fme-inspect-project", "label": "Open / inspect selected project", "action": { "method": "fme.project.inspect", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-inspect-status", "key": "studio-fme-inspect-project" },
-                                    { "type": "data_list", "id": "studio-fme-resource-packs", "key": "studio-fme-inspect-project", "collection": "resource_packs", "primary_field": "name", "secondary_fields": ["path", "provider", "managed", "installed"] }
-                                ] }
-                            ]
-                        },
-                        {
-                            "id": "modpack-mods",
-                            "title": "Studio: Mods",
-                            "nodes": [
-                                { "type": "text", "id": "studio-mods-intro", "text": "Manage dependencies in the active FME project. Choose the project folder on the Project screen; it remains available as you move between Studio screens." },
-                                { "type": "group", "id": "studio-fme-inventory-group", "label": "Project mod inventory", "children": [
-                                    { "type": "text", "id": "studio-fme-inventory-note", "text": "Removing a dependency removes it from the manifest but leaves its existing file on disk. Refresh the inventory after making changes." },
-                                    { "type": "action", "id": "studio-fme-refresh-inventory", "label": "Refresh inventory", "action": { "method": "fme.project.inspect", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "data_list", "id": "studio-fme-mod-inventory", "key": "studio-fme-refresh-inventory", "collection": "mods", "primary_field": "name", "secondary_fields": ["provider", "version_id", "path", "side", "required", "pinned"], "row_action_label": "Remove", "row_action": { "method": "fme.mods.remove", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" } } }, "refresh_action": { "method": "fme.project.inspect", "params": { "project_path": { "$input": "studio-fme-project-path" } } } }
-                                ] },
-                                { "type": "group", "id": "studio-fme-discovery-group", "label": "Discover and add mods", "children": [
-                                    { "type": "text", "id": "studio-fme-add-heading", "text": "Search compatible projects, then load available versions. CurseForge search requires an API key configured in Minecraft Settings." },
-                                    { "type": "select", "id": "studio-fme-add-provider", "label": "Provider", "options": ["modrinth", "curseforge"], "default": "modrinth" },
-                                    { "type": "text_input", "id": "studio-fme-provider-query", "label": "Search mods", "placeholder": "e.g. Sodium, JEI, Create" },
-                                    { "type": "action", "id": "studio-fme-provider-search", "label": "Search compatible mods", "action": { "method": "fme.provider.search", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$input": "studio-fme-add-provider" }, "query": { "$input": "studio-fme-provider-query" }, "limit": 30 } } },
-                                    { "type": "status", "id": "studio-fme-provider-search-status", "key": "studio-fme-provider-search" },
-                                    { "type": "data_list", "id": "studio-fme-provider-results", "key": "studio-fme-provider-search", "collection": "results", "primary_field": "name", "secondary_fields": ["provider", "project_id", "downloads", "summary"], "row_action_label": "Show compatible versions", "row_action": { "method": "fme.provider.versions", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" }, "limit": 50 } } },
-                                    { "type": "data_list", "id": "studio-fme-provider-version-results", "key": "studio-fme-provider-results", "collection": "versions", "primary_field": "name", "secondary_fields": ["version_number", "version_type", "date_published", "install_path"], "row_action_label": "Add to project", "row_action": { "method": "fme.mods.add", "params": { "project_path": { "$input": "studio-fme-project-path" }, "provider": { "$item": "provider" }, "project_id": { "$item": "project_id" }, "version_id": { "$item": "version_id" }, "path": { "$item": "install_path" }, "side": "both", "required": true } } }
-                                ] },
-                                { "type": "group", "id": "studio-fme-policy-group", "label": "Dependency policies", "children": [
-                                    { "type": "text", "id": "studio-fme-manage-heading", "text": "Choose a dependency from the active project inventory, then update its policy." },
-                                    { "type": "select", "id": "studio-fme-manage-dependency", "label": "Dependency", "options": ["select-dependency"], "default": "select-dependency", "options_from": "studio-fme-refresh-inventory", "options_field": "dependency_options" },
-                                    { "type": "action", "id": "studio-fme-pin-mod", "label": "Pin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "pinned": true } } },
-                                    { "type": "action", "id": "studio-fme-unpin-mod", "label": "Unpin dependency", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "pinned": false } } },
-                                    { "type": "action", "id": "studio-fme-mark-optional", "label": "Mark optional", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "required": false } } },
-                                    { "type": "action", "id": "studio-fme-mark-required", "label": "Mark required", "action": { "method": "fme.mods.set_policy", "params": { "project_path": { "$input": "studio-fme-project-path" }, "dependency": { "$input": "studio-fme-manage-dependency" }, "required": true } } }
-                                ] },
-                                { "type": "group", "id": "studio-fme-install-group", "label": "Resolve and install", "children": [
-                                    { "type": "text", "id": "studio-fme-install-note", "text": "This resolves the dependencies declared by the manifest and installs verified files. Manifest edits do not reconcile existing files until this action is run." },
-                                    { "type": "action", "id": "studio-fme-install-project", "label": "Resolve and install FME project", "action": { "method": "fme.install.project", "params": { "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-install-project-status", "key": "studio-fme-install-project" }
-                                ] }
-                            ]
-                        },
-                        {
-                            "id": "modpack-import-export",
-                            "title": "Studio: Import & export",
-                            "nodes": [
-                                { "type": "text", "id": "studio-transfer-intro", "text": "Convert supported modpack formats into native FME projects, or export verified FME projects for distribution. Select the destination project on the Project screen first." },
-                                { "type": "group", "id": "studio-fme-import-group", "label": "Import into FME", "children": [
-                                    { "type": "text", "id": "studio-fme-import-note", "text": "Packwiz folder and ZIP imports convert supported Modrinth and CurseForge metafiles and copy indexed overrides. Modrinth .mrpack and CurseForge ZIP archives are also supported. Unsupported custom Packwiz sources are reported." },
-                                    { "type": "folder_picker", "id": "studio-fme-packwiz-folder", "label": "Packwiz project folder", "placeholder": "Choose a folder containing pack.toml…" },
-                                    { "type": "action", "id": "studio-fme-import-packwiz-folder", "label": "Import Packwiz folder", "action": { "method": "fme.import.packwiz", "params": { "source_path": { "$input": "studio-fme-packwiz-folder" }, "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-import-packwiz-folder-status", "key": "studio-fme-import-packwiz-folder" },
-                                    { "type": "text_input", "id": "studio-fme-packwiz-zip", "label": "Packwiz ZIP archive path", "placeholder": "/path/to/packwiz-project.zip" },
-                                    { "type": "action", "id": "studio-fme-import-packwiz-zip", "label": "Import Packwiz ZIP", "action": { "method": "fme.import.packwiz", "params": { "source_path": { "$input": "studio-fme-packwiz-zip" }, "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-import-packwiz-zip-status", "key": "studio-fme-import-packwiz-zip" },
-                                    { "type": "text_input", "id": "studio-fme-import-archive", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack or .zip" },
-                                    { "type": "action", "id": "studio-fme-import-mrpack", "label": "Import Modrinth MRPack", "action": { "method": "fme.import.mrpack", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-import-mrpack-status", "key": "studio-fme-import-mrpack" },
-                                    { "type": "action", "id": "studio-fme-import-curseforge", "label": "Import CurseForge ZIP", "action": { "method": "fme.import.curseforge", "params": { "archive_path": { "$input": "studio-fme-import-archive" }, "project_path": { "$input": "studio-fme-project-path" } } } },
-                                    { "type": "status", "id": "studio-fme-import-curseforge-status", "key": "studio-fme-import-curseforge" }
-                                ] },
-                                { "type": "group", "id": "studio-fme-export-group", "label": "Export from FME", "children": [
-                                    { "type": "text", "id": "studio-fme-export-note", "text": "Exports are generated from the validated FME manifest and lockfile. Managed files must be installed and verified first. CurseForge export requires CurseForge IDs for every mod and cannot represent client/server-only entries. Packwiz export is not yet implemented." },
-                                    { "type": "text_input", "id": "studio-fme-export-destination", "label": "Archive destination", "placeholder": "/path/to/modpack.mrpack or .zip" },
-                                    { "type": "action", "id": "studio-fme-export-mrpack", "label": "Export Modrinth MRPack", "action": { "method": "fme.export.mrpack", "params": { "project_path": { "$input": "studio-fme-project-path" }, "destination_path": { "$input": "studio-fme-export-destination" } } } },
-                                    { "type": "status", "id": "studio-fme-export-mrpack-status", "key": "studio-fme-export-mrpack" },
-                                    { "type": "action", "id": "studio-fme-export-curseforge", "label": "Export CurseForge ZIP", "action": { "method": "fme.export.curseforge", "params": { "project_path": { "$input": "studio-fme-project-path" }, "destination_path": { "$input": "studio-fme-export-destination" } } } },
-                                    { "type": "status", "id": "studio-fme-export-curseforge-status", "key": "studio-fme-export-curseforge" }
-                                ] },
-                                { "type": "group", "id": "studio-fme-server-group", "label": "Native server deployment", "children": [
-                                    { "type": "text", "id": "studio-fme-server-note", "text": "Deploy a dedicated NeoForge server from the active FME project. Client-only dependencies are excluded; review eula.txt before starting the server." },
-                                    { "type": "text_input", "id": "studio-fme-server-destination", "label": "New server directory", "placeholder": "Choose a new directory outside the project…" },
-                                    { "type": "action", "id": "studio-fme-server-install", "label": "Deploy native FME NeoForge server", "action": { "method": "fme.server.install", "params": { "project_path": { "$input": "studio-fme-project-path" }, "destination_path": { "$input": "studio-fme-server-destination" } } } },
-                                    { "type": "status", "id": "studio-fme-server-install-status", "key": "studio-fme-server-install" }
-                                ] }
+                                { "type": "text", "id": "studio-coming-soon-heading", "text": "Coming Soon" },
+                                { "type": "text", "id": "studio-coming-soon-description", "text": "Modpack Studio is temporarily unavailable while we focus on reliable modpack installation and gameplay. Your projects and Studio functionality have not been removed." }
                             ]
                         },
                         {
@@ -397,4 +315,23 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn modpack_studio_is_gated_by_the_module_ui() {
+        let ui = describe("io.github.waddon1.minecraft", Vec::new(), Vec::new(), Vec::new());
+        let screens = ui["screens"].as_array().expect("module screens");
+        let studio = screens.iter().find(|screen| screen["id"] == "modpack-studio-coming-soon")
+            .expect("Coming Soon screen");
+        assert_eq!(studio["title"], "Modpack Studio");
+        let studio_text = studio.to_string();
+        assert!(studio_text.contains("Coming Soon"));
+        assert!(studio_text.contains("temporarily unavailable"));
+        assert!(!screens.iter().any(|screen| matches!(
+            screen["id"].as_str(),
+            Some("modpack-project" | "modpack-mods" | "modpack-import-export")
+        )));
+        assert!(screens.iter().any(|screen| screen["id"] == "instances"));
+        assert!(screens.iter().any(|screen| screen["id"] == "settings"));
+        assert!(screens.iter().any(|screen| screen["id"] == "account"));
+    }
+
 }
