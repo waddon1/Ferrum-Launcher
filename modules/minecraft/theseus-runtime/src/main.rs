@@ -11,7 +11,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     env, fs,
     io::{Cursor, Read},
-    os::unix::{fs::{FileTypeExt, PermissionsExt}, net::UnixStream as StdUnixStream},
+    os::unix::{fs::{FileTypeExt, MetadataExt, PermissionsExt}, net::UnixStream as StdUnixStream},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, atomic::{AtomicU64, AtomicUsize, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
@@ -43,21 +43,25 @@ struct Response {
 }
 
 fn socket_path() -> Result<PathBuf> {
-    let raw = env::var_os("FERRUM_THESEUS_RUNTIME_DIR")
-        .context("FERRUM_THESEUS_RUNTIME_DIR must point to a dedicated private runtime directory")?;
-    let directory = PathBuf::from(raw);
-    if !directory.is_absolute() || directory.parent().is_none() {
-        bail!("runtime directory must be an absolute, dedicated child directory");
+    let raw = env::var_os("FERRUM_THESEUS_SOCKET_PATH")
+        .context("FERRUM_THESEUS_SOCKET_PATH must point to the short IPC socket path")?;
+    let path = PathBuf::from(raw);
+    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().len() > 100 {
+        bail!("Theseus IPC socket path must be absolute and no longer than 100 bytes");
     }
-    fs::create_dir_all(&directory)?;
-    let meta = fs::symlink_metadata(&directory)?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        bail!("runtime directory must be a real directory");
+    let parent = path.parent().context("Theseus socket path has no parent directory")?;
+    let metadata = fs::symlink_metadata(parent)
+        .context("inspecting private Theseus socket directory")?;
+    let uid = fs::metadata("/proc/self")
+        .context("determining current user ID")?.uid();
+    if metadata.file_type().is_symlink()
+        || !metadata.is_dir()
+        || metadata.uid() != uid
+        || metadata.permissions().mode() & 0o077 != 0
+    {
+        bail!("Theseus socket parent must be a private directory owned by the current user");
     }
-    if meta.permissions().mode() & 0o077 != 0 {
-        bail!("runtime directory permissions must be private (0700)");
-    }
-    Ok(directory.join("runtime.sock"))
+    Ok(path)
 }
 
 fn prepare_socket(path: &Path) -> Result<()> {
