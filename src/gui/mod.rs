@@ -20,6 +20,7 @@ const LOGO_PNG: &[u8] = include_bytes!("../../packaging/icon.png");
 
 mod browser;
 mod module_ui;
+mod theseus_manage;
 mod icons;
 mod pages;
 mod theme;
@@ -67,6 +68,7 @@ pub struct App {
     theseus_account: Option<(String, String)>,
     theseus_login_loading: bool,
     theseus_mods: Option<TheseusModsState>,
+    theseus_manage: Option<theseus_manage::ManageState>,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
     mods: Option<ModsState>,
@@ -247,6 +249,7 @@ impl App {
             theseus_account: None,
             theseus_login_loading: false,
             theseus_mods: None,
+            theseus_manage: None,
             confirm_delete: None,
             editing: None,
             mods: None,
@@ -1087,10 +1090,10 @@ impl App {
             let result = h.block_on(async {
                 let location = serde_json::json!({
                     "type": "fromVersionId",
-                    "projectId": project_id,
-                    "versionId": version_id,
+                    "project_id": project_id,
+                    "version_id": version_id,
                     "title": name,
-                    "iconUrl": icon_url,
+                    "icon_url": icon_url,
                 });
                 match crate::module_system::minecraft_client::install_theseus_modrinth(
                     &crate::util::root(),
@@ -1119,10 +1122,10 @@ impl App {
                     .unwrap_or(title);
                 let location = serde_json::json!({
                     "type": "fromVersionId",
-                    "projectId": project_id,
-                    "versionId": version_id,
+                    "project_id": project_id,
+                    "version_id": version_id,
                     "title": title,
-                    "iconUrl": icon_url,
+                    "icon_url": icon_url,
                 });
                 crate::module_system::minecraft_client::install_theseus_modrinth(
                     &crate::util::root(), location
@@ -1309,7 +1312,7 @@ impl App {
         let Some(flow) = self.theseus_login_flow.clone() else {
             return;
         };
-        let code = self.theseus_login_code.trim().to_owned();
+        let code = authorization_code(&self.theseus_login_code);
         if code.is_empty() {
             self.fail("Paste the authorization code returned by Microsoft.");
             return;
@@ -1641,6 +1644,7 @@ impl eframe::App for App {
         self.edit_window(ctx);
         self.mods_window(ctx);
         self.theseus_mods_window(ctx);
+        self.theseus_manage_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
 
@@ -1733,5 +1737,22 @@ impl eframe::App for App {
                 TEXT,
             );
         }
+    }
+}
+
+/// Accept either the bare Microsoft code or the whole redirect address.
+fn authorization_code(input: &str) -> String {
+    let input = input.trim();
+    reqwest::Url::parse(input).ok()
+        .and_then(|url| url.query_pairs().find(|(key, _)| key == "code").map(|(_, value)| value.into_owned()))
+        .unwrap_or_else(|| input.to_owned())
+}
+
+#[cfg(test)]
+mod login_tests {
+    #[test]
+    fn takes_the_code_from_a_pasted_address() {
+        assert_eq!(super::authorization_code(" https://login.live.com/oauth20_desktop.srf?code=abc.1&lc=1033 "), "abc.1");
+        assert_eq!(super::authorization_code("abc.1"), "abc.1");
     }
 }
