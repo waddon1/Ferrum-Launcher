@@ -230,6 +230,7 @@ mod tests {
             }]"#,
             r#""source": "https://github.com/example/modules/tree/main/modules/game",
             "build_workflow": "https://github.com/example/modules/actions/workflows/build.yml",
+            "release_workflow": "https://github.com/example/modules/actions/workflows/release.yml",
             "versions": []"#,
         );
         let catalogue = RepositoryCatalogue::parse(source_only.as_bytes()).unwrap();
@@ -237,6 +238,10 @@ mod tests {
         assert_eq!(
             catalogue.modules[0].build_workflow.as_deref(),
             Some("https://github.com/example/modules/actions/workflows/build.yml")
+        );
+        assert_eq!(
+            catalogue.modules[0].release_workflow.as_deref(),
+            Some("https://github.com/example/modules/actions/workflows/release.yml")
         );
     }
 
