@@ -83,11 +83,11 @@ pub struct UiScreen {
 pub enum UiNode {
     Text { id: String, text: String },
     Link { id: String, label: String, url: String },
-    ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, #[serde(default)] downloads: Option<u64>, #[serde(default)] followers: Option<u64>, #[serde(default)] versions: Vec<String>, #[serde(default)] version_labels: Vec<String>, #[serde(default)] badges: Vec<String>, #[serde(default)] default_version: Option<String>, action: UiAction },
+    ModpackCard { id: String, title: String, description: String, icon_data: Option<String>, #[serde(default)] downloads: Option<u64>, #[serde(default)] followers: Option<u64>, #[serde(default)] versions: Vec<String>, #[serde(default)] version_labels: Vec<String>, #[serde(default)] badges: Vec<String>, #[serde(default)] default_version: Option<String>, #[serde(default)] action_label: Option<String>, action: UiAction },
     Action { id: String, label: String, action: UiAction },
-    TextInput { id: String, label: String, placeholder: Option<String>, #[serde(default)] secret: bool },
+    TextInput { id: String, label: String, placeholder: Option<String>, #[serde(default)] secret: bool, #[serde(default)] value_from: Option<String>, #[serde(default)] value_path: Option<String> },
     FolderPicker { id: String, label: String, placeholder: Option<String> },
-    Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String> },
+    Select { id: String, label: String, options: Vec<String>, default: Option<String>, #[serde(default)] options_from: Option<String>, #[serde(default)] options_field: Option<String>, #[serde(default)] value_from: Option<String>, #[serde(default)] value_path: Option<String> },
     DataList { id: String, key: String, collection: String, primary_field: String, secondary_fields: Vec<String>, #[serde(default)] row_action: Option<UiAction>, #[serde(default)] row_action_label: Option<String>, #[serde(default)] row_actions: Vec<UiRowAction>, #[serde(default)] subtitle_field: Option<String>, #[serde(default)] badge_fields: Vec<String>, #[serde(default)] versions_field: Option<String>, #[serde(default)] default_version_field: Option<String>, #[serde(default)] refresh_action: Option<UiAction>, #[serde(default)] image_field: Option<String> },
     Group { id: String, label: Option<String>, children: Vec<UiNode> },
     Dialog { id: String, label: String, children: Vec<UiNode> },
@@ -173,19 +173,31 @@ fn validate_ui_nodes(
                 }
                 (id, None)
             }
-            UiNode::TextInput { id, label, placeholder, .. } | UiNode::FolderPicker { id, label, placeholder } => {
+            UiNode::TextInput { id, label, placeholder, value_from, value_path, .. } => {
+                if value_from.as_ref().is_some_and(|key| key.trim().is_empty() || key.len() > 120)
+                    || value_path.as_ref().is_some_and(|path| !path.starts_with("/") || path.len() > 256) {
+                    return Err("invalid text input value binding");
+                }
                 if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
                     return Err("invalid text input");
                 }
                 (id, None)
             }
-            UiNode::Select { id, label, options, default, options_from, options_field } => {
+            UiNode::FolderPicker { id, label, placeholder } => {
+                if label.trim().is_empty() || label.len() > 120 || placeholder.as_ref().is_some_and(|value| value.len() > 200) {
+                    return Err("invalid text input");
+                }
+                (id, None)
+            }
+            UiNode::Select { id, label, options, default, options_from, options_field, value_from, value_path } => {
                 if label.trim().is_empty() || label.len() > 120 || options.is_empty()
                     || options.iter().any(|option| option.is_empty() || option.len() > 120)
                     || options.iter().collect::<std::collections::HashSet<_>>().len() != options.len()
                     || default.as_ref().is_some_and(|value| !options.contains(value))
                     || options_from.as_ref().is_some_and(|key| key.trim().is_empty() || key.len() > 120)
-                    || options_field.as_ref().is_some_and(|field| field.trim().is_empty() || field.len() > 80) {
+                    || options_field.as_ref().is_some_and(|field| field.trim().is_empty() || field.len() > 80)
+                    || value_from.as_ref().is_some_and(|key| key.trim().is_empty() || key.len() > 120)
+                    || value_path.as_ref().is_some_and(|path| !path.starts_with("/") || path.len() > 256) {
                     return Err("invalid select control");
                 }
                 (id, None)
@@ -297,6 +309,8 @@ mod tests {
                     options,
                     options_from: None,
                     options_field: None,
+                    value_from: None,
+                    value_path: None,
                 }],
             }],
         };

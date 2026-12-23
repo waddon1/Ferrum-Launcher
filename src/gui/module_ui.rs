@@ -287,6 +287,22 @@ fn dialog_has_signed_in_result(nodes: &[UiNode], status_values: &HashMap<String,
     false
 }
 
+fn status_input_value(
+    status_values: &HashMap<String, String>,
+    source: Option<&String>,
+    path: Option<&String>,
+) -> Option<(String, String)> {
+    let raw = status_values.get(source?)?;
+    let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    let selected = match path { Some(path) => value.pointer(path)?, None => &value };
+    let text = selected.as_str().map(str::to_owned)
+        .or_else(|| selected.as_bool().map(|v| v.to_string()))
+        .or_else(|| selected.as_u64().map(|v| v.to_string()))
+        .or_else(|| selected.as_i64().map(|v| v.to_string()))
+        .or_else(|| selected.is_null().then(String::new))?;
+    Some((raw.clone(), text))
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -314,7 +330,7 @@ fn render_nodes(
                     selected.push((id.clone(), action.clone()));
                 }
             }
-            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action } => {
+            UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action_label, action } => {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
@@ -386,12 +402,10 @@ fn render_nodes(
                                 });
                                 ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
                             }
-                            if ui.add(primary_button("Install")).clicked() {
+                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install"))).clicked() {
                                 let mut install_action = action.clone();
-                                if let Some(params) = install_action.params.as_object_mut() {
-                                    if !selected_version.is_empty() {
-                                        params.insert("version_number".into(), serde_json::Value::String(selected_version));
-                                    }
+                                if !selected_version.is_empty() {
+                                    replace_selected_version_tokens(&mut install_action.params, &selected_version);
                                 }
                                 selected.push((id.clone(), install_action));
                             }
@@ -399,9 +413,18 @@ fn render_nodes(
                     });
                 });
             }
-            UiNode::TextInput { id, label, placeholder, secret } => {
+            UiNode::TextInput { id, label, placeholder, secret, value_from, value_path } => {
                 let state_id = egui::Id::new(("module-ui-input", module_id, id));
-                let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
+                let source_id = state_id.with("value-source");
+                let seeded = status_input_value(status_values, value_from.as_ref(), value_path.as_ref());
+                let (saved_value, previous_source) = ui.ctx().data(|data| (data.get_temp::<String>(state_id), data.get_temp::<String>(source_id)));
+                let mut value = match seeded {
+                    Some((raw, seeded_value)) if previous_source.as_deref() != Some(raw.as_str()) => {
+                        ui.ctx().data_mut(|data| data.insert_temp(source_id, raw));
+                        seeded_value
+                    }
+                    _ => saved_value.unwrap_or_default(),
+                };
                 ui.horizontal(|ui| {
                     ui.label(label);
                     ui.add(egui::TextEdit::singleline(&mut value).password(*secret).hint_text(placeholder.as_deref().unwrap_or("")));
@@ -428,8 +451,10 @@ fn render_nodes(
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
             }
-            UiNode::Select { id, label, options, default, options_from, options_field } => {
+            UiNode::Select { id, label, options, default, options_from, options_field, value_from, value_path } => {
                 let state_id = egui::Id::new(("module-ui-select", module_id, id));
+                let source_id = state_id.with("value-source");
+                let seeded = status_input_value(status_values, value_from.as_ref(), value_path.as_ref());
                 let dynamic_options = options_from.as_ref()
                     .and_then(|key| status_values.get(key))
                     .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
@@ -438,10 +463,25 @@ fn render_nodes(
                         .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()))
                     .unwrap_or_default();
                 let effective_options = if dynamic_options.is_empty() { options } else { &dynamic_options };
-                let mut selected_value = ui.ctx().data(|data| data.get_temp::<String>(state_id))
-                    .filter(|saved| effective_options.contains(saved))
-                    .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
-                    .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default());
+                let (saved_value, previous_source) = ui.ctx().data(|data| (data.get_temp::<String>(state_id), data.get_temp::<String>(source_id)));
+                let seeded_value = seeded.and_then(|(raw, value)| {
+                    if previous_source.as_deref() != Some(raw.as_str()) {
+                        ui.ctx().data_mut(|data| data.insert_temp(source_id, raw));
+                        Some(value)
+                    } else { None }
+                });
+                let mut selected_value = if let Some(value) = seeded_value {
+                    if effective_options.contains(&value) {
+                        value
+                    } else {
+                        default.clone().filter(|value| effective_options.contains(value))
+                            .or_else(|| effective_options.first().cloned()).unwrap_or_default()
+                    }
+                } else {
+                    saved_value.filter(|saved| effective_options.contains(saved))
+                        .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
+                        .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default())
+                };
                 ui.horizontal(|ui| {
                     ui.label(label);
                     egui::ComboBox::from_id_salt(state_id)
@@ -974,13 +1014,49 @@ mod tests {
             UiNode::Group {
                 id: "search-group".into(),
                 label: None,
-                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None, secret: false }],
+                children: vec![UiNode::TextInput { id: "search-text".into(), label: "Search".into(), placeholder: None, secret: false, value_from: None, value_path: None }],
             },
         ];
         let mut inputs = HashMap::new();
         collect_saved_inputs(&ctx, &nodes, module_id, &mut inputs);
         assert_eq!(inputs.get("project-path").map(String::as_str), Some("/tmp/my-pack"));
         assert_eq!(inputs.get("search-text").map(String::as_str), Some("Sodium"));
+    }
+
+    #[test]
+    fn status_backed_inputs_read_loaded_instance_settings() {
+        let statuses = HashMap::from([(
+            "load-selected-pack-settings".to_owned(),
+            r#"{"launch_overrides":{"java_path":"/usr/lib/jvm/java-21/bin/java","memory":{"maximum":8192},"force_fullscreen":true}}"#.to_owned(),
+        )]);
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/java_path".to_owned())),
+            Some((statuses["load-selected-pack-settings"].clone(), "/usr/lib/jvm/java-21/bin/java".to_owned()))
+        );
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/memory/maximum".to_owned()))
+                .map(|(_, value)| value),
+            Some("8192".to_owned())
+        );
+        assert_eq!(
+            status_input_value(&statuses, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/force_fullscreen".to_owned()))
+                .map(|(_, value)| value),
+            Some("true".to_owned())
+        );
+        let unset = HashMap::from([(
+            "load-selected-pack-settings".to_owned(),
+            r#"{"launch_overrides":{"java_path":null,"memory":null,"force_fullscreen":null}}"#.to_owned(),
+        )]);
+        assert_eq!(
+            status_input_value(&unset, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/java_path".to_owned()))
+                .map(|(_, value)| value),
+            Some(String::new())
+        );
+        assert_eq!(
+            status_input_value(&unset, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/force_fullscreen".to_owned()))
+                .map(|(_, value)| value),
+            Some(String::new())
+        );
     }
 
     #[test]
