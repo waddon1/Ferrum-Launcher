@@ -1043,6 +1043,20 @@ mod tests {
                 .map(|(_, value)| value),
             Some("true".to_owned())
         );
+        let unset = HashMap::from([(
+            "load-selected-pack-settings".to_owned(),
+            r#"{"launch_overrides":{"java_path":null,"memory":null,"force_fullscreen":null}}"#.to_owned(),
+        )]);
+        assert_eq!(
+            status_input_value(&unset, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/java_path".to_owned()))
+                .map(|(_, value)| value),
+            Some(String::new())
+        );
+        assert_eq!(
+            status_input_value(&unset, Some(&"load-selected-pack-settings".to_owned()), Some(&"/launch_overrides/force_fullscreen".to_owned()))
+                .map(|(_, value)| value),
+            Some(String::new())
+        );
     }
 
     #[test]
