@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -19,6 +19,46 @@ use tokio::{
 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+const MAX_UNIX_SOCKET_PATH_BYTES: usize = 100;
+
+fn short_socket_path() -> Result<PathBuf, String> {
+    let uid = fs::metadata("/proc/self")
+        .map_err(|error| format!("could not determine current user ID: {error}"))?
+        .uid();
+    if let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let runtime_dir = PathBuf::from(runtime_dir);
+        if runtime_dir.is_absolute() {
+            if let Ok(metadata) = fs::symlink_metadata(&runtime_dir) {
+                if !metadata.file_type().is_symlink()
+                    && metadata.is_dir()
+                    && metadata.uid() == uid
+                    && metadata.permissions().mode() & 0o077 == 0
+                {
+                    let socket = runtime_dir.join("ferrum-minecraft.sock");
+                    if socket.as_os_str().as_encoded_bytes().len() <= MAX_UNIX_SOCKET_PATH_BYTES {
+                        return Ok(socket);
+                    }
+                }
+            }
+        }
+    }
+
+    let directory = std::env::temp_dir().join(format!("ferrum-{}-mc", uid));
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("could not create private Theseus socket directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&directory)
+        .map_err(|error| format!("could not inspect private Theseus socket directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() || metadata.uid() != uid {
+        return Err("Theseus socket directory must be a real directory owned by the current user".into());
+    }
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("could not secure Theseus socket directory: {error}"))?;
+    let socket = directory.join("runtime.sock");
+    if socket.as_os_str().as_encoded_bytes().len() > MAX_UNIX_SOCKET_PATH_BYTES {
+        return Err("short Theseus socket path still exceeds the Unix socket limit".into());
+    }
+    Ok(socket)
+}
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
@@ -78,10 +118,10 @@ fn runtime_paths(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     }
     fs::set_permissions(&data_directory, fs::Permissions::from_mode(0o700))
         .map_err(|error| format!("could not secure Theseus data directory: {error}"))?;
-    Ok((directory.clone(), directory.join("runtime.sock")))
+    Ok((directory, short_socket_path()?))
 }
 
-fn start_runtime(directory: &Path) -> Result<(), String> {
+fn start_runtime(directory: &Path, socket: &Path) -> Result<(), String> {
     let executable = std::env::current_exe()
         .map_err(|error| format!("could not locate Minecraft module executable: {error}"))?
         .with_file_name("ferrum-theseus-runtime");
@@ -95,6 +135,7 @@ fn start_runtime(directory: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not open Theseus runtime log: {error}"))?;
     Command::new(executable)
         .env("FERRUM_THESEUS_RUNTIME_DIR", directory)
+        .env("FERRUM_THESEUS_SOCKET_PATH", socket)
         .env("THESEUS_CONFIG_DIR", directory.join("data"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -108,7 +149,7 @@ async fn connect_or_start(directory: &Path, socket: &Path) -> Result<UnixStream,
     if let Ok(stream) = UnixStream::connect(socket).await {
         return Ok(stream);
     }
-    start_runtime(directory)?;
+    start_runtime(directory, socket)?;
     let connect = async {
         loop {
             match UnixStream::connect(socket).await {
@@ -205,7 +246,8 @@ mod tests {
         let (directory, socket) = runtime_paths(&root).unwrap();
         assert!(directory.starts_with(root.join("runtime")));
         assert!(!directory.starts_with(root.join("modules")));
-        assert_eq!(socket, directory.join("runtime.sock"));
+        assert!(socket.as_os_str().as_encoded_bytes().len() <= MAX_UNIX_SOCKET_PATH_BYTES);
+        assert!(!socket.starts_with(&directory));
         fs::remove_dir_all(root).unwrap();
     }
 
