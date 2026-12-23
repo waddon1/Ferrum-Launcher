@@ -1987,6 +1987,47 @@ fn normalize_theseus_instances(value: Value) -> Option<Vec<Value>> {
     }
 }
 
+
+async fn fetch_installed_modpack_icon(client: &reqwest::Client, metadata: &Value) -> Option<String> {
+    let link = metadata.get("link")?;
+    let source = ["modrinth_modpack", "server_project_modpack", "imported_modpack"]
+        .iter()
+        .find_map(|key| link.get(*key).filter(|value| !value.is_null()));
+
+    let mut icon_url = metadata.get("icon_url")
+        .and_then(Value::as_str)
+        .or_else(|| source.and_then(|value| value.get("icon_url")).and_then(Value::as_str))
+        .map(str::to_owned);
+
+    if icon_url.is_none() {
+        let project_id = source.and_then(|value| {
+            ["project_id", "projectId", "id", "slug"]
+                .iter().find_map(|key| value.get(*key).and_then(Value::as_str))
+        })?;
+        let url = format!("https://api.modrinth.com/v2/project/{project_id}");
+        let project = client.get(url).send().await.ok()?.error_for_status().ok()?
+            .json::<Value>().await.ok()?;
+        icon_url = project.get("icon_url").and_then(Value::as_str).map(str::to_owned);
+    }
+
+    let url = reqwest::Url::parse(icon_url.as_deref()?).ok()?;
+    if url.scheme() != "https"
+        || !matches!(url.host_str(), Some("cdn.modrinth.com" | "modrinth.com"))
+    {
+        return None;
+    }
+    let response = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    if response.content_length().is_some_and(|length| length > 2 * 1024 * 1024) {
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    use base64::Engine as _;
+    Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
     let instances = match theseus_bridge::request(root, "instances.list", json!({})).await {
         Ok(value) => match normalize_theseus_instances(value) {
@@ -1994,6 +2035,14 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
             None => return vec![json!({"type":"text","id":"library-load-error","text":"Theseus returned an unsupported installed-instance list format."})],
         },
         Err(error) => return vec![json!({"type":"text","id":"library-load-error","text":format!("Could not load installed modpacks from Theseus: {error}")})],
+    };
+    let icon_client = match reqwest::Client::builder()
+        .user_agent("Ferrum-Launcher/1.0")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => reqwest::Client::new(),
     };
     let mut cards = Vec::new();
     for metadata in instances {
@@ -2005,6 +2054,7 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
         let Some(instance) = metadata.get("instance") else { continue };
         let Some(instance_id) = instance.get("id").and_then(Value::as_str) else { continue };
         let title = instance.get("name").and_then(Value::as_str).unwrap_or("Installed modpack");
+        let icon_data = fetch_installed_modpack_icon(&icon_client, &metadata).await;
         let content = metadata.get("applied_content_set");
         let game_version = content.and_then(|value| value.get("game_version")).and_then(Value::as_str).unwrap_or("Unknown Minecraft version");
         let loader = content.and_then(|value| value.get("loader")).and_then(Value::as_str).unwrap_or("Unknown loader");
@@ -2020,7 +2070,7 @@ async fn installed_modpack_nodes(root: &Path) -> Vec<Value> {
             "id": format!("installed-{instance_id}"),
             "title": title,
             "description": description,
-            "icon_data": metadata.get("icon_data").and_then(Value::as_str),
+            "icon_data": icon_data,
             "badges": badges,
             "versions": [],
             "version_labels": [],
@@ -2206,6 +2256,15 @@ fn main() {
 #[cfg(test)]
 mod module_ui_rpc_tests {
     use super::*;
+
+    #[test]
+    fn normalizes_theseus_instance_collection_shapes() {
+        let item = json!({"instance":{"id":"test-instance"}});
+        assert_eq!(normalize_theseus_instances(json!([item.clone()])), Some(vec![item.clone()]));
+        assert_eq!(normalize_theseus_instances(json!({"instances":[item.clone()]})), Some(vec![item.clone()]));
+        assert_eq!(normalize_theseus_instances(json!({"test-instance":item.clone()})), Some(vec![item]));
+        assert!(normalize_theseus_instances(json!({"unexpected":true})).is_none());
+    }
 
     #[test]
     fn module_ui_describe_returns_a_valid_contribution() {
