@@ -309,6 +309,8 @@ mod tests {
                     options,
                     options_from: None,
                     options_field: None,
+                    value_from: None,
+                    value_path: None,
                 }],
             }],
         };
