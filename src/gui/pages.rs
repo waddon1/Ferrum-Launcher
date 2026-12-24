@@ -395,6 +395,7 @@ impl App {
             let mut confirm_update = false;
             let mut cancel_update = false;
             egui::Window::new(format!("Update preview - {}", info.instance))
+                .frame(dialog_frame())
                 .open(&mut open_preview)
                 .collapsible(false)
                 .resizable(false)
@@ -1746,6 +1747,7 @@ impl App {
         }
         if self.module_status.starts_with("Installing modpack:") {
             egui::Window::new("Installing Modpack")
+                .frame(dialog_frame())
                 .id(egui::Id::new("ferrum-modpack-install-progress"))
                 .collapsible(false)
                 .resizable(false)
