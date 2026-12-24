@@ -1941,12 +1941,23 @@ impl App {
                                     events::emit(Event::ModuleUiActionProgress(
                                         "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into()
                                     ));
-                                    handle.block_on(crate::module_system::module_client::request_value(
+                                    let completed = handle.block_on(crate::module_system::module_client::request_value(
                                         &root,
                                         &selected_contribution.module_id,
                                         "minecraft.account.complete_login",
                                         serde_json::json!({}),
-                                    )).map_err(|error| format!("{error:#}"))
+                                    )).map_err(|error| format!("{error:#}"))?;
+                                    let account_status = handle.block_on(crate::module_system::module_client::request_value(
+                                        &root,
+                                        &selected_contribution.module_id,
+                                        "minecraft.account.status",
+                                        serde_json::json!({}),
+                                    )).map_err(|error| format!("{error:#}"))?;
+                                    let mut completed = completed;
+                                    if let Some(object) = completed.as_object_mut() {
+                                        object.insert("account_status".into(), account_status);
+                                    }
+                                    Ok(completed)
                                 }
                                 _ => Err("Minecraft sign-in did not return a valid Microsoft device code and verification URL.".into()),
                             }
