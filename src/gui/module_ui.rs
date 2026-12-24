@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, card as shared_card, dialog_frame, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
+use super::theme::{card as shared_card, dialog_frame, dim, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -33,20 +33,17 @@ pub fn render(
     ui.horizontal_wrapped(|ui| {
         for screen in &contribution.screens {
             let current = screen.id == active_screen;
-            let mut text = egui::RichText::new(&screen.title);
-            if current { text = text.strong().color(on_accent()); }
-            let mut button = egui::Button::new(text)
-                .corner_radius(10)
-                .min_size(egui::vec2(88.0, 34.0));
-            if current {
-                button = button
-                    .fill(accent())
-                    .stroke(egui::Stroke::new(1.0, accent()));
+            // Use the same primary/secondary control treatments as the rest of
+            // Ferrum so module navigation has consistent hover and focus states.
+            let button = if current {
+                primary_button(&screen.title)
             } else {
-                button = button.fill(egui::Color32::TRANSPARENT)
-                    .stroke(egui::Stroke::NONE);
+                secondary_button(&screen.title)
             }
-            if ui.add(button).clicked() { active_screen = screen.id.clone(); }
+            .min_size(egui::vec2(88.0, 36.0));
+            if ui.add(button).clicked() {
+                active_screen = screen.id.clone();
+            }
         }
     });
     ui.separator();
