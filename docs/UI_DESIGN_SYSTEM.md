@@ -260,61 +260,18 @@ The current Ferrum interface is dark-theme only. Aurora dark is the sole support
 
 This document describes the target standard, not a claim that every item is already implemented.
 
-The current UI refresh PR establishes the initial Aurora dark palette, rounded shared controls, spacing and typography refinements, and routes declarative module cards plus primary and secondary action buttons through Core styling. The generic module renderer now uses the shared secondary treatment for routine actions, file/folder pickers, list-row actions and sign-in code copying, keeping module workflows visually consistent with Core. Module status results are also presented in shared bordered panels with restrained success, warning, error or neutral indicators; the message remains explicit so state is never conveyed by colour alone. Success, warning and error use dedicated semantic theme tokens rather than the user's configurable action accent.
+The current UI refresh PR establishes the initial Aurora dark palette, shared rounded controls, spacing and typography refinements, and routes declarative module groups, primary/secondary actions and status panels through Core styling. The generic module renderer uses shared controls for routine actions, file/folder pickers, list-row actions and sign-in code copying. Success, warning and error states use semantic theme tokens and explicit text rather than relying on colour alone.
 
-The first application-shell implementation now introduces the four Core-owned destinations: **Library**, **Modpacks**, **Modules** and **Settings**. Library lists installed game modules from their manifests, including modules whose UI contribution is unavailable, and opens their game-specific management screens. Game overview pages provide a return path to Library. The existing Minecraft modpack management workflow has been moved under Modpacks, with Featured and Browse retained as secondary destinations. Modules retains installed-module management and catalogue discovery.
+The application shell now provides Core-owned **Library**, **Modpacks**, **Modules** and **Settings** destinations. Library lists installed game modules from their manifests, including modules whose UI contribution is unavailable. It includes persistent search, result counts, no-match feedback and a responsive grid. The RDR2 entry is a Library-only **Red Dead Redemption 2 — Coming soon** placeholder; it is not included in Modpacks and does not simulate a game overview or working mod-management features. Actual game artwork remains future work because the current manifest contract does not declare artwork metadata.
 
-Library artwork is still represented by generated letter tiles rather than bundled game artwork. A clearly labelled **Red Dead Redemption 2 — Coming soon** roadmap card is present with disabled layout-only actions for the planned RDR2 integration (including enRAGE and Rampage). It does not represent an installed module or working feature. Real game artwork and richer game metadata remain follow-up work. The Modpacks page now has a Core-owned game filter for **All games**, **Minecraft** and **Mass Effect**. Minecraft is the only connected inventory provider: Mass Effect explains that its current module exposes LMP installation/update workflows rather than modpack instances. **All games** currently shows the available provider inventory (Minecraft only), not complete cross-game aggregation. A shared module inventory contract is still required before other providers can contribute. RDR2 is intentionally only a Library roadmap placeholder; it is not included in Modpacks or given a simulated overview until RDR2 module development begins.
+The Modpacks page currently exposes the existing Minecraft inventory and a game filter for **All games**, **Minecraft** and **Mass Effect**. Minecraft is the only connected modpack inventory provider; Mass Effect currently exposes LMP installation and update workflows rather than modpack instances. **All games** therefore shows only the inventory currently available from Minecraft, not complete cross-game aggregation. A shared module inventory contract is still required before other providers can contribute.
 
-Dialog and comprehensive module-screen coverage also remain follow-up work. The UI refresh is intentionally dark-theme only. Light-theme support and additional theme variants are explicitly out of scope. As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
+Modules separates installed integrations from the official catalogue. Settings owns launcher preferences and central module permission management, with version-scoped grants, explicit confirmation before granting and immediate revocation. Shared Aurora dialog styling is applied to launcher-owned modal workflows, and common progress/busy helpers are used for installation and loading states.
+
+The Mass Effect module's adoption of shared Aurora group styling is tracked separately in [Official-Ferrum-Modules PR #4](https://github.com/waddon1/Official-Ferrum-Modules/pull/4). Further work remains to refine individual screens, improve game artwork/metadata through a deliberate contract, and expand shared cross-game inventory support. Keep proposed capabilities clearly distinguished from implemented ones.
 
 ## 11. Change policy
 
 This is a living design standard. Changes to shared tokens or components should be made centrally and should preserve compatibility for installed modules wherever possible. Breaking changes to the module UI protocol require explicit versioning, migration notes and a compatibility strategy.
 
 When a design decision is not covered here, prefer the simplest accessible solution that reuses existing Core patterns. Add a rule here when a decision is likely to affect more than one screen or module.
-
-
-### Surfaces
-
-Use a small, predictable surface hierarchy:
-1. **Application background:** deepest neutral surface.
-2. **Navigation surface:** subtly distinct from the page background.
-3. **Content surface:** cards and grouped content, separated with restrained borders.
-4. **Interactive surface:** controls with clear inactive, hover, focus and pressed states.
-5. **Overlay surface:** dialogs, popovers and menus with stronger separation from the page.
-
-Avoid stacking cards inside cards without a clear information hierarchy. Prefer whitespace and section headings over unnecessary containers. Borders should define structure quietly, not outline every element.
-
-### Colour
-
-- Use semantic theme tokens, never module-local hard-coded palette values for ordinary UI.
-- The user's configured accent is the single source for primary actions, selection, links and focus indication.
-- Keep neutral surfaces low-saturation and related in hue.
-- Reserve status colours for status: success, warning, danger and informational states.
-- Status must also have text or an icon; colour alone is insufficient.
-- Text has primary, secondary and muted levels. Muted text must remain readable.
-- Do not use the accent as a large decorative fill across whole pages.
-
-The current dark implementation in `src/gui/theme.rs` is the initial Aurora baseline, not a frozen final palette. Token names and values may evolve centrally. Modules must not depend on literal RGB values.
-
-### Typography
-
-Use the shared type scale and font configuration supplied by Core:
-- Page title: strongest heading on the page.
-- Section heading: identifies a meaningful content group.
-- Body: default explanatory and data text.
-- Secondary: supporting descriptions and metadata.
-- Small / monospace: compact metadata, version identifiers, paths and technical values.
-
-Use sentence case for labels and headings. Avoid excessive bold text, all-caps labels and multiple competing heading sizes. Technical values may use monospace where it improves scanning.
-
-### Shape, spacing and elevation
-
-- Prefer rounded corners consistent with the shared component library.
-- Use a consistent spacing scale; do not introduce arbitrary per-module spacing values.
-- Controls should have comfortable hit targets and consistent internal padding.
-- Use subtle borders and restrained shadows/elevation only where they clarify layering.
-- Do not use decorative gradients, glow effects or heavy shadows as a substitute for hierarchy.
-
-Exact numeric tokens are implementation details owned by Core and may change. Modules should consume semantic components and layout primitives rather than copy token values.
