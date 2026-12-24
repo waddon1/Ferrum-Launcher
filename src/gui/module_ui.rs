@@ -439,7 +439,7 @@ fn render_nodes(
                             };
                             if !versions.is_empty() {
                                 let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label("Modpack version");
                                     egui::ComboBox::from_id_salt(version_state)
                                         .selected_text(&selected_version)
@@ -639,7 +639,7 @@ fn render_nodes(
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         if refresh_action.is_some() {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.add(egui::Spinner::new().size(15.0));
                                 ui.label(dim("Loading module data…"));
                             });
@@ -749,7 +749,7 @@ fn render_nodes(
                                                     let mut chars = part.chars();
                                                     chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
                                                 }).collect::<Vec<_>>().join(" ");
-                                                ui.horizontal(|ui| {
+                                                ui.horizontal_wrapped(|ui| {
                                                     ui.weak(label);
                                                     if field == "project_url" && display.starts_with("https://") {
                                                         ui.hyperlink_to("Open provider page", display);
