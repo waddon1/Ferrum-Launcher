@@ -1240,18 +1240,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
                                     { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
                                 ] },
-                                { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
-                                { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
-                                { "type": "status", "id": "instance-create-status", "key": "create-instance" },
-                                { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
-                                { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
-                                { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
-                                { "type": "status", "id": "instance-export-status", "key": "export-instance" },
-                                { "type": "status", "id": "instance-import-status", "key": "import-instance" }
+                                { "type": "group", "id": "instance-inventory-group", "label": "Installed instance inventory", "children": [
+                                    { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] }
                                 ] },
                                 { "type": "group", "id": "instance-operation-results-group", "label": "Operation results", "children": [
-                                { "type": "status", "id": "instance-operation-summary", "key": "refresh-instances" }
-                            ]
+                                    { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
+                                    { "type": "status", "id": "instance-create-status", "key": "create-instance" },
+                                    { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
+                                    { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
+                                    { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
+                                    { "type": "status", "id": "instance-export-status", "key": "export-instance" },
+                                    { "type": "status", "id": "instance-import-status", "key": "import-instance" },
+                                    { "type": "status", "id": "instance-operation-summary", "key": "refresh-instances" }
+                                ] }
                         },
                         {
                             "id": "modpack-studio",
