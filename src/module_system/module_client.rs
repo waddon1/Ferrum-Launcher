@@ -193,6 +193,9 @@ pub async fn dispatch_ui_action(
     if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
         bail!("requested UI action was not declared by the module contribution");
     }
+    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action).await? {
+        return Ok(result);
+    }
     request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
 }
 
@@ -207,6 +210,9 @@ where F: FnMut(Value) {
         &contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(),
         action,
     ) { bail!("requested UI action was not declared by the module contribution"); }
+    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action).await? {
+        return Ok(result);
+    }
 
     let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
         .context("cannot load module activation state; refusing module access")?;
@@ -234,6 +240,65 @@ where F: FnMut(Value) {
         crate::module_system::protocol::ResponseOutcome::Error(error) =>
             bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
     }
+}
+
+/// Execute the small set of Nexus operations owned by Core. The module
+/// supplies only game/file identifiers; its Nexus API key never crosses the
+/// process boundary. Every request is checked against the module's explicit
+/// NetworkAccess and UseStoredCredentials grants.
+async fn dispatch_core_nexus_action(
+    data_root: &Path,
+    contribution: &UiContribution,
+    action: &UiAction,
+) -> Result<Option<Value>> {
+    if !action.method.starts_with("core.nexus.") {
+        return Ok(None);
+    }
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing Core Nexus service access")?;
+    if !lifecycle.is_enabled(&contribution.module_id)? {
+        bail!("module '{}' is disabled in Ferrum", contribution.module_id);
+    }
+    let module = find_installed_module(data_root, &contribution.module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing Core Nexus service access")?;
+    permissions.authorize_core_service(
+        &module.manifest,
+        &[
+            crate::module_system::manifest::ModulePermission::NetworkAccess,
+            crate::module_system::manifest::ModulePermission::UseStoredCredentials,
+        ],
+    )?;
+
+    let result = match action.method.as_str() {
+        "core.nexus.account.status" => serde_json::json!({
+            "connected": crate::secrets::has_nexus_api_key()
+        }),
+        "core.nexus.account.validate" => {
+            let client = crate::nexus::NexusClient::from_saved_account()?;
+            serde_json::to_value(client.validate_account().await?)?
+        }
+        "core.nexus.file.download_links" => {
+            let game_domain = action.params.get("game_domain").and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing game_domain"))?;
+            let file_version_id = action.params.get("file_version_id").and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
+            let nxm_key = action.params.get("nxm_key").and_then(Value::as_str);
+            let nxm_expires = action.params.get("nxm_expires").and_then(Value::as_i64);
+            if action.params.get("nxm_key").is_some() != action.params.get("nxm_expires").is_some() {
+                bail!("Core Nexus request must provide both nxm_key and nxm_expires");
+            }
+            let client = crate::nexus::NexusClient::from_saved_account()?;
+            let (links, expires_at) = client.download_links(
+                game_domain, file_version_id, nxm_key, nxm_expires
+            ).await?;
+            serde_json::json!({ "links": links, "expires_at": expires_at })
+        }
+        method => bail!("unknown Core Nexus service method '{method}'"),
+    };
+    Ok(Some(result))
 }
 
 fn contains_action(nodes: &[UiNode], requested: &UiAction) -> bool {
