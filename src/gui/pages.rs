@@ -1724,69 +1724,99 @@ impl App {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             gutter(ui);
-            let card_width = ui.available_width().max(1.0);
-            for (id, title, version, description, screen_count, has_ui) in &visible_games {
-                card().show(ui, |ui| {
-                    ui.set_width(card_width);
-                    self.icons.show_banner(
-                        ui,
-                        game_artwork_url(id, title),
-                        title,
-                        card_width,
-                        132.0,
-                    );
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(title).size(18.0).strong());
-                    if !description.is_empty() {
-                        ui.label(dim(description));
-                    }
-                    let is_core_minecraft = id == "io.github.waddon1.ferrum.minecraft-core";
-                    let version_label = if is_core_minecraft {
-                        "Built-in Ferrum integration".to_owned()
-                    } else {
-                        format!("Module v{version}")
-                    };
-                    ui.label(dim(&version_label));
-                    ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if *has_ui {
-                            chip(ui, "Available", accent());
-                        } else {
-                            chip(ui, "UI unavailable", WARN);
-                        }
-                        if *has_ui {
-                            let label = if is_core_minecraft {
-                                "Open Minecraft"
-                            } else {
-                                "Manage game"
-                            };
-                            if ui.add(primary(label)).clicked() {
-                                if is_core_minecraft {
-                                    self.tab = Tab::Modpacks;
-                                } else {
-                                    self.active_module = Some(id.clone());
-                                    self.active_module_screen = None;
-                                    self.tab = Tab::ActiveModule;
+            let available_width = ui.available_width().max(1.0);
+            // Compact portrait cases create a game-shelf layout rather than
+            // stretching a handful of wide cards across the entire page.
+            let min_case_width = 176.0;
+            let columns = ((available_width + 12.0) / (min_case_width + 12.0))
+                .floor()
+                .max(1.0) as usize;
+            let spacing = 12.0;
+            let case_width = ((available_width - spacing * columns.saturating_sub(1) as f32)
+                / columns as f32)
+                .max(min_case_width.min(available_width));
+
+            egui::Grid::new("library-game-case-shelf")
+                .num_columns(columns)
+                .spacing(egui::vec2(spacing, 14.0))
+                .show(ui, |ui| {
+                    for (index, (id, title, version, description, screen_count, has_ui)) in
+                        visible_games.iter().enumerate()
+                    {
+                        card().show(ui, |ui| {
+                            ui.set_width(case_width);
+                            ui.vertical(|ui| {
+                                let artwork_width = (case_width - 20.0).max(1.0);
+                                self.icons.show_banner(
+                                    ui,
+                                    game_artwork_url(id, title),
+                                    title,
+                                    artwork_width,
+                                    190.0,
+                                );
+                                ui.add_space(7.0);
+                                ui.label(RichText::new(title).size(16.0).strong());
+                                if !description.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(dim(description))
+                                            .wrap()
+                                            .truncate(),
+                                    );
                                 }
-                            }
-                        } else {
-                            ui.add_enabled(false, egui::Button::new("Management unavailable"));
+                                let is_core_minecraft =
+                                    id == "io.github.waddon1.ferrum.minecraft-core";
+                                let version_label = if is_core_minecraft {
+                                    "Built-in Ferrum integration".to_owned()
+                                } else {
+                                    format!("Module v{version}")
+                                };
+                                ui.label(dim(&version_label));
+                                ui.add_space(5.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if *has_ui {
+                                        chip(ui, "Available", accent());
+                                    } else {
+                                        chip(ui, "UI unavailable", WARN);
+                                    }
+                                });
+                                if *has_ui {
+                                    let label = if is_core_minecraft {
+                                        "Open Minecraft"
+                                    } else {
+                                        "Manage game"
+                                    };
+                                    if ui.add(primary(label)).clicked() {
+                                        if is_core_minecraft {
+                                            self.tab = Tab::Modpacks;
+                                        } else {
+                                            self.active_module = Some(id.clone());
+                                            self.active_module_screen = None;
+                                            self.tab = Tab::ActiveModule;
+                                        }
+                                    }
+                                    let management_summary = if is_core_minecraft {
+                                        "Open your Minecraft modpacks and instances."
+                                            .to_owned()
+                                    } else {
+                                        format!("{screen_count} management page(s) available")
+                                    };
+                                    ui.label(dim(&management_summary));
+                                } else {
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new("Management unavailable"),
+                                    );
+                                    ui.label(dim(
+                                        "The module is installed, but has not provided a usable management interface.",
+                                    ));
+                                }
+                            });
+                        });
+                        if (index + 1) % columns == 0 {
+                            ui.end_row();
                         }
-                    });
-                    if *has_ui {
-                        let management_summary = if is_core_minecraft {
-                            "Open your Minecraft modpacks and instances.".to_owned()
-                        } else {
-                            format!("{screen_count} management page(s) available")
-                        };
-                        ui.label(dim(&management_summary));
-                    } else {
-                        ui.label(dim("The module is installed, but has not provided a usable management interface."));
                     }
                 });
-                ui.add_space(12.0);
-            }
-            ui.label(dim("Game integrations are listed here. Select Manage game or Open Minecraft to access their workspaces."));
         });
 
         // RDR2 remains a minimal Library placeholder until module development begins.
