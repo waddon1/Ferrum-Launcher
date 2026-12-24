@@ -432,6 +432,24 @@ mod tests {
     }
 
     #[test]
+    fn core_nexus_services_require_network_and_stored_credential_approval() {
+        let temp = TestDirectory::new();
+        let item = manifest("1.0.0");
+        let mut store = PermissionStore::load(&temp.0).unwrap();
+        let required = [
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ];
+        assert!(store.authorize_core_service(&item, &required).is_err());
+        store.grant_permissions(&item, &[ModulePermission::NetworkAccess], &temp.0).unwrap();
+        assert!(store.authorize_core_service(&item, &required).is_err());
+        store.grant_permissions(&item, &[ModulePermission::UseStoredCredentials], &temp.0).unwrap();
+        let reloaded = PermissionStore::load(&temp.0).unwrap();
+        assert!(reloaded.authorize_core_service(&item, &required).is_ok());
+        assert!(reloaded.authorize_core_service(&manifest("2.0.0"), &required).is_err());
+    }
+
+    #[test]
     fn modrinth_update_check_is_read_only_and_apply_requires_write_approval() {
         let temp = TestDirectory::new();
         let mut item = manifest("1.0.0");
