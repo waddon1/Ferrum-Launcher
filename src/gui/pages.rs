@@ -1121,9 +1121,23 @@ impl App {
             for (id, name, description, homepage, source, build_workflow, release_workflow, versions) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(name).size(17.0).strong());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&name).size(17.0).strong());
+                        if versions.is_empty() {
+                            chip(ui, "No published release", WARN);
+                        } else {
+                            let latest = versions.iter()
+                                .max_by(|a, b| compare_module_versions(&a.0, &b.0))
+                                .map(|(version, _)| version.as_str())
+                                .unwrap_or("Unknown");
+                            chip(ui, &format!("Latest {latest}"), accent());
+                            chip(ui, &format!("{} release(s)", versions.len()), DIM);
+                        }
+                    });
                     ui.label(dim(&id));
-                    ui.label(&description);
+                    if !description.is_empty() {
+                        ui.label(&description);
+                    }
                     if versions.is_empty() {
                         ui.label(dim(if build_workflow.is_some() {
                         "Source module detected. Its CI build is available, but no installable release has been published yet."
