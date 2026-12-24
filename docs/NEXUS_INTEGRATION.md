@@ -2,7 +2,7 @@
 
 ## Ownership
 
-Nexus authentication and API access belong to Ferrum Core. Game modules must not collect, store, log, or receive a user's Nexus API key. Core owns the credential store, request headers, account validation, and signed download-link resolution.
+Nexus authentication and API access belong to Ferrum Core. Game modules must not collect, store, log, or receive a user's Nexus API key. Core owns the credential store, request headers, account validation, signed download-link resolution, CDN transfer, and private archive staging.
 
 Modules request Nexus operations through the Core-hosted UI action service. The module supplies game/file identifiers and game-specific update policy; Core supplies the authenticated Nexus operation. The API key never crosses the module process boundary.
 
@@ -17,8 +17,9 @@ Modules request Nexus operations through the Core-hosted UI action service. The 
 src/nexus.rs owns the typed API client. It provides:
 - validation of a saved API key;
 - account identity and Premium/supporter status;
-- signed v3 download-link resolution for a validated game domain and numeric file-version ID;
-- optional short-lived key and expires parameters for the user's website-authorised free-account download flow.
+- internal signed v3 download-link resolution for a validated game domain and numeric file-version ID;
+- streamed archive downloads into Core-owned private staging, with per-file progress, optional catalogue-size verification, and SHA-256 calculation;
+- optional short-lived key and expires parameters for the user's website-authorised free-account download flow (not yet wired into the module-facing download action).
 
 Signed CDN destinations are accepted only when they are HTTPS URLs. The client never accepts an arbitrary API base URL or arbitrary download destination from a module.
 
@@ -27,13 +28,14 @@ Signed CDN destinations are accepted only when they are HTTPS URLs. The client n
 Modules invoke these methods as declarative UI actions:
 - core.nexus.account.status — returns whether a Nexus credential is connected;
 - core.nexus.account.validate — validates the saved credential and returns account details;
-- core.nexus.file.download_links — resolves signed CDN links for a game domain and file-version ID, optionally with a current NXM key/expiry pair.
+- core.nexus.file.download — resolves the signed CDN destination internally, streams the archive into Core-owned staging, and returns only the staged path, byte count, and SHA-256 digest.
 
-Core verifies that the calling module is enabled, compatible with the installed Core version, and has explicitly declared and received approval for both NetworkAccess and UseStoredCredentials. Unknown Core Nexus methods fail closed. The module receives only the response data, never the saved API key.
+Core verifies that the calling module is enabled, compatible with the installed Core version, and has explicitly declared and received approval for both NetworkAccess and UseStoredCredentials. Unknown Core Nexus methods fail closed. The module never receives the saved API key or signed CDN URL. The download service validates HTTPS destinations, refuses symlinked staging paths, enforces an 8 GiB transfer limit, and verifies catalogue size when supplied.
 
 ## Current limitations
 
 - Official Nexus SSO is pending application registration and the slug from Nexus Mods.
 - The UI currently supports manual personal API-key entry for development and testing.
-- The service bridge currently resolves signed links; Core-managed streaming downloads and progress reporting are the next stage.
+- Free-account NXM key/expiry authorisation is not yet connected to the module-facing download action.
+- Batch download orchestration is not yet available; modules currently request one file per action.
 - The v3 download-link endpoint is experimental and may change; keep response parsing strict and covered by tests.
