@@ -128,6 +128,14 @@ pub(super) fn primary(text: &str) -> egui::Button<'static> {
     .min_size(egui::vec2(96.0, 36.0))
 }
 
+pub(super) fn secondary(text: &str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.to_string()).color(TEXT))
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, STROKE))
+        .corner_radius(10)
+        .min_size(egui::vec2(84.0, 36.0))
+}
+
 pub(super) fn accent_outline(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).strong().color(accent()))
         .fill(Color32::TRANSPARENT)
