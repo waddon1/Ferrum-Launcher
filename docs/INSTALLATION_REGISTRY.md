@@ -44,8 +44,8 @@ The module ID always comes from the validated installed manifest, never from mod
 The Mass Effect module uses the same contract without linking against Ferrum Core's Rust crate or changing its existing RPC protocol:
 
 - LMP version detection remains based on upstream `_metacmm.txt` / `ModDesc.ini`.
-- A successful ME3Tweaks-compatible incremental update emits an LMP event scoped to the LMP root.
-- LMP inspect/update-check operations emit read-only LMP verification queries.
+- A successful ME3Tweaks-compatible incremental update emits an LMP event scoped to the exact managed file paths in the reviewed upstream update manifest. Unrelated user-installed files are not claimed.
+- LMP inspect/update-check operations emit read-only LMP verification queries against the previously recorded manifest file set.
 - MilanHost update events and verification queries scope tracking to `Binaries/Win64/ASI/LMPMilanHost-v{version}.asi`; they do not claim ownership of other ASI plugins or the rest of LMP.
 - LMP and MilanHost continue to update independently. LMP may still replace MilanHost as part of an LMP release; the next verification reports the resulting MilanHost version/file state.
 
