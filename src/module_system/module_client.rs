@@ -291,11 +291,14 @@ where
                 .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
             let client = crate::nexus::NexusClient::from_saved_account()?;
             let expected_size = action.params.get("expected_size").and_then(Value::as_u64);
+            let nxm_link = action.params.get("nxm_link").and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty());
             let (path, size_in_bytes, sha256) = client.download_file_version(
                 game_domain,
                 file_version_id,
                 data_root,
                 expected_size,
+                nxm_link,
                 |downloaded_bytes, total_bytes| {
                     on_progress(serde_json::json!({
                         "status": "downloading",
