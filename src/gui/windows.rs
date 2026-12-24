@@ -1087,7 +1087,8 @@ impl App {
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
+                let min_width = responsive_dialog_min_width(ui.ctx(), 360.0);
+                ui.set_min_width(min_width);
                 ui.label(dim(if state.duplicate {
                     "A full copy is created, including mods, worlds, settings and resource packs."
                 } else {
