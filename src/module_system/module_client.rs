@@ -296,6 +296,22 @@ async fn dispatch_core_nexus_action(
             ).await?;
             serde_json::json!({ "links": links, "expires_at": expires_at })
         }
+        "core.nexus.file.download" => {
+            let game_domain = action.params.get("game_domain").and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing game_domain"))?;
+            let file_version_id = action.params.get("file_version_id").and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
+            let client = crate::nexus::NexusClient::from_saved_account()?;
+            let (path, size_in_bytes) = client.download_file_version(
+                game_domain, file_version_id, data_root
+            ).await?;
+            serde_json::json!({
+                "file_version_id": file_version_id,
+                "path": path,
+                "size_in_bytes": size_in_bytes,
+                "status": "downloaded"
+            })
+        }
         method => bail!("unknown Core Nexus service method '{method}'"),
     };
     Ok(Some(result))
