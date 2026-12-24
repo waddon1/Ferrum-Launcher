@@ -1422,15 +1422,30 @@ impl App {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(name).size(17.0).strong());
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&name).size(17.0).strong());
+                            ui.label(dim(&id));
+                        });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(dim(&format!("v{version}")));
                         });
                     });
-                    ui.label(dim(&id));
                     if !description.is_empty() {
                         ui.label(&description);
                     }
+                    ui.horizontal_wrapped(|ui| {
+                        if enabled {
+                            chip(ui, "Enabled", SUCCESS);
+                        } else {
+                            chip(ui, "Disabled", WARN);
+                        }
+                        chip(ui, &format!("{} permission(s)", permissions.len()), DIM);
+                        if update.is_some() {
+                            chip(ui, "Update available", accent());
+                        } else {
+                            chip(ui, "Installed version", DIM);
+                        }
+                    });
                     if let Some((available_version, metadata_url)) = update.as_ref() {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(format!("Update available: {available_version}")).color(accent()).strong());
@@ -1712,8 +1727,7 @@ impl App {
             ui.label(dim("Games are listed from installed module manifests. Game-specific actions are supplied by each module."));
         });
 
-        // RDR2 is a planned Ferrum module. Keep it visible as a roadmap card,
-        // but do not expose actions that imply the integration is already usable.
+        // RDR2 remains a minimal Library placeholder until module development begins.
         let rdr2_present = games.iter().any(|(id, title, ..)| {
             let identity = format!("{id} {title}").to_lowercase();
             identity.contains("rdr2") || identity.contains("red dead redemption")
@@ -1739,18 +1753,9 @@ impl App {
                             ui.label(RichText::new("Red Dead Redemption 2").size(18.0).strong());
                             chip(ui, "Coming soon", WARN);
                         });
-                        ui.label(dim("Planned game integration · Linux / Proton support"));
-                        ui.label(dim("Future focus: enRAGE, Rampage and other RDR2 mods."));
+                        ui.label(dim("The RDR2 module has not entered development yet."));
                     });
                 });
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_enabled(false, egui::Button::new("Open game"));
-                    ui.add_enabled(false, egui::Button::new("Manage mods"));
-                    ui.add_enabled(false, egui::Button::new("Mod profiles"));
-                    ui.add_enabled(false, egui::Button::new("Install enRAGE / Rampage"));
-                });
-                ui.label(dim("These are layout placeholders only. RDR2 management is not implemented yet."));
             });
         }
     }
