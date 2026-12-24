@@ -1935,32 +1935,31 @@ impl App {
                             let uri = started.get("qr_url").or_else(|| started.get("verification_uri"))
                                 .and_then(serde_json::Value::as_str);
                             let code = started.get("user_code").and_then(serde_json::Value::as_str);
-                            match (uri, code) {
-                                (Some(uri), Some(code)) => {
-                                    events::emit(Event::DeviceCode { uri: uri.to_owned(), code: code.to_owned() });
-                                    events::emit(Event::ModuleUiActionProgress(
-                                        "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into()
-                                    ));
-                                    let completed = handle.block_on(crate::module_system::module_client::request_value(
-                                        &root,
-                                        &selected_contribution.module_id,
-                                        "minecraft.account.complete_login",
-                                        serde_json::json!({}),
-                                    )).map_err(|error| format!("{error:#}"))?;
-                                    let account_status = handle.block_on(crate::module_system::module_client::request_value(
-                                        &root,
-                                        &selected_contribution.module_id,
-                                        "minecraft.account.status",
-                                        serde_json::json!({}),
-                                    )).map_err(|error| format!("{error:#}"))?;
-                                    let mut completed = completed;
-                                    if let Some(object) = completed.as_object_mut() {
-                                        object.insert("account_status".into(), account_status);
-                                    }
-                                    Ok(completed)
+                            (|| -> Result<serde_json::Value, String> {
+                                let uri = uri.ok_or("Minecraft sign-in did not return a Microsoft verification URL.")?;
+                                let code = code.ok_or("Minecraft sign-in did not return a Microsoft device code.")?;
+                                events::emit(Event::DeviceCode { uri: uri.to_owned(), code: code.to_owned() });
+                                events::emit(Event::ModuleUiActionProgress(
+                                    "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into()
+                                ));
+                                let completed = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.complete_login",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let account_status = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.status",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let mut completed = completed;
+                                if let Some(object) = completed.as_object_mut() {
+                                    object.insert("account_status".into(), account_status);
                                 }
-                                _ => Err("Minecraft sign-in did not return a valid Microsoft device code and verification URL.".into()),
-                            }
+                                Ok(completed)
+                            })()
                         }
                         Err(error) => Err(error),
                     };
