@@ -54,6 +54,23 @@ enum TheseusModAction {
     Install(String, String, serde_json::Value),
 }
 
+fn theseus_preview_item_summary(item: &serde_json::Value) -> String {
+    let name = item.pointer("/project/title").and_then(serde_json::Value::as_str)
+        .or_else(|| item.get("title").and_then(serde_json::Value::as_str))
+        .or_else(|| item.get("name").and_then(serde_json::Value::as_str))
+        .or_else(|| item.get("project_id").and_then(serde_json::Value::as_str))
+        .or_else(|| item.get("slug").and_then(serde_json::Value::as_str))
+        .unwrap_or("Unidentified project");
+    let version = item.get("version_number").and_then(serde_json::Value::as_str)
+        .or_else(|| item.pointer("/version/version_number").and_then(serde_json::Value::as_str))
+        .or_else(|| item.get("version_id").and_then(serde_json::Value::as_str));
+    let file = item.get("file_name").and_then(serde_json::Value::as_str);
+    let mut details = vec![name.to_owned()];
+    if let Some(version) = version { details.push(format!("v{version}")); }
+    if let Some(file) = file { details.push(file.to_owned()); }
+    details.join(" · ")
+}
+
 pub(super) enum ModAction {
     Toggle(String, bool),
     Remove(String),
@@ -303,21 +320,32 @@ impl App {
                         ui.separator();
                         ui.label(RichText::new("Dependency review").strong());
                         ui.label(dim(&format!("Project {project_id} · version {version_id}")));
-                        let primary = plan.get("primary").map(serde_json::Value::to_string).unwrap_or_else(|| "Unavailable".into());
+                        let primary = plan.get("primary")
+                            .map(theseus_preview_item_summary)
+                            .unwrap_or_else(|| "Unavailable".into());
                         ui.label(format!("Selected mod: {primary}"));
-                        let dependencies = plan.get("dependencies").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
-                        let skipped = plan.get("skipped").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
-                        ui.label(format!("Required dependencies: {dependencies} · Skipped/conflicting items: {skipped}"));
+                        let dependencies = plan.get("dependencies").and_then(serde_json::Value::as_array)
+                            .map_or(0, Vec::len);
+                        let skipped = plan.get("skipped").and_then(serde_json::Value::as_array)
+                            .map_or(0, Vec::len);
+                        ui.label(format!("Resolved dependencies: {dependencies} · Skipped/conflicting items: {skipped}"));
                         if let Some(items) = plan.get("dependencies").and_then(serde_json::Value::as_array) {
-                            for item in items {
-                                ui.label(dim(&format!("Dependency: {}", item.get("project_id").and_then(serde_json::Value::as_str).unwrap_or("unknown"))));
+                            if items.is_empty() {
+                                ui.label(dim("No additional required dependencies."));
+                            } else {
+                                for item in items {
+                                    ui.label(dim(&format!("+ {}", theseus_preview_item_summary(item))));
+                                }
                             }
                         }
                         if let Some(items) = plan.get("skipped").and_then(serde_json::Value::as_array) {
                             for item in items {
-                                ui.label(RichText::new(format!("Skipped: {} ({})",
-                                    item.get("project_id").and_then(serde_json::Value::as_str).unwrap_or("unknown"),
-                                    item.get("reason").map(serde_json::Value::to_string).unwrap_or_default())).color(WARN));
+                                let reason = item.get("reason").and_then(serde_json::Value::as_str)
+                                    .map(str::to_owned)
+                                    .or_else(|| item.get("reason").map(serde_json::Value::to_string))
+                                    .unwrap_or_else(|| "No reason supplied".into());
+                                ui.label(RichText::new(format!("Skipped: {} — {reason}",
+                                    theseus_preview_item_summary(item))).color(WARN));
                             }
                         }
                         ui.horizontal_wrapped(|ui| {
