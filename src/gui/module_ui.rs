@@ -490,10 +490,10 @@ fn render_nodes(
             UiNode::FolderPicker { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
-                let field_width = (ui.available_width() - 112.0).max(120.0);
+                let field_width = (ui.available_width() - 104.0).max(80.0);
                 ui.vertical(|ui| {
                     ui.label(label);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
                         ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
                         if ui.add(secondary_button("Browse…")).clicked() {
@@ -515,7 +515,7 @@ fn render_nodes(
                 let field_width = (ui.available_width() - 112.0).max(120.0);
                 ui.vertical(|ui| {
                     ui.label(label);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
                         ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
                         if ui.add(secondary_button("Browse…")).clicked() {
