@@ -86,7 +86,8 @@ async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
             .with_guessed_format()
             .ok()?;
         reader.limits(limits);
-        let img = reader.decode().ok()?.thumbnail(128, 128).to_rgba8();
+        let decode_size = if is_game_artwork { 512 } else { 128 };
+        let img = reader.decode().ok()?.thumbnail(decode_size, decode_size).to_rgba8();
         Some((img.width() as usize, img.height() as usize, img.into_raw()))
     })
     .await
