@@ -1439,7 +1439,7 @@ impl App {
                         } else {
                             chip(ui, "Disabled", WARN);
                         }
-                        chip(ui, &format!("{} permission(s)", permissions.len()), DIM);
+                        chip(ui, &format!("{} declared permission(s)", permissions.len()), DIM);
                         if update.is_some() {
                             chip(ui, "Update available", accent());
                         } else {
