@@ -45,7 +45,13 @@ async fn load_icon(url: &str) -> Option<(usize, usize, Vec<u8>)> {
     let is_curseforge_icon = reqwest::Url::parse(url).ok().is_some_and(|u| {
         u.scheme() == "https" && u.host_str() == Some("media.forgecdn.net")
     });
-    if !modrinth::icon_host_ok(url) && !is_player_skin && !is_cape_texture && !is_curseforge_icon {
+    // Static, first-party game key art used by the Core Library cards.
+    let is_game_artwork = reqwest::Url::parse(url).ok().is_some_and(|u| {
+        u.scheme() == "https"
+            && matches!(u.host_str(), Some("www.minecraft.net") | Some("cdn.akamai.steamstatic.com"))
+            && u.path().ends_with(".jpg")
+    });
+    if !modrinth::icon_host_ok(url) && !is_player_skin && !is_cape_texture && !is_curseforge_icon && !is_game_artwork {
         return None;
     }
     let path = icon_cache_path(url);
@@ -163,6 +169,58 @@ impl IconCache {
                 DIM,
             );
         }
+    }
+
+    /// Draw wide game key art while preserving a readable fallback during loading or offline use.
+    pub(super) fn show_banner(
+        &mut self,
+        ui: &mut egui::Ui,
+        url: Option<&str>,
+        name: &str,
+        width: f32,
+        height: f32,
+    ) {
+        let size = egui::vec2(width.max(1.0), height.max(1.0));
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        ui.painter().rect_filled(rect, 10.0, HOVER);
+        if let Some(url) = url {
+            if !self.slots.contains_key(url) {
+                self.request(url);
+            }
+            if let Some(Slot::Ready(tex)) = self.slots.get(url) {
+                let source = tex.size_vec2();
+                let source_ratio = source.x / source.y.max(1.0);
+                let target_ratio = size.x / size.y.max(1.0);
+                let uv = if source_ratio > target_ratio {
+                    let visible = target_ratio / source_ratio;
+                    egui::Rect::from_min_max(
+                        egui::pos2((1.0 - visible) * 0.5, 0.0),
+                        egui::pos2((1.0 + visible) * 0.5, 1.0),
+                    )
+                } else {
+                    let visible = source_ratio / target_ratio;
+                    egui::Rect::from_min_max(
+                        egui::pos2(0.0, (1.0 - visible) * 0.5),
+                        egui::pos2(1.0, (1.0 + visible) * 0.5),
+                    )
+                };
+                ui.painter().image(tex.id(), rect, uv, egui::Color32::WHITE);
+                ui.painter().rect_stroke(
+                    rect,
+                    10.0,
+                    egui::Stroke::new(1.0, HOVER),
+                    egui::StrokeKind::Inside,
+                );
+                return;
+            }
+        }
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            name,
+            FontId::proportional(18.0),
+            DIM,
+        );
     }
 
     /// Draw the icon, or a rounded tile with the pack's first letter while it loads / if it has none.
