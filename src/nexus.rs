@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, bail};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const API_V1: &str = "https://api.nexusmods.com/v1";
@@ -99,8 +100,9 @@ impl NexusClient {
         game_domain: &str,
         file_version_id: &str,
         data_root: &std::path::Path,
+        expected_size: Option<u64>,
         mut on_progress: impl FnMut(u64, Option<u64>),
-    ) -> Result<(std::path::PathBuf, u64)> {
+    ) -> Result<(std::path::PathBuf, u64, String)> {
         use tokio::io::AsyncWriteExt;
 
         let (links, _) = self.download_links(game_domain, file_version_id, None, None).await?;
@@ -173,7 +175,14 @@ impl NexusClient {
             }
             let mut output = options.open(&temporary).await
                 .context("creating a private temporary Nexus archive")?;
-            let expected_size = response.content_length();
+            let content_length = response.content_length();
+            if expected_size.is_some_and(|expected| content_length.is_some_and(|actual| expected != actual)) {
+                last_error = Some("Nexus CDN content length does not match the catalogue size".to_owned());
+                drop(output);
+                let _ = tokio::fs::remove_file(&temporary).await;
+                continue;
+            }
+            let mut hasher = Sha256::new();
             let mut total = 0u64;
             let mut failed = None;
             while let Some(chunk) = response.chunk().await.context("streaming a Nexus archive")? {
@@ -186,7 +195,8 @@ impl NexusClient {
                     failed = Some(format!("writing staged Nexus archive failed: {error}"));
                     break;
                 }
-                on_progress(total, expected_size);
+                hasher.update(&chunk);
+                on_progress(total, expected_size.or(content_length));
             }
             if let Some(error) = failed {
                 drop(output);
@@ -194,11 +204,18 @@ impl NexusClient {
                 last_error = Some(error);
                 continue;
             }
+            if expected_size.is_some_and(|expected| expected != total) {
+                drop(output);
+                let _ = tokio::fs::remove_file(&temporary).await;
+                last_error = Some(format!("downloaded Nexus archive size ({total}) does not match catalogue size ({})", expected_size.unwrap_or_default()));
+                continue;
+            }
             output.flush().await.context("flushing staged Nexus archive")?;
             drop(output);
             tokio::fs::rename(&temporary, &destination).await
                 .context("finalising staged Nexus archive")?;
-            return Ok((destination, total));
+            let sha256 = format!("{:x}", hasher.finalize());
+            return Ok((destination, total, sha256));
         }
         let _ = tokio::fs::remove_file(&temporary).await;
         bail!("{}", last_error.unwrap_or_else(|| "all Nexus CDN locations failed".into()));
