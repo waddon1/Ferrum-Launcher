@@ -193,6 +193,7 @@ pub async fn dispatch_ui_action(
     if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
         bail!("requested UI action was not declared by the module contribution");
     }
+    let mut on_progress = |_| {};
     if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action, &mut on_progress).await? {
         return Ok(result);
     }
@@ -201,7 +202,7 @@ pub async fn dispatch_ui_action(
 
 /// Dispatch a declared UI action while forwarding module progress notifications.
 pub async fn dispatch_ui_action_with_progress<F>(
-    data_root: &Path, contribution: &UiContribution, action: &UiAction, on_progress: F,
+    data_root: &Path, contribution: &UiContribution, action: &UiAction, mut on_progress: F,
 ) -> Result<Value>
 where F: FnMut(Value) {
     contribution.validate(&contribution.module_id)
@@ -210,7 +211,7 @@ where F: FnMut(Value) {
         &contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(),
         action,
     ) { bail!("requested UI action was not declared by the module contribution"); }
-    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action).await? {
+    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action, &mut on_progress).await? {
         return Ok(result);
     }
 
