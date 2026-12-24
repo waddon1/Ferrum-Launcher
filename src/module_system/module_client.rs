@@ -21,7 +21,10 @@ pub async fn request<T: DeserializeOwned>(
     method: &str,
     params: Value,
 ) -> Result<T> {
-    let value = request_value(data_root, module_id, method, params).await?;
+    let mut value = request_value(data_root, module_id, method, params).await?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("installation_tracking");
+    }
     serde_json::from_value(value).context("module response did not match the expected DTO")
 }
 
