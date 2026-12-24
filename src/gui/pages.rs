@@ -1763,7 +1763,7 @@ impl App {
                     ui.label(egui::RichText::new(details).monospace());
                     if let Some(line) = details.lines().find(|line| line.starts_with("Current file:")) {
                         if let Some(value) = line.split_whitespace().last().and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()) {
-                            ui.add(egui::ProgressBar::new((value / 100.0).clamp(0.0, 1.0)).text(format!("{value:.1}% of current file")));
+                            progress_bar(ui, value / 100.0, format!("{value:.1}% of current file"), ui.available_width());
                         }
                     }
                     ui.add_space(4.0);
