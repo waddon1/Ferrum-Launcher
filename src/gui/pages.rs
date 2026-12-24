@@ -1899,6 +1899,19 @@ impl App {
             self.tab = Tab::Library;
             return;
         }
+        let action_in_progress = super::module_ui::any_action_running(&self.module_ui_status);
+        if action_in_progress {
+            ui.add_space(8.0);
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.strong(format!("{module_title} operation in progress"));
+                });
+                ui.label(&self.module_status);
+                ui.label(dim("Ferrum is working in the background. The action buttons will be re-enabled when it finishes."));
+            });
+        }
         // The module owns its page list. Keep it in the content area rather than
         // duplicating every page as a nested sidebar entry.
         let mut actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
@@ -1917,6 +1930,7 @@ impl App {
             } else {
                 format!("Running module action: {}", action.method)
             };
+            ui.ctx().request_repaint();
             let root = crate::util::root();
             let handle = self.handle.clone();
             let selected_contribution = contribution.clone();
@@ -1971,7 +1985,7 @@ impl App {
                     ui.label(dim("Installation continues in the background. This window updates as each stage progresses."));
                 });
         }
-        if !self.module_status.is_empty() {
+        if !self.module_status.is_empty() && !super::module_ui::any_action_running(&self.module_ui_status) {
             ui.add_space(10.0);
             card().show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
