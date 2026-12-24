@@ -2,7 +2,7 @@ name: Minecraft module and FME CI
 
 on:
   push:
-    branches: [module-repository, theseus-runtime-integration, theseus-runtime-validation]
+    branches: [Linux-Vulkan, module-repository, theseus-runtime-integration, theseus-runtime-validation]
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
@@ -22,6 +22,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  core-compatibility:
+    name: Test and build Ferrum Core (Linux x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3 "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/${GITHUB_SHA}" --output /tmp/ferrum-core.tar.gz
+          mkdir source
+          tar -xzf /tmp/ferrum-core.tar.gz -C source --strip-components=1
+          cp -a source/. .
+      - name: Install Core native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test Ferrum Core
+        run: cargo test --locked
+      - name: Build Ferrum Core
+        env:
+          WADDON1_LAUNCHER_VARIANT: linux-vulkan
+        run: cargo build --locked --release --bin ferrum-launcher
+
   test-and-build:
     name: Test Minecraft module and FME CLI (Linux x86_64)
     runs-on: ubuntu-24.04
