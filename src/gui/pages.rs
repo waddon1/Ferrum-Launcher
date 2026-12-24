@@ -401,7 +401,8 @@ impl App {
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ui.ctx(), |ui| {
-                    ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
+                    let min_width = responsive_dialog_min_width(ui.ctx(), 360.0);
+                    ui.set_min_width(min_width);
                     section_title(ui, "Pack version change");
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Installed:");
