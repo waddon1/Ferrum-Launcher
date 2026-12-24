@@ -191,8 +191,28 @@ impl ModuleProcess {
 
         timeout(REQUEST_TIMEOUT, async {
             loop {
-                let message: Value = read_message(&mut self.output).await
-                    .context("failed to read module response")?;
+                let message: Value = match read_message(&mut self.output).await {
+                    Ok(message) => message,
+                    Err(error) => {
+                        // A closed protocol pipe is often the first visible symptom of a
+                        // module crash. Include the child exit status when it is available
+                        // so callers can distinguish a dead process from malformed output.
+                        if let Ok(Some(status)) = self.child.try_wait() {
+                            return Err(error).with_context(|| {
+                                format!(
+                                    "module '{}' exited with status {status} while handling '{}'",
+                                    self.module_id, method
+                                )
+                            });
+                        }
+                        return Err(error).with_context(|| {
+                            format!(
+                                "failed to read response from module '{}' while handling '{}'",
+                                self.module_id, method
+                            )
+                        });
+                    }
+                };
                 if message.get("type").and_then(Value::as_str) == Some("progress") {
                     let progress_id = message.get("id").and_then(Value::as_u64)
                         .ok_or_else(|| anyhow::anyhow!("module progress message has no request ID"))?;
