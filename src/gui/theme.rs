@@ -147,6 +147,29 @@ pub(super) fn secondary(text: &str) -> egui::Button<'static> {
         .min_size(egui::vec2(84.0, 36.0))
 }
 
+/// Shared determinate progress indicator for downloads, installs and updates.
+pub(super) fn progress_bar(
+    ui: &mut egui::Ui,
+    fraction: f32,
+    label: impl Into<String>,
+    width: f32,
+) -> egui::Response {
+    ui.add(
+        egui::ProgressBar::new(fraction.clamp(0.0, 1.0))
+            .desired_width(width)
+            .fill(accent())
+            .text(label),
+    )
+}
+
+/// Shared busy indicator for operations whose completion percentage is unknown.
+pub(super) fn busy_indicator(ui: &mut egui::Ui, label: &str) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(16.0));
+        ui.label(dim(label));
+    });
+}
+
 pub(super) fn accent_outline(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).strong().color(accent()))
         .fill(Color32::TRANSPARENT)
