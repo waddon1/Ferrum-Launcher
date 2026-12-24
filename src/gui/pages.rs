@@ -655,8 +655,10 @@ impl App {
                         let store_result = crate::module_system::permissions::PermissionStore::load(&crate::util::root());
                         match store_result {
                             Ok(store) => {
-                                let approved = store.approved_permissions(&manifest.id, &manifest.version);
-                                let mut selected: HashSet<_> = approved.into_iter().collect();
+                                let mut selected: std::collections::BTreeSet<_> = store.grants.iter()
+                                    .find(|grant| grant.module_id == manifest.id && grant.version == manifest.version)
+                                    .map(|grant| grant.permissions.iter().copied().collect())
+                                    .unwrap_or_default();
                                 let mut changed = false;
                                 for declaration in &manifest.permissions {
                                     let mut enabled = selected.contains(&declaration.permission);
