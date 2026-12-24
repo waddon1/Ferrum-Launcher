@@ -704,7 +704,8 @@ impl App {
                                     ui.label(dim("This module does not request any permissions."));
                                 }
                                 for declaration in &manifest.permissions {
-                                    let mut enabled = selected.contains(&declaration.permission);
+                                    let granted = selected.contains(&declaration.permission);
+                                    let mut enabled = granted;
                                     let label = match declaration.permission {
                                         crate::module_system::manifest::ModulePermission::ReadGameDirectory => "Read game files",
                                         crate::module_system::manifest::ModulePermission::WriteGameDirectory => "Modify game files",
@@ -714,21 +715,71 @@ impl App {
                                         crate::module_system::manifest::ModulePermission::UseStoredCredentials => "Use stored credentials",
                                         crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game processes",
                                     };
+                                    let mut request_grant = false;
                                     ui.horizontal(|ui| {
-                                        changed |= ui.checkbox(&mut enabled, label).changed();
-                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.checkbox(&mut enabled, label).changed() {
                                             if enabled {
-                                                chip(ui, "Allowed", accent());
+                                                request_grant = true;
+                                            } else {
+                                                selected.remove(&declaration.permission);
+                                                changed = true;
+                                            }
+                                        }
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if granted {
+                                                chip(ui, "Allowed", SUCCESS);
                                             } else {
                                                 chip(ui, "Blocked", WARN);
                                             }
                                         });
                                     });
                                     ui.label(dim(&declaration.reason));
-                                    if enabled {
+                                    if request_grant {
+                                        self.module_permission_confirm = Some((
+                                            manifest.id.clone(),
+                                            manifest.version.clone(),
+                                            declaration.permission,
+                                        ));
+                                    }
+                                    let confirmation_pending = self.module_permission_confirm.as_ref()
+                                        .is_some_and(|(id, version, permission)| {
+                                            id == &manifest.id
+                                                && version == &manifest.version
+                                                && *permission == declaration.permission
+                                        });
+                                    if confirmation_pending {
+                                        ui.indent(("permission-grant-confirm", &manifest.id, &manifest.version), |ui| {
+                                            ui.label(dim("This grants the permission to this exact module version."));
+                                            ui.horizontal_wrapped(|ui| {
+                                                if ui.add(primary("Grant permission")).clicked() {
+                                                    let result = crate::module_system::permissions::PermissionStore::load(&crate::util::root())
+                                                        .and_then(|mut store| {
+                                                            let mut permissions: Vec<_> = store.grants.iter()
+                                                                .find(|grant| grant.module_id == manifest.id && grant.version == manifest.version)
+                                                                .map(|grant| grant.permissions.clone())
+                                                                .unwrap_or_default();
+                                                            if !permissions.contains(&declaration.permission) {
+                                                                permissions.push(declaration.permission);
+                                                            }
+                                                            store.set_permissions(&manifest, &permissions, &crate::util::root())
+                                                        });
+                                                    match result {
+                                                        Ok(()) => self.module_status = format!("Granted {label} to {} {}.", manifest.id, manifest.version),
+                                                        Err(error) => {
+                                                            self.module_status = format!("Could not grant permission: {error:#}");
+                                                            self.push_log(format!("Module permission grant error: {error:#}"));
+                                                        }
+                                                    }
+                                                    self.module_permission_confirm = None;
+                                                }
+                                                if ui.add(secondary("Cancel")).clicked() {
+                                                    self.module_permission_confirm = None;
+                                                }
+                                            });
+                                        });
+                                    }
+                                    if granted {
                                         selected.insert(declaration.permission);
-                                    } else {
-                                        selected.remove(&declaration.permission);
                                     }
                                 }
                                 if changed {
