@@ -636,6 +636,66 @@ impl App {
             });
             ui.add_space(8.0);
 
+            // Module permissions are managed centrally by Core. A permission
+            // declaration is not an approval; only the exact installed version's
+            // persisted grants are shown as enabled.
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_title(ui, "Module permissions");
+                ui.label(dim("Review and revoke permissions granted to installed modules. Changes apply to the selected module version."));
+                let installed: Vec<_> = self.module_report.as_ref()
+                    .map(|report| report.modules.iter().map(|module| module.manifest.clone()).collect())
+                    .unwrap_or_default();
+                if installed.is_empty() {
+                    ui.label(dim("No installed modules were found. Refresh the module inventory from Modules."));
+                } else {
+                    for manifest in installed {
+                        ui.add_space(5.0);
+                        ui.label(RichText::new(format!("{}  ·  v{}", manifest.name, manifest.version)).strong());
+                        let store_result = crate::module_system::permissions::PermissionStore::load(&crate::util::root());
+                        match store_result {
+                            Ok(store) => {
+                                let approved = store.approved_permissions(&manifest.id, &manifest.version);
+                                let mut selected: HashSet<_> = approved.into_iter().collect();
+                                let mut changed = false;
+                                for declaration in &manifest.permissions {
+                                    let mut enabled = selected.contains(&declaration.permission);
+                                    ui.horizontal(|ui| {
+                                        changed |= ui.checkbox(&mut enabled, format!("{:?}", declaration.permission)).changed();
+                                    });
+                                    ui.label(dim(&declaration.reason));
+                                    if enabled {
+                                        selected.insert(declaration.permission);
+                                    } else {
+                                        selected.remove(&declaration.permission);
+                                    }
+                                }
+                                if changed {
+                                    let selected: Vec<_> = selected.into_iter().collect();
+                                    match crate::module_system::permissions::PermissionStore::load(&crate::util::root())
+                                        .and_then(|mut store| store.set_permissions(&manifest, &selected, &crate::util::root()))
+                                    {
+                                        Ok(()) => self.module_status = format!("Updated permissions for {} {}.", manifest.id, manifest.version),
+                                        Err(error) => {
+                                            self.module_status = format!("Could not update permissions: {error:#}");
+                                            self.push_log(format!("Module permission update error: {error:#}"));
+                                        }
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                ui.colored_label(WARN, format!("Could not load permission approvals: {error:#}"));
+                            }
+                        }
+                        ui.separator();
+                    }
+                }
+                if !self.module_status.is_empty() {
+                    ui.label(dim(&self.module_status));
+                }
+            });
+            ui.add_space(8.0);
+
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Playing");
