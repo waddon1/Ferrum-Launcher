@@ -111,6 +111,7 @@ Settings owns launcher-wide configuration. Module permissions belong here rather
 - Show each permission's purpose, scope and current grant state in understandable language.
 - Potential permission categories include access to game installation locations, managed files, network access and launching or interacting with external applications, but only where those capabilities exist in the actual security model.
 - Allow users to review and revoke grants, and reset permissions where supported.
+- Revoking a grant is immediate. Granting a new permission requires a separate confirmation action that identifies the permission and exact module version; changing a checkbox alone must never grant access.
 - Explain when a permission is required for a feature and what will stop working if it is denied.
 - Do not display a permission toggle unless Core can enforce the corresponding boundary.
 
