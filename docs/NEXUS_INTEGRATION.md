@@ -39,3 +39,11 @@ Core verifies that the calling module is enabled, compatible with the installed 
 - Free-account downloads require the user to paste the complete NXM link generated for that exact file by Nexus' Download with Manager action. Core validates the game and file identity and does not forward the link to the module.
 - Batch download orchestration is not yet available; modules currently request one file per action.
 - The v3 download-link endpoint is experimental and may change; keep response parsing strict and covered by tests.
+
+## Streaming download implementation
+
+Core enables Reqwest's `stream` feature for archive transfers. The lockfile records
+its `futures-util`, `tokio-util`, and target-specific `wasm-streams` dependencies.
+The downloader writes bounded chunks to a private temporary file, reports byte
+progress, computes SHA-256 while receiving data, and removes the temporary file
+when a transfer, flush, or final rename fails.
