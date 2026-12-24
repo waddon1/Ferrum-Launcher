@@ -46,7 +46,7 @@ pub fn render(
                 button = button.fill(egui::Color32::TRANSPARENT)
                     .stroke(egui::Stroke::NONE);
             }
-            if ui.add(button)).clicked() { active_screen = screen.id.clone(); }
+            if ui.add(button).clicked() { active_screen = screen.id.clone(); }
         }
     });
     ui.separator();
@@ -419,7 +419,7 @@ fn render_nodes(
                                 });
                                 ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
                             }
-                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install")))).clicked() {
+                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install"))).clicked() {
                                 let mut install_action = action.clone();
                                 if !selected_version.is_empty() {
                                     replace_selected_version_tokens(&mut install_action.params, &selected_version);
@@ -726,7 +726,7 @@ fn render_nodes(
                                             }
                                             if let Some(action) = row_action {
                                                 let label = row_action_label.as_deref().unwrap_or("Install");
-                                                if ui.add(primary_button(label))).clicked() {
+                                                if ui.add(primary_button(label)).clicked() {
                                                     let mut action = action.clone();
                                                     replace_item_tokens(&mut action.params, item);
                                                     if !selected_version.is_empty() {
