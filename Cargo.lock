@@ -3245,6 +3245,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "tokio-util",
 ]
 
 [[package]]
