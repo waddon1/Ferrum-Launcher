@@ -1561,12 +1561,7 @@ impl eframe::App for App {
                             } else {
                                 *done as f32 / *total as f32
                             };
-                            ui.add(
-                                egui::ProgressBar::new(frac)
-                                    .desired_width(260.0)
-                                    .fill(accent())
-                                    .text(format!("{label}  {done}/{total}")),
-                            );
+                            progress_bar(ui, frac, format!("{label}  {done}/{total}"), 260.0);
                         }
                         // The status text gets whatever space is left and is cut off rather than
                         // running underneath the controls.
