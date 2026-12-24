@@ -1672,7 +1672,7 @@ impl eframe::App for App {
                     ui.label("Newer versions of installed modules are available.");
                     for (id, name, installed, available, metadata_url) in &self.module_updates {
                         ui.separator();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(name).strong());
                                 ui.label(dim(&format!("{id} · {installed} → {available}")));
@@ -1720,7 +1720,7 @@ impl eframe::App for App {
                             ui.add(egui::Spinner::new());
                             ui.label("Downloading and verifying update...");
                         }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             let can_install = !self.launcher_update_installing && !self.busy && !self.playing;
                             if ui.add_enabled(can_install, primary("Install update")).clicked() {
                                 install = true;
