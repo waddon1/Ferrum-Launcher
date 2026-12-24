@@ -1660,6 +1660,7 @@ impl eframe::App for App {
             let mut later = false;
             let mut review: Option<(String, String, String)> = None;
             egui::Window::new("Module updates available")
+            .frame(dialog_frame())
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -1700,6 +1701,7 @@ impl eframe::App for App {
                 let mut install = false;
                 let mut dismiss = false;
                 egui::Window::new("Launcher update available")
+            .frame(dialog_frame())
                     .collapsible(false)
                     .resizable(false)
                     .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
