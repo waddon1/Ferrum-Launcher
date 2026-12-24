@@ -1906,6 +1906,10 @@ impl App {
             actions.extend(super::module_ui::take_refresh(ui.ctx(), &contribution, &mut self.module_ui_status));
         }
         if let Some((action_id, action)) = actions.into_iter().next() {
+            self.module_ui_status.insert(
+                format!("{}{action_id}", super::module_ui::ACTION_RUNNING_PREFIX),
+                "running".to_owned(),
+            );
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()
             } else if action.method.contains("modrinth.search") {
