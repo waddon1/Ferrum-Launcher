@@ -1307,8 +1307,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
                 if let Some(screens) = contribution.get_mut("screens").and_then(Value::as_array_mut) {
                     for screen in screens {
-                        let screen_id = screen.get("id").and_then(Value::as_str).unwrap_or("screen");
-                        let screen_title = screen.get("title").and_then(Value::as_str).unwrap_or("Module screen");
+                        let screen_id = screen.get("id").and_then(Value::as_str).unwrap_or("screen").to_owned();
+                        let screen_title = screen.get("title").and_then(Value::as_str).unwrap_or("Module screen").to_owned();
                         if let Some(nodes) = screen.get_mut("nodes").and_then(Value::as_array_mut) {
                             if !nodes.is_empty() {
                                 let children = std::mem::take(nodes);
