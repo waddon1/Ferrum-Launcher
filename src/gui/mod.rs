@@ -33,8 +33,11 @@ use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, M
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
-    Featured,
     Library,
+    Modpacks,
+    Modules,
+    Settings,
+    Featured,
     Browse,
     Studio,
     Account,
@@ -229,7 +232,7 @@ impl App {
             _rt: rt,
             rx,
             logo,
-            tab: Tab::InstalledModules,
+            tab: Tab::Library,
             active_module: None,
             active_module_screen: None,
             featured: vec![],
@@ -1616,12 +1619,9 @@ impl eframe::App for App {
                     }),
             )
             .show(ui, |ui| match self.tab {
-                Tab::Featured => self.featured_tab(ui),
-                Tab::Library => self.library_tab(ui),
-                Tab::Browse => self.browse_tab(ui),
-                Tab::Account => self.account_tab(ui),
-                Tab::Studio => self.packwiz_tab(ui),
-                Tab::InstalledModules => {
+                Tab::Library => self.installed_games_tab(ui),
+                Tab::Modpacks => self.library_tab(ui),
+                Tab::Modules | Tab::InstalledModules => {
                     egui::ScrollArea::vertical()
                         .id_salt("installed-modules-page-scroll")
                         .auto_shrink([false, false])
@@ -1633,6 +1633,10 @@ impl eframe::App for App {
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.modules_tab(ui, true));
                 },
+                Tab::Settings | Tab::Account => self.account_tab(ui),
+                Tab::Featured => self.featured_tab(ui),
+                Tab::Browse => self.browse_tab(ui),
+                Tab::Studio => self.packwiz_tab(ui),
                 Tab::ActiveModule => {
                     egui::ScrollArea::vertical()
                         .id_salt("active-module-page-scroll")
