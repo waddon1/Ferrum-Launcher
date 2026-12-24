@@ -268,6 +268,8 @@ The Modpacks page currently exposes the existing Minecraft inventory and a game 
 
 Modules separates installed integrations from the official catalogue. Both views support persistent search across module names, IDs and descriptions, with result counts and no-match feedback. Catalogue cards surface the latest available release and total published release count before the version selector, while unreleased source modules are clearly distinguished from installable releases. Installed module cards distinguish enabled/disabled state, declared permission counts, installed version and available updates. Settings owns launcher preferences and central module permission management, with version-scoped grants, explicit confirmation before granting and immediate revocation. Shared Aurora dialog styling is applied to launcher-owned modal workflows, and common progress/busy helpers are used for installation and loading states.
 
+Active game-module headers show the installed module version alongside the shared Back to Library action, so the current integration context remains visible while navigating its contributed screens.
+
 The Mass Effect module's adoption of shared Aurora group styling is tracked separately in [Official-Ferrum-Modules PR #4](https://github.com/waddon1/Official-Ferrum-Modules/pull/4). Further work remains to refine individual screens, improve game artwork/metadata through a deliberate contract, and expand shared cross-game inventory support. Keep proposed capabilities clearly distinguished from implemented ones.
 
 ## 11. Change policy
