@@ -48,7 +48,7 @@ Module UI descriptions should express semantic intent (for example: page title, 
 
 Where the current protocol does not yet expose a needed semantic component or state, document and implement a versioned protocol extension in Core before relying on a module-specific workaround. Do not silently add incompatible fields or assume every proposed component already exists.
 
-## 4. Application information architecture
+## 3. Application information architecture
 
 Ferrum uses one global navigation model shared by every game module. Modules contribute game-specific data and workflows to these shared destinations; they must not create competing top-level launcher areas.
 
@@ -307,95 +307,3 @@ Use sentence case for labels and headings. Avoid excessive bold text, all-caps l
 - Do not use decorative gradients, glow effects or heavy shadows as a substitute for hierarchy.
 
 Exact numeric tokens are implementation details owned by Core and may change. Modules should consume semantic components and layout primitives rather than copy token values.
-
-## 5. Component and interaction standards
-
-Use Core-provided components or the generic module renderer's supported semantic equivalents whenever available.
-
-| Element | Standard |
-| --- | --- |
-| Primary action | One visually dominant action for the current task or section. Use the shared primary treatment. |
-| Secondary action | Lower visual emphasis; use for alternatives and supporting operations. |
-| Destructive action | Clearly identified as destructive, separated from routine actions and confirmed when the operation is consequential. |
-| Navigation | Consistent labels, selected state and focus treatment. Do not invent module-specific navigation styles. |
-| Cards / groups | Shared surface, border, radius and padding. Avoid nested-card overuse. |
-| Inputs | Persistent labels, clear validation, disabled and focus states; placeholder text is not a label. |
-| Status | Shared semantic status treatment with text; do not communicate state by colour alone. |
-| Progress | Indicate what is progressing and show determinate progress only when the underlying operation provides it. |
-| Empty state | Explain what is absent and provide a relevant next action when one exists. |
-| Error state | Explain the problem in user-facing language and provide recovery guidance where possible. Do not expose secrets or raw internal traces. |
-| Dialog / confirmation | Use Core's shared overlay and button ordering. Make the consequence and affected target explicit. |
-| Tooltips | Supplement, never replace, visible labels for important actions. |
-
-### Interaction states
-
-Every interactive component must have deliberate:
-- Default / inactive state.
-- Hover state where a pointer is available.
-- Keyboard focus-visible state.
-- Pressed / active state.
-- Selected / expanded state where applicable.
-- Disabled state that remains legible.
-- Loading / busy state where an operation is asynchronous.
-
-Do not make decorative containers appear clickable. Do not use hover as the only way to reveal essential information or actions. Preserve keyboard navigation and sensible tab order.
-
-## 6. Layout and responsive behaviour
-
-- Keep a consistent page frame: title and optional description first, primary page actions clearly grouped, then the page content.
-- Align related controls and content to a shared layout grid.
-- Prefer flexible/wrapping layouts over fixed widths that break at smaller window sizes.
-- Avoid horizontal overflow for normal workflows.
-- Long paths, IDs, URLs and technical output must wrap, truncate safely or provide an explicit copy/view affordance.
-- On narrow layouts, move secondary actions into an appropriate overflow or stacked layout; never let them overlap titles or primary content.
-- Scrollable content should retain comfortable gutters so scrollbars do not obscure card edges or controls.
-
-## 7. Module author checklist
-
-Every new module UI contribution must satisfy the following:
-
-- [ ] Uses Core's module UI contract and supported semantic components.
-- [ ] Does not define its own palette, typography scale, spacing scale, radii or global control styles.
-- [ ] Uses shared primary, secondary and destructive action semantics.
-- [ ] Uses shared status, loading, empty, error and confirmation patterns.
-- [ ] Has clear page titles, section hierarchy and concise labels.
-- [ ] Works at narrow window sizes and common display scaling.
-- [ ] Supports keyboard navigation and visible focus.
-- [ ] Does not rely on colour, hover or icons alone to convey essential meaning.
-- [ ] Keeps game-specific styling limited to content that genuinely requires it; any branded accent treatment must remain compatible with the user's Core theme.
-- [ ] Has been reviewed in both normal and constrained window sizes.
-- [ ] Does not claim progress, success or cancellation states that the underlying operation cannot guarantee.
-
-A module should be considered visually integrated only when its screens look and behave like part of Ferrum, not like an embedded third-party application.
-
-## 8. Adding or changing shared components
-
-When a module needs a reusable UI pattern:
-1. Check whether Core already provides the component or a semantic equivalent.
-2. If not, propose the component at the Core level, including its purpose, states, accessibility behaviour and data contract.
-3. Add or extend the versioned module UI protocol if modules need to request it.
-4. Implement the renderer and theme mapping in Core.
-5. Update this document and any protocol documentation.
-6. Migrate module usage to the shared component.
-
-Do not add a one-off module implementation of a generally reusable Ferrum control simply to avoid extending Core.
-
-## 9. Theme variants
-
-Aurora dark is the initial target for the current refresh. The architecture should keep theme values central so additional variants can be added without module changes.
-
-Future variants may include a light theme and alternative restrained accent presets. Theme variants must preserve the same semantic tokens, component hierarchy, contrast expectations and interaction states. A module must never assume that the application is dark or that a particular accent hue is active.
-
-## 10. Implementation status
-
-This document describes the target standard, not a claim that every item is already implemented.
-
-The current UI refresh PR establishes an initial dark palette, rounded shared controls, spacing and typography refinements, and begins routing declarative module cards and primary buttons through Core styling. Full application-shell, dialog, settings, light-theme and module-screen coverage remains follow-up work.
-
-As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
-
-## 11. Change policy
-
-This is a living design standard. Changes to shared tokens or components should be made centrally and should preserve compatibility for installed modules wherever possible. Breaking changes to the module UI protocol require explicit versioning, migration notes and a compatibility strategy.
-
-When a design decision is not covered here, prefer the simplest accessible solution that reuses existing Core patterns. Add a rule here when a decision is likely to affect more than one screen or module.
