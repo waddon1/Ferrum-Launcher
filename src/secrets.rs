@@ -117,3 +117,38 @@ pub fn delete_curseforge_api_key() -> Result<()> {
         Err(error) => Err(error).context("removing the CurseForge API key from the secure credential store"),
     }
 }
+
+
+const NEXUS_API_KEY_USER: &str = "nexus-api-key";
+
+/// Save the user's personal Nexus API key in the operating-system credential store.
+pub fn set_nexus_api_key(value: &str) -> Result<()> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
+        bail!("enter a valid Nexus Mods API key");
+    }
+    entry(NEXUS_API_KEY_USER)?.set_password(value)
+        .context("saving the Nexus Mods API key to the secure credential store")
+}
+
+/// Read the saved Nexus API key for Core-owned requests only.
+pub(crate) fn get_nexus_api_key() -> Result<Option<String>> {
+    match entry(NEXUS_API_KEY_USER)?.get_password() {
+        Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error).context("reading the Nexus Mods API key from the secure credential store"),
+    }
+}
+
+pub fn has_nexus_api_key() -> bool {
+    matches!(get_nexus_api_key(), Ok(Some(_)))
+}
+
+/// Remove the saved Nexus API key from the operating-system credential store.
+pub fn delete_nexus_api_key() -> Result<()> {
+    match entry(NEXUS_API_KEY_USER)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(error).context("removing the Nexus Mods API key from the secure credential store"),
+    }
+}
