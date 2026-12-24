@@ -117,6 +117,16 @@ pub(super) fn card() -> egui::Frame {
         .stroke(Stroke::new(1.0, STROKE))
 }
 
+/// Shared frame for modal workflows, matching the Aurora card surfaces while
+/// giving dialogs a little more separation from the page behind them.
+pub(super) fn dialog_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(CARD)
+        .corner_radius(18)
+        .inner_margin(Margin::same(20))
+        .stroke(Stroke::new(1.0, STROKE))
+}
+
 pub(super) fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(
         RichText::new(text.to_string())
