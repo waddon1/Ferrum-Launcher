@@ -417,6 +417,21 @@ impl App {
                         }
                     }
                 }
+                Event::TheseusModVersions { instance_id, project_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.loading_versions.remove(&project_id);
+                        match result {
+                            Ok(versions) if !versions.is_empty() => {
+                                state.selected_versions.insert(project_id.clone(), versions[0].0.clone());
+                                state.versions.insert(project_id, versions);
+                            }
+                            Ok(_) => state.message = Some((false, "No compatible versions were found for this Minecraft version and loader.".into())),
+                            Err(error) => state.message = Some((false, format!("Could not load compatible versions: {error}"))),
+                        }
+                    }
+                }
                 Event::TheseusModPreview { instance_id, result } => {
                     if let Some(state) = self.theseus_mods.as_mut()
                         && state.instance.id == instance_id
