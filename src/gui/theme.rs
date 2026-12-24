@@ -41,6 +41,7 @@ pub(super) fn on_accent() -> Color32 {
 }
 
 pub(super) const BLUE: Color32 = Color32::from_rgb(0x6a, 0xa8, 0xe0);
+pub(super) const SUCCESS: Color32 = Color32::from_rgb(0x62, 0xc9, 0x91);
 pub(super) const DANGER: Color32 = Color32::from_rgb(0xe5, 0x6b, 0x63);
 pub(super) const WARN: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x4a);
 
