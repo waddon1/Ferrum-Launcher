@@ -824,7 +824,7 @@ impl App {
 
     pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui, show_store: bool) {
         let mut refresh_catalogue = false;
-        let mut open_store = false;
+        let mut destination = None;
         let title = if show_store { "Discover modules" } else { "Installed modules" };
         let description = if show_store {
             "Discover, review and install game modules from the official catalogue"
@@ -837,23 +837,25 @@ impl App {
                     refresh_catalogue = true;
                 }
                 if ui.button("Installed modules").clicked() {
-                    open_store = false;
+                    destination = Some(Tab::Modules);
                 }
             } else {
                 if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for updates")).clicked() {
                     refresh_catalogue = true;
                 }
                 if ui.button("Browse modules").clicked() {
-                    open_store = true;
+                    destination = Some(Tab::ModuleStore);
                 }
                 if ui.button("Refresh installed").clicked() {
                     self.refresh_module_inventory();
                 }
             }
         });
-        if open_store {
-            self.tab = if show_store { Tab::Modules } else { Tab::ModuleStore };
-            if !show_store && !self.module_catalogue_loading { self.refresh_module_catalogue(); }
+        if let Some(tab) = destination {
+            self.tab = tab;
+            if tab == Tab::ModuleStore && !self.module_catalogue_loading {
+                self.refresh_module_catalogue();
+            }
             return;
         }
         if refresh_catalogue {
