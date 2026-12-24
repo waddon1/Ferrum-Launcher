@@ -1,0 +1,123 @@
+name: Core + Minecraft compatibility
+
+on:
+  push:
+    branches: [ci/core-minecraft-integration]
+  pull_request:
+    branches: [Linux-Vulkan]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "modules/minecraft/**"
+      - ".github/workflows/core-minecraft-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-minecraft-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: Core and Minecraft tests, builds, and protocol handshake
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Linux native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+
+      - name: Run Core tests
+        run: cargo test --locked
+
+      - name: Run Minecraft module and FME tests
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
+        run: cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
+
+      - name: Build Core release binary
+        run: cargo build --locked --release
+
+      - name: Build Minecraft module release binary
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
+        run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
+
+      - name: Verify module manifest and perform host protocol handshake
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import subprocess
+          import tempfile
+          import tomllib
+
+          root = pathlib.Path(".")
+          manifest = json.loads((root / "modules/minecraft/module.json").read_text())
+          cargo = tomllib.loads((root / "modules/minecraft/Cargo.toml").read_text())
+          source = (root / "modules/minecraft/src/main.rs").read_text()
+
+          package_version = cargo["package"]["version"]
+          manifest_version = manifest["version"]
+          if package_version != manifest_version:
+              raise SystemExit(f"Cargo version {package_version} != module manifest version {manifest_version}")
+
+          module_id = manifest["id"]
+          source_id = next((line.split('"')[1] for line in source.splitlines() if line.startswith('const ID: &str = ')), None)
+          source_version = next((line.split('"')[1] for line in source.splitlines() if line.startswith('const VERSION: &str = ')), None)
+          if source_id != module_id:
+              raise SystemExit(f"Source module ID {source_id!r} != manifest ID {module_id!r}")
+          if source_version != manifest_version:
+              raise SystemExit(f"Source module version {source_version!r} != manifest version {manifest_version!r}")
+
+          methods = [entry["method"] for entry in manifest.get("rpc_permissions", [])]
+          if len(methods) != len(set(methods)):
+              raise SystemExit("module.json contains duplicate RPC permission declarations")
+
+          request = {
+              "module_id": module_id,
+              "module_version": manifest_version,
+              "supported_protocols": manifest["protocol"]["major"] and [{
+                  "major": manifest["protocol"]["major"],
+                  "min_minor": manifest["protocol"]["min_minor"],
+                  "max_minor": manifest["protocol"]["max_minor"],
+              }],
+          }
+          with tempfile.TemporaryDirectory(prefix="ferrum-minecraft-ci-") as data_root:
+              process = subprocess.run(
+                  ["modules/minecraft/target/release/ferrum-minecraft-module", "--data-root", data_root],
+                  input=json.dumps(request) + "\\n",
+                  text=True,
+                  capture_output=True,
+                  timeout=30,
+                  check=False,
+              )
+          if process.returncode != 0:
+              raise SystemExit(f"Module handshake failed (exit {process.returncode}): {process.stderr}")
+          try:
+              response = json.loads(process.stdout.splitlines()[0])
+          except (IndexError, json.JSONDecodeError) as error:
+              raise SystemExit(f"Module returned an invalid handshake response: {error}; stderr={process.stderr!r}")
+          if response.get("module_id") != module_id or response.get("module_version") != manifest_version:
+              raise SystemExit(f"Handshake identity mismatch: {response}")
+          if response.get("protocol") != {
+              "major": manifest["protocol"]["major"],
+              "minor": manifest["protocol"]["min_minor"],
+          }:
+              raise SystemExit(f"Handshake protocol mismatch: {response.get('protocol')}")
+          capabilities = set(response.get("capabilities", []))
+          required = {"module.describe", "module.ui.describe", "minecraft.instances.list"}
+          missing = required - capabilities
+          if missing:
+              raise SystemExit(f"Module handshake omitted required capabilities: {sorted(missing)}")
+          print(f"Core/Minecraft protocol handshake passed for {module_id} v{manifest_version}.")
+          PY
