@@ -99,6 +99,9 @@ pub struct App {
     launcher_update_checking: bool,
     launcher_update_installing: bool,
     launcher_update_message: String,
+    nexus_api_key_input: String,
+    nexus_account_status: String,
+    nexus_validation_loading: bool,
     launcher_update_popup: bool,
     create_instance_open: bool,
     create_instance_name: String,
@@ -283,6 +286,9 @@ impl App {
             launcher_update_checking: false,
             launcher_update_installing: false,
             launcher_update_message: "Check GitHub for the latest launcher release.".into(),
+            nexus_api_key_input: String::new(),
+            nexus_account_status: if crate::secrets::has_nexus_api_key() { "Nexus API key saved. Validate the connection to load account details.".into() } else { "Nexus Mods is not connected.".into() },
+            nexus_validation_loading: false,
             launcher_update_popup: false,
             create_instance_open: false,
             create_instance_name: String::new(),
@@ -1012,6 +1018,23 @@ impl App {
                         Err(error) => {
                             self.module_status = format!("Catalogue refresh failed: {error}");
                             self.push_log(format!("Module catalogue error: {error}"));
+                        }
+                    }
+                }
+                Event::NexusAccountValidated(result) => {
+                    self.nexus_validation_loading = false;
+                    match result {
+                        Ok(account) => {
+                            self.nexus_account_status = format!(
+                                "Connected as {} · {}",
+                                account.name,
+                                if account.is_premium { "Premium" } else if account.is_supporter { "Supporter" } else { "Free account" }
+                            );
+                            self.status = "Nexus Mods account validated.".into();
+                        }
+                        Err(error) => {
+                            self.nexus_account_status = format!("Nexus connection failed: {error}");
+                            self.push_log(format!("Nexus account validation failed: {error}"));
                         }
                     }
                 }
