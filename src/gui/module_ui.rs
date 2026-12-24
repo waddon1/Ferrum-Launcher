@@ -250,7 +250,7 @@ fn format_status_value(raw: &str) -> String {
         if let Some(path) = value.get("installation_root").and_then(serde_json::Value::as_str) {
             lines.push(format!("Location: {path}"));
         }
-        return lines.join("\\n");
+        return lines.join("\n");
     }
     if value.get("engine").and_then(serde_json::Value::as_str) == Some("fme") {
         let name = value.pointer("/pack/name").and_then(serde_json::Value::as_str).unwrap_or("FME project");
@@ -1217,7 +1217,7 @@ mod tests {
         let status = r#"{"module_id":"io.github.waddon1.mass-effect","installation_root":"/var/home/user/Game/LMP","observed_version":"25.0","recorded_version":"","status":"undetected","installed_version":"25.0","latest_version":"25.0","update_available":false}"#;
         let summary = format_status_value(status);
         assert!(summary.contains("version 25.0 · up to date"));
-        assert!(summary.contains("\\n"));
+        assert!(summary.contains('\n'));
         assert!(summary.contains("Installation: detected"));
         assert!(summary.contains("Location: /var/home/user/Game/LMP"));
         assert!(!summary.contains("module_id"));
