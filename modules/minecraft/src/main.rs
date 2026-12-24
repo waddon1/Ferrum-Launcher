@@ -1270,7 +1270,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "folder_picker", "id": "studio-new-project-path", "label": "New project directory", "placeholder": "Choose where the Packwiz project will be created" },
                                     { "type": "text_input", "id": "studio-new-project-name", "label": "Project name", "placeholder": "My modpack" },
                                     { "type": "text_input", "id": "studio-new-project-minecraft", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
-                                    { "type": "select", "id": "studio-new-project-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
+                                    { "type": "select", "id": "studio-new-project-loader", "label": "Mod loader", "options": ["fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
                                     { "type": "text_input", "id": "studio-new-project-loader-version", "label": "Loader version", "placeholder": "Required for modded projects" },
                                     { "type": "text_input", "id": "studio-new-project-author", "label": "Author", "placeholder": "Optional author name" },
                                     { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-new-project-path" }, "name": { "$input": "studio-new-project-name" }, "minecraft_version": { "$input": "studio-new-project-minecraft" }, "loader": { "$input": "studio-new-project-loader" }, "loader_version": { "$input": "studio-new-project-loader-version" }, "author": { "$input": "studio-new-project-author" } } } },
@@ -1297,7 +1297,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "group", "id": "studio-inventory-controls-group", "label": "Project mod inventory", "children": [
                                     { "type": "folder_picker", "id": "studio-inventory-project-path", "label": "Packwiz project directory", "placeholder": "Select the project directory" },
                                     { "type": "action", "id": "studio-list-project-mods", "label": "Load mod inventory", "action": { "method": "minecraft.studio.mods.list", "params": { "project_path": { "$input": "studio-inventory-project-path" } } } },
-                                    { "type": "data_list", "id": "studio-mod-inventory-list", "key": "studio-list-project-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["version", "filename", "source"] },
+                                    { "type": "data_list", "id": "studio-mod-inventory-list", "key": "studio-list-project-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["source", "detail", "version_id"] },
                                     { "type": "status", "id": "inventory-count", "key": "studio-list-project-mods" }
                                 ] }
                             ]
