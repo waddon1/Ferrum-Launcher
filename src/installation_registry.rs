@@ -39,6 +39,8 @@ pub struct InstallationRecord {
     pub installation_root: String,
     pub version: String,
     pub source: String,
+    #[serde(default)]
+    pub scope_paths: Vec<String>,
     pub installed_at: u64,
     pub last_updated: u64,
     #[serde(default)]
@@ -159,8 +161,16 @@ pub fn record_installation(
     version: &str, source: &str,
 ) -> Result<InstallationRecord> {
     validate_identity(module_id, component_id, version, source)?;
+    record_installation_scoped(data_root, module_id, component_id, installation_root, version, source, &[])
+}
+
+pub fn record_installation_scoped(
+    data_root: &Path, module_id: &str, component_id: &str, installation_root: &Path,
+    version: &str, source: &str, scope_paths: &[String],
+) -> Result<InstallationRecord> {
+    validate_identity(module_id, component_id, version, source)?;
     let root = canonical_real_directory(installation_root)?;
-    let files = snapshot_tree(&root)?;
+    let files = snapshot_scope(&root, scope_paths)?;
     let now = unix_time();
     let root_text = root.to_string_lossy().into_owned();
     let mut registry = InstallationRegistry::load(data_root)?;
@@ -182,6 +192,7 @@ pub fn record_installation(
     }
     record.version = version.into();
     record.source = source.into();
+    record.scope_paths = scope_paths.to_vec();
     record.last_updated = now;
     record.files = files;
     registry.installations.push(record.clone());
@@ -199,6 +210,13 @@ pub fn verify_installation(
     observed_version: Option<&str>,
 ) -> Result<VerificationReport> {
     validate_identity(module_id, component_id, "0", "verify")?;
+    verify_installation_scoped(data_root, module_id, component_id, installation_root, observed_version)
+}
+
+pub fn verify_installation_scoped(
+    data_root: &Path, module_id: &str, component_id: &str, installation_root: &Path,
+    observed_version: Option<&str>,
+) -> Result<VerificationReport> {
     let root = canonical_real_directory(installation_root)?;
     let root_text = root.to_string_lossy().into_owned();
     let registry = InstallationRegistry::load(data_root)?;
@@ -214,7 +232,7 @@ pub fn verify_installation(
             changed: Vec::new(), missing: Vec::new(), checked_files: 0,
         });
     };
-    let current = snapshot_tree(&root)?;
+    let current = snapshot_scope(&root, &record.scope_paths)?;
     let old: BTreeMap<_, _> = record.files.iter().map(|file| (file.path.as_str(), file)).collect();
     let new: BTreeMap<_, _> = current.iter().map(|file| (file.path.as_str(), file)).collect();
     let mut added = Vec::new();
@@ -241,6 +259,40 @@ pub fn verify_installation(
         observed_version: observed_version.map(str::to_owned), added, changed, missing,
         checked_files: current.len(),
     })
+}
+
+fn snapshot_scope(root: &Path, paths: &[String]) -> Result<Vec<ManagedFile>> {
+    if paths.is_empty() { return snapshot_tree(root); }
+    if paths.len() > MAX_FILES { bail!("installation scope exceeds file-count limit"); }
+    let mut files = Vec::with_capacity(paths.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for relative in paths {
+        validate_relative_path(relative)?;
+        if !seen.insert(relative.as_str()) { bail!("duplicate scoped managed path"); }
+        let mut path = root.to_path_buf();
+        for component in Path::new(relative).components() {
+            let std::path::Component::Normal(part) = component else { bail!("invalid scoped path"); };
+            path.push(part);
+            let metadata = fs::symlink_metadata(&path)
+                .with_context(|| format!("managed file is missing: {relative}"))?;
+            if metadata.file_type().is_symlink() { bail!("refusing a symbolic link in managed path: {relative}"); }
+        }
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+            bail!("managed path must be a regular file within the size limit: {relative}");
+        }
+        let mut file = File::open(&path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 { break; }
+            hasher.update(&buffer[..count]);
+        }
+        files.push(ManagedFile { path: relative.clone(), size: metadata.len(), sha256: format!("{:x}", hasher.finalize()) });
+    }
+    files.sort_by(|a,b| a.path.cmp(&b.path));
+    Ok(files)
 }
 
 fn snapshot_tree(root: &Path) -> Result<Vec<ManagedFile>> {
@@ -291,6 +343,8 @@ fn ensure_real_directory(path: &Path) -> Result<()> {
 }
 
 fn canonical_real_directory(path: &Path) -> Result<PathBuf> {
+    let original = fs::symlink_metadata(path).with_context(|| format!("inspecting installation root {}", path.display()))?;
+    if original.file_type().is_symlink() || !original.is_dir() { bail!("installation root must be a real directory, not a symbolic link"); }
     let canonical = path.canonicalize().with_context(|| format!("resolving installation root {}", path.display()))?;
     let metadata = fs::symlink_metadata(&canonical)?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
