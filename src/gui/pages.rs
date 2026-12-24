@@ -114,14 +114,18 @@ impl App {
     pub(super) fn library_tab(&mut self, ui: &mut egui::Ui) {
         let updates = std::mem::take(&mut self.updates);
         let mut reload = false;
-        page_header(ui, "Library", "Your installed modpacks", |ui| {
+        let mut open_browse = false;
+        let mut open_featured = false;
+        page_header(ui, "Modpacks", "Manage your installed modpacks and instances", |ui| {
+            if ui.button("Featured").clicked() { open_featured = true; }
+            if ui.button("Browse").clicked() { open_browse = true; }
             if ui.add_enabled(!self.busy, egui::Button::new("Reload")).clicked() {
                 reload = true;
             }
-            if self.checking {
-                ui.add(egui::Spinner::new());
-            }
+            if self.checking { ui.add(egui::Spinner::new()); }
         });
+        if open_featured { self.tab = Tab::Featured; return; }
+        if open_browse { self.tab = Tab::Browse; return; }
         if reload {
             self.refresh();
             self.check_updates();
@@ -1267,6 +1271,8 @@ impl App {
 
     }
 
+    /// Global navigation is owned by Core. Game modules appear in Library,
+    /// while module installation and configuration remain in their own areas.
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
@@ -1279,85 +1285,119 @@ impl App {
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("Ferrum").size(16.0).strong());
-                ui.label(RichText::new("Launcher").size(16.0).strong());
+                ui.label(RichText::new("Ferrum").size(17.0).strong());
+                ui.label(RichText::new("Launcher").size(13.0).color(DIM));
             });
         });
-        ui.add_space(18.0);
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(RichText::new("MODULES").size(10.0).color(DIM).strong());
-        let available_modules: Vec<String> = self.module_ui_registry.iter()
-            .map(|(id, _)| id.to_owned()).collect();
-        if self.active_module.as_ref().is_none_or(|id| !available_modules.contains(id)) {
-            self.active_module = available_modules.first().cloned();
-            self.active_module_screen = None;
-        }
-        if available_modules.is_empty() {
-            ui.label(dim("No module interfaces loaded"));
-            if let Some(report) = &self.module_ui_report {
-                if !report.issues.is_empty() {
-                    ui.colored_label(WARN, format!("{} module load issue(s) — open Installed Modules for details.", report.issues.len()));
-                } else if report.disabled > 0 {
-                    ui.label(RichText::new(format!("{} module(s) are installed but disabled.", report.disabled)).color(DIM));
-                } else {
-                    ui.label(dim("Install a module from Module Store, then refresh its interface."));
+        ui.add_space(26.0);
+        ui.spacing_mut().item_spacing.y = 5.0;
+
+        for (tab, label) in [
+            (Tab::Library, "Library"),
+            (Tab::Modpacks, "Modpacks"),
+            (Tab::Modules, "Modules"),
+        ] {
+            if nav_item(ui, self.tab == tab || (tab == Tab::Modules && self.tab == Tab::ModuleStore), label, 0).clicked() {
+                self.tab = tab;
+                if tab == Tab::Modules {
+                    if self.module_report.is_none() { self.refresh_module_inventory(); }
+                    if !self.module_catalogue_loading { self.refresh_module_catalogue(); }
                 }
-            }
-        } else {
-            for module_id in &available_modules {
-                let selected = self.active_module.as_ref() == Some(module_id);
-                let module_label = match module_id.as_str() {
-                    crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft",
-                    crate::module_system::MASS_EFFECT_MODULE_ID => "Mass Effect",
-                    _ => module_id.as_str(),
-                };
-                if nav_item(ui, selected && self.tab == Tab::ActiveModule, module_label, 0).clicked() {
-                    self.active_module = Some(module_id.clone());
-                    self.active_module_screen = None;
-                    self.tab = Tab::ActiveModule;
-                }
-            }
-        }
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
-        ui.label(RichText::new("MODULE SETTINGS").size(10.0).color(DIM).strong());
-        if nav_item(ui, self.tab == Tab::InstalledModules, "Installed Modules", 0).clicked() {
-            self.tab = Tab::InstalledModules;
-            if self.module_report.is_none() { self.refresh_module_inventory(); }
-            // Refresh on entry so newly published module versions are not hidden
-            // behind the catalogue snapshot loaded earlier in this session.
-            if !self.module_catalogue_loading {
-                self.refresh_module_catalogue();
-            }
-        }
-        if nav_item(ui, self.tab == Tab::ModuleStore, "Module Store", 0).clicked() {
-            self.tab = Tab::ModuleStore;
-            // The catalogue can change while the launcher remains open.
-            if !self.module_catalogue_loading {
-                self.refresh_module_catalogue();
+                if tab == Tab::Modpacks { self.refresh(); }
             }
         }
 
-        // Keep the single launcher-settings shortcut at the bottom of the sidebar.
-        ui.add_space((ui.available_height() - 58.0).max(8.0));
-        let resp = egui::Frame::NONE
+        ui.add_space(14.0);
+        ui.separator();
+        ui.add_space(8.0);
+        if nav_item(ui, self.tab == Tab::Settings || self.tab == Tab::Account, "Settings", 0).clicked() {
+            self.tab = Tab::Settings;
+        }
+
+        ui.add_space((ui.available_height() - 62.0).max(8.0));
+        egui::Frame::NONE
             .fill(CARD)
-            .corner_radius(10)
-            .inner_margin(Margin::symmetric(10, 8))
+            .corner_radius(12)
+            .inner_margin(Margin::symmetric(10, 9))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Ferrum Launcher").size(12.0).color(DIM));
-                    ui.label(RichText::new("General settings").strong());
+                    ui.label(RichText::new("Aurora design").strong());
                 });
+            });
+    }
+
+    /// Artwork-led index of enabled game modules. Core owns the cards and
+    /// navigation; each module supplies its game-specific screens.
+    pub(super) fn installed_games_tab(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Library", "Your games, ready to manage", |ui| {
+            if ui.button("Manage modules").clicked() {
+                self.tab = Tab::Modules;
+                if self.module_report.is_none() { self.refresh_module_inventory(); }
+            }
+        });
+
+        let games: Vec<(String, String, usize)> = self.module_ui_registry.iter()
+            .map(|(id, contribution)| {
+                let title = match id.as_str() {
+                    crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft".to_string(),
+                    crate::module_system::MASS_EFFECT_MODULE_ID => "Mass Effect Legendary Edition".to_string(),
+                    _ => id.to_string(),
+                };
+                (id.to_string(), title, contribution.screens.len())
             })
-            .response
-            .interact(egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if resp.clicked() {
-            self.tab = Tab::Account;
+            .collect();
+
+        if games.is_empty() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.add_space(18.0);
+                    ui.label(RichText::new("No game modules are active").size(19.0).strong());
+                    ui.label(dim("Install and enable a game module to add its game to your Library."));
+                    ui.add_space(10.0);
+                    if ui.add(primary("Browse modules")).clicked() {
+                        self.tab = Tab::ModuleStore;
+                        if !self.module_catalogue_loading { self.refresh_module_catalogue(); }
+                    }
+                    ui.add_space(14.0);
+                });
+            });
+            return;
         }
+
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            gutter(ui);
+            let columns = if ui.available_width() >= 760.0 { 2 } else { 1 };
+            egui::Grid::new("ferrum-library-game-grid")
+                .num_columns(columns)
+                .spacing(egui::vec2(14.0, 14.0))
+                .show(ui, |ui| {
+                    for (index, (id, title, screen_count)) in games.iter().enumerate() {
+                        card().show(ui, |ui| {
+                            ui.set_min_width((ui.available_width() - 18.0).max(220.0));
+                            ui.horizontal(|ui| {
+                                self.icons.show(ui, None, title, 76.0);
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(title).size(18.0).strong());
+                                    ui.label(dim("Game module enabled"));
+                                    ui.label(dim(&format!("{screen_count} management page(s) available")));
+                                });
+                            });
+                            ui.add_space(8.0);
+                            if ui.add(primary("Open game")).clicked() {
+                                self.active_module = Some(id.clone());
+                                self.active_module_screen = None;
+                                self.tab = Tab::ActiveModule;
+                            }
+                        });
+                        if (index + 1) % columns == 0 { ui.end_row(); }
+                    }
+                });
+            ui.add_space(12.0);
+            ui.label(dim("Only enabled modules with a valid UI contribution are shown here."));
+        });
     }
 
     pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
