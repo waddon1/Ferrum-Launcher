@@ -243,11 +243,9 @@ When a module needs a reusable UI pattern:
 
 Do not add a one-off module implementation of a generally reusable Ferrum control simply to avoid extending Core.
 
-## 9. Theme variants
+## 9. Theme scope
 
-Aurora dark is the initial target for the current refresh. The architecture should keep theme values central so additional variants can be added without module changes.
-
-Future variants may include a light theme and alternative restrained accent presets. Theme variants must preserve the same semantic tokens, component hierarchy, contrast expectations and interaction states. A module must never assume that the application is dark or that a particular accent hue is active.
+The current Ferrum interface is dark-theme only. Aurora dark is the sole supported theme for this UI refresh; light-theme support and additional theme variants are out of scope. User-configurable accent colours remain supported through Core's central theme tokens. Modules must consume semantic theme components and must not hard-code assumptions about a particular accent hue.
 
 ## 10. Implementation status
 
@@ -259,7 +257,7 @@ The first application-shell implementation now introduces the four Core-owned de
 
 Library artwork is still represented by generated letter tiles rather than bundled game artwork. A clearly labelled **Red Dead Redemption 2 — Coming soon** roadmap card is present with disabled layout-only actions for the planned RDR2 integration (including enRAGE and Rampage). It does not represent an installed module or working feature. Real game artwork and richer game metadata remain follow-up work. The Modpacks page now has a Core-owned game filter for **All games**, **Minecraft**, **Mass Effect** and **Red Dead Redemption 2**. Minecraft is the only connected inventory provider: Mass Effect explains that its current module exposes LMP installation/update workflows rather than modpack instances, and RDR2 displays a coming-soon state. **All games** currently shows the available provider inventory (Minecraft only), not complete cross-game aggregation. A shared module inventory contract is still required before other providers can contribute.
 
-Dialog and comprehensive module-screen coverage also remain follow-up work. The UI refresh is intentionally dark-theme only; light-theme support is out of scope. As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
+Dialog and comprehensive module-screen coverage also remain follow-up work. The UI refresh is intentionally dark-theme only. Light-theme support and additional theme variants are explicitly out of scope. As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
 
 ## 11. Change policy
 
