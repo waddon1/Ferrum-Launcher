@@ -1345,21 +1345,41 @@ impl App {
     /// Artwork-led index of enabled game modules. Core owns the cards and
     /// navigation; each module supplies its game-specific screens.
     pub(super) fn installed_games_tab(&mut self, ui: &mut egui::Ui) {
-        page_header(ui, "Library", "Your games, ready to manage", |ui| {
+        page_header(ui, "Library", "Your installed games and their Ferrum integrations", |ui| {
             if ui.button("Manage modules").clicked() {
                 self.tab = Tab::Modules;
                 if self.module_report.is_none() { self.refresh_module_inventory(); }
             }
+            if ui.button("Refresh").clicked() {
+                self.refresh_module_inventory();
+            }
         });
 
-        let games: Vec<(String, String, usize)> = self.module_ui_registry.iter()
-            .map(|(id, contribution)| {
-                let title = match id.as_str() {
-                    crate::module_system::minecraft_client::MINECRAFT_MODULE_ID => "Minecraft".to_string(),
-                    crate::module_system::MASS_EFFECT_MODULE_ID => "Mass Effect Legendary Edition".to_string(),
-                    _ => id.to_string(),
-                };
-                (id.to_string(), title, contribution.screens.len())
+        if self.module_report.is_none() {
+            self.refresh_module_inventory();
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new());
+                ui.label(dim("Loading installed game modules…"));
+            });
+            return;
+        }
+
+        // Library is based on installed manifests, not only on modules that
+        // currently contribute a UI. This keeps installed games visible even
+        // when a module's UI contribution is temporarily unavailable.
+        let games: Vec<(String, String, String, String, usize, bool)> = self.module_report
+            .as_ref()
+            .into_iter()
+            .flat_map(|report| report.modules.iter())
+            .filter(|installed| !installed.manifest.game_ids.is_empty())
+            .map(|installed| {
+                let id = installed.manifest.id.clone();
+                let title = installed.manifest.name.clone();
+                let version = installed.manifest.version.clone();
+                let description = installed.manifest.description.clone();
+                let contribution = self.module_ui_registry.get(&id);
+                let screen_count = contribution.map_or(0, |value| value.screens.len());
+                (id, title, version, description, screen_count, contribution.is_some())
             })
             .collect();
 
@@ -1368,8 +1388,8 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.add_space(18.0);
-                    ui.label(RichText::new("No game modules are active").size(19.0).strong());
-                    ui.label(dim("Install and enable a game module to add its game to your Library."));
+                    ui.label(RichText::new("No game modules are installed").size(19.0).strong());
+                    ui.label(dim("Install a game module to add its game to your Library."));
                     ui.add_space(10.0);
                     if ui.add(primary("Browse modules")).clicked() {
                         self.tab = Tab::ModuleStore;
@@ -1388,29 +1408,49 @@ impl App {
                 .num_columns(columns)
                 .spacing(egui::vec2(14.0, 14.0))
                 .show(ui, |ui| {
-                    for (index, (id, title, screen_count)) in games.iter().enumerate() {
+                    for (index, (id, title, version, description, screen_count, has_ui)) in games.iter().enumerate() {
                         card().show(ui, |ui| {
                             ui.set_min_width((ui.available_width() - 18.0).max(220.0));
                             ui.horizontal(|ui| {
                                 self.icons.show(ui, None, title, 76.0);
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(title).size(18.0).strong());
-                                    ui.label(dim("Game module enabled"));
-                                    ui.label(dim(&format!("{screen_count} management page(s) available")));
+                                    if !description.is_empty() {
+                                        ui.label(dim(description));
+                                    }
+                                    ui.label(dim(&format!("Module v{version}")));
                                 });
                             });
                             ui.add_space(8.0);
-                            if ui.add(primary("Open game")).clicked() {
-                                self.active_module = Some(id.clone());
-                                self.active_module_screen = None;
-                                self.tab = Tab::ActiveModule;
+                            ui.horizontal(|ui| {
+                                if *has_ui {
+                                    chip(ui, "Available", accent());
+                                } else {
+                                    chip(ui, "UI unavailable", WARN);
+                                }
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if *has_ui {
+                                        if ui.add(primary("Open game")).clicked() {
+                                            self.active_module = Some(id.clone());
+                                            self.active_module_screen = None;
+                                            self.tab = Tab::ActiveModule;
+                                        }
+                                    } else {
+                                        ui.add_enabled(false, egui::Button::new("Open game"));
+                                    }
+                                });
+                            });
+                            if *has_ui {
+                                ui.label(dim(&format!("{screen_count} management page(s) available")));
+                            } else {
+                                ui.label(dim("The module is installed, but has not provided a usable management interface."));
                             }
                         });
                         if (index + 1) % columns == 0 { ui.end_row(); }
                     }
                 });
             ui.add_space(12.0);
-            ui.label(dim("Only enabled modules with a valid UI contribution are shown here."));
+            ui.label(dim("Games are listed from installed module manifests. Game-specific actions are supplied by each module."));
         });
     }
 
