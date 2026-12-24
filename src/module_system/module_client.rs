@@ -306,10 +306,12 @@ where
             let file_version_id = action.params.get("file_version_id").and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
             let client = crate::nexus::NexusClient::from_saved_account()?;
-            let (path, size_in_bytes) = client.download_file_version(
+            let expected_size = action.params.get("expected_size").and_then(Value::as_u64);
+            let (path, size_in_bytes, sha256) = client.download_file_version(
                 game_domain,
                 file_version_id,
                 data_root,
+                expected_size,
                 |downloaded_bytes, total_bytes| {
                     on_progress(serde_json::json!({
                         "status": "downloading",
@@ -323,6 +325,7 @@ where
                 "file_version_id": file_version_id,
                 "path": path,
                 "size_in_bytes": size_in_bytes,
+                "sha256": sha256,
                 "status": "downloaded"
             })
         }
