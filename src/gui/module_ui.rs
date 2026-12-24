@@ -1213,6 +1213,28 @@ mod tests {
     }
 
     #[test]
+    fn lmp_and_milanhost_statuses_are_summarized_without_raw_json() {
+        let status = r#"{"module_id":"io.github.waddon1.mass-effect","installation_root":"/var/home/user/Game/LMP","observed_version":"25.0","recorded_version":"","status":"undetected","installed_version":"25.0","latest_version":"25.0","update_available":false}"#;
+        let summary = format_status_value(status);
+        assert!(summary.contains("installed 25.0"));
+        assert!(summary.contains("Installation: detected"));
+        assert!(summary.contains("Location: /var/home/user/Game/LMP"));
+        assert!(!summary.contains("module_id"));
+        assert!(!summary.contains("installed_sha256"));
+    }
+
+    #[test]
+    fn module_action_running_markers_are_scoped_by_action_id() {
+        let statuses = HashMap::from([
+            (format!("{ACTION_RUNNING_PREFIX}inspect-lmp"), "running".to_owned()),
+        ]);
+        assert!(action_running(&statuses, "inspect-lmp"));
+        assert!(!action_running(&statuses, "check-updates"));
+        assert!(any_action_running(&statuses));
+        assert!(!any_action_running(&HashMap::new()));
+    }
+
+    #[test]
     fn saved_inputs_from_other_screens_are_available_to_actions() {
         let ctx = egui::Context::default();
         let module_id = "example.module";
