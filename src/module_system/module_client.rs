@@ -80,10 +80,13 @@ fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: V
         let root = event.get("installation_root").and_then(Value::as_str);
         let version = event.get("version").and_then(Value::as_str);
         let source = event.get("source").and_then(Value::as_str);
+        let tracked_paths: Vec<String> = event.get("tracked_paths").and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         match (component, root, version, source) {
             (Some(component), Some(root), Some(version), Some(source)) =>
-                match crate::installation_registry::record_installation(
-                    data_root, module_id, component, Path::new(root), version, source,
+                match crate::installation_registry::record_installation_scoped(
+                    data_root, module_id, component, Path::new(root), version, source, &tracked_paths,
                 ) {
                     Ok(record) => recorded.push(serde_json::to_value(record)?),
                     Err(error) => errors.push(format!("{component}: {error:#}")),
@@ -95,9 +98,12 @@ fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: V
         let component = query.get("component_id").and_then(Value::as_str);
         let root = query.get("installation_root").and_then(Value::as_str);
         let observed = query.get("observed_version").and_then(Value::as_str);
+        let tracked_paths: Vec<String> = query.get("tracked_paths").and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         match (component, root) {
             (Some(component), Some(root)) =>
-                match crate::installation_registry::verify_installation(
+                match crate::installation_registry::verify_installation_scoped(
                     data_root, module_id, component, Path::new(root), observed,
                 ) {
                     Ok(report) => verified.push(serde_json::to_value(report)?),
