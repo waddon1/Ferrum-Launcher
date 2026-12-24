@@ -141,6 +141,50 @@ impl App {
                 && !instance.pack_name.trim().is_empty())
             .cloned()
             .collect();
+
+        // Core owns the game selector. Until other modules implement the shared
+        // modpack inventory contract, only Minecraft has a live provider here.
+        let game_filter_id = egui::Id::new("ferrum-modpacks-game-filter");
+        let mut game_filter = ui.ctx().data(|data| data.get_temp::<String>(game_filter_id))
+            .unwrap_or_else(|| "All games".to_string());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Game").strong());
+            egui::ComboBox::from_id_salt(game_filter_id)
+                .selected_text(&game_filter)
+                .show_ui(ui, |ui| {
+                    for option in ["All games", "Minecraft", "Mass Effect", "Red Dead Redemption 2"] {
+                        ui.selectable_value(&mut game_filter, option.to_string(), option);
+                    }
+                });
+            ui.label(dim("Other game providers are not connected yet."));
+        });
+        ui.ctx().data_mut(|data| data.insert_temp(game_filter_id, game_filter.clone()));
+
+        if game_filter != "All games" && game_filter != "Minecraft" {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.add_space(16.0);
+                    ui.label(RichText::new(format!("{game_filter} modpacks")).size(19.0).strong());
+                    match game_filter.as_str() {
+                        "Mass Effect" => {
+                            ui.label(dim("The Mass Effect module does not currently expose a modpack or instance inventory."));
+                            ui.label(dim("Its LMP installation and update workflows remain available from the game page."));
+                        }
+                        "Red Dead Redemption 2" => {
+                            chip(ui, "Coming soon", WARN);
+                            ui.label(dim("The planned RDR2 module will add mod and profile management here when implemented."));
+                        }
+                        _ => {}
+                    }
+                    ui.add_space(12.0);
+                });
+            });
+            self.instances = all_instances;
+            self.updates = updates;
+            return;
+        }
+
         if instances.is_empty() && theseus_instances.is_empty() && !self.theseus_loading {
             let mut browse = false;
             let mut pick_empty = false;
