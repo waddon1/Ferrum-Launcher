@@ -289,40 +289,27 @@ impl App {
                         });
                     });
                 }
-                let available_width = ui.available_width().max(176.0);
-                let columns = ((available_width + 10.0) / 234.0).floor().max(1.0);
-                let case_width = ((available_width - (columns - 1.0) * 10.0) / columns)
-                    .clamp(176.0, 224.0);
-
-                // Physical game-case layout: compact portrait cards with consistent
-                // cover art, metadata and vertically grouped actions. Wrapped rows
-                // automatically adapt to narrow Steam Deck and desktop viewports.
-                ui.horizontal_wrapped(|ui| {
-                    for instance in &filtered_theseus {
-                        card().show(ui, |ui| {
-                            ui.set_width(case_width);
+                for instance in &filtered_theseus {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, instance.icon_url.as_deref(), &instance.pack_name, 84.0);
                             ui.vertical(|ui| {
-                                self.icons.show_banner(
-                                    ui, instance.icon_url.as_deref(), &instance.pack_name,
-                                    case_width - 24.0, 132.0,
-                                );
-                                ui.add_space(5.0);
-                                ui.label(RichText::new(&instance.name).size(16.0).strong());
+                                ui.label(RichText::new(&instance.name).size(20.0).strong());
                                 ui.label(dim(&format!("{} · {}", instance.pack_name, instance.pack_version)));
-                                ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    chip(ui, &format!("MC {}", instance.minecraft_version), BLUE);
+                                    chip(ui, &format!("Minecraft {}", instance.minecraft_version), BLUE);
                                     let loader = format!("{}{}", pretty_loader(&instance.loader),
                                         instance.loader_version.as_ref().map_or_default(|v| format!(" {v}")));
                                     chip(ui, &loader, accent());
                                     if let Some(version) = &instance.update_version {
-                                        chip(ui, &format!("Update · {version}"), WARN);
+                                        chip(ui, &format!("Update available · {version}"), WARN);
                                     }
                                     if instance.update_check_failed {
                                         chip(ui, "Update check failed", WARN);
                                     }
                                 });
-                                ui.add_space(8.0);
+                                ui.add_space(6.0);
                                 ui.horizontal_wrapped(|ui| {
                                     if ui.add_enabled(can_play, primary("Play")).clicked() {
                                         play_theseus = Some((**instance).clone());
@@ -330,46 +317,41 @@ impl App {
                                     if ui.button("Manage mods").clicked() {
                                         manage_theseus = Some((**instance).clone());
                                     }
-                                    if ui.button("Modpack settings").clicked() {
+                                    if ui.button("Settings").clicked() {
                                         configure_theseus = Some((**instance).clone());
                                     }
                                 });
                             });
                         });
-                        ui.add_space(8.0);
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    for i in filtered {
-                        card().show(ui, |ui| {
-                            ui.set_width(case_width);
+                    });
+                    ui.add_space(6.0);
+                }
+                for i in filtered {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            self.icons.show(ui, i.icon_url.as_deref(), &i.name, 84.0);
                             ui.vertical(|ui| {
-                                self.icons.show_banner(
-                                    ui, i.icon_url.as_deref(), &i.pack_name,
-                                    case_width - 24.0, 132.0,
-                                );
-                                ui.add_space(5.0);
-                                ui.label(RichText::new(&i.name).size(16.0).strong());
+                                ui.label(RichText::new(&i.name).size(20.0).strong());
                                 ui.label(dim(&format!("{} · {}", i.pack_name, i.pack_version)));
-                                ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
-                                    chip(ui, &format!("MC {}", i.mc_version), BLUE);
+                                    chip(ui, &format!("Minecraft {}", i.mc_version), BLUE);
                                     let loader = format!("{}{}",
                                         pretty_loader(&i.loader),
                                         i.loader_version.as_ref().map_or_default(|v| format!(" {v}")));
                                     chip(ui, &loader, accent());
                                     if let Some(update) = updates.get(&i.name) {
-                                        chip(ui, &format!("Update · {}", update.version_number), WARN);
+                                        chip(ui, &format!("Update available · {}", update.version_number), WARN);
                                     }
                                 });
-                                ui.add_space(8.0);
+                                ui.add_space(6.0);
                                 ui.horizontal_wrapped(|ui| {
                                     if ui.add_enabled(can_play, primary("Play")).clicked() {
                                         play = Some(i.clone());
                                     }
                                     if updates.contains_key(&i.name) {
                                         if i.game_directory.as_deref() == Some(".minecraft") {
-                                            ui.add_enabled(false, accent_outline("FME update pending"));
+                                            ui.add_enabled(false, accent_outline("FME update support pending"));
                                         } else if ui.add_enabled(can_play, accent_outline("Update")).clicked() {
                                             update_preview = updates.get(&i.name).cloned();
                                         }
@@ -379,7 +361,7 @@ impl App {
                                         .selected_text("Manage")
                                         .show_ui(ui, |ui| {
                                             ui.selectable_value(&mut action, "mods".to_owned(), "Manage mods");
-                                            ui.selectable_value(&mut action, "settings".to_owned(), "Modpack settings");
+                                            ui.selectable_value(&mut action, "settings".to_owned(), "Instance settings");
                                             ui.selectable_value(&mut action, "folder".to_owned(), "Open folder");
                                             ui.selectable_value(&mut action, "resources".to_owned(), "Resource packs");
                                             ui.selectable_value(&mut action, "shaders".to_owned(), "Shaders");
@@ -401,23 +383,23 @@ impl App {
                                         _ => {}
                                     }
                                 });
-                                if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
-                                    ui.add_space(8.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(dim("Delete this modpack and its worlds?"));
-                                        if ui.button("Cancel").clicked() {
-                                            self.confirm_delete = None;
-                                        }
-                                        if ui.add(danger("Delete permanently")).clicked() {
-                                            do_delete = Some(i.name.clone());
-                                        }
-                                    });
-                                }
                             });
                         });
-                        ui.add_space(8.0);
-                    }
-                });
+                        if self.confirm_delete.as_deref() == Some(i.name.as_str()) {
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(dim("Delete this modpack and its worlds?"));
+                                if ui.button("Cancel").clicked() {
+                                    self.confirm_delete = None;
+                                }
+                                if ui.add(danger("Delete permanently")).clicked() {
+                                    do_delete = Some(i.name.clone());
+                                }
+                            });
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
             });
         self.instances = all_instances;
         self.updates = updates;
