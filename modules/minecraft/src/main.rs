@@ -1265,17 +1265,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "studio-workspace",
                             "title": "Project workspace",
                             "nodes": [
-                                { "type": "text", "id": "workspace-intro", "text": "Create or open a Packwiz project to manage its metadata, mods, updates and exports." },
-                                { "type": "status", "id": "active-project", "key": "active_project" },
-                                { "type": "status", "id": "project-validation", "key": "validation" }
+                                { "type": "text", "id": "workspace-intro", "text": "Create a Packwiz project or open an existing project directory. Project actions use the selected project path." },
+                                { "type": "group", "id": "studio-create-project-group", "label": "Create a project", "children": [
+                                    { "type": "folder_picker", "id": "studio-new-project-path", "label": "New project directory", "placeholder": "Choose where the Packwiz project will be created" },
+                                    { "type": "text_input", "id": "studio-new-project-name", "label": "Project name", "placeholder": "My modpack" },
+                                    { "type": "text_input", "id": "studio-new-project-minecraft", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
+                                    { "type": "select", "id": "studio-new-project-loader", "label": "Mod loader", "options": ["vanilla", "fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
+                                    { "type": "text_input", "id": "studio-new-project-loader-version", "label": "Loader version", "placeholder": "Required for modded projects" },
+                                    { "type": "text_input", "id": "studio-new-project-author", "label": "Author", "placeholder": "Optional author name" },
+                                    { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-new-project-path" }, "name": { "$input": "studio-new-project-name" }, "minecraft_version": { "$input": "studio-new-project-minecraft" }, "loader": { "$input": "studio-new-project-loader" }, "loader_version": { "$input": "studio-new-project-loader-version" }, "author": { "$input": "studio-new-project-author" } } } },
+                                    { "type": "status", "id": "studio-create-project-result", "key": "studio-create-project" }
+                                ] },
+                                { "type": "group", "id": "studio-open-project-group", "label": "Open an existing project", "children": [
+                                    { "type": "folder_picker", "id": "studio-open-project-path", "label": "Packwiz project directory", "placeholder": "Select a directory containing pack.toml" },
+                                    { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "status", "id": "active-project", "key": "studio-open-project" }
+                                ] },
+                                { "type": "group", "id": "studio-project-maintenance-group", "label": "Project checks and maintenance", "children": [
+                                    { "type": "action", "id": "studio-validate-project", "label": "Validate project", "action": { "method": "minecraft.studio.project.validate", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "action", "id": "studio-refresh-project", "label": "Refresh Packwiz index", "action": { "method": "minecraft.studio.project.refresh", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "status", "id": "project-validation", "key": "studio-validate-project" },
+                                    { "type": "status", "id": "project-refresh-result", "key": "studio-refresh-project" }
+                                ] }
                             ]
                         },
                         {
                             "id": "studio-inventory",
                             "title": "Mod inventory",
                             "nodes": [
-                                { "type": "text", "id": "inventory-intro", "text": "Installed project mods, source details, pinned versions and update status will appear here after a project is opened." },
-                                { "type": "status", "id": "inventory-count", "key": "mod_count" }
+                                { "type": "text", "id": "inventory-intro", "text": "Review the mods indexed by the selected Packwiz project." },
+                                { "type": "group", "id": "studio-inventory-controls-group", "label": "Project mod inventory", "children": [
+                                    { "type": "folder_picker", "id": "studio-inventory-project-path", "label": "Packwiz project directory", "placeholder": "Select the project directory" },
+                                    { "type": "action", "id": "studio-list-project-mods", "label": "Load mod inventory", "action": { "method": "minecraft.studio.mods.list", "params": { "project_path": { "$input": "studio-inventory-project-path" } } } },
+                                    { "type": "data_list", "id": "studio-mod-inventory-list", "key": "studio-list-project-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["version", "filename", "source"] },
+                                    { "type": "status", "id": "inventory-count", "key": "studio-list-project-mods" }
+                                ] }
                             ]
                         }
                     ]
