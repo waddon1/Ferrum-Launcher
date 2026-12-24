@@ -246,7 +246,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut state.add_query)
                             .hint_text("Search compatible mods...")
-                            .desired_width(300.0));
+                            .desired_width((ui.available_width() - 100.0).max(120.0)));
                         if ui.add_enabled(!playing && !state.searching && !state.previewing && !state.installing,
                             egui::Button::new("Search")).clicked() {
                             action = Some(TheseusModAction::Search(state.add_query.clone()));
@@ -614,7 +614,7 @@ impl App {
                                 pretty_loader(&st.inst.loader)
                             )));
                             let mut go = false;
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 let r = ui.add(
                                     egui::TextEdit::singleline(&mut st.query)
                                         .hint_text("Search Modrinth mods, e.g. sodium")
@@ -649,7 +649,7 @@ impl App {
                                         .inner_margin(Margin::symmetric(12, 8))
                                         .show(ui, |ui| {
                                             ui.set_width(ui.available_width());
-                                            ui.horizontal(|ui| {
+                                            ui.horizontal_wrapped(|ui| {
                                                 self.icons.show(ui, h.icon_url.as_deref(), &h.title, 48.0);
                                                 ui.vertical(|ui| {
                                                     ui.set_max_width((ui.available_width() - 120.0).max(200.0));
@@ -1087,7 +1087,7 @@ impl App {
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.set_min_width(360.0);
+                ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
                 ui.label(dim(if state.duplicate {
                     "A full copy is created, including mods, worlds, settings and resource packs."
                 } else {
