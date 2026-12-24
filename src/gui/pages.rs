@@ -1038,10 +1038,7 @@ impl App {
             ui.add_space(10.0);
 
         if self.module_catalogue_loading {
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new());
-                ui.label("Fetching the official catalogue…");
-            });
+            busy_indicator(ui, "Fetching the official catalogue…");
         }
         if let Some(catalogue) = self.module_catalogue.as_ref() {
             let catalogue_name = catalogue.name.clone();
@@ -1155,10 +1152,7 @@ impl App {
         }
 
         if self.module_preview_loading {
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new());
-                ui.label("Validating release metadata and manifest…");
-            });
+            busy_indicator(ui, "Validating release metadata and manifest…");
         }
         let mut install_request: Option<(
             crate::module_system::release::ModuleRelease,
@@ -1269,10 +1263,7 @@ impl App {
             self.install_module_release(release, manifest, selected);
         }
         if self.module_install_loading {
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new());
-                ui.label("Installing module package…");
-            });
+            busy_indicator(ui, "Installing module package…");
         }
         if !self.module_status.is_empty() {
             ui.label(&self.module_status);
@@ -1413,10 +1404,7 @@ impl App {
                 }
             }
             if self.module_ui_loading {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new());
-                    ui.label(dim("Checking installed module interfaces…"));
-                });
+                busy_indicator(ui, "Checking installed module interfaces…");
             }
             if let Some(ui_report) = self.module_ui_report.as_ref() {
                 for issue in &ui_report.issues {
@@ -1527,10 +1515,7 @@ impl App {
 
         if self.module_report.is_none() {
             self.refresh_module_inventory();
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new());
-                ui.label(dim("Loading installed game modules…"));
-            });
+            busy_indicator(ui, "Loading installed game modules…");
             return;
         }
 
@@ -1763,7 +1748,8 @@ impl App {
                     ui.label(egui::RichText::new(details).monospace());
                     if let Some(line) = details.lines().find(|line| line.starts_with("Current file:")) {
                         if let Some(value) = line.split_whitespace().last().and_then(|v| v.trim_end_matches('%').parse::<f32>().ok()) {
-                            progress_bar(ui, value / 100.0, format!("{value:.1}% of current file"), ui.available_width());
+                            let width = ui.available_width();
+                            progress_bar(ui, value / 100.0, format!("{value:.1}% of current file"), width);
                         }
                     }
                     ui.add_space(4.0);
