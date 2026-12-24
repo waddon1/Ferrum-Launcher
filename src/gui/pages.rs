@@ -152,7 +152,7 @@ impl App {
             egui::ComboBox::from_id_salt(game_filter_id)
                 .selected_text(&game_filter)
                 .show_ui(ui, |ui| {
-                    for option in ["All games", "Minecraft", "Mass Effect", "Red Dead Redemption 2"] {
+                    for option in ["All games", "Minecraft", "Mass Effect"] {
                         ui.selectable_value(&mut game_filter, option.to_string(), option);
                     }
                 });
@@ -170,10 +170,6 @@ impl App {
                         "Mass Effect" => {
                             ui.label(dim("The Mass Effect module does not currently expose a modpack or instance inventory."));
                             ui.label(dim("Its LMP installation and update workflows remain available from the game page."));
-                        }
-                        "Red Dead Redemption 2" => {
-                            chip(ui, "Coming soon", WARN);
-                            ui.label(dim("The planned RDR2 module will add mod and profile management here when implemented."));
                         }
                         _ => {}
                     }
