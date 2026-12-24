@@ -68,6 +68,8 @@ Core owns the navigation shell, routing, page framing, selection state and share
 Library represents games that Ferrum can currently manage, not the module catalogue itself.
 
 - Show one game entry/card for each installed and recognised game integration.
+- Provide persistent Library search across game names, module IDs and descriptions; keep the grid responsive across narrow, medium and wide windows.
+- Show the visible integration count and a dedicated no-results state when a search has no matches. The planned RDR2 placeholder follows the same search filter.
 - Use game artwork as the primary visual identifier, with the game title clearly visible.
 - Show concise module/integration status and relevant game-management status, such as available updates, where supported.
 - Selecting a game opens a shared game overview destination populated with that module's supported capabilities.
