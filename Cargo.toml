@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 md-5 = "0.11"
 ring = "0.17.14"
 rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
