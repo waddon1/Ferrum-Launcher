@@ -627,6 +627,18 @@ fn render_nodes(
                     }
                 }
                 let Some(raw) = status_values.get(key) else {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if refresh_action.is_some() {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Spinner::new().size(15.0));
+                                ui.label(dim("Loading module data…"));
+                            });
+                        } else {
+                            ui.label(egui::RichText::new("No data available").strong());
+                            ui.label(dim("This list has not received data from the module yet."));
+                        }
+                    });
                     continue;
                 };
                 match serde_json::from_str::<serde_json::Value>(raw) {
@@ -791,7 +803,11 @@ fn render_nodes(
                                 });
                             }
                         } else {
-                            ui.label("The module returned data in an unexpected format.");
+                            card().show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(egui::RichText::new("Unexpected list response").strong().color(WARN));
+                                ui.label(dim("The module response did not contain the expected list."));
+                            });
                         }
                     }
                     Err(_) => {
