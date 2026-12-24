@@ -272,6 +272,10 @@ fn format_status_value(raw: &str) -> String {
             return format!("Loaded {} {noun}.", items.len());
         }
     }
+    if let Some(url) = value.get("auth_request_uri").and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("qr_url").and_then(serde_json::Value::as_str)) {
+        return format!("Scan the QR code or open {url} to sign in, then paste the authorization code or redirect address here.");
+    }
     if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
         let url = value.get("verification_uri").and_then(serde_json::Value::as_str).unwrap_or("https://www.microsoft.com/link");
         return format!("Open {url} and enter code {code}. Leave Ferrum open while sign-in completes.");
@@ -1201,6 +1205,7 @@ mod tests {
         assert_eq!(format_status_value(r#"{"signed_in":true,"username":"Player"}"#), "Signed in as Player");
         assert_eq!(format_status_value(r#"{"signed_in":false}"#), "Not signed in");
         assert_eq!(format_status_value(r#"{"user_code":"ABCD-EFGH","verification_uri":"https://www.microsoft.com/link"}"#), "Open https://www.microsoft.com/link and enter code ABCD-EFGH. Leave Ferrum open while sign-in completes.");
+        assert_eq!(format_status_value(r#"{"auth_request_uri":"https://login.live.com/oauth20_authorize.srf?client_id=example","qr_url":"https://login.live.com/oauth20_authorize.srf?client_id=example"}"#), "Scan the QR code or open https://login.live.com/oauth20_authorize.srf?client_id=example to sign in, then paste the authorization code or redirect address here.");
         assert_eq!(format_status_value(r#"{"message":"Xbox Live rejected the sign-in."}"#), "Xbox Live rejected the sign-in.");
     }
 
