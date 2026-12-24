@@ -448,7 +448,7 @@ mod dispatch_tests {
 #[cfg(test)]
 mod installation_bridge_tests {
     use super::*;
-    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
     fn temp_root() -> PathBuf {
         let path = std::env::temp_dir().join(format!(
