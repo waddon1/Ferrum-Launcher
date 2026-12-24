@@ -227,7 +227,7 @@ impl App {
             .default_size([760.0, 580.0])
             .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(dim(&format!("{} · Minecraft {} · {}", state.instance.pack_name,
                         state.instance.minecraft_version, pretty_loader(&state.instance.loader))));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -243,7 +243,7 @@ impl App {
                     ui.label(RichText::new(message).color(if *ok { accent() } else { DANGER }));
                 }
                 ui.collapsing("Add a Modrinth mod", |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut state.add_query)
                             .hint_text("Search compatible mods...")
                             .desired_width((ui.available_width() - 100.0).max(120.0)));
@@ -254,7 +254,7 @@ impl App {
                         if state.searching || state.previewing || state.installing { ui.add(egui::Spinner::new()); }
                     });
                     for hit in &state.add_results {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(&hit.title).strong());
                             ui.label(dim(&format!("{} downloads", hit.downloads)));
                             if ui.add_enabled(!playing && !state.previewing && !state.installing,
@@ -285,7 +285,7 @@ impl App {
                                     item.get("reason").map(serde_json::Value::to_string).unwrap_or_default())).color(WARN));
                             }
                         }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(!playing && !state.installing && !state.previewing,
                                 egui::Button::new("Install reviewed mod and dependencies")).clicked() {
                                 action = Some(TheseusModAction::Install(project_id.clone(), version_id.clone(),
@@ -299,10 +299,10 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut state.filter)
                         .hint_text("Filter installed mods...")
-                        .desired_width(280.0));
+                        .desired_width((ui.available_width() - 100.0).max(120.0)));
                     ui.label(dim(&format!("{} mods", state.entries.len())));
                     if state.loading || state.working { ui.add(egui::Spinner::new()); }
                 });
@@ -326,7 +326,7 @@ impl App {
                             egui::Frame::NONE.fill(BG).corner_radius(10)
                                 .inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                                     ui.set_width(ui.available_width());
-                                    ui.horizontal(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
                                         let mut enabled = entry.enabled;
                                         if ui.add_enabled(!playing && !entry.locked && !state.working,
                                             egui::Checkbox::without_text(&mut enabled)).changed() {
@@ -478,7 +478,7 @@ impl App {
             .default_size([800.0, 620.0])
             .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let n = st.entries.len();
                     ui.selectable_value(&mut st.tab, ModsTab::Installed, format!("Installed ({n})"));
                     ui.selectable_value(&mut st.tab, ModsTab::Add, "Add mods");
@@ -494,11 +494,11 @@ impl App {
                 match st.tab {
                     ModsTab::Installed => {
                         let disabled = st.entries.iter().filter(|e| !e.enabled).count();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut st.filter)
                                     .hint_text("Filter mods...")
-                                    .desired_width(240.0),
+                                    .desired_width((ui.available_width() - 100.0).max(120.0)),
                             );
                             ui.label(dim(&format!("{} mods, {disabled} disabled", st.entries.len())));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -547,7 +547,7 @@ impl App {
                                     .inner_margin(Margin::symmetric(12, 8))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
-                                        ui.horizontal(|ui| {
+                                        ui.horizontal_wrapped(|ui| {
                                             let mut on = e.enabled;
                                             if ui
                                                 .add_enabled(!playing, egui::Checkbox::without_text(&mut on))
@@ -570,7 +570,7 @@ impl App {
                                                 } else {
                                                     format!("{}  -  ", e.version)
                                                 };
-                                                ui.horizontal(|ui| {
+                                                ui.horizontal_wrapped(|ui| {
                                                     ui.label(RichText::new(format!("{ver}{}", e.file)).small().color(DIM));
                                                     if let Some(p) = &e.project
                                                         && ui.small_button("Modrinth page").clicked()
@@ -655,7 +655,7 @@ impl App {
                                                     ui.set_max_width((ui.available_width() - 120.0).max(200.0));
                                                     ui.label(RichText::new(&h.title).size(15.5).strong());
                                                     ui.label(dim(&h.description));
-                                                    ui.horizontal(|ui| {
+                                                    ui.horizontal_wrapped(|ui| {
                                                         chip(ui, &format!("{} downloads", compact(h.downloads)), DIM);
                                                         if ui.small_button("Modrinth page").clicked() {
                                                             action = Some(ModAction::OpenPage(format!("https://modrinth.com/mod/{}", h.slug)));
@@ -796,7 +796,7 @@ impl App {
                             }
                         }
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let path = st.java_path.trim().to_string();
                         if ui.add_enabled(!path.is_empty(), egui::Button::new("Test this Java")).clicked() {
                             test = Some(path);
@@ -811,14 +811,14 @@ impl App {
                     section_title(ui, "Memory");
                     ui.checkbox(&mut st.override_max, format!("Set this pack's max memory (default is {default_gb} GB)"));
                     if st.override_max {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(egui::Slider::new(&mut st.max_mb, 1024..=32768).step_by(256.0).suffix(" MB"));
                             ui.label(dim(&gb(st.max_mb)));
                         });
                     }
                     ui.checkbox(&mut st.override_min, "Set an initial heap size (-Xms)");
                     if st.override_min {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(egui::Slider::new(&mut st.min_mb, 256..=32768).step_by(256.0).suffix(" MB"));
                             ui.label(dim(&gb(st.min_mb)));
                         });
@@ -851,7 +851,7 @@ impl App {
                 if let Err(e) = &validation {
                     ui.label(RichText::new(e).color(DANGER));
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(validation.is_ok(), primary("Save")).clicked() {
                         save = true;
                     }
@@ -932,7 +932,7 @@ impl App {
                 if let Some((ok, msg)) = &st.message {
                     ui.label(RichText::new(msg).color(if *ok { accent() } else { DANGER }));
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("Installed ({})", st.entries.len())).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Open folder").clicked() { open_folder = true; }
@@ -943,7 +943,7 @@ impl App {
                         ui.label(dim("No archives installed yet."));
                     }
                     for (file, enabled) in &st.entries {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(if *enabled { "●" } else { "○" });
                             ui.label(file);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -963,7 +963,7 @@ impl App {
                 ui.separator();
                 ui.label(RichText::new("Find on Modrinth").strong());
                 let mut go = false;
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let r = ui.add(egui::TextEdit::singleline(&mut st.query)
                         .hint_text(if st.kind == ContentKind::ResourcePacks { "Search resource packs..." } else { "Search shader packs..." })
                         .desired_width((ui.available_width() - 110.0).max(160.0)));
@@ -977,7 +977,7 @@ impl App {
                         ui.label(dim("Search Modrinth for content compatible with this Minecraft version."));
                     }
                     for hit in &st.results {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             self.icons.show(ui, hit.icon_url.as_deref(), &hit.title, 42.0);
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(&hit.title).strong());
@@ -1097,7 +1097,7 @@ impl App {
                 ui.label("New instance name");
                 ui.text_edit_singleline(&mut state.name);
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Cancel").clicked() { cancel = true; }
                     if ui.add_enabled(!self.busy && !self.playing && !state.name.trim().is_empty(),
                         primary(if state.duplicate { "Duplicate" } else { "Rename" })).clicked() {
