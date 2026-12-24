@@ -118,7 +118,23 @@ impl InstallationRegistry {
                 .with_context(|| format!("creating {}", temp.display()))?;
             file.write_all(&bytes)?;
             file.sync_all()?;
+            #[cfg(not(windows))]
             fs::rename(&temp, &path).with_context(|| format!("publishing {}", path.display()))?;
+            #[cfg(windows)]
+            {
+                if path.exists() {
+                    let backup = data_root.join(format!(".{STORE_FILE}.{}.backup", std::process::id()));
+                    let _ = fs::remove_file(&backup);
+                    fs::rename(&path, &backup).with_context(|| format!("staging previous {}", path.display()))?;
+                    if let Err(error) = fs::rename(&temp, &path) {
+                        let _ = fs::rename(&backup, &path);
+                        return Err(error).with_context(|| format!("publishing {}", path.display()));
+                    }
+                    let _ = fs::remove_file(backup);
+                } else {
+                    fs::rename(&temp, &path).with_context(|| format!("publishing {}", path.display()))?;
+                }
+            }
             if let Ok(directory) = File::open(data_root) { let _ = directory.sync_all(); }
             Ok(())
         })();
@@ -140,6 +156,7 @@ impl InstallationRegistry {
                 bail!("installation registry contains duplicate component roots");
             }
             if record.files.len() > MAX_FILES { bail!("installation registry record exceeds file-count limit"); }
+            for path in &record.scope_paths { validate_relative_path(path)?; }
             let mut paths = std::collections::BTreeSet::new();
             for file in &record.files {
                 validate_relative_path(&file.path)?;
@@ -452,5 +469,37 @@ mod tests {
     fn rejects_path_traversal_and_invalid_component_names() {
         assert!(validate_relative_path("../outside").is_err());
         assert!(validate_identity("io.github.example.game", "../lmp", "1.0", "test").is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod scoped_receipt_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn scoped_component_receipt_does_not_claim_sibling_files() {
+        let temp = std::env::temp_dir().join(format!(
+            "ferrum-scoped-receipt-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let data = temp.join("data");
+        let root = temp.join("lmp");
+        fs::create_dir_all(root.join("Binaries/Win64/ASI")).unwrap();
+        fs::write(root.join("Binaries/Win64/ASI/LMPMilanHost-v25.0.asi"), b"host").unwrap();
+        fs::write(root.join("Binaries/Win64/ASI/TextureOverride-v5.asi"), b"other plugin").unwrap();
+        let scope = vec!["Binaries/Win64/ASI/LMPMilanHost-v25.0.asi".to_owned()];
+        record_installation_scoped(
+            &data, "io.github.example.mass-effect", "milanhost", &root, "25.0", "test", &scope
+        ).unwrap();
+        fs::write(root.join("Binaries/Win64/ASI/TextureOverride-v5.asi"), b"changed other plugin").unwrap();
+        let report = verify_installation_scoped(
+            &data, "io.github.example.mass-effect", "milanhost", &root, Some("25.0")
+        ).unwrap();
+        assert_eq!(report.status, "verified");
+        assert_eq!(report.checked_files, 1);
+        let _ = fs::remove_dir_all(temp);
     }
 }
