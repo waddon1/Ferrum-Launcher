@@ -667,7 +667,7 @@ fn render_nodes(
                                     }
                                 });
                             }
-                            for item in items {
+                            for (item_index, item) in items.iter().enumerate() {
                                 card().show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
@@ -766,15 +766,18 @@ fn render_nodes(
                                                 let choices = versions.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>();
                                                 if !choices.is_empty() {
                                                     let item_id = item.get("slug").and_then(serde_json::Value::as_str)
-                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str)).unwrap_or("entry");
+                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
+                                                        .map(str::to_owned)
+                                                        .unwrap_or_else(|| format!("entry-{item_index}"));
                                                     let version_state = egui::Id::new(("module-ui-list-version", module_id, id, item_id));
                                                     selected_version = ui.ctx().data(|data| data.get_temp::<String>(version_state))
                                                         .filter(|saved| choices.contains(&saved.as_str()))
                                                         .or_else(|| default_version_field.as_ref().and_then(|field| item.get(field)).and_then(serde_json::Value::as_str).filter(|value| choices.contains(value)).map(str::to_owned))
                                                         .unwrap_or_else(|| choices[0].to_owned());
-                                                    ui.horizontal(|ui| {
-                                                        ui.label("Modpack version");
+                                                    ui.vertical(|ui| {
+                                                        ui.label(dim("Version"));
                                                         egui::ComboBox::from_id_salt(version_state)
+                                                            .width(ui.available_width())
                                                             .selected_text(&selected_version)
                                                             .show_ui(ui, |ui| {
                                                                 for version in &choices {
