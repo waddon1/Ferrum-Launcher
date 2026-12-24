@@ -1793,7 +1793,6 @@ impl App {
                         });
                         ui.label(dim("The RDR2 module has not entered development yet."));
                     });
-                });
             });
         }
     }
