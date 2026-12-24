@@ -1003,6 +1003,10 @@ impl App {
     pub(super) fn modules_tab(&mut self, ui: &mut egui::Ui, show_store: bool) {
         let mut refresh_catalogue = false;
         let mut destination = None;
+        let catalogue_filter_id = egui::Id::new("module-catalogue-search");
+        let mut catalogue_filter = ui.ctx().data(|data| {
+            data.get_temp::<String>(catalogue_filter_id).unwrap_or_default()
+        });
         let title = if show_store { "Discover modules" } else { "Installed modules" };
         let description = if show_store {
             "Discover, review and install game modules from the official catalogue"
@@ -1011,6 +1015,14 @@ impl App {
         };
         page_header(ui, title, description, |ui| {
             if show_store {
+                ui.add(
+                    egui::TextEdit::singleline(&mut catalogue_filter)
+                        .hint_text("Search modules…")
+                        .desired_width(190.0),
+                );
+                if !catalogue_filter.is_empty() && ui.small_button("Clear").clicked() {
+                    catalogue_filter.clear();
+                }
                 if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Refresh catalogue")).clicked() {
                     refresh_catalogue = true;
                 }
@@ -1029,6 +1041,9 @@ impl App {
                 }
             }
         });
+        if show_store {
+            ui.ctx().data_mut(|data| data.insert_temp(catalogue_filter_id, catalogue_filter.clone()));
+        }
         if let Some(tab) = destination {
             self.tab = tab;
             if tab == Tab::ModuleStore && !self.module_catalogue_loading {
@@ -1058,13 +1073,29 @@ impl App {
                     ui.label(dim("The official repository is connected, but no modules have been registered yet."));
                 });
             }
-            let modules: Vec<_> = catalogue.modules.iter().map(|module| {
+            let mut modules: Vec<_> = catalogue.modules.iter().map(|module| {
                 let versions: Vec<(String, String)> = catalogue.available_versions(&module.id)
                     .map(|version| (version.version.clone(), version.release_metadata.clone())).collect();
                 (module.id.clone(), module.name.clone(), module.description.clone(),
                  module.homepage.clone(), module.source.clone(), module.build_workflow.clone(),
                  module.release_workflow.clone(), versions)
             }).collect();
+            let filter = catalogue_filter.trim().to_lowercase();
+            modules.retain(|(id, name, description, ..)| {
+                filter.is_empty()
+                    || id.to_lowercase().contains(&filter)
+                    || name.to_lowercase().contains(&filter)
+                    || description.to_lowercase().contains(&filter)
+            });
+            ui.label(dim(&format!("{} module(s) available{}", modules.len(),
+                if filter.is_empty() { String::new() } else { format!(" matching \"{}\"", catalogue_filter.trim()) })));
+            if modules.is_empty() && !catalogue.modules.is_empty() {
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new("No matching modules").strong());
+                    ui.label(dim("Try another module name, ID or description."));
+                });
+            }
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(catalogue_name).strong());
