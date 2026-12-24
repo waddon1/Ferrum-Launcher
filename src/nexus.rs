@@ -381,6 +381,35 @@ mod tests {
     }
 
     #[test]
+    fn parses_only_matching_website_issued_nxm_authorisation() {
+        let link = "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=abc%2F123&expires=2000000000&user_id=42";
+        let (key, expires) = parse_nxm_authorisation(
+            link, "masseffectlegendaryedition", "14807"
+        ).unwrap();
+        assert_eq!(key, "abc/123");
+        assert_eq!(expires, 2_000_000_000);
+    }
+
+    #[test]
+    fn rejects_nxm_links_for_another_game_or_file() {
+        let link = "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=abc&expires=2000000000";
+        assert!(parse_nxm_authorisation(link, "fallout4", "14807").is_err());
+        assert!(parse_nxm_authorisation(link, "masseffectlegendaryedition", "14988").is_err());
+    }
+
+    #[test]
+    fn rejects_incomplete_or_duplicate_nxm_authorisation() {
+        assert!(parse_nxm_authorisation(
+            "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=abc",
+            "masseffectlegendaryedition", "14807"
+        ).is_err());
+        assert!(parse_nxm_authorisation(
+            "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=abc&key=def&expires=2000000000",
+            "masseffectlegendaryedition", "14807"
+        ).is_err());
+    }
+
+    #[test]
     fn requires_nxm_key_and_expiry_as_a_pair() {
         assert!(NexusClient::from_api_key("test-key".into()).is_ok());
         assert!(valid_game_domain("fallout4"));
