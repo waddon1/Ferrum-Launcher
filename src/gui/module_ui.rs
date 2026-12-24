@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{card as shared_card, dialog_frame, dim, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
+use super::theme::{card as shared_card, dialog_frame, dim, primary as shared_primary, responsive_dialog_min_width, secondary as shared_secondary, DANGER, SUCCESS, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
