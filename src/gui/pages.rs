@@ -1741,11 +1741,12 @@ impl App {
                         ui.label(dim(description));
                     }
                     let is_core_minecraft = id == "io.github.waddon1.ferrum.minecraft-core";
-                    ui.label(dim(if is_core_minecraft {
-                        "Built-in Ferrum integration"
+                    let version_label = if is_core_minecraft {
+                        "Built-in Ferrum integration".to_owned()
                     } else {
-                        &format!("Module v{version}")
-                    }));
+                        format!("Module v{version}")
+                    };
+                    ui.label(dim(&version_label));
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         if *has_ui {
@@ -1773,11 +1774,12 @@ impl App {
                         }
                     });
                     if *has_ui {
-                        ui.label(dim(if is_core_minecraft {
-                            "Open your Minecraft modpacks and instances."
+                        let management_summary = if is_core_minecraft {
+                            "Open your Minecraft modpacks and instances.".to_owned()
                         } else {
-                            &format!("{screen_count} management page(s) available")
-                        }));
+                            format!("{screen_count} management page(s) available")
+                        };
+                        ui.label(dim(&management_summary));
                     } else {
                         ui.label(dim("The module is installed, but has not provided a usable management interface."));
                     }
