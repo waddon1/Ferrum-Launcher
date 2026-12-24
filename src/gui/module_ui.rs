@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, on_accent, CARD, STROKE};
+use super::theme::{accent, card as shared_card, on_accent, primary as shared_primary};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -35,8 +35,17 @@ pub fn render(
             let current = screen.id == active_screen;
             let mut text = egui::RichText::new(&screen.title);
             if current { text = text.strong().color(on_accent()); }
-            let mut button = egui::Button::new(text);
-            if current { button = button.fill(accent()); }
+            let mut button = egui::Button::new(text)
+                .corner_radius(10)
+                .min_size(egui::vec2(88.0, 34.0));
+            if current {
+                button = button
+                    .fill(accent())
+                    .stroke(egui::Stroke::new(1.0, accent()));
+            } else {
+                button = button.fill(egui::Color32::TRANSPARENT)
+                    .stroke(egui::Stroke::NONE);
+            }
             if ui.add(button).clicked() { active_screen = screen.id.clone(); }
         }
     });
@@ -58,15 +67,13 @@ pub fn render(
 }
 
 fn card() -> egui::Frame {
-    egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0, STROKE))
-        .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::same(14))
+    // Module-contributed screens use the same surface, spacing and border
+    // treatment as Ferrum Core instead of maintaining a parallel card style.
+    shared_card()
 }
 
-fn primary_button(label: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(label).strong().color(on_accent())).fill(accent())
+fn primary_button(label: &str) -> egui::Button<'static> {
+    shared_primary(label)
 }
 
 /// Marker the host stores when a module result asks for a list to be reloaded.
