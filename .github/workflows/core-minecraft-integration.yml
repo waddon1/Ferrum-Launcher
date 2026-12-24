@@ -86,7 +86,7 @@ jobs:
           request = {
               "module_id": module_id,
               "module_version": manifest_version,
-              "supported_protocols": manifest["protocol"]["major"] and [{
+              "supported_protocols": [{
                   "major": manifest["protocol"]["major"],
                   "min_minor": manifest["protocol"]["min_minor"],
                   "max_minor": manifest["protocol"]["max_minor"],
@@ -95,7 +95,7 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="ferrum-minecraft-ci-") as data_root:
               process = subprocess.run(
                   ["modules/minecraft/target/release/ferrum-minecraft-module", "--data-root", data_root],
-                  input=json.dumps(request) + "\\n",
+                  input=json.dumps(request) + "\n",
                   text=True,
                   capture_output=True,
                   timeout=30,
