@@ -6,6 +6,7 @@ mod auth;
 mod events;
 mod gui;
 mod instance;
+pub mod installation_registry;
 mod java;
 mod launch;
 mod loaders;

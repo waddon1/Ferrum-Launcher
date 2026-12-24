@@ -21,6 +21,21 @@ pub async fn request<T: DeserializeOwned>(
     method: &str,
     params: Value,
 ) -> Result<T> {
+    let mut value = request_value(data_root, module_id, method, params).await?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("installation_tracking");
+    }
+    serde_json::from_value(value).context("module response did not match the expected DTO")
+}
+
+/// Invoke a module and consume the standard FME installation event/query envelope.
+/// Modules report completed operations; Core performs and persists all tracking.
+pub async fn request_value(
+    data_root: &Path,
+    module_id: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
         .context("cannot load module activation state; refusing module access")?;
     if !lifecycle.is_enabled(module_id)? {
@@ -29,36 +44,86 @@ pub async fn request<T: DeserializeOwned>(
     let module = find_installed_module(data_root, module_id)?;
     ensure_supported_platform(&module.manifest)?;
     module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
-
     let permissions = PermissionStore::load(data_root)
         .context("cannot load module permission approvals; refusing module access")?;
-    let args = vec![
-        "--data-root".to_owned(),
-        data_root.to_string_lossy().into_owned(),
-    ];
+    let args = vec!["--data-root".to_owned(), data_root.to_string_lossy().into_owned()];
     let mut process = ModuleProcess::start(
-        &module.executable,
-        &args,
-        &module.manifest,
-        env!("CARGO_PKG_VERSION"),
-    )
-    .await?;
-    let result = process
-        .request_authorized_typed::<T>(&module.manifest, &permissions, method, params)
-        .await;
+        &module.executable, &args, &module.manifest, env!("CARGO_PKG_VERSION"),
+    ).await?;
+    let result = process.request_authorized(
+        &module.manifest, &permissions, method, params,
+    ).await;
     let termination = process.terminate().await;
     let response = result?;
     termination.context("module did not terminate cleanly")?;
-    Ok(response)
+    match response {
+        crate::module_system::protocol::ResponseOutcome::Success(value) =>
+            process_installation_envelope(data_root, module_id, value),
+        crate::module_system::protocol::ResponseOutcome::Error(error) =>
+            bail!("module operation '{}' failed ({}): {}", method, error.code, error.message),
+    }
 }
 
-pub async fn request_value(
-    data_root: &Path,
-    module_id: &str,
-    method: &str,
-    params: Value,
-) -> Result<Value> {
-    request(data_root, module_id, method, params).await
+/// Consume host-owned installation events and read requests attached to a module
+/// response. The envelope is removed before the response reaches UI/domain callers.
+fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: Value) -> Result<Value> {
+    let events = value.as_object_mut()
+        .and_then(|object| object.remove("fme_installation_events"))
+        .and_then(|items| items.as_array().cloned()).unwrap_or_default();
+    let queries = value.as_object_mut()
+        .and_then(|object| object.remove("fme_installation_queries"))
+        .and_then(|items| items.as_array().cloned()).unwrap_or_default();
+    if events.is_empty() && queries.is_empty() { return Ok(value); }
+
+    let mut recorded = Vec::new();
+    let mut verified = Vec::new();
+    let mut errors = Vec::new();
+    for event in events {
+        let component = event.get("component_id").and_then(Value::as_str);
+        let root = event.get("installation_root").and_then(Value::as_str);
+        let version = event.get("version").and_then(Value::as_str);
+        let source = event.get("source").and_then(Value::as_str);
+        let tracked_paths: Vec<String> = event.get("tracked_paths").and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
+        match (component, root, version, source) {
+            (Some(component), Some(root), Some(version), Some(source)) =>
+                match crate::installation_registry::record_installation_scoped(
+                    data_root, module_id, component, Path::new(root), version, source, &tracked_paths,
+                ) {
+                    Ok(record) => recorded.push(serde_json::json!({
+                        "component_id": record.component_id,
+                        "installation_root": record.installation_root,
+                        "version": record.version,
+                        "source": record.source,
+                        "file_count": record.files.len()
+                    })),
+                    Err(error) => errors.push(format!("{component}: {error:#}")),
+                },
+            _ => errors.push("module returned a malformed installation event".into()),
+        }
+    }
+    for query in queries {
+        let component = query.get("component_id").and_then(Value::as_str);
+        let root = query.get("installation_root").and_then(Value::as_str);
+        let observed = query.get("observed_version").and_then(Value::as_str);
+        match (component, root) {
+            (Some(component), Some(root)) =>
+                match crate::installation_registry::verify_installation_scoped(
+                    data_root, module_id, component, Path::new(root), observed,
+                ) {
+                    Ok(report) => verified.push(serde_json::to_value(report)?),
+                    Err(error) => errors.push(format!("{component}: {error:#}")),
+                },
+            _ => errors.push("module returned a malformed installation query".into()),
+        }
+    }
+    if let Some(object) = value.as_object_mut() {
+        object.insert("installation_tracking".into(), serde_json::json!({
+            "recorded": recorded, "verified": verified, "errors": errors
+        }));
+    }
+    Ok(value)
 }
 
 pub fn find_installed_module(
@@ -164,7 +229,8 @@ where F: FnMut(Value) {
     let response = result?;
     termination.context("module did not terminate cleanly")?;
     match response {
-        crate::module_system::protocol::ResponseOutcome::Success(value) => Ok(value),
+        crate::module_system::protocol::ResponseOutcome::Success(value) =>
+            process_installation_envelope(data_root, &contribution.module_id, value),
         crate::module_system::protocol::ResponseOutcome::Error(error) =>
             bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
     }
@@ -384,5 +450,74 @@ mod dispatch_tests {
         assert!(contains_action(std::slice::from_ref(&node), &action));
         action.method = "m.other".into();
         assert!(!contains_action(&[node], &action));
+    }
+}
+
+
+#[cfg(test)]
+mod installation_bridge_tests {
+    use super::*;
+    use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+
+    fn temp_root() -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "ferrum-module-install-bridge-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn consumes_module_installation_event_and_query_without_leaking_envelope() {
+        let temp = temp_root();
+        let data = temp.join("data");
+        let install = temp.join("game");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(install.join("managed.bin"), b"managed").unwrap();
+        let response = serde_json::json!({
+            "status": "updated",
+            "fme_installation_events": [{
+                "component_id": "lmp",
+                "installation_root": install,
+                "version": "1.1.1",
+                "source": "test-updater"
+            }]
+        });
+        let recorded = process_installation_envelope(&data, "io.github.example.game", response).unwrap();
+        assert_eq!(recorded["status"], "updated");
+        assert!(recorded.get("fme_installation_events").is_none());
+        assert_eq!(recorded["installation_tracking"]["recorded"][0]["version"], "1.1.1");
+
+        let query = serde_json::json!({
+            "installed_version": "1.1.1",
+            "fme_installation_queries": [{
+                "component_id": "lmp",
+                "installation_root": install,
+                "observed_version": "1.1.1"
+            }]
+        });
+        let verified = process_installation_envelope(&data, "io.github.example.game", query).unwrap();
+        assert_eq!(verified["installation_tracking"]["verified"][0]["status"], "verified");
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn tracking_failure_does_not_turn_successful_module_operation_into_failure() {
+        let temp = temp_root();
+        let response = serde_json::json!({
+            "status": "updated",
+            "fme_installation_events": [{
+                "component_id": "lmp",
+                "installation_root": temp.join("missing"),
+                "version": "1.1.1",
+                "source": "test-updater"
+            }]
+        });
+        let result = process_installation_envelope(&temp.join("data"), "io.github.example.game", response).unwrap();
+        assert_eq!(result["status"], "updated");
+        assert_eq!(result["installation_tracking"]["errors"].as_array().unwrap().len(), 1);
+        fs::remove_dir_all(temp).unwrap();
     }
 }
