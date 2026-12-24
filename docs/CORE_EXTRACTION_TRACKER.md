@@ -140,7 +140,7 @@ implemented. Do not advertise portable export as a usable UI feature yet.
 - Permission tests now use a neutral example module and method namespace rather
   than Minecraft-specific method names.
 
-## Current extraction status (reviewed 2026-12-21)
+## Shared installation registry\n\nThe shared FME installation registry is implemented in Core at `src/installation_registry.rs`. The generic module client consumes optional `fme_installation_events` and `fme_installation_queries` response metadata, ensuring modules do not persist private registries. See [`docs/INSTALLATION_REGISTRY.md`](INSTALLATION_REGISTRY.md) for the contract and Mass Effect integration.\n\n## Current extraction status (reviewed 2026-12-21)
 
 The modular host and first-party module have progressed beyond the original
 `modular-architecture` prototype. Core's current implementation includes the
