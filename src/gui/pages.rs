@@ -1677,14 +1677,17 @@ impl App {
             gutter(ui);
             let width = ui.available_width();
             let columns = if width >= 1120.0 { 3 } else if width >= 680.0 { 2 } else { 1 };
+            let column_gap = 14.0;
+            let card_width = ((width - column_gap * (columns - 1) as f32) / columns as f32)
+                .max(1.0);
             egui::Grid::new("ferrum-library-game-grid")
                 .num_columns(columns)
-                .spacing(egui::vec2(14.0, 14.0))
+                .spacing(egui::vec2(column_gap, 14.0))
                 .show(ui, |ui| {
                     for (index, game) in visible_games.iter().enumerate() {
                         let (id, title, version, description, screen_count, has_ui) = *game;
                         card().show(ui, |ui| {
-                            ui.set_min_width((ui.available_width() - 18.0).max(220.0));
+                            ui.set_min_width(card_width);
                             ui.horizontal(|ui| {
                                 self.icons.show(ui, None, title, 76.0);
                                 ui.vertical(|ui| {
