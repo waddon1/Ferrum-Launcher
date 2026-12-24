@@ -2,15 +2,15 @@
   "schema_version": 1,
   "id": "io.github.waddon1.minecraft",
   "name": "Minecraft",
-  "version": "0.1.50",
-  "description": "First-party Minecraft module for Ferrum Launcher. Includes instance and modpack management, Microsoft account authentication, skin and cape management, and player preview.",
+  "version": "0.1.56",
+  "description": "Minecraft module using Modrinth Theseus as the sole runtime for modpack installation, installed instances, content management, updates and launching; Ferrum Mod Engine remains for Modpack Studio authoring and supported individual-mod provider workflows.",
   "protocol": {
     "major": 1,
     "min_minor": 0,
     "max_minor": 0
   },
   "core_compatibility": {
-    "minimum_version": "1.0.17"
+    "minimum_version": "1.0.37"
   },
   "targets": [
     {
@@ -30,7 +30,7 @@
     },
     {
       "permission": "network_access",
-      "reason": "Contact Minecraft, Modrinth and CurseForge services for metadata and mod downloads."
+      "reason": "Contact Minecraft, Modrinth, CurseForge and mod distribution services for metadata, server runtime installers and mod downloads."
     },
     {
       "permission": "use_stored_credentials",
@@ -46,79 +46,15 @@
       "permissions": []
     },
     {
-      "method": "minecraft.instances.list",
+      "method": "minecraft.modpacks.search_modrinth",
       "permissions": [
-        "read_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.settings.get",
-      "permissions": [
-        "read_module_data"
+        "network_access"
       ]
     },
     {
       "method": "minecraft.studio.mods.list",
       "permissions": [
         "read_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.modpacks.inspect",
-      "permissions": [
-        "read_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.modpacks.install",
-      "permissions": [
-        "write_module_data",
-        "network_access"
-      ]
-    },
-    {
-      "method": "minecraft.instances.create",
-      "permissions": [
-        "write_module_data",
-        "network_access"
-      ]
-    },
-    {
-      "method": "minecraft.instances.duplicate",
-      "permissions": [
-        "read_module_data",
-        "write_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.remove",
-      "permissions": [
-        "write_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.rename",
-      "permissions": [
-        "write_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.settings.update",
-      "permissions": [
-        "write_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.export",
-      "permissions": [
-        "read_module_data",
-        "write_module_data"
-      ]
-    },
-    {
-      "method": "minecraft.instances.import",
-      "permissions": [
-        "write_module_data"
       ]
     },
     {
@@ -138,6 +74,12 @@
       "permissions": [
         "read_module_data",
         "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.studio.server.inspect",
+      "permissions": [
+        "read_module_data"
       ]
     },
     {
@@ -377,6 +319,414 @@
       "permissions": [
         "write_module_data",
         "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.settings.preferences.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.settings.preferences.update",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.versions.available",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.server.export",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.studio.project.import_mrpack",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.project.create",
+      "permissions": [
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.project.inspect",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "fme.provider.search",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "fme.provider.versions",
+      "permissions": [
+        "network_access"
+      ]
+    },
+    {
+      "method": "fme.mods.add",
+      "permissions": [
+        "read_module_data",
+        "network_access",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.mods.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.mods.set_policy",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.manifest.validate",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "fme.export.mrpack",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.export.curseforge",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.import.packwiz",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.import.curseforge",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "fme.import.mrpack",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "fme.resolve.modrinth",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "fme.install.project",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "fme.install.modrinth",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "fme.lock.validate",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "fme.lock.verify_files",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "fme.server.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.health",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.preview_install",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.preview",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.modpacks.install",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.cancel",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.pause",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.resume",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.jobs.retry",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.launch",
+      "permissions": [
+        "read_module_data",
+        "network_access",
+        "use_stored_credentials"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.stop",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.list",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.processes.kill",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.begin_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.finish_login",
+      "permissions": [
+        "read_module_data",
+        "write_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.users",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.default_user",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.set_default_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.account.remove_user",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.modpack.info",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.modpack.preview_update",
+      "permissions": [
+        "network_access",
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.modpack.apply_update",
+      "permissions": [
+        "network_access",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.toggle",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.rename",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.remove",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.duplicate",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.path",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.content.search",
+      "permissions": [
+        "read_module_data",
+        "network_access"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.settings.get",
+      "permissions": [
+        "read_module_data"
+      ]
+    },
+    {
+      "method": "minecraft.theseus.instances.settings.update",
+      "permissions": [
+        "read_module_data",
+        "write_module_data"
       ]
     }
   ]

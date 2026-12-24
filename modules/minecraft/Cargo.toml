@@ -1,13 +1,17 @@
 [package]
 name = "ferrum-minecraft-module"
-version = "0.1.50"
+version = "0.1.56"
 edition = "2024"
 rust-version = "1.100"
-description = "First-party Minecraft module for Ferrum Launcher"
+description = "Ferrum Minecraft module with an isolated Theseus modpack runtime and FME provider and authoring support"
 
 [[bin]]
 name = "ferrum-minecraft-module"
 path = "src/main.rs"
+
+[[bin]]
+name = "fme"
+path = "src/bin/fme.rs"
 
 [dependencies]
 anyhow = "1"
@@ -17,18 +21,16 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 image = { version = "0.25", default-features = false, features = ["png"] }
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "windows-native", "crypto-rust"] }
 md-5 = "0.11"
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.11"
 sha2 = "0.11"
 tar = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util", "net"] }
 toml = "1.2"
+zstd = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
-
-[package.metadata.cargo-machete]
-ignored = ["md-5"]
 
 [profile.release]
 lto = false

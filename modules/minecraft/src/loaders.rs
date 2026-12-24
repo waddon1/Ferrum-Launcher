@@ -39,9 +39,24 @@ fn maven_path(coordinate: &str) -> Result<String, String> {
     }
     let (group, artifact, version) = (parts[0], parts[1], parts[2]);
     let classifier = parts.get(3).map(|value| format!("-{value}")).unwrap_or_default();
-    if !group.split('.').chain([artifact, version]).all(|part| {
-        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    }) {
+    // Group IDs are path segments; artifact, version and classifier are
+    // individual Maven components. '+' is valid in versions (for example,
+    // Fabric's sponge-mixin version) but path separators and dot traversal
+    // components must remain rejected.
+    let valid_component = |value: &str| {
+        !value.is_empty()
+            && value.split('.').all(|segment| !segment.is_empty())
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+')
+            })
+    };
+    if !group.split('.').all(|part| {
+        !part.is_empty()
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    }) || !valid_component(artifact)
+        || !valid_component(version)
+        || parts.get(3).is_some_and(|classifier| !valid_component(classifier))
+    {
         return Err(format!("unsafe Maven coordinate: {coordinate}"));
     }
     Ok(format!("{}/{}/{}/{artifact}-{version}{classifier}.jar",
@@ -55,6 +70,12 @@ async fn download_libraries(
     for (url, path, expected_sha1) in jobs {
         if !url.starts_with("https://") {
             return Err("loader library URLs must use HTTPS".into());
+        }
+        if let Some(expected) = expected_sha1.as_deref() {
+            if let Ok(bytes) = fs::read(&path).await {
+                let actual = Sha1::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+                if actual.eq_ignore_ascii_case(expected) { continue; }
+            }
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
@@ -264,16 +285,32 @@ async fn install_java_loader(
     }
     let versions_dir = game_dir.join("versions");
     let before = version_ids(&versions_dir).await?;
-    let status = Command::new(&java)
+    // Never inherit the module process stdout: it is the line-delimited JSON
+    // RPC channel used by Ferrum Core. Forge/NeoForge installers write progress
+    // and log paths to stdout, which otherwise corrupts the next RPC response.
+    let output = Command::new(&java)
         .arg("-jar")
         .arg(&installer)
         .arg("--installClient")
         .arg(game_dir)
         .current_dir(game_dir)
-        .status().await
+        .output().await
         .map_err(|e| format!("could not start {loader} installer using {}: {e}", java.display()))?;
-    if !status.success() {
-        return Err(format!("{loader} installer exited with {status}"));
+    let log_dir = game_dir.join("logs");
+    fs::create_dir_all(&log_dir).await
+        .map_err(|e| format!("could not create loader installer log directory: {e}"))?;
+    let mut log = output.stdout;
+    if !output.stderr.is_empty() {
+        log.extend_from_slice(b"\n--- installer stderr ---\n");
+        log.extend_from_slice(&output.stderr);
+    }
+    fs::write(log_dir.join(format!("ferrum-{loader}-installer.log")), &log).await
+        .map_err(|e| format!("could not save {loader} installer log: {e}"))?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&log);
+        let tail = details.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+        return Err(format!("{loader} installer exited with {}. Installer log: {}\n{}",
+            output.status, log_dir.join(format!("ferrum-{loader}-installer.log")).display(), tail));
     }
     let after = version_ids(&versions_dir).await?;
     if let Some(id) = after.difference(&before).find(|id| id.contains(loader_version)) {
@@ -417,10 +454,21 @@ fn java_feature_for_minecraft(version: &str) -> u32 {
     let first = parts.next().unwrap_or(1);
     let second = parts.next().unwrap_or(0);
     let third = parts.next().unwrap_or(0);
-    if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
+    if first >= 26 { 25 }
+    else if first > 1 || second > 20 || (second == 20 && third >= 5) { 21 }
     else if second >= 18 { 17 }
     else if second == 17 { 16 }
     else { 8 }
+}
+
+
+/// Resolve or install the managed Java runtime needed by a dedicated server.
+pub async fn managed_java_for_minecraft(runtime_root: &Path, minecraft_version: &str) -> Result<PathBuf, String> {
+    if minecraft_version.is_empty() || minecraft_version.len() > 32
+        || !minecraft_version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return Err("invalid Minecraft version for Java runtime selection".into());
+    }
+    resolve_managed_java(runtime_root, java_feature_for_minecraft(minecraft_version)).await
 }
 
 #[cfg(test)]
@@ -437,6 +485,29 @@ mod tests {
             maven_path("org.lwjgl:lwjgl:3.3.3:natives-linux").unwrap(),
             "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar"
         );
+        assert_eq!(
+            maven_path("net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7").unwrap(),
+            "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar"
+        );
+        assert_eq!(
+            maven_path("net.fabricmc:intermediary:1.21.1+build.3").unwrap(),
+            "net/fabricmc/intermediary/1.21.1+build.3/intermediary-1.21.1+build.3.jar"
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_maven_coordinates() {
+        for coordinate in [
+            "net.fabricmc:artifact:../outside",
+            "net.fabricmc:../artifact:1.0",
+            "net.fabricmc:artifact:1.0:../classifier",
+            "net..fabricmc:artifact:1.0",
+            "net.fabricmc:artifact:1..0",
+            "net.fabricmc:artifact:1.0/../../outside",
+            "net.fabricmc:artifact:1.0\\\\outside",
+        ] {
+            assert!(maven_path(coordinate).is_err(), "accepted {coordinate:?}");
+        }
     }
 
     #[test]
@@ -446,6 +517,7 @@ mod tests {
         assert_eq!(super::java_feature_for_minecraft("1.20.4"), 17);
         assert_eq!(super::java_feature_for_minecraft("1.20.5"), 21);
         assert_eq!(super::java_feature_for_minecraft("1.21.4"), 21);
+        assert_eq!(super::java_feature_for_minecraft("26.4"), 25);
     }
 
     #[test]

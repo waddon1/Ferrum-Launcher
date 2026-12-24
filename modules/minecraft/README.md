@@ -1,15 +1,17 @@
 # Minecraft module
 
-The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned module process protocol.
+The Minecraft module is a separate Cargo package and independently versioned Ferrum module. It owns Minecraft-specific functionality and integrates with Ferrum Core through the versioned JSON-lines module process protocol.
 
-Current package version: **0.1.33**.
+Current package version: **0.1.35**.
 
 The package builds two binaries:
 
 - `ferrum-minecraft-module` — the executable installed and launched by Ferrum Core.
 - `fme` — the standalone Ferrum Modpack Engine command-line interface.
 
-FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. Packwiz remains an optional compatibility format while the native FME engine is developed.
+FME is part of this module. It is not a Core dependency, separate module, or Packwiz wrapper. The module package now exposes a shared Rust library consumed by both the hosted module process and the standalone CLI; this is an internal Minecraft-package boundary, not yet Ferrum Core's FME Base. Packwiz remains an optional compatibility format while the native FME engine is developed.
+
+See [FME architecture](FME.md) for the shared-library boundary and the planned separation between Minecraft FME and a future game-neutral Core FME Base.
 
 ## Build and test
 
@@ -20,7 +22,7 @@ cargo test --manifest-path modules/minecraft/Cargo.toml --all-targets
 cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
 ```
 
-The module's CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact is named with the module version and contains both executables.
+The CI workflow runs these tests and builds both binaries for Linux x86_64. Its artifact contains both executables. A successful CI run verifies the automated Linux build and tests, not every end-to-end game workflow.
 
 ## Branches and workflows
 
@@ -30,8 +32,6 @@ The module's CI workflow runs these tests and builds both binaries for Linux x86
 
 The publishing workflow builds and packages `ferrum-minecraft-module`, publishes the manifest and release metadata, and updates the temporary catalogue on `module-repository`. It currently targets Linux x86_64 only. It does **not** package the `fme` CLI binary as a separately installable release asset; use the CI artifact for the CLI during development.
 
-The module is experimental. A successful build is not proof that all Minecraft workflows are complete or that a real modpack has been installed and launched successfully.
-
 ## Compatibility and permissions
 
 The module manifest declares its protocol compatibility, Core minimum version, supported target and required permissions. The current published target is Linux x86_64. Core reviews permissions and enforces them at the RPC boundary.
@@ -40,15 +40,20 @@ Package SHA-256 metadata verifies the archive against the catalogue entry. It do
 
 ## Microsoft account authentication
 
-The module uses Microsoft's consumer-account device-code flow, followed by Xbox
-Live, XSTS and Minecraft Services token exchange. The OAuth application ID is
-public configuration, not a client secret.
+The Minecraft module uses Microsoft's consumer-account device-code flow and then
+exchanges the Microsoft token through Xbox Live, XSTS and Minecraft Services.
+The OAuth application ID is public configuration, not a client secret.
 
 For release builds, set the GitHub Actions repository variable
 `FERRUM_MSA_CLIENT_ID` to an application registration owned by Ferrum's
-publisher. It must support personal Microsoft accounts and public client/device
-code flows, and Minecraft Services API access must be approved. The same variable
-can be supplied for local builds. Never substitute another launcher's application ID.
+publisher. The application must support personal Microsoft accounts and public
+client/device-code flows, and its Minecraft Services API access must be approved.
+The module accepts the same variable at compile time for local builds. Never
+substitute another launcher's application ID.
+
+Microsoft's device-code flow requires polling at the returned interval until the
+user approves, declines, or the code expires. The module implements that polling
+and verifies Java entitlement and profile separately.
 
 Official references:
 - Microsoft device-code flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code

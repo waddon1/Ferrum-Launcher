@@ -1,10 +1,7 @@
 //! Initial FME command-line entry point.
 //! The CLI and Ferrum module use the same native FME manifest implementation.
 
-#[path = "../fme.rs"]
-mod fme;
-#[path = "../fme_resolver.rs"]
-mod fme_resolver;
+use ferrum_minecraft_module::{fme, fme_archive, fme_resolver};
 
 use std::{env, fs, process::ExitCode};
 
@@ -56,12 +53,17 @@ async fn modrinth_latest_compatible(
     }
     let versions: Vec<ModrinthProjectVersion> = serde_json::from_slice(&bytes)
         .map_err(|error| format!("invalid Modrinth version list for {project_id}: {error}"))?;
-    Ok(versions.into_iter().find(|version| {
+    let compatible = versions.into_iter().filter(|version| {
         version.project_id == project_id
             && version.game_versions.iter().any(|item| item == minecraft)
             && version.loaders.iter().any(|item| item.eq_ignore_ascii_case(loader))
             && version.version_type != "archived"
-    }))
+    }).collect::<Vec<_>>();
+    Ok(compatible.iter().position(|item| item.version_type == "release")
+        .or_else(|| compatible.iter().position(|item| item.version_type == "beta"))
+        .or_else(|| compatible.iter().position(|item| item.version_type == "alpha"))
+        .or_else(|| (!compatible.is_empty()).then_some(0))
+        .map(|index| compatible.into_iter().nth(index).expect("selected compatible Modrinth version")))
 }
 
 
@@ -183,6 +185,168 @@ async fn check_updates(include_pinned: bool) -> Result<(), String> {
     }
     let pinned_count = manifest.mods.iter().filter(|item| item.pinned && !include_pinned).count();
     println!("\nUpdate check: {updates} available, {current} unchanged/no compatible release, {unsupported} not checked, {pinned_count} pinned and skipped.");
+    Ok(())
+}
+
+
+/// Apply compatible provider updates to an installed FME instance. Downloads
+/// are verified in isolation; existing managed files and the old lockfile are
+/// backed up until the updated manifest and artifacts have been published.
+async fn apply_updates(instance_path: &str, include_pinned: bool) -> Result<(), String> {
+    use std::path::{Component, Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let (mut manifest, original_manifest_bytes) = load_current_manifest()?;
+    let instance_root = Path::new(instance_path);
+    let root_meta = fs::symlink_metadata(instance_root)
+        .map_err(|error| format!("could not inspect instance directory: {error}"))?;
+    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+        return Err("instance directory must be a real directory, not a symbolic link".into());
+    }
+
+    let lock_path = instance_root.join(fme::LOCK_FILE);
+    let old_lock_text = fs::read_to_string(&lock_path)
+        .map_err(|error| format!("could not read existing instance lockfile {}: {error}", lock_path.display()))?;
+    let old_lock = fme::Lockfile::parse(&old_lock_text).map_err(|issues| {
+        issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+            .collect::<Vec<_>>().join("\\n")
+    })?;
+    let mut lock_issues = old_lock.validate_against(&manifest, &original_manifest_bytes);
+    if lock_issues.is_empty() { lock_issues.extend(old_lock.verify_files(instance_root)); }
+    if !lock_issues.is_empty() {
+        return Err(format!("refusing to update an invalid or modified FME installation: {}",
+            lock_issues.into_iter().map(|item| format!("{}: {}", item.field, item.message))
+                .collect::<Vec<_>>().join("; ")));
+    }
+
+    let client = reqwest::Client::builder().user_agent("Ferrum-Launcher/FME")
+        .https_only(true).build().map_err(|error| format!("could not create provider client: {error}"))?;
+    let loader = match &manifest.minecraft.loader {
+        fme::Loader::Vanilla => "vanilla", fme::Loader::NeoForge => "neoforge",
+        fme::Loader::Fabric => "fabric", fme::Loader::Quilt => "quilt", fme::Loader::Forge => "forge",
+    };
+    // Own the selected dependencies so the manifest can be mutated as updates are applied.
+    let targets = manifest.update_targets(include_pinned).into_iter().cloned().collect::<Vec<_>>();
+    let mut changed = Vec::new();
+    for dependency in targets {
+        let latest_id = match &dependency.provider {
+            fme::Provider::Modrinth => modrinth_latest_compatible(
+                &client, &dependency.project_id, &manifest.minecraft.version, loader
+            ).await?.map(|version| version.id),
+            fme::Provider::CurseForge => curseforge_latest_compatible(
+                &client, &dependency.project_id, &manifest.minecraft.version, &manifest.minecraft.loader
+            ).await?.map(|file| file.id.to_string()),
+            fme::Provider::Direct => None,
+        };
+        if let Some(latest_id) = latest_id {
+            if latest_id != dependency.version_id {
+                if let Some(entry) = manifest.mods.iter_mut().find(|item| {
+                    item.provider == dependency.provider && item.project_id == dependency.project_id
+                }) {
+                    println!("UPDATE: {:?} {}  {} -> {}", entry.provider, entry.project_id, entry.version_id, latest_id);
+                    entry.version_id = latest_id;
+                    changed.push(entry.project_id.clone());
+                }
+            }
+        }
+    }
+    if changed.is_empty() {
+        println!("No compatible updates are available.");
+        return Ok(());
+    }
+
+    let (manifest, resolution) = fme_resolver::resolve_manifest_with_dependencies(&manifest)
+        .await.map_err(|error| error.to_string())?;
+    let manifest_text = toml::to_string_pretty(&manifest)
+        .map_err(|error| format!("could not serialize updated manifest: {error}"))?;
+    let manifest_bytes = manifest_text.as_bytes();
+
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?.as_nanos();
+    let staging_root = instance_root.join(format!(".fme-update-{}-{nonce}", std::process::id()));
+    fs::create_dir(&staging_root)
+        .map_err(|error| format!("could not create update staging directory: {error}"))?;
+    if let Err(error) = fme_resolver::download_and_lock(
+        &manifest, manifest_bytes, &resolution, &staging_root
+    ).await {
+        let _ = fs::remove_dir_all(&staging_root);
+        return Err(format!("update download/verification failed; installed files were not changed: {error}"));
+    }
+    let staged_lock_path = staging_root.join(fme::LOCK_FILE);
+    let backup_root = staging_root.join("backup");
+    if let Err(error) = fs::create_dir(&backup_root) {
+        let _ = fs::remove_dir_all(&staging_root);
+        return Err(format!("could not create update rollback area: {error}"));
+    }
+
+    let mut backed_up: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut published: Vec<PathBuf> = Vec::new();
+    let publish_result = (|| -> Result<(), String> {
+        for (index, artifact) in resolution.artifacts.iter().enumerate() {
+            let relative = Path::new(&artifact.destination);
+            if relative.is_absolute() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+                return Err(format!("unsafe update destination: {}", artifact.destination));
+            }
+            let mut parent = instance_root.to_path_buf();
+            let components = relative.components().collect::<Vec<_>>();
+            for component in &components[..components.len().saturating_sub(1)] {
+                parent.push(component.as_os_str());
+                match fs::symlink_metadata(&parent) {
+                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() =>
+                        return Err(format!("unsafe update destination parent: {}", parent.display())),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound =>
+                        fs::create_dir(&parent).map_err(|error| format!("could not create destination directory: {error}"))?,
+                    Err(error) => return Err(format!("could not inspect destination directory: {error}")),
+                }
+            }
+            let destination = instance_root.join(relative);
+            match fs::symlink_metadata(&destination) {
+                Ok(meta) => {
+                    if !old_lock.entries.iter().any(|entry| entry.path == artifact.destination) {
+                        return Err(format!("refusing to overwrite an unmanaged file at {}", destination.display()));
+                    }
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(format!("refusing to replace non-regular managed path: {}", destination.display()));
+                    }
+                    let backup = backup_root.join(format!("{index}.old"));
+                    fs::rename(&destination, &backup)
+                        .map_err(|error| format!("could not back up {}: {error}", destination.display()))?;
+                    backed_up.push((destination.clone(), backup));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("could not inspect {}: {error}", destination.display())),
+            }
+            let staged = staging_root.join(relative);
+            if !staged.is_file() { return Err(format!("verified staged artifact is missing: {}", artifact.destination)); }
+            fs::rename(&staged, &destination)
+                .map_err(|error| format!("could not publish updated {}: {error}", artifact.destination))?;
+            published.push(destination);
+        }
+
+        let lock_backup = backup_root.join("old.lock");
+        fs::rename(&lock_path, &lock_backup)
+            .map_err(|error| format!("could not back up existing FME lockfile: {error}"))?;
+        backed_up.push((lock_path.clone(), lock_backup));
+        fs::rename(&staged_lock_path, &lock_path)
+            .map_err(|error| format!("could not publish updated FME lockfile: {error}"))?;
+        published.push(lock_path.clone());
+
+        write_atomic(Path::new(fme::MANIFEST_FILE), manifest_bytes)
+            .map_err(|error| format!("could not publish updated manifest: {error}"))?;
+        Ok(())
+    })();
+
+    if let Err(error) = publish_result {
+        for path in published.iter().rev() { let _ = fs::remove_file(path); }
+        for (destination, backup) in backed_up.iter().rev() { let _ = fs::rename(backup, destination); }
+        let _ = fs::remove_dir_all(&staging_root);
+        return Err(format!("update failed; rollback was attempted: {error}"));
+    }
+    let _ = fs::remove_dir_all(&staging_root);
+    println!("FME update applied successfully. Updated mods: {}. Locked files: {}.",
+        changed.len(), resolution.artifacts.len());
+    println!("  Lockfile: {}", lock_path.display());
     Ok(())
 }
 
@@ -351,10 +515,14 @@ async fn curseforge_add(project_id: &str, file_id: Option<&str>) -> Result<(), S
         return Err(format!("destination already exists in manifest: {path}"));
     }
     manifest.mods.push(fme::ModDependency {
+        enabled: true,
         provider: fme::Provider::CurseForge,
         project_id: project.to_string(),
         version_id: selected.id.to_string(),
         path,
+        direct_url: None,
+        expected_size: None,
+        expected_hashes: Default::default(),
         side: fme::ModSide::Both,
         required: true,
         pinned: false,
@@ -512,13 +680,49 @@ fn set_mod_pin(identifier: &str, pinned: bool) -> Result<(), String> {
 }
 
 fn usage() {
-    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge versions <project-id>\n  fme curseforge add <project-id|name|slug> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
+    println!("Ferrum Modpack Engine (FME)\n\nUSAGE:\n  fme --help\n  fme --version\n  fme manifest validate <ferrum-modpack.toml>\n  fme lock validate <ferrum-modpack.toml> <ferrum-modpack.lock>\n  fme lock verify <ferrum-modpack.toml> <ferrum-modpack.lock> <instance-directory>\n  fme install <ferrum-modpack.toml> <instance-directory>\n  fme import mrpack <archive.mrpack> <new-project-directory>\n  fme import curseforge <archive.zip> <new-project-directory>\n  fme export mrpack <project-directory> <archive.mrpack>\n  fme export curseforge <project-directory> <archive.zip>\n  fme modrinth search <query>\n  fme curseforge search <query>\n  fme curseforge versions <project-id>\n  fme curseforge add <project-id|name|slug> [file-id]\n  fme mods list\n  fme mods update-policy\n  fme update check [--include-pinned]\n  fme update preview [--include-pinned]\n  fme update apply <instance-directory> [--include-pinned]\n  fme mods pin <project-id|path>\n  fme mods unpin <project-id|path>");
 }
 
 fn run() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice() {
         [flag] if flag == "--help" || flag == "-h" => { usage(); Ok(()) }
+        [group, format, project, destination] if group == "export" && format == "mrpack" => {
+            let summary = fme_archive::export_mrpack(
+                std::path::Path::new(project), std::path::Path::new(destination)
+            )?;
+            println!("Exported {} ({} mods, {} override files) to {}",
+                summary.format, summary.mod_count, summary.override_files, summary.archive_path);
+            Ok(())
+        }
+        [group, format, project, destination] if group == "export" && format == "curseforge" => {
+            let summary = fme_archive::export_curseforge(
+                std::path::Path::new(project), std::path::Path::new(destination)
+            )?;
+            println!("Exported {} ({} mods, {} override files) to {}",
+                summary.format, summary.mod_count, summary.override_files, summary.archive_path);
+            Ok(())
+        }
+        [group, format, archive, destination] if group == "import" && format == "mrpack" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            let result = runtime.block_on(fme_archive::import_mrpack(
+                std::path::Path::new(archive), std::path::Path::new(destination)
+            ))?;
+            println!("Imported {} ({} mods, {} override files) into {}",
+                result.name, result.mod_count, result.override_files, result.project_path);
+            Ok(())
+        }
+        [group, format, archive, destination] if group == "import" && format == "curseforge" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            let result = runtime.block_on(fme_archive::import_curseforge(
+                std::path::Path::new(archive), std::path::Path::new(destination), None
+            ))?;
+            println!("Imported {} ({} mods, {} override files) into {}",
+                result.name, result.mod_count, result.override_files, result.project_path);
+            Ok(())
+        }
         [provider, command, query @ ..] if provider == "modrinth" && command == "search" && !query.is_empty() => {
             let term = query.join(" ");
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
@@ -556,6 +760,16 @@ fn run() -> Result<(), String> {
             let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
                 .map_err(|error| format!("could not start async runtime: {error}"))?;
             runtime.block_on(check_updates(true))
+        }
+        [command, subcommand, instance] if command == "update" && subcommand == "apply" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(apply_updates(instance, false))
+        }
+        [command, subcommand, instance, flag] if command == "update" && subcommand == "apply" && flag == "--include-pinned" => {
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|error| format!("could not start async runtime: {error}"))?;
+            runtime.block_on(apply_updates(instance, true))
         }
         [group, command] if group == "mods" && command == "update-policy" => show_update_policy(),
         [group, command, identifier @ ..] if group == "mods" && (command == "pin" || command == "unpin") && identifier.len() == 1 => {

@@ -5,11 +5,48 @@ FME is the native modpack engine for Ferrum Minecraft. It owns the internal proj
 ## Architecture
 
 - Native projects use `ferrum-modpack.toml` and `ferrum-modpack.lock`.
-- Modrinth and CurseForge are provider adapters. Provider IDs and exact version/file IDs are retained in the manifest.
+- Modrinth and CurseForge are provider adapters. Provider IDs and exact version/file IDs are retained in the manifest. Installed instances also record their originating provider so update checks never interpret CurseForge IDs as Modrinth IDs.
 - MRPack and CurseForge ZIP are import/export formats only. Neither is an internal project format.
 - Native instance manifests and lockfiles live in the instance's actual game directory (`.minecraft/`). Managed mod files therefore resolve to paths such as `.minecraft/mods/example.jar`.
 - The launcher calls FME through the Minecraft module protocol. Provider resolution and installation remain in the Rust module, not in the UI.
 - Packwiz source files remain in the Minecraft host module only for explicit legacy project compatibility and conversion. The standalone `fme` CLI and native FME archive adapters compile without the Packwiz module.
+
+## Shared Rust library
+
+The Minecraft package now exposes a shared Rust library from
+`modules/minecraft/src/lib.rs`, named `ferrum_minecraft_module`. Both
+first-party FME front ends consume this library:
+
+- `src/main.rs` — the Ferrum-hosted Minecraft module process.
+- `src/bin/fme.rs` — the standalone `fme` command-line tool.
+
+The library currently exports the common native FME implementation modules:
+
+- `fme` — native manifest, lockfile, validation and managed-file integrity.
+- `fme_resolver` — Modrinth/CurseForge resolution and download/lock operations.
+- `fme_archive` — MRPack and CurseForge archive import/export.
+- `mrpack` — Modrinth pack metadata and format handling.
+
+This is an internal package-level reuse boundary, not yet Ferrum Core's FME
+Base. It ensures both executables compile against the same implementations
+instead of declaring those source files independently. The module host,
+Minecraft installation/runtime workflows, NeoForge server orchestration and
+CLI-specific command handling remain in their respective front ends or
+Minecraft-only modules. Update/install transaction orchestration is still
+duplicated and is the next consolidation target.
+
+### Boundary to Ferrum Core
+
+No FME implementation has been moved into Ferrum Core by this change. Core
+remains game-neutral and does not depend on the Minecraft package. The future
+Core FME Base should receive only proven generic services—such as safe path
+handling, integrity/receipt primitives and transactional file publication—via
+explicit module-facing APIs. Minecraft providers, loader compatibility,
+MRPack/CurseForge format adapters and Minecraft instance workflows remain in
+the Minecraft FME extension.
+
+The current extraction sequence is documented in
+[the FME Base audit](../../docs/FME_BASE_AUDIT.md).
 
 ## Native manifest
 
@@ -48,7 +85,7 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Provider-qualified dependencies with exact version IDs, client/server/both side metadata and per-mod update pins.
 - Modrinth and CurseForge provider resolution, including recursive required-dependency expansion and compatible version selection.
 - Instance-level FME management exposes Modrinth/CurseForge search, compatible version selection, dependency add/remove and required/optional plus pinned/unpinned policy controls.
-- Instance update discovery checks the installed lock and files first, then prepares the latest compatible Modrinth/CurseForge release for unpinned dependencies. Pinned dependencies and direct-file dependencies are left unchanged; installation/reconciliation is a separate explicit action.
+- Update discovery is strictly user-initiated: FME must not poll providers for mod updates in the background, on launcher startup, when opening an instance, or when launching Minecraft. A check runs only when the user explicitly requests **Check for updates**, or as part of a user-initiated modpack update. The check inspects the installed lock and files, then reports compatible candidates for unpinned dependencies; pinned dependencies and direct-file dependencies remain unchanged unless the user explicitly changes their policy.
 - When an installed instance manifest is edited, FME preserves the exact previous manifest alongside its lockfile. The install/update operation verifies that previous manifest and every old managed file, downloads and verifies the new set in a staging directory, then transactionally replaces changed managed files, removes obsolete managed files, and publishes the new lockfile. Unmanaged destination collisions are refused; a failed publish rolls back replaced files. Existing installations without a trustworthy previous-manifest snapshot are refused for automatic reconciliation.
 - Native FME Modrinth and CurseForge catalog search and compatible version listing. Search results are filtered to the project's Minecraft version and loader; exact provider project and version/file IDs are then stored in the native manifest.
 - Modpack Studio provider results support row actions: choose a project to load compatible versions, then choose a version to add it to the manifest. The provider response supplies a default `mods/<filename>` install path; the manifest remains editable for side and required/optional policy.
@@ -65,6 +102,18 @@ The manifest pins exact provider versions. The lockfile records resolved HTTPS U
 - Client instance installation excludes server-only MRPack dependencies and applies shared/client overrides to the game directory.
 - Older instances without an FME manifest are migrated lazily when their FME instance manager is opened; existing unmanaged mods are not silently adopted into the manifest.
 - Repeated instance install requests verify an existing valid lockfile and installed files rather than attempting to overwrite them.
+
+## Mod update policy
+
+- FME does not perform background checks for individual mod updates.
+- Individual mod update checks are started only when the user explicitly requests them, or as part of a user-initiated modpack update workflow.
+- A check must be preview-only: it reports compatible candidate versions and must not modify the manifest, lockfile, or installed files.
+- Applying individual mod updates requires a separate, explicit user action after reviewing the proposed versions.
+- Applying approved changes updates the manifest proposal; the user must then run Install / reconcile to download, verify, and publish the new files.
+- Pinned dependencies are excluded from update proposals and must remain unchanged unless the user explicitly changes their pin policy.
+- Modpack-level release checks are separate from individual mod checks. The ordinary instance-list RPC is read-only and does not require network or provider credentials. A separate `minecraft.instances.modpack.check_updates` RPC checks linked Modrinth and CurseForge pack releases against the installed Minecraft version and loader; it requires network access and stored credentials. A failed provider request is reported as a failed check, never as up to date. Core scheduling, persistent update-status presentation, and the approved pack-update preview/application workflow remain to be completed.
+- Detecting a newer pack release never applies it. Users must explicitly approve an update after reviewing the proposed changes. Preserve worlds, user configuration, lockfiles, and reproducible dependency state.
+
 
 ## Archive interoperability
 
@@ -135,6 +184,6 @@ Packwiz is still compiled into the Minecraft host module and its legacy Modpack 
 
 Native FME server deployment is now available in Modpack Studio for NeoForge projects. It resolves both-side and server-side dependencies (including required provider dependencies), excludes client-only mods, installs the NeoForge server runtime, applies shared and server overrides, and writes `ferrum-server.lock` with SHA-256 verification. The generated directory starts with `eula=false`; the operator must review and accept Mojang's EULA before starting the server. Server update/reconciliation and additional loader support remain outstanding.
 
-## Verification status
+## Verification st## Verification status
 
 The Minecraft module and `fme` CLI both passed the Linux x86_64 CI test-and-build workflow for version 0.1.33 (run 50821028290). This verifies the automated test suite and both binary builds on that runner; it does not replace real-world installation, update, client launch or server deployment testing.

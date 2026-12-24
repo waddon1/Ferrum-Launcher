@@ -212,6 +212,85 @@ pub fn list_mods(root:&Path)->Result<Vec<ModEntry>> {
  }
  Ok(out)
 }
+
+/// A conservative server-side view of the Packwiz mod inventory.
+/// Mods without explicit Packwiz side metadata are reported as unknown and
+/// are not silently copied into a generated server.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ServerModEntry {
+    pub file: String,
+    pub name: String,
+    pub side: String,
+    pub included: bool,
+    pub reason: String,
+}
+pub fn server_mod_inventory(root: &Path) -> Result<Vec<ServerModEntry>> {
+    let pack = open(root)?;
+    let entries = index(root, &pack)?;
+    let mut output = Vec::new();
+    for entry in entries.files.into_iter().filter(|entry| entry.file.starts_with("mods/")) {
+        let path = join(root, &entry.file)?;
+        let is_metafile = entry.metafile.unwrap_or_else(|| entry.file.ends_with(".pw.toml"));
+        if !is_metafile {
+            output.push(ServerModEntry {
+                name: entry.alias.clone().unwrap_or_else(|| Path::new(&entry.file).file_name().and_then(|v| v.to_str()).unwrap_or("Local mod").to_string()),
+                file: entry.file, side: "unknown".into(), included: false,
+                reason: "Local mod has no Packwiz side metadata; compatibility must be confirmed manually.".into(),
+            });
+            continue;
+        }
+        let bytes = read(&path, 1024 * 1024)?;
+        let value: toml::Value = toml::from_str(std::str::from_utf8(&bytes)?).context("parsing Packwiz mod metafile")?;
+        let side = value.get("side").and_then(toml::Value::as_str).unwrap_or("unknown").to_ascii_lowercase();
+        let name = value.get("name").and_then(toml::Value::as_str)
+            .or_else(|| Path::new(&entry.file).file_name().and_then(|v| v.to_str()))
+            .unwrap_or("Unnamed mod").to_string();
+        let (included, reason) = match side.as_str() {
+            "both" | "server" => (true, if side == "server" { "Marked server-side." } else { "Marked for both client and server." }),
+            "client" => (false, "Marked client-side; excluded from server."),
+            _ => (false, "No recognised side metadata; excluded until compatibility is confirmed."),
+        };
+        output.push(ServerModEntry { file: entry.file, name, side, included, reason: reason.into() });
+    }
+    output.sort_by(|a,b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(output)
+}
+
+/// Remove one indexed mod entry. The file is staged out of the way and restored if
+/// the Packwiz index cannot be refreshed, so failed edits do not silently lose data.
+pub fn remove_mod(root:&Path, relative_file:&str)->Result<()> {
+    if !relative_file.starts_with("mods/") || relative_file.len()>512
+        || relative_file.contains('\\') || relative_file.contains(':')
+        || Path::new(relative_file).components().any(|c| !matches!(c,std::path::Component::Normal(_))) {
+        bail!("mod path must be a safe relative path under mods/");
+    }
+    let current=index(root,&open(root)?)?;
+    if !current.files.iter().any(|entry|entry.file==relative_file) {
+        bail!("mod entry is not present in the Packwiz index");
+    }
+    let path=join(root,relative_file)?;
+    let metadata=std::fs::symlink_metadata(&path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() { bail!("mod entry must be a regular file"); }
+    let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let ferrum=root.join(".ferrum");
+    match std::fs::symlink_metadata(&ferrum) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => bail!("Ferrum project metadata path is not a regular directory"),
+        Ok(_) => {},
+        Err(error) if error.kind()==std::io::ErrorKind::NotFound => std::fs::create_dir(&ferrum)?,
+        Err(error) => return Err(error.into()),
+    }
+    let staged=ferrum.join(format!("remove-{}-{nonce}.tmp",std::process::id()));
+    std::fs::rename(&path,&staged).context("staging mod removal")?;
+    match refresh(root) {
+        Ok(_) => { std::fs::remove_file(&staged).context("removing staged mod file")?; }
+        Err(error) => {
+            let _=std::fs::rename(&staged,&path);
+            return Err(error).context("refreshing Packwiz index after mod removal");
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(root:&Path)->Result<usize>{
  let p=open(root)?;let i=index(root,&p)?;
  for f in &i.files{let b=read(&join(root,&f.file)?,2*1024*1024*1024)?;if !hash(f.hash_format.as_deref().unwrap_or(&i.hash_format),&b)?.eq_ignore_ascii_case(&f.hash){bail!("hash mismatch for '{}'",f.file)}}
@@ -1740,4 +1819,31 @@ version = "NewVersion2"
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn server_inventory_only_includes_explicit_server_compatible_mods() {
+        let root = temp_project("server-inventory");
+        create(&root, "Server Inventory", "1.21.4", Some(("neoforge", "21.4.0")), None).unwrap();
+        std::fs::create_dir_all(root.join("mods")).unwrap();
+        std::fs::write(root.join("mods/server.pw.toml"),
+            "name = \"Server Mod\"\nside = \"server\"\n").unwrap();
+        std::fs::write(root.join("mods/both.pw.toml"),
+            "name = \"Both Mod\"\nside = \"both\"\n").unwrap();
+        std::fs::write(root.join("mods/client.pw.toml"),
+            "name = \"Client Mod\"\nside = \"client\"\n").unwrap();
+        std::fs::write(root.join("mods/unknown.pw.toml"),
+            "name = \"Unknown Mod\"\n").unwrap();
+        std::fs::write(root.join("mods/local.jar"), b"local").unwrap();
+        refresh(&root).unwrap();
+        let inventory = server_mod_inventory(&root).unwrap();
+        assert_eq!(inventory.len(), 5);
+        assert_eq!(inventory.iter().filter(|entry| entry.included).count(), 2);
+        assert!(inventory.iter().any(|entry| entry.name == "Server Mod" && entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Both Mod" && entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Client Mod" && !entry.included));
+        assert!(inventory.iter().any(|entry| entry.name == "Unknown Mod" && entry.side == "unknown"));
+        assert!(inventory.iter().any(|entry| entry.file == "mods/local.jar" && entry.side == "unknown"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+
 }

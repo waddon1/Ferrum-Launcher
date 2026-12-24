@@ -2,14 +2,16 @@ name: Minecraft module and FME CI
 
 on:
   push:
-    branches: [module-repository]
+    branches: [module-repository, theseus-runtime-integration, theseus-runtime-validation]
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   pull_request:
     paths:
       - "modules/minecraft/**"
       - ".github/workflows/minecraft-module-ci.yml"
+      - ".github/workflows/publish-minecraft-module.yml"
   workflow_dispatch:
 
 permissions:
@@ -33,21 +35,63 @@ jobs:
           git init --object-format=sha256
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin refs/heads/module-repository
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin "$GITHUB_REF"
           git checkout --detach FETCH_HEAD
 
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+          sudo apt-get install -y libseccomp-dev pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo build
+      - name: Cache Gradle distributions and dependencies
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prefer a Maven Central mirror for upstream Gradle builds
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/ferrum-maven-mirror.gradle" <<'GRADLE'
+          def addMirrorFirst = { repositories ->
+              def mirror = repositories.maven {
+                  name = 'ferrumGoogleMavenCentralMirror'
+                  url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+              }
+              repositories.remove(mirror)
+              repositories.addFirst(mirror)
+          }
+
+          gradle.settingsEvaluated { settings ->
+              // Plugin marker artifacts such as com.diffplug.spotless are resolved
+              // through the Gradle Plugin Portal, not Maven Central. Do not alter
+              // pluginManagement repositories; mirror normal Maven dependencies only.
+              try {
+                  addMirrorFirst(settings.dependencyResolutionManagement.repositories)
+              } catch (MissingPropertyException ignored) {
+                  // Older Gradle settings may not expose dependencyResolutionManagement.
+              }
+          }
+
+          gradle.beforeProject { project ->
+              addMirrorFirst(project.buildscript.repositories)
+              addMirrorFirst(project.repositories)
+          }
+          GRADLE
+
+      - name: Cache Cargo builds (module and Theseus)
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: modules/minecraft
+          workspaces: |
+            modules/minecraft -> target
+            modules/minecraft/theseus-runtime -> target
+
+      - name: Cache pinned Theseus source checkout
+        uses: actions/cache@v4
+        with:
+          path: modules/minecraft/theseus-runtime/vendor/theseus
+          key: theseus-source-${{ runner.os }}-40db6f53103793ff08b8b725e09094a7091bba91-${{ hashFiles('modules/minecraft/theseus-runtime/patches/*.patch', 'modules/minecraft/theseus-runtime/remove-telemetry.py') }}
 
       - name: Run all module, FME and CLI tests
         env:
@@ -58,6 +102,35 @@ jobs:
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
         run: cargo build --release --manifest-path modules/minecraft/Cargo.toml --bins
+      - name: Prepare and verify no-telemetry, no-Discord, no-social Theseus source
+        run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
+
+      - name: Test Theseus runtime update preview
+        env:
+          MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
+        shell: bash
+        run: |
+          set +e
+          for attempt in 1 2 3; do
+            log="$(mktemp)"
+            cargo test --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --bin ferrum-theseus-runtime 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            if [[ "$status" -eq 0 ]]; then
+              rm -f "$log"
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "$log" || [[ "$attempt" -eq 3 ]]; then
+              rm -f "$log"
+              exit "$status"
+            fi
+            echo "Maven Central rate-limited Gradle (HTTP 429); retrying in $((attempt * 30)) seconds (attempt $((attempt + 1))/3)." >&2
+            rm -f "$log"
+            sleep $((attempt * 30))
+          done
+      - name: Build isolated Theseus runtime
+        env:
+          MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
+        run: cargo build --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --release --bin ferrum-theseus-runtime
 
       - name: Read module version
         id: module-version
@@ -77,4 +150,5 @@ jobs:
           path: |
             modules/minecraft/target/release/ferrum-minecraft-module
             modules/minecraft/target/release/fme
+            modules/minecraft/theseus-runtime/target/release/ferrum-theseus-runtime
           if-no-files-found: error

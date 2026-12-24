@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
-const CLIENT_ID: &str = "4c29a12f-71de-4491-897a-9bccb85094d0";
+const CLIENT_ID: &str = match option_env!("FERRUM_MSA_CLIENT_ID") {
+    Some(value) if !value.is_empty() => value,
+    _ => "4c29a12f-71de-4491-897a-9bccb85094d0",
+};
 const DEVICE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const SCOPE: &str = "XboxLive.signin offline_access";
@@ -23,6 +26,8 @@ struct DeviceCode {
     device_code: String,
     user_code: String,
     verification_uri: String,
+    #[serde(default)]
+    verification_uri_complete: Option<String>,
     expires_in: u64,
     #[serde(default = "default_interval")]
     interval: u64,
@@ -74,6 +79,9 @@ pub fn status() -> Result<Value, String> {
 }
 
 pub async fn begin_login() -> Result<Value, String> {
+    if CLIENT_ID.trim().is_empty() {
+        return Err("Microsoft sign-in is not configured in this build. Set FERRUM_MSA_CLIENT_ID to an approved Microsoft application ID and rebuild the Minecraft module.".into());
+    }
     let client = reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.5").build().map_err(|e| e.to_string())?;
     let response = client.post(DEVICE_URL).form(&[("client_id", CLIENT_ID), ("scope", SCOPE)]).send().await
         .map_err(|e| format!("could not start Microsoft sign-in: {e}"))?.error_for_status()
@@ -81,7 +89,7 @@ pub async fn begin_login() -> Result<Value, String> {
     let device: DeviceCode = response.json().await.map_err(|e| format!("invalid Microsoft device-code response: {e}"))?;
     let state = json!({"device_code":device.device_code,"expires_at":now()+device.expires_in,"interval":device.interval.max(5)});
     save_private(&pending_path(), &serde_json::to_vec(&state).map_err(|e| e.to_string())?)?;
-    Ok(json!({"verification_uri":device.verification_uri,"user_code":device.user_code,"expires_in":device.expires_in,"instructions":"Open the verification URI, enter the user code, then choose Complete Microsoft sign-in."}))
+    Ok(json!({"verification_uri":device.verification_uri,"verification_uri_complete":device.verification_uri_complete,"qr_url":device.verification_uri_complete.as_deref().unwrap_or(&device.verification_uri),"user_code":device.user_code,"expires_in":device.expires_in,"interval":device.interval.max(5),"instructions":"Scan the QR code or open the verification link, enter the code if requested, and leave Ferrum open. Sign-in will finish automatically after Microsoft approves it."}))
 }
 
 async fn xbox_to_minecraft(access: &str) -> Result<(String, String), String> {
@@ -113,10 +121,29 @@ async fn xbox_to_minecraft(access: &str) -> Result<(String, String), String> {
     let mc_status=mc.status(); let mc_body:Value=mc.json().await.unwrap_or(Value::Null);
     if !mc_status.is_success() { return Err(format!("Minecraft authentication failed (HTTP {}): {}",mc_status.as_u16(),brief(&mc_body))); }
     let mc_token=mc_body["access_token"].as_str().ok_or("Minecraft Services did not return an access token")?;
+
+    // Verify Java entitlement separately: a missing profile is not proof of missing ownership.
+    let entitlements=client.get("https://api.minecraftservices.com/entitlements/mcstore")
+        .bearer_auth(mc_token).send().await
+        .map_err(|e|format!("Minecraft ownership verification request failed: {e}"))?;
+    let entitlement_status=entitlements.status();
+    let entitlement_body:Value=entitlements.json().await.unwrap_or(Value::Null);
+    if entitlement_status.as_u16()==403 {
+        return Err("Minecraft Services denied ownership verification. This Microsoft application may not yet be approved for Minecraft Services access.".into());
+    }
+    if !entitlement_status.is_success() {
+        return Err(format!("Minecraft ownership verification failed (HTTP {}): {}",entitlement_status.as_u16(),brief(&entitlement_body)));
+    }
+    let owns_java=entitlement_body["items"].as_array().into_iter().flatten().any(|item| {
+        matches!(item["name"].as_str(),Some("game_minecraft"|"product_minecraft"))
+    });
+    if !owns_java {
+        return Err("This Microsoft account does not have a Minecraft: Java Edition entitlement. Check the account or Game Pass subscription.".into());
+    }
     let profile=client.get("https://api.minecraftservices.com/minecraft/profile").bearer_auth(mc_token).send().await
         .map_err(|e| format!("Minecraft profile request failed: {e}"))?;
     let status=profile.status(); let body:Value=profile.json().await.unwrap_or(Value::Null);
-    if status.as_u16()==404 { return Err("This Microsoft account does not own Minecraft: Java Edition.".into()); }
+    if status.as_u16()==404 { return Err("Minecraft: Java Edition is owned, but this account has not created a Java profile yet. Create the profile at minecraft.net and try again.".into()); }
     if !status.is_success() { return Err(format!("Minecraft profile request failed (HTTP {}): {}",status.as_u16(),brief(&body))); }
     let account=Account {
         username:body["name"].as_str().ok_or("Minecraft profile has no username")?.to_owned(),
@@ -135,35 +162,66 @@ fn brief(v:&Value)->String {
 
 pub async fn complete_login() -> Result<Value,String> {
     let bytes=fs::read(pending_path()).map_err(|_|"No pending Microsoft sign-in. Start sign-in first.".to_owned())?;
-    let mut state:Value=serde_json::from_slice(&bytes).map_err(|e|format!("pending sign-in data is invalid: {e}"))?;
+    let state:Value=serde_json::from_slice(&bytes).map_err(|e|format!("pending sign-in data is invalid: {e}"))?;
     let device=state["device_code"].as_str().ok_or("pending sign-in has no device code")?.to_owned();
     let deadline=state["expires_at"].as_u64().ok_or("pending sign-in has no expiry")?;
-    if now()>deadline { let _=fs::remove_file(pending_path()); return Err("Microsoft sign-in code expired. Start sign-in again.".into()); }
-    let interval=state["interval"].as_u64().unwrap_or(5).max(5);
-    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.5").build().map_err(|e|e.to_string())?;
-    let response=client.post(TOKEN_URL).form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device.as_str())]).send().await
-        .map_err(|e|format!("Microsoft token request failed: {e}"))?;
-    let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response: {e}"))?;
-    match body.error.as_deref() {
-        Some("authorization_pending") => return Ok(json!({"pending":true,"message":"Waiting for Microsoft sign-in approval. Complete the browser step, then check again."})),
-        Some("slow_down") => {
-            state["interval"]=json!(interval+5);
-            save_private(&pending_path(),&serde_json::to_vec(&state).map_err(|e|e.to_string())?)?;
-            return Ok(json!({"pending":true,"message":"Microsoft requested slower polling. Try again in a few seconds."}));
+    let mut interval=state["interval"].as_u64().unwrap_or(5).max(5);
+    let client=reqwest::Client::builder().https_only(true).user_agent("Ferrum-Minecraft-Module/0.1.32").build().map_err(|e|e.to_string())?;
+
+    // Microsoft device-code authentication is a polling protocol. Keep polling at
+    // the server-provided interval until approval, denial, or code expiry.
+    loop {
+        if now() >= deadline {
+            let _=fs::remove_file(pending_path());
+            return Err("Microsoft sign-in code expired. Start sign-in again.".into());
         }
-        Some(error) => {
-            if error=="expired_token" { let _=fs::remove_file(pending_path()); }
-            return Err(format!("Microsoft sign-in failed ({error}): {}",body.error_description.unwrap_or_default()));
+        tokio::time::sleep(Duration::from_secs(interval)).await;
+        if now() >= deadline {
+            let _=fs::remove_file(pending_path());
+            return Err("Microsoft sign-in code expired. Start sign-in again.".into());
         }
-        None => {}
+        let response=client.post(TOKEN_URL)
+            .form(&[("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("client_id",CLIENT_ID),("device_code",device.as_str())])
+            .send().await.map_err(|e|format!("Microsoft token request failed: {e}"))?;
+        let http_status=response.status();
+        let body:TokenResponse=response.json().await.map_err(|e|format!("invalid Microsoft token response (HTTP {}): {e}",http_status.as_u16()))?;
+
+        match body.error.as_deref() {
+            Some("authorization_pending") => continue,
+            Some("slow_down") => {
+                interval=interval.saturating_add(5);
+                continue;
+            }
+            Some("authorization_declined") => {
+                let _=fs::remove_file(pending_path());
+                return Err("Microsoft sign-in was declined. Start again if you want to authorize Ferrum.".into());
+            }
+            Some("expired_token") => {
+                let _=fs::remove_file(pending_path());
+                return Err("Microsoft sign-in code expired. Start sign-in again.".into());
+            }
+            Some("bad_verification_code") => {
+                let _=fs::remove_file(pending_path());
+                return Err("Microsoft rejected the device code. Start sign-in again.".into());
+            }
+            Some(error) => {
+                let _=fs::remove_file(pending_path());
+                return Err(format!("Microsoft sign-in failed ({error}): {}",body.error_description.unwrap_or_default()));
+            }
+            None => {
+                if !http_status.is_success() {
+                    return Err(format!("Microsoft token request failed (HTTP {}).",http_status.as_u16()));
+                }
+                let access=body.access_token.ok_or("Microsoft did not return an access token")?;
+                let refresh=body.refresh_token.ok_or("Microsoft did not return a refresh token")?;
+                let (mc_token,username)=xbox_to_minecraft(&access).await?;
+                credential()?.set_password(&refresh).map_err(|e|format!("could not save Microsoft refresh token to the operating-system credential store: {e}"))?;
+                let _=fs::remove_file(pending_path());
+                let profile=status()?;
+                return Ok(json!({"signed_in":true,"username":username,"profile":profile,"minecraft_token_valid":!mc_token.is_empty()}));
+            }
+        }
     }
-    let access=body.access_token.ok_or("Microsoft did not return an access token")?;
-    let refresh=body.refresh_token.ok_or("Microsoft did not return a refresh token")?;
-    let (mc_token,username)=xbox_to_minecraft(&access).await?;
-    credential()?.set_password(&refresh).map_err(|e|format!("could not save Microsoft refresh token to the operating-system credential store: {e}"))?;
-    let _=fs::remove_file(pending_path());
-    let profile=status()?;
-    Ok(json!({"signed_in":true,"username":username,"profile":profile,"minecraft_token_valid":!mc_token.is_empty()}))
 }
 
 pub async fn session_token() -> Result<String,String> {

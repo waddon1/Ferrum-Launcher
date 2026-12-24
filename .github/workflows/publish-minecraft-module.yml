@@ -3,17 +3,10 @@ name: Publish Minecraft module development package
 # Deliberately manual: this does not re-enable automatic Ferrum builds.
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: Must match modules/minecraft/module.json
-        required: true
-        default: "0.1.5"
 
 permissions:
   contents: write
 
-env:
-  CARGO_TARGET_DIR: target
 
 jobs:
   package-linux:
@@ -23,27 +16,61 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Read and validate module version
+        id: module-version
+        run: |
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("modules/minecraft/Cargo.toml", "rb"))["package"]["version"])')"
+          MANIFEST_VERSION="$(python3 -c 'import json; print(json.load(open("modules/minecraft/module.json"))["version"])')"
+          if [[ "$VERSION" != "$MANIFEST_VERSION" ]]; then
+            echo "Cargo.toml version ($VERSION) does not match module.json version ($MANIFEST_VERSION)." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev
+          sudo apt-get install -y pkg-config libdbus-1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libseccomp-dev
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
+      - name: Cache Cargo builds (module and Theseus)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            modules/minecraft -> target
+            modules/minecraft/theseus-runtime -> target
+
+      - name: Cache pinned Theseus source checkout
+        uses: actions/cache@v4
+        with:
+          path: modules/minecraft/theseus-runtime/vendor/theseus
+          key: theseus-source-${{ runner.os }}-40db6f53103793ff08b8b725e09094a7091bba91-${{ hashFiles('modules/minecraft/theseus-runtime/patches/*.patch', 'modules/minecraft/theseus-runtime/remove-telemetry.py') }}
+
       - name: Generate the standalone module lockfile
         run: cargo generate-lockfile --manifest-path modules/minecraft/Cargo.toml
 
-      - name: Run Minecraft module and Packwiz tests
-        run: cargo test --locked --manifest-path modules/minecraft/Cargo.toml
+      - name: Run Minecraft module and FME tests
+        run: cargo test --locked --manifest-path modules/minecraft/Cargo.toml --all-targets
 
-      - name: Build Minecraft module
-        run: cargo build --locked --release --manifest-path modules/minecraft/Cargo.toml --bin ferrum-minecraft-module
+      - name: Build Minecraft module and FME CLI
+        env:
+          FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
+        run: cargo build --locked --release --manifest-path modules/minecraft/Cargo.toml --bins
+
+      - name: Prepare privacy-patched Theseus source
+        run: bash modules/minecraft/theseus-runtime/prepare-upstream.sh
+
+      - name: Build isolated Theseus runtime
+        env:
+          MODRINTH_API_BASE_URL: https://api.modrinth.com/v2/
+        run: cargo build --release --manifest-path modules/minecraft/theseus-runtime/Cargo.toml --bin ferrum-theseus-runtime
 
       - name: Assemble package and release metadata
         id: package
         env:
-          MODULE_VERSION: ${{ inputs.version }}
+          MODULE_VERSION: ${{ steps.module-version.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -55,7 +82,9 @@ jobs:
           ASSET_BASE="https://github.com/${REPOSITORY}/releases/download/${TAG}"
           STAGE="$RUNNER_TEMP/minecraft-module"
           mkdir -p "$STAGE/bin"
-          install -m 0755 target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
+          install -m 0755 modules/minecraft/target/release/ferrum-minecraft-module "$STAGE/bin/ferrum-minecraft-module"
+          install -m 0755 modules/minecraft/target/release/fme "$STAGE/bin/fme"
+          install -m 0755 modules/minecraft/theseus-runtime/target/release/ferrum-theseus-runtime "$STAGE/bin/ferrum-theseus-runtime"
           python3 - "$STAGE/module.json" "$MODULE_VERSION" <<'PY'
           import json, pathlib, sys
           manifest = json.loads(pathlib.Path("modules/minecraft/module.json").read_text())
@@ -92,18 +121,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.package.outputs.tag }}
         run: |
-          gh release create "$TAG" \
-            "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
-            "$RUNNER_TEMP/module.json" \
-            "$RUNNER_TEMP/module-release.json" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Minecraft module $TAG (development)" \
-            --notes "Experimental development package for Ferrum Launcher. This build is incomplete and intended for proof-of-concept installation and testing. Linux x86_64 only."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; replacing its build assets."
+            gh release upload "$TAG" \
+              "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
+              "$RUNNER_TEMP/module.json" \
+              "$RUNNER_TEMP/module-release.json" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" \
+              "$RUNNER_TEMP/ferrum-minecraft-linux-x86_64.tar.gz" \
+              "$RUNNER_TEMP/module.json" \
+              "$RUNNER_TEMP/module-release.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Minecraft module $TAG (development)" \
+              --notes "Experimental development package for Ferrum Launcher, including the Minecraft module, FME CLI and isolated Theseus runtime. Linux x86_64 only."
+          fi
 
       - name: Update temporary official module catalogue
         env:
           GH_TOKEN: ${{ github.token }}
-          MODULE_VERSION: ${{ inputs.version }}
+          MODULE_VERSION: ${{ steps.module-version.outputs.version }}
           TAG: ${{ steps.package.outputs.tag }}
         run: |
           set -euo pipefail
@@ -121,22 +159,29 @@ jobs:
               "name": "Minecraft",
               "description": "Experimental Minecraft module for Ferrum Launcher. Development build; functionality is incomplete.",
               "homepage": f"https://github.com/{repository}",
-              "source": f"https://github.com/{repository}/tree/modular-architecture",
+              "source": f"https://github.com/{repository}/tree/module-repository",
               "versions": []
             }
             catalogue["modules"].append(module)
-          if any(item["version"] == version for item in module["versions"]):
-            raise SystemExit(f"Catalogue already contains Minecraft module version {version}")
-          module["versions"].insert(0, {"version": version, "release_metadata": release_url, "yanked": False})
-          module["versions"].sort(key=lambda item: item["version"], reverse=True)
+          existing = next((item for item in module["versions"] if item["version"] == version), None)
+          entry = {"version": version, "release_metadata": release_url, "yanked": False}
+          if existing is None:
+            module["versions"].append(entry)
+          else:
+            existing.update(entry)
+          module["versions"].sort(key=lambda item: tuple(int(part) if part.isdigit() else part for part in item["version"].replace("-", ".").split(".")), reverse=True)
           pathlib.Path(path).write_text(json.dumps(catalogue, indent=2) + "\n")
           PY
           cd "$RUNNER_TEMP/catalogue"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add repository.json
-          git commit -m "Publish Minecraft module $MODULE_VERSION"
-          git push origin HEAD:module-repository
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish Minecraft module $MODULE_VERSION"
+            git push origin HEAD:module-repository
+          else
+            echo "Catalogue already contains the correct release metadata; no commit needed."
+          fi
 
       - name: Upload build outputs for inspection
         uses: actions/upload-artifact@v4
