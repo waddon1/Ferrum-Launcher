@@ -228,10 +228,18 @@ impl NexusClient {
                 last_error = Some(format!("downloaded Nexus archive size ({total}) does not match catalogue size ({})", expected_size.unwrap_or_default()));
                 continue;
             }
-            output.flush().await.context("flushing staged Nexus archive")?;
+            if let Err(error) = output.flush().await {
+                drop(output);
+                let _ = tokio::fs::remove_file(&temporary).await;
+                last_error = Some(format!("flushing staged Nexus archive failed: {error}"));
+                continue;
+            }
             drop(output);
-            tokio::fs::rename(&temporary, &destination).await
-                .context("finalising staged Nexus archive")?;
+            if let Err(error) = tokio::fs::rename(&temporary, &destination).await {
+                let _ = tokio::fs::remove_file(&temporary).await;
+                last_error = Some(format!("finalising staged Nexus archive failed: {error}"));
+                continue;
+            }
             let sha256 = hasher.finalize().iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
