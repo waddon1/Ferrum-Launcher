@@ -662,6 +662,7 @@ pub async fn list_theseus_modpacks(
     };
     let rows = theseus_instance_rows(&response)?;
     let mut packs = Vec::new();
+    let empty = Value::Null;
     for row in rows {
         // The module's current protocol flattens instance metadata into each
         // item. Retain compatibility with the earlier nested Theseus shape.
@@ -669,7 +670,7 @@ pub async fn list_theseus_modpacks(
         let id = instance.get("id").and_then(Value::as_str)
             .or_else(|| row.get("id").and_then(Value::as_str))
             .context("Theseus instance has no ID")?;
-        let link = row.get("link").unwrap_or(&Value::Null);
+        let link = row.get("link").unwrap_or(&empty);
         let imported = link.get("imported_modpack").filter(|value| !value.is_null());
         let modrinth_link = link.get("modrinth_modpack").is_some_and(|value| !value.is_null());
         let server_link = link.get("server_project_modpack").is_some_and(|value| !value.is_null());
@@ -690,7 +691,7 @@ pub async fn list_theseus_modpacks(
         } else {
             (None, false)
         };
-        let content_set = row.get("applied_content_set").unwrap_or(&Value::Null);
+        let content_set = row.get("applied_content_set").unwrap_or(&empty);
         let version = info.as_ref().and_then(|value| value.get("version")).filter(|value| !value.is_null());
         let update = info.as_ref().and_then(|value| value.get("update_version")).filter(|value| !value.is_null());
         let imported_name = imported.and_then(|value| value.get("name")).and_then(Value::as_str);
