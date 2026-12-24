@@ -943,20 +943,27 @@ impl App {
                 Event::ModuleUiAction(result) => {
                     match result {
                         Ok((action_id, value)) => {
-                            let display = serde_json::to_string_pretty(&value)
-                                .unwrap_or_else(|_| value.to_string());
+                            self.module_ui_status.remove(&format!("{}{action_id}", module_ui::ACTION_RUNNING_PREFIX));
+                            let display = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
                             self.module_ui_status.insert(action_id.clone(), display);
                             for key in module_ui::requested_refreshes(&value) {
                                 self.module_ui_status.insert(format!("{}{key}", module_ui::REFRESH_PREFIX), String::new());
                             }
-                            self.module_status = format!("Module action completed: {action_id}");
+                            self.module_status = "Operation completed successfully.".into();
                         }
                         Err(error) => {
+                            // Clear the active marker even on failure so the
+                            // contributed action buttons become available again.
+                            if let Some(key) = self.module_ui_status.keys()
+                                .find(|key| key.starts_with(module_ui::ACTION_RUNNING_PREFIX))
+                                .cloned() {
+                                self.module_ui_status.remove(&key);
+                            }
                             self.module_status = if error.to_ascii_lowercase().contains("permission")
                                 && error.to_ascii_lowercase().contains("not been approved") {
-                                "Permission approval required: open Modules, review the Minecraft module's permissions, approve WriteModuleData, then retry the installation.".into()
+                                "Permission approval required: open Modules, review the module's permissions, approve the requested access, then retry.".into()
                             } else {
-                                format!("Module action failed: {error}")
+                                format!("Operation failed: {error}")
                             };
                             self.push_log(format!("Module UI action error: {error}"));
                         }

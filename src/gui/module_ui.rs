@@ -79,6 +79,17 @@ fn secondary_button(label: &str) -> egui::Button<'static> {
 
 /// Marker the host stores when a module result asks for a list to be reloaded.
 pub const REFRESH_PREFIX: &str = "__refresh:";
+/// Marker stored while a module action is executing.
+pub const ACTION_RUNNING_PREFIX: &str = "__running:";
+
+pub fn action_running(status_values: &HashMap<String, String>, action_id: &str) -> bool {
+    status_values.contains_key(&format!("{ACTION_RUNNING_PREFIX}{action_id}"))
+}
+
+pub fn any_action_running(status_values: &HashMap<String, String>) -> bool {
+    status_values.keys().any(|key| key.starts_with(ACTION_RUNNING_PREFIX))
+}
+
 
 /// List keys named by a successful result's `ui_refresh` array.
 pub fn requested_refreshes(result: &serde_json::Value) -> Vec<String> {
@@ -195,6 +206,51 @@ fn format_status_value(raw: &str) -> String {
     };
     if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
         return message.to_owned();
+    }
+    // LMP and MilanHost actions return structured verification/update metadata.
+    // Turn that payload into a compact human-readable report instead of dumping
+    // the complete JSON (including hashes and release URLs) into the status card.
+    if value.get("module_id").and_then(serde_json::Value::as_str) == Some("io.github.waddon1.mass-effect")
+        || value.get("installed_version").is_some()
+        || value.get("observed_version").is_some()
+        || value.get("latest_version").is_some()
+    {
+        let mut lines = Vec::new();
+        let title = value.get("asset_name").or_else(|| value.get("asset"))
+            .and_then(serde_json::Value::as_str).unwrap_or("LMP / MilanHost");
+        let status = value.get("status").and_then(serde_json::Value::as_str);
+        let installed = value.get("installed_version").or_else(|| value.get("observed_version"))
+            .and_then(serde_json::Value::as_str);
+        let recorded = value.get("recorded_version").and_then(serde_json::Value::as_str)
+            .filter(|v| !v.is_empty());
+        let latest = value.get("latest_version").and_then(serde_json::Value::as_str);
+        lines.push(match (installed, latest) {
+            (Some(current), Some(latest)) if current == latest => format!("{title}: version {current} · up to date"),
+            (Some(current), Some(latest)) => format!("{title}: installed {current} · latest {latest}"),
+            (Some(current), None) => format!("{title}: installed version {current}"),
+            (None, Some(latest)) => format!("{title}: latest available version {latest}"),
+            (None, None) => format!("{title}: verification result"),
+        });
+        if let Some(status) = status {
+            lines.push(match status {
+                "verified" => "Integrity: verified".to_owned(),
+                "undetected" => "Installation: detected, but version metadata is not yet verified".to_owned(),
+                "untracked" => "Tracking: installation has no Ferrum receipt yet".to_owned(),
+                "up_to_date" => "Update status: up to date".to_owned(),
+                "update_available" => "Update status: update available".to_owned(),
+                other => format!("Status: {}", other.replace('_', " ")),
+            });
+        }
+        if let Some(recorded) = recorded {
+            lines.push(format!("Ferrum receipt: version {recorded}"));
+        }
+        if value.get("update_available").and_then(serde_json::Value::as_bool) == Some(true) {
+            lines.push("An update is available.".to_owned());
+        }
+        if let Some(path) = value.get("installation_root").and_then(serde_json::Value::as_str) {
+            lines.push(format!("Location: {path}"));
+        }
+        return lines.join("\n");
     }
     if value.get("engine").and_then(serde_json::Value::as_str) == Some("fme") {
         let name = value.pointer("/pack/name").and_then(serde_json::Value::as_str).unwrap_or("FME project");
@@ -376,9 +432,18 @@ fn render_nodes(
                     // as the Microsoft verification code becomes available.
                     continue;
                 }
-                if ui.add(secondary_button(label)).clicked() {
-                    selected.push((id.clone(), action.clone()));
-                }
+                let running = action_running(status_values, id);
+                let busy = any_action_running(status_values);
+                ui.horizontal(|ui| {
+                    let button = ui.add_enabled(!busy, secondary_button(label));
+                    if running {
+                        ui.add(egui::Spinner::new());
+                        ui.label(dim("In progress…"));
+                    }
+                    if button.clicked() {
+                        selected.push((id.clone(), action.clone()));
+                    }
+                });
             }
             UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action_label, action } => {
                 card().show(ui, |ui| {
@@ -1145,6 +1210,29 @@ mod tests {
         assert_eq!(format_status_value(inspected), "Opened Example Pack · Minecraft 1.21.4 · fabric · 12 mods · verified lockfile.");
         assert_eq!(format_status_value(r#"{"results":[{},{}]}"#), "Loaded 2 results.");
         assert_eq!(format_status_value(r#"{"versions":[{}]}"#), "Loaded 1 compatible version.");
+    }
+
+    #[test]
+    fn lmp_and_milanhost_statuses_are_summarized_without_raw_json() {
+        let status = r#"{"module_id":"io.github.waddon1.mass-effect","installation_root":"/var/home/user/Game/LMP","observed_version":"25.0","recorded_version":"","status":"undetected","installed_version":"25.0","latest_version":"25.0","update_available":false}"#;
+        let summary = format_status_value(status);
+        assert!(summary.contains("version 25.0 · up to date"));
+        assert!(summary.contains('\n'));
+        assert!(summary.contains("Installation: detected"));
+        assert!(summary.contains("Location: /var/home/user/Game/LMP"));
+        assert!(!summary.contains("module_id"));
+        assert!(!summary.contains("installed_sha256"));
+    }
+
+    #[test]
+    fn module_action_running_markers_are_scoped_by_action_id() {
+        let statuses = HashMap::from([
+            (format!("{ACTION_RUNNING_PREFIX}inspect-lmp"), "running".to_owned()),
+        ]);
+        assert!(action_running(&statuses, "inspect-lmp"));
+        assert!(!action_running(&statuses, "check-updates"));
+        assert!(any_action_running(&statuses));
+        assert!(!any_action_running(&HashMap::new()));
     }
 
     #[test]

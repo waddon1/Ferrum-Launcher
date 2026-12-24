@@ -1906,6 +1906,10 @@ impl App {
             actions.extend(super::module_ui::take_refresh(ui.ctx(), &contribution, &mut self.module_ui_status));
         }
         if let Some((action_id, action)) = actions.into_iter().next() {
+            self.module_ui_status.insert(
+                format!("{}{action_id}", super::module_ui::ACTION_RUNNING_PREFIX),
+                "running".to_owned(),
+            );
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()
             } else if action.method.contains("modrinth.search") {
@@ -1926,7 +1930,7 @@ impl App {
                         let total = progress.get("total_files").and_then(serde_json::Value::as_u64);
                         let received = progress.get("bytes_received").and_then(serde_json::Value::as_u64);
                         let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
-                        let mut status = format!("Installing modpack: {stage}");
+                        let mut status = format!("Operation in progress: {stage}");
                         if let (Some(done), Some(all)) = (completed, total) {
                             status.push_str(&format!("\nFiles completed: {done} of {all}"));
                         }
@@ -1971,8 +1975,10 @@ impl App {
             ui.add_space(10.0);
             card().show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if self.module_status.starts_with("Searching Modrinth…")
-                        || self.module_status.starts_with("Running module action:") {
+                    if super::module_ui::any_action_running(&self.module_ui_status)
+                        || self.module_status.starts_with("Searching Modrinth…")
+                        || self.module_status.starts_with("Running module action:")
+                        || self.module_status.starts_with("Operation in progress:") {
                         ui.add(egui::Spinner::new());
                     }
                     ui.label(&self.module_status);
