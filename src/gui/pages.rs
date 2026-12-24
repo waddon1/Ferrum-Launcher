@@ -778,9 +778,6 @@ impl App {
                                             });
                                         });
                                     }
-                                    if granted {
-                                        selected.insert(declaration.permission);
-                                    }
                                 }
                                 if changed {
                                     let selected: Vec<_> = selected.into_iter().collect();
