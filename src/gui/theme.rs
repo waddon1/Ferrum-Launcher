@@ -154,6 +154,7 @@ pub(super) fn progress_bar(
     label: impl Into<String>,
     width: f32,
 ) -> egui::Response {
+    let label = label.into();
     ui.add(
         egui::ProgressBar::new(fraction.clamp(0.0, 1.0))
             .desired_width(width)
@@ -220,57 +221,6 @@ pub(super) fn page_header(
         ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
     ui.add_space(10.0);
-}
-
-pub(super) fn nav_item(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: &str,
-    badge: usize,
-) -> egui::Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
-    let fill = if selected {
-        accent().gamma_multiply(0.13)
-    } else if resp.hovered() {
-        HOVER
-    } else {
-        Color32::TRANSPARENT
-    };
-    let p = ui.painter();
-    p.rect_filled(rect, 12.0, fill);
-    if selected {
-        p.rect_filled(
-            egui::Rect::from_min_size(
-                rect.left_center() - egui::vec2(0.0, 10.0),
-                egui::vec2(3.0, 20.0),
-            ),
-            2.0,
-            accent(),
-        );
-    }
-    p.text(
-        rect.left_center() + egui::vec2(18.0, 0.0),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(15.0),
-        if selected { TEXT } else { DIM },
-    );
-    if badge > 0 {
-        let b = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 20.0, rect.center().y),
-            egui::vec2(24.0, 18.0),
-        );
-        p.rect_filled(b, 9.0, accent());
-        p.text(
-            b.center(),
-            Align2::CENTER_CENTER,
-            badge.to_string(),
-            FontId::proportional(12.0),
-            on_accent(),
-        );
-    }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Leave room on the right so the scrollbar never sits on top of a card's edge.
