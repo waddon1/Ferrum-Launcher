@@ -1758,7 +1758,7 @@ impl App {
         }
         if !self.module_status.is_empty() {
             ui.add_space(10.0);
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            card().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if self.module_status.starts_with("Searching Modrinth…")
                         || self.module_status.starts_with("Running module action:") {
@@ -1796,7 +1796,7 @@ impl App {
     fn module_studio_sources(&mut self, ui: &mut egui::Ui) {
         let Some(project_path) = self.minecraft_studio_project_path.clone() else { return; };
         let studio = &mut self.packwiz_studio;
-        egui::Frame::group(ui.style()).show(ui, |ui| {
+        card().show(ui, |ui| {
             ui.heading("Discover mods through the Minecraft module");
             ui.label(dim("Searches are filtered against this project's Minecraft version and loader. Adding a mod resolves required dependencies in the module."));
             ui.horizontal(|ui| {
@@ -2038,7 +2038,7 @@ impl App {
             self.load_minecraft_studio_ui();
         }
         if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() || self.minecraft_studio_ui_error.is_some() {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            card().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("Minecraft module interface");
                     if self.minecraft_studio_ui_loading { ui.spinner(); }
@@ -2213,7 +2213,7 @@ impl App {
                         }
                     }
                     if let Some((project, validation, inventory)) = &self.minecraft_studio_project {
-                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                        card().show(ui, |ui| {
                             ui.heading(&project.name);
                             ui.label(format!("Minecraft {}", project.minecraft_version));
                             ui.label(format!("Pack format: {}", project.pack_format));
