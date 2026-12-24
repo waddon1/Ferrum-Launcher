@@ -475,9 +475,14 @@ fn render_nodes(
                     }
                     _ => saved_value.unwrap_or_default(),
                 };
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
                     ui.label(label);
-                    ui.add(egui::TextEdit::singleline(&mut value).password(*secret).hint_text(placeholder.as_deref().unwrap_or("")));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut value)
+                            .desired_width(ui.available_width())
+                            .password(*secret)
+                            .hint_text(placeholder.as_deref().unwrap_or("")),
+                    );
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -485,18 +490,21 @@ fn render_nodes(
             UiNode::FolderPicker { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
-                ui.horizontal(|ui| {
+                let field_width = (ui.available_width() - 112.0).max(120.0);
+                ui.vertical(|ui| {
                     ui.label(label);
-                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.add(secondary_button("Browse…")).clicked() {
+                    ui.horizontal(|ui| {
+                        let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
+                        ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
+                        if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_folder()
                         {
                             value = path.display().to_string();
                         }
-                    }
+                        }
+                    });
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -504,18 +512,21 @@ fn render_nodes(
             UiNode::FilePicker { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-file-picker", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
-                ui.horizontal(|ui| {
+                let field_width = (ui.available_width() - 112.0).max(120.0);
+                ui.vertical(|ui| {
                     ui.label(label);
-                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.add(secondary_button("Browse…")).clicked() {
+                    ui.horizontal(|ui| {
+                        let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
+                        ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
+                        if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_file()
                         {
                             value = path.display().to_string();
                         }
-                    }
+                        }
+                    });
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -551,9 +562,10 @@ fn render_nodes(
                         .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
                         .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default())
                 };
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
                     ui.label(label);
                     egui::ComboBox::from_id_salt(state_id)
+                        .width(ui.available_width())
                         .selected_text(&selected_value)
                         .show_ui(ui, |ui| {
                             for option in effective_options {
