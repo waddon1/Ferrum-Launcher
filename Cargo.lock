@@ -3213,41 +3213,40 @@ name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
+dependencies = [
  "base64",
  "bytes",
  "futures-core",
  "futures-util",
  "h2",
- "http-body-util",
- "http-body",
  "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
  "hyper-rustls",
  "hyper-util",
- "hyper",
  "js-sys",
  "log",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
+ "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
- "rustls",
+ "serde",
  "serde_json",
  "serde_urlencoded",
- "serde",
  "sync_wrapper",
+ "tokio",
  "tokio-rustls",
  "tokio-util",
- "tokio",
+ "tower",
  "tower-http",
  "tower-service",
- "tower",
  "url",
- "wasm-bindgen-futures",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
-dependencies = [
-
 ]
 
 [[package]]
