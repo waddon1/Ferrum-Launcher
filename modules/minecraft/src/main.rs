@@ -1129,7 +1129,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
-                Outcome::Success(json!({
+                let mut contribution = json!({
                     "schema_version": 1,
                     "module_id": ID,
                     "screens": [
@@ -1271,7 +1271,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             ]
                         }
                     ]
-                }))
+                });
+                if let Some(screens) = contribution.get_mut("screens").and_then(Value::as_array_mut) {
+                    for screen in screens {
+                        let screen_id = screen.get("id").and_then(Value::as_str).unwrap_or("screen");
+                        let screen_title = screen.get("title").and_then(Value::as_str).unwrap_or("Module screen");
+                        if let Some(nodes) = screen.get_mut("nodes").and_then(Value::as_array_mut) {
+                            if !nodes.is_empty() {
+                                let children = std::mem::take(nodes);
+                                *nodes = vec![json!({
+                                    "type": "group",
+                                    "id": format!("minecraft-{screen_id}-content"),
+                                    "label": screen_title,
+                                    "children": children
+                                })];
+                            }
+                        }
+                    }
+                }
+                Outcome::Success(contribution)
             },
             "minecraft.studio.project.open" => {
                 match request.params.get("project_path").and_then(Value::as_str) {
