@@ -434,8 +434,13 @@ fn render_nodes(
                 }
                 let running = action_running(status_values, id);
                 let busy = any_action_running(status_values);
+                let button_label = if running {
+                    format!("{label} · Working…")
+                } else {
+                    label.clone()
+                };
                 ui.horizontal(|ui| {
-                    let button = ui.add_enabled(!busy, secondary_button(label));
+                    let button = ui.add_enabled(!busy, secondary_button(&button_label));
                     if running {
                         ui.add(egui::Spinner::new());
                         ui.label(dim("In progress…"));
