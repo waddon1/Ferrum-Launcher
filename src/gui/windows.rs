@@ -293,13 +293,19 @@ impl App {
                                     let selected_label = versions.iter().find(|v| v.0 == *selected)
                                         .map(|v| format!("{} · {}", v.1, v.2))
                                         .unwrap_or_else(|| "Select version".into());
+                                    let mut version_changed = false;
                                     egui::ComboBox::from_id_salt(("theseus-mod-version", &hit.project_id))
                                         .selected_text(selected_label)
                                         .show_ui(ui, |ui| {
                                             for (id, number, channel) in versions {
-                                                ui.selectable_value(selected, id.clone(), format!("{number} · {channel}"));
+                                                version_changed |= ui.selectable_value(
+                                                    selected, id.clone(), format!("{number} · {channel}")
+                                                ).changed();
                                             }
                                         });
+                                    if version_changed {
+                                        state.preview = None;
+                                    }
                                 } else if state.loading_versions.contains(&hit.project_id) {
                                     ui.add(egui::Spinner::new());
                                     ui.label(dim("Loading compatible versions…"));
