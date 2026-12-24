@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, card as shared_card, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, WARN};
+use super::theme::{accent, card as shared_card, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -186,7 +186,7 @@ fn status_tone(message: &str) -> StatusTone {
 fn status_color(tone: StatusTone) -> egui::Color32 {
     match tone {
         StatusTone::Neutral => super::theme::DIM,
-        StatusTone::Success => accent(),
+        StatusTone::Success => SUCCESS,
         StatusTone::Warning => WARN,
         StatusTone::Error => DANGER,
     }
@@ -799,7 +799,7 @@ fn render_nodes(
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(&message).color(color));
                             if tone == StatusTone::Error {
-                                ui.label(dim("Review the details above and retry the action when the cause is resolved."));
+                                ui.label(dim("Check the details above and retry if appropriate."));
                             }
                         });
                     });
