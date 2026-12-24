@@ -98,9 +98,6 @@ fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: V
         let component = query.get("component_id").and_then(Value::as_str);
         let root = query.get("installation_root").and_then(Value::as_str);
         let observed = query.get("observed_version").and_then(Value::as_str);
-        let tracked_paths: Vec<String> = query.get("tracked_paths").and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default();
         match (component, root) {
             (Some(component), Some(root)) =>
                 match crate::installation_registry::verify_installation_scoped(
@@ -444,5 +441,74 @@ mod dispatch_tests {
         assert!(contains_action(std::slice::from_ref(&node), &action));
         action.method = "m.other".into();
         assert!(!contains_action(&[node], &action));
+    }
+}
+
+
+#[cfg(test)]
+mod installation_bridge_tests {
+    use super::*;
+    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+
+    fn temp_root() -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "ferrum-module-install-bridge-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn consumes_module_installation_event_and_query_without_leaking_envelope() {
+        let temp = temp_root();
+        let data = temp.join("data");
+        let install = temp.join("game");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(install.join("managed.bin"), b"managed").unwrap();
+        let response = serde_json::json!({
+            "status": "updated",
+            "fme_installation_events": [{
+                "component_id": "lmp",
+                "installation_root": install,
+                "version": "1.1.1",
+                "source": "test-updater"
+            }]
+        });
+        let recorded = process_installation_envelope(&data, "io.github.example.game", response).unwrap();
+        assert_eq!(recorded["status"], "updated");
+        assert!(recorded.get("fme_installation_events").is_none());
+        assert_eq!(recorded["installation_tracking"]["recorded"][0]["version"], "1.1.1");
+
+        let query = serde_json::json!({
+            "installed_version": "1.1.1",
+            "fme_installation_queries": [{
+                "component_id": "lmp",
+                "installation_root": install,
+                "observed_version": "1.1.1"
+            }]
+        });
+        let verified = process_installation_envelope(&data, "io.github.example.game", query).unwrap();
+        assert_eq!(verified["installation_tracking"]["verified"][0]["status"], "verified");
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn tracking_failure_does_not_turn_successful_module_operation_into_failure() {
+        let temp = temp_root();
+        let response = serde_json::json!({
+            "status": "updated",
+            "fme_installation_events": [{
+                "component_id": "lmp",
+                "installation_root": temp.join("missing"),
+                "version": "1.1.1",
+                "source": "test-updater"
+            }]
+        });
+        let result = process_installation_envelope(&temp.join("data"), "io.github.example.game", response).unwrap();
+        assert_eq!(result["status"], "updated");
+        assert_eq!(result["installation_tracking"]["errors"].as_array().unwrap().len(), 1);
+        fs::remove_dir_all(temp).unwrap();
     }
 }
