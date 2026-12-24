@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, card as shared_card, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
+use super::theme::{accent, card as shared_card, dialog_frame, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, SUCCESS, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -605,6 +605,7 @@ fn render_nodes(
                 }
                 if open {
                     egui::Window::new(label)
+                        .frame(dialog_frame())
                         .id(state_id)
                         .collapsible(false)
                         .resizable(true)
