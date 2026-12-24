@@ -317,7 +317,7 @@ impl App {
                                     if ui.button("Manage mods").clicked() {
                                         manage_theseus = Some((**instance).clone());
                                     }
-                                    if ui.button("Settings").clicked() {
+                                    if ui.button("Modpack settings").clicked() {
                                         configure_theseus = Some((**instance).clone());
                                     }
                                 });
