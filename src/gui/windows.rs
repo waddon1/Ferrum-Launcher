@@ -36,6 +36,9 @@ pub(super) struct TheseusModsState {
     pub(super) confirm_remove: Option<String>,
     pub(super) add_query: String,
     pub(super) add_results: Vec<crate::mods::ModHit>,
+    pub(super) versions: HashMap<String, Vec<(String, String, String)>>,
+    pub(super) selected_versions: HashMap<String, String>,
+    pub(super) loading_versions: HashSet<String>,
     pub(super) searching: bool,
     pub(super) previewing: bool,
     pub(super) preview: Option<(String, String, serde_json::Value)>,
@@ -46,7 +49,8 @@ enum TheseusModAction {
     Toggle(String, bool),
     Remove(String),
     Search(String),
-    Preview(String),
+    LoadVersions(String),
+    Preview(String, String),
     Install(String, String, serde_json::Value),
 }
 
@@ -186,6 +190,9 @@ impl App {
             confirm_remove: None,
             add_query: String::new(),
             add_results: Vec::new(),
+            versions: HashMap::new(),
+            selected_versions: HashMap::new(),
+            loading_versions: HashSet::new(),
             searching: false,
             previewing: false,
             preview: None,
@@ -254,15 +261,43 @@ impl App {
                         if state.searching || state.previewing || state.installing { ui.add(egui::Spinner::new()); }
                     });
                     for hit in &state.add_results {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(&hit.title).strong());
-                            ui.label(dim(&format!("{} downloads", hit.downloads)));
-                            if ui.add_enabled(!playing && !state.previewing && !state.installing,
-                                egui::Button::new("Review")).clicked() {
-                                action = Some(TheseusModAction::Preview(hit.project_id.clone()));
-                            }
+                        ui.group(|ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(&hit.title).strong());
+                                ui.label(dim(&format!("{} downloads", hit.downloads)));
+                            });
+                            ui.label(dim(&hit.description));
+                            ui.horizontal_wrapped(|ui| {
+                                let versions = state.versions.get(&hit.project_id);
+                                if let Some(versions) = versions {
+                                    let selected = state.selected_versions.entry(hit.project_id.clone())
+                                        .or_insert_with(|| versions.first().map(|v| v.0.clone()).unwrap_or_default());
+                                    let selected_label = versions.iter().find(|v| v.0 == *selected)
+                                        .map(|v| format!("{} · {}", v.1, v.2))
+                                        .unwrap_or_else(|| "Select version".into());
+                                    egui::ComboBox::from_id_salt(("theseus-mod-version", &hit.project_id))
+                                        .selected_text(selected_label)
+                                        .show_ui(ui, |ui| {
+                                            for (id, number, channel) in versions {
+                                                ui.selectable_value(selected, id.clone(), format!("{number} · {channel}"));
+                                            }
+                                        });
+                                } else if state.loading_versions.contains(&hit.project_id) {
+                                    ui.add(egui::Spinner::new());
+                                    ui.label(dim("Loading compatible versions…"));
+                                } else if ui.add_enabled(!playing && !state.previewing && !state.installing,
+                                    egui::Button::new("Load versions")).clicked() {
+                                    action = Some(TheseusModAction::LoadVersions(hit.project_id.clone()));
+                                }
+                                let selected_version = state.selected_versions.get(&hit.project_id).cloned();
+                                if ui.add_enabled(!playing && !state.previewing && !state.installing
+                                    && selected_version.is_some(), primary("Review selected version")).clicked()
+                                    && let Some(version_id) = selected_version {
+                                    action = Some(TheseusModAction::Preview(hit.project_id.clone(), version_id));
+                                }
+                            });
                         });
-                        ui.label(dim(&hit.description));
                     }
                     if let Some((project_id, version_id, plan)) = &state.preview {
                         ui.separator();
@@ -387,22 +422,33 @@ impl App {
                         events::emit(Event::TheseusModSearch { instance_id: id, result });
                     });
                 }
-                TheseusModAction::Preview(project_id) => {
-                    state.previewing = true;
+                TheseusModAction::LoadVersions(project_id) => {
+                    state.loading_versions.insert(project_id.clone());
                     let mc = state.instance.minecraft_version.clone();
                     let loader = state.instance.loader.clone();
                     std::thread::spawn(move || {
                         let result = handle.block_on(async {
                             let loaders: Vec<&str> = if loader == "quilt" { vec!["quilt", "fabric"] } else { vec![loader.as_str()] };
                             let versions = crate::modrinth::project_versions(&project_id, &loaders, Some(&mc)).await?;
-                            let version = versions.iter().find(|v| v.version_type == "release").or(versions.first())
-                                .ok_or_else(|| anyhow::anyhow!("No compatible version exists for Minecraft {mc} ({loader})."))?;
-                            let request = serde_json::json!({"project_id":project_id,"version_id":version.id,"content_type":"mod",
+                            Ok::<_, anyhow::Error>(versions.into_iter().map(|version|
+                                (version.id, version.version_number, version.version_type)).collect::<Vec<_>>())
+                        }).map_err(|error| format!("{error:#}"));
+                        events::emit(Event::TheseusModVersions { instance_id: id, project_id, result });
+                    });
+                }
+                TheseusModAction::Preview(project_id, version_id) => {
+                    state.previewing = true;
+                    let mc = state.instance.minecraft_version.clone();
+                    let loader = state.instance.loader.clone();
+                    std::thread::spawn(move || {
+                        let result = handle.block_on(async {
+                            let loaders: Vec<&str> = if loader == "quilt" { vec!["quilt", "fabric"] } else { vec![loader.as_str()] };
+                            let request = serde_json::json!({"project_id":project_id,"version_id":version_id,"content_type":"mod",
                                 "selected":{"game_versions":[mc],"loaders":loaders}});
                             let plan = crate::module_system::minecraft_client::preview_theseus_mod_install(
                                 &crate::util::root(), &id, request
                             ).await?.ok_or_else(|| anyhow::anyhow!("Minecraft module unavailable or preview permissions not approved"))?;
-                            Ok::<_, anyhow::Error>((project_id, version.id.clone(), plan))
+                            Ok::<_, anyhow::Error>((project_id, version_id, plan))
                         }).map_err(|error| format!("{error:#}"));
                         events::emit(Event::TheseusModPreview { instance_id: id, result });
                     });
