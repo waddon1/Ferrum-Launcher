@@ -1,4 +1,4 @@
-//! The four pages (Featured, Library, Browse, Account & Settings) and the sidebar.
+//! Core-owned Library, Modpacks, Modules and Settings pages, plus module destinations and sidebar navigation.
 
 use super::*;
 
