@@ -1252,6 +1252,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "status", "id": "instance-import-status", "key": "import-instance" },
                                     { "type": "status", "id": "instance-operation-summary", "key": "refresh-instances" }
                                 ] }
+                            ]
                         },
                         {
                             "id": "modpack-studio",
