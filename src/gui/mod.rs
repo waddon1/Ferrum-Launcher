@@ -1563,12 +1563,8 @@ impl eframe::App for App {
                             } else {
                                 *done as f32 / *total as f32
                             };
-                            progress_bar(
-                                ui,
-                                frac,
-                                format!("{label}  {done}/{total}"),
-                                (ui.available_width() * 0.42).clamp(96.0, 260.0),
-                            );
+                            let progress_width = (ui.available_width() * 0.42).clamp(96.0, 260.0);
+                            progress_bar(ui, frac, format!("{label}  {done}/{total}"), progress_width);
                         }
                         // The status text gets whatever space is left and is cut off rather than
                         // running underneath the controls.
@@ -1668,7 +1664,8 @@ impl eframe::App for App {
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
+                    let min_width = responsive_dialog_min_width(ui.ctx(), 360.0);
+                    ui.set_min_width(min_width);
                     ui.label("Newer versions of installed modules are available.");
                     for (id, name, installed, available, metadata_url) in &self.module_updates {
                         ui.separator();
@@ -1709,7 +1706,8 @@ impl eframe::App for App {
                     .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                     .open(&mut open)
                     .show(ctx, |ui| {
-                        ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 320.0));
+                        let min_width = responsive_dialog_min_width(ui.ctx(), 320.0);
+                        ui.set_min_width(min_width);
                         ui.heading(format!("Version {} is available", info.version));
                         ui.label(format!("You're running version {}.", env!("CARGO_PKG_VERSION")));
                         ui.label("A newer launcher build is ready to install.");
