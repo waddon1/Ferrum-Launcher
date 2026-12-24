@@ -193,7 +193,7 @@ pub async fn dispatch_ui_action(
     if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
         bail!("requested UI action was not declared by the module contribution");
     }
-    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action).await? {
+    if let Some(result) = dispatch_core_nexus_action(data_root, contribution, action, &mut on_progress).await? {
         return Ok(result);
     }
     request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
@@ -246,11 +246,15 @@ where F: FnMut(Value) {
 /// supplies only game/file identifiers; its Nexus API key never crosses the
 /// process boundary. Every request is checked against the module's explicit
 /// NetworkAccess and UseStoredCredentials grants.
-async fn dispatch_core_nexus_action(
+async fn dispatch_core_nexus_action<F>(
     data_root: &Path,
     contribution: &UiContribution,
     action: &UiAction,
-) -> Result<Option<Value>> {
+    on_progress: &mut F,
+) -> Result<Option<Value>>
+where
+    F: FnMut(Value),
+{
     if !action.method.starts_with("core.nexus.") {
         return Ok(None);
     }
@@ -303,7 +307,17 @@ async fn dispatch_core_nexus_action(
                 .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
             let client = crate::nexus::NexusClient::from_saved_account()?;
             let (path, size_in_bytes) = client.download_file_version(
-                game_domain, file_version_id, data_root
+                game_domain,
+                file_version_id,
+                data_root,
+                |downloaded_bytes, total_bytes| {
+                    on_progress(serde_json::json!({
+                        "status": "downloading",
+                        "file_version_id": file_version_id,
+                        "downloaded_bytes": downloaded_bytes,
+                        "total_bytes": total_bytes
+                    }));
+                },
             ).await?;
             serde_json::json!({
                 "file_version_id": file_version_id,
