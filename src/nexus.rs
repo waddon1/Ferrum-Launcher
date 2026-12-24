@@ -99,6 +99,7 @@ impl NexusClient {
         game_domain: &str,
         file_version_id: &str,
         data_root: &std::path::Path,
+        mut on_progress: impl FnMut(u64, Option<u64>),
     ) -> Result<(std::path::PathBuf, u64)> {
         use tokio::io::AsyncWriteExt;
 
@@ -157,6 +158,7 @@ impl NexusClient {
             }
             let mut output = options.open(&temporary).await
                 .context("creating a private temporary Nexus archive")?;
+            let expected_size = response.content_length();
             let mut total = 0u64;
             let mut failed = None;
             while let Some(chunk) = response.chunk().await.context("streaming a Nexus archive")? {
@@ -169,6 +171,7 @@ impl NexusClient {
                     failed = Some(format!("writing staged Nexus archive failed: {error}"));
                     break;
                 }
+                on_progress(total, expected_size);
             }
             if let Some(error) = failed {
                 drop(output);
