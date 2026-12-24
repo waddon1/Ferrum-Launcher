@@ -17,7 +17,7 @@ mod mrpack;
 mod packwiz;
 
 const ID: &str = "io.github.waddon1.minecraft";
-const VERSION: &str = "0.1.5";
+const VERSION: &str = "0.1.50";
 const PROTOCOL: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 const MAX_LINE: usize = 1024 * 1024;
 const MAX_INSTANCE_METADATA: u64 = 1024 * 1024;
