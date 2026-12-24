@@ -612,7 +612,7 @@ impl App {
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Nexus Mods account");
-                ui.label(dim("Connect your Nexus account once in Ferrum. Core stores the API credential in your operating-system credential manager so supported game modules can use the shared Nexus service without handling your key."));
+                ui.label(dim("Connect your Nexus account once in Ferrum. Core stores the API credential in your operating-system credential manager and provides permission-checked Nexus operations to supported game modules without exposing your key."));
                 ui.label(&self.nexus_account_status);
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
