@@ -274,7 +274,8 @@ fn format_status_value(raw: &str) -> String {
     }
     if let Some(url) = value.get("auth_request_uri").and_then(serde_json::Value::as_str)
         .or_else(|| value.get("qr_url").and_then(serde_json::Value::as_str)) {
-        return format!("Scan the QR code or open {url} to sign in, then paste the authorization code or redirect address here.");
+        let _ = url;
+        return "Scan the QR code or open the Microsoft sign-in link, then paste the authorization code or redirect address here.".to_owned();
     }
     if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
         let url = value.get("verification_uri").and_then(serde_json::Value::as_str).unwrap_or("https://www.microsoft.com/link");
@@ -313,7 +314,8 @@ fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
             }
         }
     }
-    ui.label("Scan to open Microsoft's sign-in page with the code pre-filled.");
+    ui.hyperlink_to("Open Microsoft sign-in in browser", url);
+    ui.label("Or scan the QR code to open the Microsoft sign-in page.");
     if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
         ui.add_space(8.0);
         ui.label("YOUR MICROSOFT SIGN-IN CODE");
@@ -1205,7 +1207,7 @@ mod tests {
         assert_eq!(format_status_value(r#"{"signed_in":true,"username":"Player"}"#), "Signed in as Player");
         assert_eq!(format_status_value(r#"{"signed_in":false}"#), "Not signed in");
         assert_eq!(format_status_value(r#"{"user_code":"ABCD-EFGH","verification_uri":"https://www.microsoft.com/link"}"#), "Open https://www.microsoft.com/link and enter code ABCD-EFGH. Leave Ferrum open while sign-in completes.");
-        assert_eq!(format_status_value(r#"{"auth_request_uri":"https://login.live.com/oauth20_authorize.srf?client_id=example","qr_url":"https://login.live.com/oauth20_authorize.srf?client_id=example"}"#), "Scan the QR code or open https://login.live.com/oauth20_authorize.srf?client_id=example to sign in, then paste the authorization code or redirect address here.");
+        assert_eq!(format_status_value(r#"{"auth_request_uri":"https://login.live.com/oauth20_authorize.srf?client_id=example","qr_url":"https://login.live.com/oauth20_authorize.srf?client_id=example"}"#), "Scan the QR code or open the Microsoft sign-in link, then paste the authorization code or redirect address here.");
         assert_eq!(format_status_value(r#"{"message":"Xbox Live rejected the sign-in."}"#), "Xbox Live rejected the sign-in.");
     }
 
