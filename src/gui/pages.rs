@@ -147,7 +147,7 @@ impl App {
         let game_filter_id = egui::Id::new("ferrum-modpacks-game-filter");
         let mut game_filter = ui.ctx().data(|data| data.get_temp::<String>(game_filter_id))
             .unwrap_or_else(|| "All games".to_string());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Game").strong());
             egui::ComboBox::from_id_salt(game_filter_id)
                 .selected_text(&game_filter)
@@ -294,7 +294,7 @@ impl App {
                                     }
                                 });
                                 ui.add_space(6.0);
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     if ui.add_enabled(can_play, primary("Play")).clicked() {
                                         play_theseus = Some((**instance).clone());
                                     }
@@ -401,13 +401,13 @@ impl App {
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
                 .show(ui.ctx(), |ui| {
-                    ui.set_min_width(360.0);
+                    ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
                     section_title(ui, "Pack version change");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Installed:");
                         ui.label(RichText::new(&info.current).strong());
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Available:");
                         ui.label(RichText::new(&info.version_number).strong().color(accent()));
                     });
@@ -415,7 +415,7 @@ impl App {
                     ui.label(dim("The launcher will create a complete restore point before changing this instance."));
                     ui.label(dim("Worlds and player-edited configuration files are preserved by the update process."));
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("Cancel").clicked() { cancel_update = true; }
                         if ui.add_enabled(!self.busy && !self.playing, primary("Back up and update")).clicked() {
                             confirm_update = true;
@@ -602,7 +602,7 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut self.theseus_login_code)
                         .hint_text("Paste the address of the page you land on after signing in")
                         .desired_width(360.0));
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!self.theseus_login_loading && !self.theseus_login_code.trim().is_empty(), primary("Complete sign-in")).clicked() {
                             finish_theseus_login = true;
                         }
@@ -615,7 +615,7 @@ impl App {
                     begin_theseus_login = true;
                 }
                 if self.theseus_login_loading {
-                    ui.horizontal(|ui| { ui.spinner(); ui.label("Connecting to Microsoft..."); });
+                    ui.horizontal_wrapped(|ui| { ui.spinner(); ui.label("Connecting to Microsoft..."); });
                 }
             });
             if begin_theseus_login { self.start_theseus_login(); }
@@ -647,7 +647,7 @@ impl App {
                         ui.collapsing("Release notes", |ui| { ui.label(notes); });
                     }
                     if self.launcher_update_installing {
-                        ui.horizontal(|ui| { ui.spinner(); ui.label("Preparing update..."); });
+                        ui.horizontal_wrapped(|ui| { ui.spinner(); ui.label("Preparing update..."); });
                     }
                 }
             });
@@ -725,7 +725,7 @@ impl App {
                                         crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game processes",
                                     };
                                     let mut request_grant = false;
-                                    ui.horizontal(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
                                         if ui.checkbox(&mut enabled, label).changed() {
                                             if enabled {
                                                 request_grant = true;
@@ -825,7 +825,7 @@ impl App {
                     )
                     .changed();
                 if self.settings.offline {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(dim("Player name"));
                         changed |= ui
                             .add(egui::TextEdit::singleline(&mut self.settings.offline_name).desired_width(180.0))
@@ -842,7 +842,7 @@ impl App {
                         .on_hover_text("Mods can only write to their own folder and can't see the rest of your home directory.")
                         .changed();
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(dim("Default memory"));
                     changed |= ui
                         .add(egui::Slider::new(&mut self.settings.memory_gb, 1..=32).suffix(" GB"))
@@ -1153,7 +1153,7 @@ impl App {
                         let mut selected_version = ui.ctx().data(|data| data.get_temp::<String>(selection_id))
                             .filter(|saved| versions.iter().any(|(version, _)| version == saved))
                             .unwrap_or_else(|| latest.clone());
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new("Version").strong());
                             egui::ComboBox::from_id_salt(selection_id)
                                 .selected_text(if selected_version == latest {
@@ -1286,7 +1286,7 @@ impl App {
                         ui.label(dim(reason));
                     }
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Save permission choices").clicked() {
                         save_permission_choices = true;
                     }
@@ -1347,7 +1347,7 @@ impl App {
                 ui.label(RichText::new("Remove module version?").strong());
                 ui.label(format!("{module_id} · {version}"));
                 ui.label(dim("This deletes only the selected installed version. Other versions are kept."));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.add(danger("Remove version")).clicked() {
                         match crate::module_system::manager::remove_module_version(
                             &crate::util::root(), &module_id, &version
@@ -1435,7 +1435,7 @@ impl App {
             for (id, name, version, description, mut enabled, permissions, update) in modules {
                 card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&name).size(17.0).strong());
                             ui.label(dim(&id));
@@ -1545,7 +1545,7 @@ impl App {
     /// while module installation and configuration remain in their own areas.
     pub(super) fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(6.0);
             if let Some(logo) = &self.logo {
                 ui.add(
@@ -1670,7 +1670,7 @@ impl App {
         }).collect();
 
         if !games.is_empty() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(dim(&format!(
                     "{} game integration(s){}",
                     visible_games.len(),
@@ -1702,7 +1702,7 @@ impl App {
                         let (id, title, version, description, screen_count, has_ui) = *game;
                         card().show(ui, |ui| {
                             ui.set_min_width(card_width);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 self.icons.show(ui, None, title, 76.0);
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(title).size(18.0).strong());
@@ -1713,7 +1713,7 @@ impl App {
                                 });
                             });
                             ui.add_space(8.0);
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if *has_ui {
                                     chip(ui, "Available", accent());
                                 } else {
@@ -1755,7 +1755,7 @@ impl App {
             ui.add_space(8.0);
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(76.0, 76.0), egui::Sense::hover());
                     ui.painter().rect_filled(rect, 12.0, Color32::from_rgb(0x3b, 0x2b, 0x27));
                     ui.painter().text(
@@ -1874,8 +1874,8 @@ impl App {
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.set_min_width(360.0);
-                    ui.horizontal(|ui| {
+                    ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
+                    ui.horizontal_wrapped(|ui| {
                         ui.add(egui::Spinner::new());
                         ui.strong("Installing modpack");
                     });
@@ -1896,7 +1896,7 @@ impl App {
         if !self.module_status.is_empty() {
             ui.add_space(10.0);
             card().show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if self.module_status.starts_with("Searching Modrinth…")
                         || self.module_status.starts_with("Running module action:") {
                         ui.add(egui::Spinner::new());
@@ -1936,19 +1936,19 @@ impl App {
         card().show(ui, |ui| {
             ui.heading("Discover mods through the Minecraft module");
             ui.label(dim("Searches are filtered against this project's Minecraft version and loader. Adding a mod resolves required dependencies in the module."));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut studio.source, "Modrinth".to_owned(), "Modrinth");
                 ui.selectable_value(&mut studio.source, "CurseForge".to_owned(), "CurseForge");
             });
             let mut do_search = false;
             if studio.source == "Modrinth" {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Search");
                     ui.text_edit_singleline(&mut studio.query);
                     if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search Modrinth")).clicked() { do_search = true; }
                 });
             } else {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Search");
                     ui.text_edit_singleline(&mut studio.curseforge_query);
                     if ui.add_enabled(!studio.module_searching && !studio.module_adding, egui::Button::new("Search CurseForge")).clicked() { do_search = true; }
@@ -1985,7 +1985,7 @@ impl App {
                     }
                 });
             }
-            if studio.module_checking_updates { ui.horizontal(|ui| { ui.spinner(); ui.label("Checking for compatible updates…"); }); }
+            if studio.module_checking_updates { ui.horizontal_wrapped(|ui| { ui.spinner(); ui.label("Checking for compatible updates…"); }); }
             if studio.source == "Modrinth" {
                 for proposal in studio.module_modrinth_updates.clone() {
                     ui.horizontal_wrapped(|ui| {
@@ -2030,7 +2030,7 @@ impl App {
                 }
             }
             if studio.module_searching || studio.module_loading_versions || studio.module_adding {
-                ui.horizontal(|ui| { ui.spinner(); ui.label(if studio.module_adding { "Adding mod and resolving dependencies…" } else if studio.module_loading_versions { "Loading compatible versions…" } else { "Searching…" }); });
+                ui.horizontal_wrapped(|ui| { ui.spinner(); ui.label(if studio.module_adding { "Adding mod and resolving dependencies…" } else if studio.module_loading_versions { "Loading compatible versions…" } else { "Searching…" }); });
             }
             if do_search {
                 studio.module_searching = true;
@@ -2064,7 +2064,7 @@ impl App {
                 let mut selected: Option<String> = None;
                 egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
                     for item in &studio.module_modrinth_results {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(&item.title).strong());
                             ui.label(dim(&format!("{} downloads", compact(item.downloads))));
                             if ui.small_button("Versions…").clicked() { selected = Some(item.project_id.clone()); }
@@ -2115,7 +2115,7 @@ impl App {
                 let mut selected: Option<u64> = None;
                 egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
                     for item in &studio.module_curseforge_results {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(&item.name).strong());
                             ui.label(dim(&format!("{} downloads", compact(item.downloads))));
                             if ui.small_button("Files…").clicked() { selected = Some(item.project_id); }
@@ -2176,7 +2176,7 @@ impl App {
         }
         if self.minecraft_studio_ui_loading || self.minecraft_studio_ui.is_some() || self.minecraft_studio_ui_error.is_some() {
             card().show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.strong("Minecraft module interface");
                     if self.minecraft_studio_ui_loading { ui.spinner(); }
                     if ui.small_button("Reload").clicked() {
@@ -2206,7 +2206,7 @@ impl App {
                     }
                     ui.separator();
                     ui.strong("Project workspace");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button("Open Packwiz project…").clicked() && !self.minecraft_studio_project_loading {
                             if let Some(path) = rfd::FileDialog::new()
                                 .set_title("Open an existing Packwiz project")
@@ -2249,7 +2249,7 @@ impl App {
                     egui::CollapsingHeader::new("Create a new Packwiz project")
                         .default_open(false)
                         .show(ui, |ui| {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label("Destination");
                                 ui.text_edit_singleline(&mut self.packwiz_studio.directory);
                                 if ui.button("Choose…").clicked() {
@@ -2261,11 +2261,11 @@ impl App {
                                     }
                                 }
                             });
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label("Project name");
                                 ui.text_edit_singleline(&mut self.packwiz_studio.name);
                             });
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label("Minecraft");
                                 ui.text_edit_singleline(&mut self.packwiz_studio.minecraft);
                                 ui.label("Loader");
@@ -2277,7 +2277,7 @@ impl App {
                                         }
                                     });
                             });
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label("Loader version");
                                 ui.text_edit_singleline(&mut self.packwiz_studio.loader_version);
                                 ui.label("Author");
@@ -2425,7 +2425,7 @@ impl App {
                     ui.label(dim("A development folder is separate from your installed game instances."));
                     ui.add_space(8.0);
                     ui.label("Project directory");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.text_edit_singleline(&mut studio.directory);
                         if ui.button("Choose folder...").clicked() {
                             if let Some(path) = rfd::FileDialog::new().set_title("Open an existing Packwiz project").pick_folder() {
@@ -2460,17 +2460,17 @@ impl App {
                             }
                         }
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Pack name");
                         ui.text_edit_singleline(&mut studio.name);
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Minecraft");
                         ui.text_edit_singleline(&mut studio.minecraft);
                         ui.label("Author");
                         ui.text_edit_singleline(&mut studio.author);
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Loader");
                         egui::ComboBox::from_id_salt("packwiz-loader")
                             .selected_text(if studio.loader.is_empty() { "None" } else { &studio.loader })
@@ -2516,7 +2516,7 @@ impl App {
                     });
                     if studio.source == "CurseForge" {
                         ui.label(dim("Searches CurseForge for compatible files and adds the selected release plus required dependencies to this Packwiz project."));
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut studio.curseforge_query)
                                 .hint_text("CurseForge project/file URL, slug or ID"));
                             if ui.add_enabled(!is_busy && !studio.curseforge_query.trim().is_empty(), primary("Add mod")).clicked() {
@@ -2535,7 +2535,7 @@ impl App {
                 card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new("Find mods on Modrinth").size(18.0).strong());
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut studio.query).hint_text("Search mods"));
                         if ui.add_enabled(!is_busy && !studio.searching, primary("Search")).clicked() {
                             action = Some((3, None));
@@ -2623,7 +2623,7 @@ impl App {
                     for item in &mut studio.inventory {
                         card().show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 self.icons.show(ui, item.icon_url.as_deref(), &item.detail, 44.0);
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new(&item.detail).strong());
