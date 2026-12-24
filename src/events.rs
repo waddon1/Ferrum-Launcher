@@ -73,6 +73,7 @@ pub enum Event {
     GameExited(Result<(), String>),
     LauncherUpdateCheck(Result<Option<crate::updater::ReleaseInfo>, String>),
     LauncherUpdateReady(Result<String, String>),
+    NexusAccountValidated(Result<crate::nexus::NexusAccount, String>),
     ModuleCatalogue(Result<crate::module_system::catalogue::RepositoryCatalogue, String>),
     ModuleUiAction(Result<(String, serde_json::Value), String>),
     ModuleUiActionProgress(String),
