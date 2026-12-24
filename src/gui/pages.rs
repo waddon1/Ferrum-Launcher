@@ -1593,7 +1593,16 @@ impl App {
             "io.github.waddon1.mass-effect" => "Mass Effect",
             _ => module_id.as_str(),
         };
-        page_header(ui, module_title, "Choose a module page from the dropdown", |_| {});
+        let mut back_to_library = false;
+        page_header(ui, module_title, "Game overview · game-specific management supplied by this module", |ui| {
+            if ui.button("Back to Library").clicked() {
+                back_to_library = true;
+            }
+        });
+        if back_to_library {
+            self.tab = Tab::Library;
+            return;
+        }
         // The module owns its page list. Keep it in the content area rather than
         // duplicating every page as a nested sidebar entry.
         let mut actions = super::module_ui::render(ui, &contribution, &self.module_ui_status);
