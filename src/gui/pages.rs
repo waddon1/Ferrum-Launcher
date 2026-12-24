@@ -1808,8 +1808,16 @@ impl App {
             "io.github.waddon1.mass-effect" => "Mass Effect",
             _ => module_id.as_str(),
         };
+        let installed_version = self.module_report.as_ref().and_then(|report| {
+            report.modules.iter()
+                .find(|installed| installed.manifest.id == module_id)
+                .map(|installed| installed.manifest.version.clone())
+        });
         let mut back_to_library = false;
         page_header(ui, module_title, "Game overview · game-specific management supplied by this module", |ui| {
+            if let Some(version) = installed_version.as_deref() {
+                chip(ui, &format!("Installed · v{version}"), SUCCESS);
+            }
             if ui.button("Back to Library").clicked() {
                 back_to_library = true;
             }
