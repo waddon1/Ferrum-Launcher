@@ -182,7 +182,7 @@ pub fn record_installation_scoped(
         InstallationRecord {
             module_id: module_id.into(), component_id: component_id.into(),
             installation_root: root_text, version: version.into(), source: source.into(),
-            installed_at: now, last_updated: now, history: Vec::new(), files: Vec::new(),
+            scope_paths: scope_paths.to_vec(), installed_at: now, last_updated: now, history: Vec::new(), files: Vec::new(),
         }
     };
     if record.version != version || record.source != source || record.history.is_empty() {
