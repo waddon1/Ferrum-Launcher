@@ -602,7 +602,7 @@ impl App {
                     }
                     ui.add(egui::TextEdit::singleline(&mut self.theseus_login_code)
                         .hint_text("Paste the address of the page you land on after signing in")
-                        .desired_width(360.0));
+                        .desired_width((ui.available_width() - 20.0).max(160.0)));
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!self.theseus_login_loading && !self.theseus_login_code.trim().is_empty(), primary("Complete sign-in")).clicked() {
                             finish_theseus_login = true;
@@ -1875,7 +1875,8 @@ impl App {
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 360.0));
+                    let min_width = responsive_dialog_min_width(ui.ctx(), 360.0);
+                    ui.set_min_width(min_width);
                     ui.horizontal_wrapped(|ui| {
                         ui.add(egui::Spinner::new());
                         ui.strong("Installing modpack");
