@@ -1504,6 +1504,14 @@ impl App {
     /// navigation; each module supplies its game-specific screens.
     pub(super) fn installed_games_tab(&mut self, ui: &mut egui::Ui) {
         page_header(ui, "Library", "Your installed games and their Ferrum integrations", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.library_filter)
+                    .hint_text("Search games or modules…")
+                    .desired_width(210.0),
+            );
+            if !self.library_filter.is_empty() && ui.small_button("Clear").clicked() {
+                self.library_filter.clear();
+            }
             if ui.button("Manage modules").clicked() {
                 self.tab = Tab::Modules;
                 if self.module_report.is_none() { self.refresh_module_inventory(); }
@@ -1555,14 +1563,41 @@ impl App {
             });
         }
 
+        let filter = self.library_filter.trim().to_lowercase();
+        let visible_games: Vec<_> = games.iter().filter(|(id, title, _, description, _, _)| {
+            filter.is_empty()
+                || id.to_lowercase().contains(&filter)
+                || title.to_lowercase().contains(&filter)
+                || description.to_lowercase().contains(&filter)
+        }).collect();
+
+        if !games.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(dim(&format!(
+                    "{} game integration(s){}",
+                    visible_games.len(),
+                    if filter.is_empty() { String::new() } else { format!(" matching \"{}\"", self.library_filter.trim()) }
+                )));
+            });
+        }
+
+        if !games.is_empty() && visible_games.is_empty() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("No matching games").strong());
+                ui.label(dim("Try another game name, module ID or description."));
+            });
+        }
+
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             gutter(ui);
-            let columns = if ui.available_width() >= 760.0 { 2 } else { 1 };
+            let width = ui.available_width();
+            let columns = if width >= 1120.0 { 3 } else if width >= 680.0 { 2 } else { 1 };
             egui::Grid::new("ferrum-library-game-grid")
                 .num_columns(columns)
                 .spacing(egui::vec2(14.0, 14.0))
                 .show(ui, |ui| {
-                    for (index, (id, title, version, description, screen_count, has_ui)) in games.iter().enumerate() {
+                    for (index, (id, title, version, description, screen_count, has_ui)) in visible_games.iter().enumerate() {
                         card().show(ui, |ui| {
                             ui.set_min_width((ui.available_width() - 18.0).max(220.0));
                             ui.horizontal(|ui| {
