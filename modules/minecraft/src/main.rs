@@ -1145,6 +1145,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "account",
                             "title": "Account & Skins",
                             "nodes": [
+                                { "type": "group", "id": "microsoft-account-group", "label": "Microsoft account", "children": [
                                 { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
                                 { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
                                 { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
@@ -1155,7 +1156,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
                                 { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
-                                { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
+                                                                ] },
+{ "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
                                     { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
                                     { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
                                     { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
@@ -1190,6 +1192,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "settings",
                             "title": "Minecraft Settings",
                             "nodes": [
+                                { "type": "group", "id": "curseforge-api-group", "label": "CurseForge API access", "children": [
                                 { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
                                 { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
                                 { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
@@ -1197,7 +1200,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "action", "id": "curseforge-remove-key", "label": "Remove saved API key", "action": { "method": "minecraft.settings.curseforge.remove", "params": {} } },
                                 { "type": "status", "id": "curseforge-save-result", "key": "curseforge-save-key" },
                                 { "type": "status", "id": "curseforge-remove-result", "key": "curseforge-remove-key" },
-                                { "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
+                                                                ] },
+{ "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
                             ]
                         },
                         {
