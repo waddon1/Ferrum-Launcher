@@ -660,10 +660,29 @@ impl App {
                                     .map(|grant| grant.permissions.iter().copied().collect())
                                     .unwrap_or_default();
                                 let mut changed = false;
+                                if manifest.permissions.is_empty() {
+                                    ui.label(dim("This module does not request any permissions."));
+                                }
                                 for declaration in &manifest.permissions {
                                     let mut enabled = selected.contains(&declaration.permission);
+                                    let label = match declaration.permission {
+                                        crate::module_system::manifest::ModulePermission::ReadGameDirectory => "Read game files",
+                                        crate::module_system::manifest::ModulePermission::WriteGameDirectory => "Modify game files",
+                                        crate::module_system::manifest::ModulePermission::ReadModuleData => "Read module data",
+                                        crate::module_system::manifest::ModulePermission::WriteModuleData => "Write module data",
+                                        crate::module_system::manifest::ModulePermission::NetworkAccess => "Network access",
+                                        crate::module_system::manifest::ModulePermission::UseStoredCredentials => "Use stored credentials",
+                                        crate::module_system::manifest::ModulePermission::LaunchGameProcess => "Launch game processes",
+                                    };
                                     ui.horizontal(|ui| {
-                                        changed |= ui.checkbox(&mut enabled, format!("{:?}", declaration.permission)).changed();
+                                        changed |= ui.checkbox(&mut enabled, label).changed();
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if enabled {
+                                                chip(ui, "Allowed", accent());
+                                            } else {
+                                                chip(ui, "Blocked", WARN);
+                                            }
+                                        });
                                     });
                                     ui.label(dim(&declaration.reason));
                                     if enabled {
