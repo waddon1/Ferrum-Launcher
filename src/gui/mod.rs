@@ -969,6 +969,14 @@ impl App {
                     match result {
                         Ok((action_id, value)) => {
                             self.module_ui_status.remove(&format!("{}{action_id}", module_ui::ACTION_RUNNING_PREFIX));
+                            if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(true) {
+                                self.device = None;
+                                self.device_qr = None;
+                            }
+                            if let Some(account_status) = value.get("account_status") {
+                                let display = serde_json::to_string(account_status).unwrap_or_else(|_| account_status.to_string());
+                                self.module_ui_status.insert("account-status".into(), display);
+                            }
                             let display = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
                             self.module_ui_status.insert(action_id.clone(), display);
                             for key in module_ui::requested_refreshes(&value) {
