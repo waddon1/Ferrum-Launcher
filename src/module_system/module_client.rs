@@ -88,7 +88,13 @@ fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: V
                 match crate::installation_registry::record_installation_scoped(
                     data_root, module_id, component, Path::new(root), version, source, &tracked_paths,
                 ) {
-                    Ok(record) => recorded.push(serde_json::to_value(record)?),
+                    Ok(record) => recorded.push(serde_json::json!({
+                        "component_id": record.component_id,
+                        "installation_root": record.installation_root,
+                        "version": record.version,
+                        "source": record.source,
+                        "file_count": record.files.len()
+                    })),
                     Err(error) => errors.push(format!("{component}: {error:#}")),
                 },
             _ => errors.push("module returned a malformed installation event".into()),
