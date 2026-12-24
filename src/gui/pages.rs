@@ -537,8 +537,8 @@ impl App {
     pub(super) fn account_tab(&mut self, ui: &mut egui::Ui) {
         page_header(
             ui,
-            "Account & Settings",
-            "Configure Ferrum Launcher updates, appearance and general play preferences",
+            "Settings",
+            "Manage launcher preferences, accounts and module permissions",
             |_| {},
         );
 
