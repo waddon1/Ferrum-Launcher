@@ -1225,7 +1225,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
                                     { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
                                 ] },
-                                { "type": "group", "id": "instance-inventory-group", "label": "Installed instances", "children": [
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
                                 { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
                                     { "type": "text_input", "id": "manage-instance-id", "label": "Instance name / ID", "placeholder": "Enter the exact instance folder name" },
