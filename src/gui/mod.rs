@@ -66,6 +66,7 @@ pub struct App {
     instances: Vec<Instance>,
     theseus_instances: Vec<crate::module_system::minecraft_client::TheseusModpackInstance>,
     theseus_loading: bool,
+    theseus_refresh_pending: bool,
     last_theseus_refresh: Instant,
     theseus_login_flow: Option<serde_json::Value>,
     theseus_login_code: String,
@@ -249,6 +250,7 @@ impl App {
             instances: vec![],
             theseus_instances: vec![],
             theseus_loading: false,
+            theseus_refresh_pending: false,
             last_theseus_refresh: Instant::now(),
             theseus_login_flow: None,
             theseus_login_code: String::new(),
@@ -341,8 +343,12 @@ impl App {
 
     fn refresh_theseus_instances(&mut self) {
         if self.theseus_loading {
+            // Do not lose refresh requests made after an install/import finishes.
+            // The active query may have started before the new instance existed.
+            self.theseus_refresh_pending = true;
             return;
         }
+        self.theseus_refresh_pending = false;
         self.theseus_loading = true;
         self.last_theseus_refresh = Instant::now();
         let h = self.handle.clone();
@@ -520,6 +526,9 @@ impl App {
                             }).collect();
                         },
                         Err(error) => self.push_log(format!("Theseus Library refresh failed: {error}")),
+                    }
+                    if self.theseus_refresh_pending {
+                        self.refresh_theseus_instances();
                     }
                 }
                 Event::Featured(list) => {
