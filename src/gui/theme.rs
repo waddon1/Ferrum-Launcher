@@ -6,11 +6,11 @@ use eframe::egui::{
 };
 
 // ---- palette ---------------------------------------------------------------------------------
-pub(super) const BG: Color32 = Color32::from_rgb(0x16, 0x18, 0x1c);
-pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x1b, 0x20, 0x26);
-pub(super) const CARD: Color32 = Color32::from_rgb(0x21, 0x27, 0x2d);
-pub(super) const HOVER: Color32 = Color32::from_rgb(0x2a, 0x31, 0x38);
-pub(super) const STROKE: Color32 = Color32::from_rgb(0x3a, 0x43, 0x4b);
+pub(super) const BG: Color32 = Color32::from_rgb(0x14, 0x17, 0x1d);
+pub(super) const SIDEBAR: Color32 = Color32::from_rgb(0x19, 0x1e, 0x27);
+pub(super) const CARD: Color32 = Color32::from_rgb(0x20, 0x26, 0x31);
+pub(super) const HOVER: Color32 = Color32::from_rgb(0x2a, 0x33, 0x41);
+pub(super) const STROKE: Color32 = Color32::from_rgb(0x36, 0x42, 0x52);
 pub(super) const TEXT: Color32 = Color32::from_rgb(0xe8, 0xeb, 0xee);
 pub(super) const DIM: Color32 = Color32::from_rgb(0xa4, 0xad, 0xb5);
 pub(super) static ACCENT_IDX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -49,13 +49,13 @@ pub(super) const WARN: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x4a);
 pub(super) fn apply_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.style_mut_of(egui::Theme::Dark, |s| {
-        let r = egui::CornerRadius::same(8);
+        let r = egui::CornerRadius::same(10);
         let v = &mut s.visuals;
         v.panel_fill = BG;
         v.window_fill = CARD;
-        v.window_corner_radius = egui::CornerRadius::same(14);
+        v.window_corner_radius = egui::CornerRadius::same(18);
         v.window_stroke = Stroke::new(1.0, STROKE);
-        v.extreme_bg_color = Color32::from_rgb(0x0d, 0x0f, 0x12);
+        v.extreme_bg_color = Color32::from_rgb(0x10, 0x13, 0x19);
         v.faint_bg_color = CARD;
         v.override_text_color = Some(TEXT);
         v.hyperlink_color = accent();
@@ -71,18 +71,18 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
         ] {
             w.corner_radius = r;
         }
-        v.widgets.inactive.bg_fill = Color32::from_rgb(0x2a, 0x31, 0x38);
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x24, 0x2a, 0x30);
+        v.widgets.inactive.bg_fill = Color32::from_rgb(0x25, 0x2d, 0x39);
+        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x20, 0x27, 0x32);
         v.widgets.inactive.bg_stroke = Stroke::new(1.0, STROKE);
-        v.widgets.hovered.bg_fill = Color32::from_rgb(0x32, 0x3a, 0x42);
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2d, 0x35, 0x3d);
+        v.widgets.hovered.bg_fill = Color32::from_rgb(0x31, 0x3c, 0x4b);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2b, 0x35, 0x43);
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, accent_dark());
         v.widgets.active.bg_fill = accent_dark();
         v.widgets.active.weak_bg_fill = accent_dark();
 
-        s.spacing.item_spacing = egui::vec2(10.0, 8.0);
-        s.spacing.button_padding = egui::vec2(14.0, 7.0);
-        s.spacing.interact_size.y = 30.0;
+        s.spacing.item_spacing = egui::vec2(12.0, 9.0);
+        s.spacing.button_padding = egui::vec2(16.0, 8.0);
+        s.spacing.interact_size.y = 34.0;
         s.spacing.slider_width = 260.0;
         s.spacing.window_margin = Margin::same(16);
         s.text_styles.insert(
@@ -90,7 +90,7 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
             FontId::new(24.0, FontFamily::Proportional),
         );
         s.text_styles
-            .insert(TextStyle::Body, FontId::new(14.5, FontFamily::Proportional));
+            .insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
         s.text_styles.insert(
             TextStyle::Button,
             FontId::new(14.5, FontFamily::Proportional),
@@ -111,8 +111,8 @@ pub(super) fn apply_theme(ctx: &egui::Context) {
 pub(super) fn card() -> egui::Frame {
     egui::Frame::NONE
         .fill(CARD)
-        .corner_radius(12)
-        .inner_margin(Margin::same(16))
+        .corner_radius(16)
+        .inner_margin(Margin::same(18))
         .stroke(Stroke::new(1.0, STROKE))
 }
 
@@ -124,16 +124,16 @@ pub(super) fn primary(text: &str) -> egui::Button<'static> {
     )
     .fill(accent_dark())
     .stroke(Stroke::new(1.0, accent()))
-    .corner_radius(7)
-    .min_size(egui::vec2(92.0, 34.0))
+    .corner_radius(10)
+    .min_size(egui::vec2(96.0, 36.0))
 }
 
 pub(super) fn accent_outline(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.to_string()).strong().color(accent()))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::new(1.0, accent()))
-        .corner_radius(7)
-        .min_size(egui::vec2(80.0, 34.0))
+        .corner_radius(10)
+        .min_size(egui::vec2(84.0, 36.0))
 }
 
 pub(super) fn danger(text: &str) -> egui::Button<'static> {
@@ -148,7 +148,7 @@ pub(super) fn chip(ui: &mut egui::Ui, text: &str, color: Color32) {
     let size = galley.size() + egui::vec2(16.0, 7.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     ui.painter()
-        .rect_filled(rect, 6.0, color.gamma_multiply(0.16));
+        .rect_filled(rect, 8.0, color.gamma_multiply(0.16));
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
 }
@@ -187,7 +187,7 @@ pub(super) fn nav_item(
     badge: usize,
 ) -> egui::Response {
     let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::click());
     let fill = if selected {
         accent().gamma_multiply(0.13)
     } else if resp.hovered() {
@@ -196,7 +196,7 @@ pub(super) fn nav_item(
         Color32::TRANSPARENT
     };
     let p = ui.painter();
-    p.rect_filled(rect, 9.0, fill);
+    p.rect_filled(rect, 12.0, fill);
     if selected {
         p.rect_filled(
             egui::Rect::from_min_size(
