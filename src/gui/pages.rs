@@ -2899,3 +2899,20 @@ mod module_update_version_tests {
         assert!(!module_version_is_newer("1.0.9", "1.1.0"));
     }
 }
+
+/// Shared sidebar navigation control. Uses a real egui button so it remains
+/// keyboard- and controller-accessible while keeping the Aurora selection state.
+fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, _icon: u8) -> egui::Response {
+    let (fill, stroke, text) = if selected {
+        (HOVER, Stroke::new(1.0, accent_dark()), TEXT)
+    } else {
+        (Color32::TRANSPARENT, Stroke::new(1.0, Color32::TRANSPARENT), DIM)
+    };
+    let button = egui::Button::new(RichText::new(label).strong().color(text))
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(10)
+        .min_size(egui::vec2(ui.available_width(), 38.0));
+    ui.add_sized([ui.available_width(), 38.0], button)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
