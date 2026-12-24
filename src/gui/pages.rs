@@ -2,6 +2,22 @@
 
 use super::*;
 
+fn game_artwork_url(module_id: &str, title: &str) -> Option<&'static str> {
+    let identity = format!("{module_id} {title}").to_lowercase();
+    if module_id == crate::module_system::minecraft_client::MINECRAFT_MODULE_ID
+        || identity.contains("minecraft")
+    {
+        Some("https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/PDP-Hero_OV-Standard_16x9.jpg")
+    } else if module_id == "io.github.waddon1.mass-effect" || identity.contains("mass effect") {
+        Some("https://cdn.akamai.steamstatic.com/steam/apps/1328670/header.jpg")
+    } else if identity.contains("red dead redemption") || identity.contains("rdr2") {
+        Some("https://cdn.akamai.steamstatic.com/steam/apps/1174180/header.jpg")
+    } else {
+        None
+    }
+}
+
+
 impl App {
     pub(super) fn featured_tab(&mut self, ui: &mut egui::Ui) {
         let mut reload = false;
@@ -1703,15 +1719,20 @@ impl App {
                         let (id, title, version, description, screen_count, has_ui) = *game;
                         card().show(ui, |ui| {
                             ui.set_min_width(card_width);
-                            ui.horizontal_wrapped(|ui| {
-                                self.icons.show(ui, None, title, 76.0);
-                                ui.vertical(|ui| {
-                                    ui.label(RichText::new(title).size(18.0).strong());
-                                    if !description.is_empty() {
-                                        ui.label(dim(description));
-                                    }
-                                    ui.label(dim(&format!("Module v{version}")));
-                                });
+                            self.icons.show_banner(
+                                ui,
+                                game_artwork_url(id, title),
+                                title,
+                                card_width,
+                                132.0,
+                            );
+                            ui.add_space(8.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(title).size(18.0).strong());
+                                if !description.is_empty() {
+                                    ui.label(dim(description));
+                                }
+                                ui.label(dim(&format!("Module v{version}")));
                             });
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {
@@ -1756,17 +1777,16 @@ impl App {
             ui.add_space(8.0);
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(76.0, 76.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rect, 12.0, Color32::from_rgb(0x3b, 0x2b, 0x27));
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        "RDR2",
-                        FontId::proportional(20.0),
-                        Color32::from_rgb(0xe4, 0xd1, 0xb8),
-                    );
-                    ui.vertical(|ui| {
+                let artwork_width = ui.available_width();
+                self.icons.show_banner(
+                    ui,
+                    game_artwork_url("rdr2", "Red Dead Redemption 2"),
+                    "Red Dead Redemption 2",
+                    artwork_width,
+                    150.0,
+                );
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new("Red Dead Redemption 2").size(18.0).strong());
                             chip(ui, "Coming soon", WARN);
