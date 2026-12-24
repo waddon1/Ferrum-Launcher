@@ -234,6 +234,7 @@ pub fn verify_installation_scoped(
     data_root: &Path, module_id: &str, component_id: &str, installation_root: &Path,
     observed_version: Option<&str>,
 ) -> Result<VerificationReport> {
+    validate_identity(module_id, component_id, "0", "verify")?;
     let root = canonical_real_directory(installation_root)?;
     let root_text = root.to_string_lossy().into_owned();
     let registry = InstallationRegistry::load(data_root)?;
