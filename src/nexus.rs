@@ -101,11 +101,21 @@ impl NexusClient {
         file_version_id: &str,
         data_root: &std::path::Path,
         expected_size: Option<u64>,
+        nxm_link: Option<&str>,
         mut on_progress: impl FnMut(u64, Option<u64>),
     ) -> Result<(std::path::PathBuf, u64, String)> {
         use tokio::io::AsyncWriteExt;
 
-        let (links, _) = self.download_links(game_domain, file_version_id, None, None).await?;
+        let (nxm_key, nxm_expires) = match nxm_link {
+            Some(link) if !link.trim().is_empty() => {
+                let (key, expires) = parse_nxm_authorisation(link, game_domain, file_version_id)?;
+                (Some(key), Some(expires))
+            }
+            _ => (None, None),
+        };
+        let (links, _) = self.download_links(
+            game_domain, file_version_id, nxm_key.as_deref(), nxm_expires
+        ).await?;
         let canonical_root = tokio::fs::canonicalize(data_root).await
             .context("resolving Ferrum's data directory for Nexus staging")?;
         if !tokio::fs::metadata(&canonical_root).await?.is_dir() {
@@ -283,6 +293,57 @@ impl NexusClient {
         }
         Ok((links, payload.data.expires_at))
     }
+}
+
+/// Extract the website-issued free-user token from an NXM link. The
+/// link is accepted only for the requested game and exact file version.
+fn parse_nxm_authorisation(
+    value: &str,
+    game_domain: &str,
+    file_version_id: &str,
+) -> Result<(String, i64)> {
+    if value.len() > 4096 || value.chars().any(char::is_control) {
+        bail!("the Nexus Download with Manager link is invalid");
+    }
+    let url = reqwest::Url::parse(value)
+        .context("paste the complete NXM link from Nexus Download with Manager")?;
+    if url.scheme() != "nxm"
+        || url.host_str() != Some(game_domain)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        bail!("the NXM link does not belong to the requested Nexus game");
+    }
+    let segments: Vec<_> = url.path_segments()
+        .ok_or_else(|| anyhow::anyhow!("the Nexus NXM link has no file path"))?
+        .collect();
+    if segments.len() != 4
+        || segments[0] != "mods"
+        || segments[1].is_empty()
+        || segments[2] != "files"
+        || segments[3] != file_version_id
+    {
+        bail!("the NXM link does not identify the file selected for download");
+    }
+    let mut key = None;
+    let mut expires = None;
+    for (name, value) in url.query_pairs() {
+        match name.as_ref() {
+            "key" if key.is_none() => key = Some(value.into_owned()),
+            "expires" if expires.is_none() => {
+                expires = Some(value.parse::<i64>()
+                    .context("the NXM link contains an invalid expiry timestamp")?);
+            }
+            "key" | "expires" => bail!("the NXM link contains duplicate authorisation parameters"),
+            _ => {}
+        }
+    }
+    let key = key.filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("the NXM link is missing its download key"))?;
+    let expires = expires.filter(|value| *value > 0)
+        .ok_or_else(|| anyhow::anyhow!("the NXM link is missing a valid expiry timestamp"))?;
+    Ok((key, expires))
 }
 
 fn valid_game_domain(value: &str) -> bool {
