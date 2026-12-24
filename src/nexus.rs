@@ -195,7 +195,15 @@ impl NexusClient {
             let mut hasher = Sha256::new();
             let mut total = 0u64;
             let mut failed = None;
-            while let Some(chunk) = response.chunk().await.context("streaming a Nexus archive")? {
+            loop {
+                let chunk = match response.chunk().await {
+                    Ok(Some(chunk)) => chunk,
+                    Ok(None) => break,
+                    Err(error) => {
+                        failed = Some(format!("streaming a Nexus archive failed: {error}"));
+                        break;
+                    }
+                };
                 total = total.saturating_add(chunk.len() as u64);
                 if total > 8 * 1024 * 1024 * 1024 {
                     failed = Some("Nexus archive exceeded Ferrum's 8 GiB staging limit".to_owned());
@@ -224,7 +232,9 @@ impl NexusClient {
             drop(output);
             tokio::fs::rename(&temporary, &destination).await
                 .context("finalising staged Nexus archive")?;
-            let sha256 = format!("{:x}", hasher.finalize());
+            let sha256 = hasher.finalize().iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
             return Ok((destination, total, sha256));
         }
         let _ = tokio::fs::remove_file(&temporary).await;
