@@ -253,9 +253,13 @@ Future variants may include a light theme and alternative restrained accent pres
 
 This document describes the target standard, not a claim that every item is already implemented.
 
-The current UI refresh PR establishes an initial dark palette, rounded shared controls, spacing and typography refinements, and begins routing declarative module cards and primary buttons through Core styling. Full application-shell, dialog, settings, light-theme and module-screen coverage remains follow-up work.
+The current UI refresh PR establishes the initial Aurora dark palette, rounded shared controls, spacing and typography refinements, and routes declarative module cards and primary buttons through Core styling.
 
-As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
+The first application-shell implementation now introduces the four Core-owned destinations: **Library**, **Modpacks**, **Modules** and **Settings**. Library currently lists enabled modules that have supplied a valid UI contribution and opens their game-specific screens. The existing Minecraft modpack management workflow has been moved under Modpacks, with Featured and Browse retained as secondary destinations. Modules retains installed-module management and catalogue discovery.
+
+The current Library cards use generated letter tiles as temporary artwork placeholders. Real game artwork, richer installed-game metadata, central installed-module permission management in Settings, and a unified cross-game Modpacks data model remain follow-up work. The existing modpack data sources are not yet interchangeable, so the current Modpacks view must not be represented as a complete cross-game aggregation.
+
+Dialog, light-theme and comprehensive module-screen coverage also remain follow-up work. As Core's shared component and module UI contracts mature, update this document with the actual supported semantic components and protocol version. Keep proposed/future capabilities clearly distinguished from implemented ones.
 
 ## 11. Change policy
 
