@@ -1,4 +1,4 @@
-name: Mass Effect module integration checks
+name: Core validation (tests and release build)
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mass-effect-module-integration-${{ github.ref }}
+  group: core-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
