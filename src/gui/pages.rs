@@ -1479,7 +1479,6 @@ impl App {
                     ui.add_space(14.0);
                 });
             });
-            return;
         }
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -1533,6 +1532,46 @@ impl App {
             ui.add_space(12.0);
             ui.label(dim("Games are listed from installed module manifests. Game-specific actions are supplied by each module."));
         });
+
+        // RDR2 is a planned Ferrum module. Keep it visible as a roadmap card,
+        // but do not expose actions that imply the integration is already usable.
+        let rdr2_present = games.iter().any(|(id, title, ..)| {
+            let identity = format!("{id} {title}").to_lowercase();
+            identity.contains("rdr2") || identity.contains("red dead redemption")
+        });
+        if !rdr2_present {
+            ui.add_space(8.0);
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(76.0, 76.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 12.0, Color32::from_rgb(0x3b, 0x2b, 0x27));
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        "RDR2",
+                        FontId::proportional(20.0),
+                        Color32::from_rgb(0xe4, 0xd1, 0xb8),
+                    );
+                    ui.vertical(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Red Dead Redemption 2").size(18.0).strong());
+                            chip(ui, "Coming soon", WARN);
+                        });
+                        ui.label(dim("Planned game integration · Linux / Proton support"));
+                        ui.label(dim("Future focus: enRAGE, Rampage and other RDR2 mods."));
+                    });
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_enabled(false, egui::Button::new("Open game"));
+                    ui.add_enabled(false, egui::Button::new("Manage mods"));
+                    ui.add_enabled(false, egui::Button::new("Mod profiles"));
+                    ui.add_enabled(false, egui::Button::new("Install enRAGE / Rampage"));
+                });
+                ui.label(dim("These are layout placeholders only. RDR2 management is not implemented yet."));
+            });
+        }
     }
 
     pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
