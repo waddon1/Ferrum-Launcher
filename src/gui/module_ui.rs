@@ -633,6 +633,19 @@ fn render_nodes(
                     Ok(value) => {
                         let items = value.get(collection).and_then(serde_json::Value::as_array);
                         if let Some(items) = items {
+                            ui.label(dim(&format!("{} entr{}", items.len(), if items.len() == 1 { "y" } else { "ies" })));
+                            if items.is_empty() {
+                                card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(egui::RichText::new("No entries found").strong());
+                                    ui.label(dim("There is nothing to display for this list yet. Refresh it or adjust the search criteria if available."));
+                                    if let Some(action) = refresh_action {
+                                        if ui.add(secondary_button("Refresh list")).clicked() {
+                                            selected.push((key.clone(), action.clone()));
+                                        }
+                                    }
+                                });
+                            }
                             for item in items {
                                 card().show(ui, |ui| {
                                     ui.set_width(ui.available_width());
@@ -781,7 +794,13 @@ fn render_nodes(
                             ui.label("The module returned data in an unexpected format.");
                         }
                     }
-                    Err(_) => { ui.label(raw); }
+                    Err(_) => {
+                        card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(egui::RichText::new("Could not read module data").strong().color(DANGER));
+                            ui.label(dim("The module returned data that Ferrum could not parse."));
+                        });
+                    }
                 }
             }
             UiNode::AvatarPreview { id, key } => {
