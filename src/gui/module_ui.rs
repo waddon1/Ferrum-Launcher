@@ -296,6 +296,7 @@ fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { return; };
     let Some(url) = value.get("qr_url").and_then(serde_json::Value::as_str)
         .or_else(|| value.get("verification_uri_complete").and_then(serde_json::Value::as_str))
+        .or_else(|| value.get("auth_request_uri").and_then(serde_json::Value::as_str))
         .filter(|url| url.starts_with("https://")) else { return; };
     let Ok(code) = qrcode::QrCode::new(url.as_bytes()) else { return; };
     let modules = code.width();
