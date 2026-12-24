@@ -121,6 +121,8 @@ Core must own permission policy, persistence, prompts and enforcement. A UI togg
 
 All launcher-owned modal workflows use the shared Aurora dialog frame: the same layered card surface, rounded corners, border and internal spacing. This applies to instance management, settings, content management, rename/duplicate flows, module update prompts, launcher update prompts, update previews and modpack installation progress. Dialogs must retain clear titles, concise explanations and explicit primary/secondary actions. Background work should expose a visible progress or busy state without implying completion before the operation reports success.
 
+
+Progress and loading states use shared Core helpers. Determinate progress bars clamp their displayed fraction and use the configured accent; indeterminate operations use a consistent compact spinner-and-label row. Module status, project discovery, and project validation panels use the shared Aurora card surface rather than native egui group frames.
 ### Cross-area consistency
 
 - Use the same game identity, artwork, naming and status language across Library, Modpacks and Modules.
