@@ -2,6 +2,7 @@
 name = "ferrum-minecraft-module"
 version = "0.1.50"
 edition = "2024"
+autobins = false
 rust-version = "1.100"
 description = "First-party Minecraft module for Ferrum Launcher"
 
