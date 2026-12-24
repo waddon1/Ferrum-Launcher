@@ -789,7 +789,11 @@ fn render_nodes(
                                                 }
                                             }
                                         }
-                                        ui.add_space(5.0);
+                                        if !row_actions.is_empty() || row_action.is_some() {
+                                            ui.add_space(8.0);
+                                            ui.separator();
+                                            ui.add_space(4.0);
+                                        }
                                         ui.horizontal_wrapped(|ui| {
                                             for row in row_actions {
                                                 if ui.add(secondary_button(&row.label)).clicked() {
