@@ -310,7 +310,7 @@ fn snapshot_scope(root: &Path, paths: &[String]) -> Result<Vec<ManagedFile>> {
             if count == 0 { break; }
             hasher.update(&buffer[..count]);
         }
-        files.push(ManagedFile { path: relative.clone(), size: metadata.len(), sha256: format!("{:x}", hasher.finalize()) });
+        files.push(ManagedFile { path: relative.clone(), size: metadata.len(), sha256: hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect() });
     }
     files.sort_by(|a,b| a.path.cmp(&b.path));
     Ok(files)
@@ -342,7 +342,7 @@ fn snapshot_tree(root: &Path) -> Result<Vec<ManagedFile>> {
                     if count == 0 { break; }
                     hasher.update(&buffer[..count]);
                 }
-                files.push(ManagedFile { path: relative, size: metadata.len(), sha256: format!("{:x}", hasher.finalize()) });
+                files.push(ManagedFile { path: relative, size: metadata.len(), sha256: hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect() });
             } else {
                 bail!("refusing to track special filesystem entry: {}", path.display());
             }
