@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, card as shared_card, on_accent, primary as shared_primary};
+use super::theme::{accent, card as shared_card, on_accent, primary as shared_primary, secondary as shared_secondary};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -46,7 +46,7 @@ pub fn render(
                 button = button.fill(egui::Color32::TRANSPARENT)
                     .stroke(egui::Stroke::NONE);
             }
-            if ui.add(button).clicked() { active_screen = screen.id.clone(); }
+            if ui.add(button)).clicked() { active_screen = screen.id.clone(); }
         }
     });
     ui.separator();
@@ -74,6 +74,10 @@ fn card() -> egui::Frame {
 
 fn primary_button(label: &str) -> egui::Button<'static> {
     shared_primary(label)
+}
+
+fn secondary_button(label: &str) -> egui::Button<'static> {
+    shared_secondary(label)
 }
 
 /// Marker the host stores when a module result asks for a list to be reloaded.
@@ -221,7 +225,7 @@ fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
         ui.add_space(8.0);
         ui.label("YOUR MICROSOFT SIGN-IN CODE");
         ui.heading(egui::RichText::new(code).size(30.0).strong().monospace());
-        if ui.button("Copy sign-in code").clicked() {
+        if ui.add(secondary_button("Copy sign-in code")).clicked() {
             ui.ctx().copy_text(code.to_owned());
         }
     }
@@ -339,7 +343,7 @@ fn render_nodes(
                     // as the Microsoft verification code becomes available.
                     continue;
                 }
-                if ui.button(label).clicked() {
+                if ui.add(secondary_button(label)).clicked() {
                     selected.push((id.clone(), action.clone()));
                 }
             }
@@ -415,7 +419,7 @@ fn render_nodes(
                                 });
                                 ui.ctx().data_mut(|data| data.insert_temp(version_state, selected_version.clone()));
                             }
-                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install"))).clicked() {
+                            if ui.add(primary_button(action_label.as_deref().unwrap_or("Install")))).clicked() {
                                 let mut install_action = action.clone();
                                 if !selected_version.is_empty() {
                                     replace_selected_version_tokens(&mut install_action.params, &selected_version);
@@ -452,7 +456,7 @@ fn render_nodes(
                     ui.label(label);
                     let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
                     ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.button("Browse…").clicked() {
+                    if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_folder()
@@ -471,7 +475,7 @@ fn render_nodes(
                     ui.label(label);
                     let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
                     ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.button("Browse…").clicked() {
+                    if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_file()
@@ -557,7 +561,7 @@ fn render_nodes(
                 if !result_signature.is_empty() && result_signature != previous_signature {
                     open = true;
                 }
-                if ui.button(label).clicked() {
+                if ui.add(secondary_button(label)).clicked() {
                     open = true;
                 }
                 if dialog_has_signed_in_result(children, status_values) {
@@ -714,7 +718,7 @@ fn render_nodes(
                                         ui.add_space(5.0);
                                         ui.horizontal_wrapped(|ui| {
                                             for row in row_actions {
-                                                if ui.button(&row.label).clicked() {
+                                                if ui.add(secondary_button(&row.label)).clicked() {
                                                     let mut action = row.action.clone();
                                                     replace_item_tokens(&mut action.params, item);
                                                     selected.push((format!("{id}-{}", row.label), action));
@@ -722,7 +726,7 @@ fn render_nodes(
                                             }
                                             if let Some(action) = row_action {
                                                 let label = row_action_label.as_deref().unwrap_or("Install");
-                                                if ui.add(primary_button(label)).clicked() {
+                                                if ui.add(primary_button(label))).clicked() {
                                                     let mut action = action.clone();
                                                     replace_item_tokens(&mut action.params, item);
                                                     if !selected_version.is_empty() {
