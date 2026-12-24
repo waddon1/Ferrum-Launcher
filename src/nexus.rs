@@ -92,6 +92,100 @@ impl NexusClient {
             .context("Nexus returned an unexpected account validation response")
     }
 
+    /// Resolve a Nexus file version and stream it into Core-owned private staging.
+    /// The module receives only the staged path and metadata, never the API key or signed CDN URL.
+    pub async fn download_file_version(
+        &self,
+        game_domain: &str,
+        file_version_id: &str,
+        data_root: &std::path::Path,
+    ) -> Result<(std::path::PathBuf, u64)> {
+        use tokio::io::AsyncWriteExt;
+
+        let (links, _) = self.download_links(game_domain, file_version_id, None, None).await?;
+        let directory = data_root.join("nexus-downloads").join(game_domain);
+        tokio::fs::create_dir_all(&directory).await
+            .context("creating Core's Nexus download staging directory")?;
+        let destination = directory.join(format!("file-{file_version_id}.archive"));
+        let temporary = directory.join(format!(".file-{file_version_id}.part"));
+
+        for path in [&directory, &destination, &temporary] {
+            if let Ok(metadata) = tokio::fs::symlink_metadata(path).await {
+                if metadata.file_type().is_symlink() {
+                    bail!("refusing to use a symlink in Core's Nexus staging directory");
+                }
+            }
+        }
+        if let Ok(metadata) = tokio::fs::symlink_metadata(&destination).await {
+            if !metadata.is_file() {
+                bail!("refusing to replace a non-regular Nexus staging destination");
+            }
+            tokio::fs::remove_file(&destination).await
+                .context("removing the previous staged Nexus archive")?;
+        }
+        if let Ok(metadata) = tokio::fs::symlink_metadata(&temporary).await {
+            if !metadata.is_file() {
+                bail!("refusing to replace a non-regular temporary Nexus archive");
+            }
+            tokio::fs::remove_file(&temporary).await
+                .context("removing an incomplete Nexus archive")?;
+        }
+
+        let mut last_error = None;
+        for link in links {
+            let mut response = match self.http.get(&link.url).send().await {
+                Ok(response) if response.status().is_success() => response,
+                Ok(response) => {
+                    last_error = Some(format!("Nexus CDN returned HTTP {}", response.status()));
+                    continue;
+                }
+                Err(error) => {
+                    last_error = Some(format!("Nexus CDN request failed: {error}"));
+                    continue;
+                }
+            };
+            if response.content_length().is_some_and(|size| size > 8 * 1024 * 1024 * 1024) {
+                last_error = Some("Nexus archive exceeds Ferrum's 8 GiB staging limit".into());
+                continue;
+            }
+            let mut options = tokio::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut output = options.open(&temporary).await
+                .context("creating a private temporary Nexus archive")?;
+            let mut total = 0u64;
+            let mut failed = None;
+            while let Some(chunk) = response.chunk().await.context("streaming a Nexus archive")? {
+                total = total.saturating_add(chunk.len() as u64);
+                if total > 8 * 1024 * 1024 * 1024 {
+                    failed = Some("Nexus archive exceeded Ferrum's 8 GiB staging limit".to_owned());
+                    break;
+                }
+                if let Err(error) = output.write_all(&chunk).await {
+                    failed = Some(format!("writing staged Nexus archive failed: {error}"));
+                    break;
+                }
+            }
+            if let Some(error) = failed {
+                drop(output);
+                let _ = tokio::fs::remove_file(&temporary).await;
+                last_error = Some(error);
+                continue;
+            }
+            output.flush().await.context("flushing staged Nexus archive")?;
+            drop(output);
+            tokio::fs::rename(&temporary, &destination).await
+                .context("finalising staged Nexus archive")?;
+            return Ok((destination, total));
+        }
+        let _ = tokio::fs::remove_file(&temporary).await;
+        bail!("{}", last_error.unwrap_or_else(|| "all Nexus CDN locations failed".into()));
+    }
+
     /// Resolve signed download URLs for a Nexus file version.
     ///
     /// Free-user key/expiry values are optional and must come from the user's
