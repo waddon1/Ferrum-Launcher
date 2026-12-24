@@ -657,16 +657,24 @@ impl App {
                 ui.set_width(ui.available_width());
                 section_title(ui, "Appearance");
                 ui.label(dim("Accent colour"));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for a in Accent::ALL {
                         let [r, g, b] = a.rgb();
-                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
-                        ui.painter().circle_filled(rect.center(), 13.0, Color32::from_rgb(r, g, b));
-                        if self.settings.accent == a {
-                            ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.0, TEXT));
-                        }
-                        let resp = resp.on_hover_text(a.name()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if resp.clicked() {
+                        let selected = self.settings.accent == a;
+                        let swatch = egui::Button::new(
+                            RichText::new(a.name())
+                                .strong()
+                                .color(if selected { Color32::WHITE } else { TEXT }),
+                        )
+                        .fill(Color32::from_rgb(r, g, b))
+                        .stroke(Stroke::new(if selected { 2.0 } else { 1.0 },
+                            if selected { TEXT } else { STROKE }))
+                        .corner_radius(9)
+                        .min_size(egui::vec2(76.0, 34.0));
+                        if ui.add(swatch)
+                            .on_hover_text(format!("Set accent colour to {}", a.name()))
+                            .clicked()
+                        {
                             self.settings.accent = a;
                             self.settings.save();
                             set_accent(a);
