@@ -1620,16 +1620,28 @@ impl App {
 
     pub(super) fn active_module_tab(&mut self, ui: &mut egui::Ui) {
         let Some(module_id) = self.active_module.clone() else {
-            page_header(ui, "No active module", "Install and enable a module from Module Store", |_| {});
+            let mut back_to_library = false;
+            page_header(ui, "No active module", "Install and enable a module from Module Store", |ui| {
+                if ui.button("Back to Library").clicked() { back_to_library = true; }
+            });
+            if back_to_library { self.tab = Tab::Library; return; }
             return;
         };
         let Some(contribution) = self.module_ui_registry.get(&module_id).cloned() else {
-            page_header(ui, "Module unavailable", &module_id, |_| {});
+            let mut back_to_library = false;
+            page_header(ui, "Module unavailable", &module_id, |ui| {
+                if ui.button("Back to Library").clicked() { back_to_library = true; }
+            });
+            if back_to_library { self.tab = Tab::Library; return; }
             ui.label(dim("Refresh the module list or enable an installed module."));
             return;
         };
         if contribution.screens.is_empty() {
-            page_header(ui, &module_id, "This module has not contributed any screens yet", |_| {});
+            let mut back_to_library = false;
+            page_header(ui, &module_id, "This module has not contributed any screens yet", |ui| {
+                if ui.button("Back to Library").clicked() { back_to_library = true; }
+            });
+            if back_to_library { self.tab = Tab::Library; }
             return;
         }
         let module_title = match module_id.as_str() {
