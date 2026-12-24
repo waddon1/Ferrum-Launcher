@@ -1645,7 +1645,7 @@ impl App {
         // Library is based on installed manifests, not only on modules that
         // currently contribute a UI. This keeps installed games visible even
         // when a module's UI contribution is temporarily unavailable.
-        let games: Vec<(String, String, String, String, usize, bool)> = self.module_report
+        let mut games: Vec<(String, String, String, String, usize, bool)> = self.module_report
             .as_ref()
             .into_iter()
             .flat_map(|report| report.modules.iter())
@@ -1660,6 +1660,24 @@ impl App {
                 (id, title, version, description, screen_count, contribution.is_some())
             })
             .collect();
+
+        // Minecraft's launcher integration is still hosted by Core rather than
+        // discovered as an external game module. Keep it visible in Library and
+        // route it to the existing Modpacks workspace.
+        let has_minecraft = games.iter().any(|(id, title, _, _, _, _)| {
+            let identity = format!("{id} {title}").to_lowercase();
+            identity.contains("minecraft")
+        });
+        if !has_minecraft {
+            games.push((
+                "io.github.waddon1.ferrum.minecraft-core".into(),
+                "Minecraft".into(),
+                "Core".into(),
+                "Minecraft modpacks, instances and mod management".into(),
+                1,
+                true,
+            ));
+        }
 
         if games.is_empty() {
             card().show(ui, |ui| {
@@ -1706,64 +1724,67 @@ impl App {
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             gutter(ui);
-            let width = ui.available_width();
-            let columns = if width >= 1120.0 { 3 } else if width >= 680.0 { 2 } else { 1 };
-            let column_gap = 14.0;
-            let card_width = ((width - column_gap * (columns - 1) as f32) / columns as f32)
-                .max(1.0);
-            egui::Grid::new("ferrum-library-game-grid")
-                .num_columns(columns)
-                .spacing(egui::vec2(column_gap, 14.0))
-                .show(ui, |ui| {
-                    for (index, game) in visible_games.iter().enumerate() {
-                        let (id, title, version, description, screen_count, has_ui) = *game;
-                        card().show(ui, |ui| {
-                            ui.set_min_width(card_width);
-                            self.icons.show_banner(
-                                ui,
-                                game_artwork_url(id, title),
-                                title,
-                                card_width,
-                                132.0,
-                            );
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(title).size(18.0).strong());
-                                if !description.is_empty() {
-                                    ui.label(dim(description));
-                                }
-                                ui.label(dim(&format!("Module v{version}")));
-                            });
-                            ui.add_space(8.0);
-                            ui.horizontal_wrapped(|ui| {
-                                if *has_ui {
-                                    chip(ui, "Available", accent());
-                                } else {
-                                    chip(ui, "UI unavailable", WARN);
-                                }
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if *has_ui {
-                                        if ui.add(primary("Open game")).clicked() {
-                                            self.active_module = Some(id.clone());
-                                            self.active_module_screen = None;
-                                            self.tab = Tab::ActiveModule;
-                                        }
-                                    } else {
-                                        ui.add_enabled(false, egui::Button::new("Open game"));
-                                    }
-                                });
-                            });
-                            if *has_ui {
-                                ui.label(dim(&format!("{screen_count} management page(s) available")));
+            let card_width = ui.available_width().max(1.0);
+            for (id, title, version, description, screen_count, has_ui) in &visible_games {
+                card().show(ui, |ui| {
+                    ui.set_width(card_width);
+                    self.icons.show_banner(
+                        ui,
+                        game_artwork_url(id, title),
+                        title,
+                        card_width,
+                        132.0,
+                    );
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(title).size(18.0).strong());
+                    if !description.is_empty() {
+                        ui.label(dim(description));
+                    }
+                    let is_core_minecraft = id == "io.github.waddon1.ferrum.minecraft-core";
+                    ui.label(dim(if is_core_minecraft {
+                        "Built-in Ferrum integration"
+                    } else {
+                        &format!("Module v{version}")
+                    }));
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if *has_ui {
+                            chip(ui, "Available", accent());
+                        } else {
+                            chip(ui, "UI unavailable", WARN);
+                        }
+                        if *has_ui {
+                            let label = if is_core_minecraft {
+                                "Open Minecraft"
                             } else {
-                                ui.label(dim("The module is installed, but has not provided a usable management interface."));
+                                "Manage game"
+                            };
+                            if ui.add(primary(label)).clicked() {
+                                if is_core_minecraft {
+                                    self.tab = Tab::Modpacks;
+                                } else {
+                                    self.active_module = Some(id.clone());
+                                    self.active_module_screen = None;
+                                    self.tab = Tab::ActiveModule;
+                                }
                             }
-                        });
-                        if (index + 1) % columns == 0 { ui.end_row(); }
+                        } else {
+                            ui.add_enabled(false, egui::Button::new("Management unavailable"));
+                        }
+                    });
+                    if *has_ui {
+                        ui.label(dim(if is_core_minecraft {
+                            "Open your Minecraft modpacks and instances."
+                        } else {
+                            &format!("{screen_count} management page(s) available")
+                        }));
+                    } else {
+                        ui.label(dim("The module is installed, but has not provided a usable management interface."));
                     }
                 });
-            ui.add_space(12.0);
-            ui.label(dim("Games are listed from installed module manifests. Game-specific actions are supplied by each module."));
+                ui.add_space(12.0);
+            }
+            ui.label(dim("Game integrations are listed here. Select Manage game or Open Minecraft to access their workspaces."));
         });
 
         // RDR2 remains a minimal Library placeholder until module development begins.
