@@ -99,7 +99,7 @@ impl App {
 
         let idle = state.pending.is_none();
         let editable = idle && !self.playing;
-        egui::Window::new(format!("{} — Settings", state.instance.name))
+        egui::Window::new(format!("{} — Modpack settings", state.instance.name))
             .id(egui::Id::new("theseus-manage"))
             .frame(dialog_frame())
             .open(&mut open).collapsible(false).resizable(true)
