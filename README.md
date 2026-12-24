@@ -72,7 +72,7 @@ Ferrum Core
 
 Modules communicate with Core through the versioned JSON-lines process protocol. Core validates module metadata and UI contributions and enforces declared permissions at the host boundary. Modules are separate executables; they are not dynamically loaded Rust libraries.
 
-Read [Modular Architecture](docs/MODULAR_ARCHITECTURE.md) for the host/module design, [Minecraft Module API](docs/MINECRAFT_MODULE_API.md) for the RPC contract, and [Core Extraction Tracker](docs/CORE_EXTRACTION_TRACKER.md) for remaining ownership and migration work.
+Read [Modular Architecture](docs/MODULAR_ARCHITECTURE.md) for the host/module design, [Ferrum UI Design System](docs/UI_DESIGN_SYSTEM.md) for the shared visual and interaction standards that all modules must follow, [Minecraft Module API](docs/MINECRAFT_MODULE_API.md) for the RPC contract, and [Core Extraction Tracker](docs/CORE_EXTRACTION_TRACKER.md) for remaining ownership and migration work.
 
 ## Minecraft and FME
 

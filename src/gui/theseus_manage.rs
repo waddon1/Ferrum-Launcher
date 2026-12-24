@@ -1,6 +1,6 @@
 //! Settings and management window for one installed modpack.
 
-use super::theme::{DANGER, accent, danger, dim, primary};
+use super::theme::{DANGER, accent, danger, dialog_frame, dim, primary, responsive_dialog_min_width};
 use super::App;
 use crate::module_system::minecraft_client::{self as client, TheseusModpackInstance};
 use eframe::egui;
@@ -101,10 +101,12 @@ impl App {
         let editable = idle && !self.playing;
         egui::Window::new(format!("{} — Settings", state.instance.name))
             .id(egui::Id::new("theseus-manage"))
-            .open(&mut open).collapsible(false).resizable(false)
+            .frame(dialog_frame())
+            .open(&mut open).collapsible(false).resizable(true)
+            .default_size([560.0, 520.0])
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.set_width(440.0);
+                ui.set_width(responsive_dialog_min_width(ui.ctx(), 520.0));
                 if !idle { ui.spinner(); }
                 match &state.message {
                     Some(Ok(text)) => { ui.colored_label(accent(), text); }
@@ -122,7 +124,7 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut state.java).hint_text("Automatic"));
                     ui.end_row();
                     ui.label("Fullscreen");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.selectable_value(&mut state.fullscreen, None, "Default");
                         ui.selectable_value(&mut state.fullscreen, Some(true), "On");
                         ui.selectable_value(&mut state.fullscreen, Some(false), "Off");

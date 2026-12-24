@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, on_accent, CARD, STROKE};
+use super::theme::{card as shared_card, dialog_frame, dim, primary as shared_primary, responsive_dialog_min_width, secondary as shared_secondary, DANGER, SUCCESS, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -33,11 +33,17 @@ pub fn render(
     ui.horizontal_wrapped(|ui| {
         for screen in &contribution.screens {
             let current = screen.id == active_screen;
-            let mut text = egui::RichText::new(&screen.title);
-            if current { text = text.strong().color(on_accent()); }
-            let mut button = egui::Button::new(text);
-            if current { button = button.fill(accent()); }
-            if ui.add(button).clicked() { active_screen = screen.id.clone(); }
+            // Use the same primary/secondary control treatments as the rest of
+            // Ferrum so module navigation has consistent hover and focus states.
+            let button = if current {
+                primary_button(&screen.title)
+            } else {
+                secondary_button(&screen.title)
+            }
+            .min_size(egui::vec2(88.0, 36.0));
+            if ui.add(button).clicked() {
+                active_screen = screen.id.clone();
+            }
         }
     });
     ui.separator();
@@ -58,15 +64,17 @@ pub fn render(
 }
 
 fn card() -> egui::Frame {
-    egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0, STROKE))
-        .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::same(14))
+    // Module-contributed screens use the same surface, spacing and border
+    // treatment as Ferrum Core instead of maintaining a parallel card style.
+    shared_card()
 }
 
-fn primary_button(label: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(label).strong().color(on_accent())).fill(accent())
+fn primary_button(label: &str) -> egui::Button<'static> {
+    shared_primary(label)
+}
+
+fn secondary_button(label: &str) -> egui::Button<'static> {
+    shared_secondary(label)
 }
 
 /// Marker the host stores when a module result asks for a list to be reloaded.
@@ -145,6 +153,42 @@ fn collect_saved_inputs(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusTone {
+    Neutral,
+    Success,
+    Warning,
+    Error,
+}
+
+fn status_tone(message: &str) -> StatusTone {
+    let value = message.trim().to_ascii_lowercase();
+    if ["error:", "failed:", "failure:", "could not ", "unable to ", "rejected "]
+        .iter().any(|prefix| value.starts_with(prefix))
+    {
+        StatusTone::Error
+    } else if ["warning:", "update available", "needs attention", "not signed in"]
+        .iter().any(|phrase| value.contains(phrase))
+    {
+        StatusTone::Warning
+    } else if ["installed", "updated", "removed", "signed in as", "opened "]
+        .iter().any(|phrase| value.starts_with(phrase))
+    {
+        StatusTone::Success
+    } else {
+        StatusTone::Neutral
+    }
+}
+
+fn status_color(tone: StatusTone) -> egui::Color32 {
+    match tone {
+        StatusTone::Neutral => super::theme::DIM,
+        StatusTone::Success => SUCCESS,
+        StatusTone::Warning => WARN,
+        StatusTone::Error => DANGER,
+    }
+}
+
 fn format_status_value(raw: &str) -> String {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
         return raw.to_owned();
@@ -214,7 +258,7 @@ fn render_microsoft_qr(ui: &mut egui::Ui, raw: &str) {
         ui.add_space(8.0);
         ui.label("YOUR MICROSOFT SIGN-IN CODE");
         ui.heading(egui::RichText::new(code).size(30.0).strong().monospace());
-        if ui.button("Copy sign-in code").clicked() {
+        if ui.add(secondary_button("Copy sign-in code")).clicked() {
             ui.ctx().copy_text(code.to_owned());
         }
     }
@@ -332,7 +376,7 @@ fn render_nodes(
                     // as the Microsoft verification code becomes available.
                     continue;
                 }
-                if ui.button(label).clicked() {
+                if ui.add(secondary_button(label)).clicked() {
                     selected.push((id.clone(), action.clone()));
                 }
             }
@@ -395,7 +439,7 @@ fn render_nodes(
                             };
                             if !versions.is_empty() {
                                 let version_state = egui::Id::new(("module-ui-modpack-version", module_id, id));
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label("Modpack version");
                                     egui::ComboBox::from_id_salt(version_state)
                                         .selected_text(&selected_version)
@@ -431,9 +475,14 @@ fn render_nodes(
                     }
                     _ => saved_value.unwrap_or_default(),
                 };
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
                     ui.label(label);
-                    ui.add(egui::TextEdit::singleline(&mut value).password(*secret).hint_text(placeholder.as_deref().unwrap_or("")));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut value)
+                            .desired_width(ui.available_width())
+                            .password(*secret)
+                            .hint_text(placeholder.as_deref().unwrap_or("")),
+                    );
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -441,18 +490,21 @@ fn render_nodes(
             UiNode::FolderPicker { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-folder-picker", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
-                ui.horizontal(|ui| {
+                let field_width = (ui.available_width() - 104.0).max(80.0);
+                ui.vertical(|ui| {
                     ui.label(label);
-                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.button("Browse…").clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No folder selected").to_owned() } else { value.clone() };
+                        ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
+                        if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_folder()
                         {
                             value = path.display().to_string();
                         }
-                    }
+                        }
+                    });
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -460,18 +512,21 @@ fn render_nodes(
             UiNode::FilePicker { id, label, placeholder } => {
                 let state_id = egui::Id::new(("module-ui-file-picker", module_id, id));
                 let mut value = ui.ctx().data(|data| data.get_temp::<String>(state_id)).unwrap_or_default();
-                ui.horizontal(|ui| {
+                let field_width = (ui.available_width() - 112.0).max(120.0);
+                ui.vertical(|ui| {
                     ui.label(label);
-                    let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
-                    ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(260.0));
-                    if ui.button("Browse…").clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        let mut shown = if value.is_empty() { placeholder.as_deref().unwrap_or("No file selected").to_owned() } else { value.clone() };
+                        ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(field_width));
+                        if ui.add(secondary_button("Browse…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title(label)
                             .pick_file()
                         {
                             value = path.display().to_string();
                         }
-                    }
+                        }
+                    });
                 });
                 ui.ctx().data_mut(|data| data.insert_temp(state_id, value.clone()));
                 inputs.insert(id.clone(), value);
@@ -507,9 +562,10 @@ fn render_nodes(
                         .or_else(|| default.clone().filter(|value| effective_options.contains(value)))
                         .unwrap_or_else(|| effective_options.first().cloned().unwrap_or_default())
                 };
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
                     ui.label(label);
                     egui::ComboBox::from_id_salt(state_id)
+                        .width(ui.available_width())
                         .selected_text(&selected_value)
                         .show_ui(ui, |ui| {
                             for option in effective_options {
@@ -550,7 +606,7 @@ fn render_nodes(
                 if !result_signature.is_empty() && result_signature != previous_signature {
                     open = true;
                 }
-                if ui.button(label).clicked() {
+                if ui.add(secondary_button(label)).clicked() {
                     open = true;
                 }
                 if dialog_has_signed_in_result(children, status_values) {
@@ -558,12 +614,14 @@ fn render_nodes(
                 }
                 if open {
                     egui::Window::new(label)
+                        .frame(dialog_frame())
                         .id(state_id)
                         .collapsible(false)
                         .resizable(true)
                         .open(&mut open)
                         .show(ui.ctx(), |ui| {
-                            ui.set_min_width(420.0);
+                            let min_width = responsive_dialog_min_width(ui.ctx(), 420.0);
+                            ui.set_min_width(min_width);
                             render_nodes(ui, children, module_id, status_values, inputs, selected, screen_changed);
                         });
                 }
@@ -579,13 +637,38 @@ fn render_nodes(
                     }
                 }
                 let Some(raw) = status_values.get(key) else {
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if refresh_action.is_some() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add(egui::Spinner::new().size(15.0));
+                                ui.label(dim("Loading module data…"));
+                            });
+                        } else {
+                            ui.label(egui::RichText::new("No data available").strong());
+                            ui.label(dim("This list has not received data from the module yet."));
+                        }
+                    });
                     continue;
                 };
                 match serde_json::from_str::<serde_json::Value>(raw) {
                     Ok(value) => {
                         let items = value.get(collection).and_then(serde_json::Value::as_array);
                         if let Some(items) = items {
-                            for item in items {
+                            ui.label(dim(&format!("{} entr{}", items.len(), if items.len() == 1 { "y" } else { "ies" })));
+                            if items.is_empty() {
+                                card().show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(egui::RichText::new("No entries found").strong());
+                                    ui.label(dim("There is nothing to display for this list yet. Refresh it or adjust the search criteria if available."));
+                                    if let Some(action) = refresh_action {
+                                        if ui.add(secondary_button("Refresh list")).clicked() {
+                                            selected.push((key.clone(), action.clone()));
+                                        }
+                                    }
+                                });
+                            }
+                            for (item_index, item) in items.iter().enumerate() {
                                 card().show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     let primary = item.get(primary_field).and_then(serde_json::Value::as_str).unwrap_or("Unnamed");
@@ -667,7 +750,7 @@ fn render_nodes(
                                                     let mut chars = part.chars();
                                                     chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
                                                 }).collect::<Vec<_>>().join(" ");
-                                                ui.horizontal(|ui| {
+                                                ui.horizontal_wrapped(|ui| {
                                                     ui.weak(label);
                                                     if field == "project_url" && display.starts_with("https://") {
                                                         ui.hyperlink_to("Open provider page", display);
@@ -684,15 +767,18 @@ fn render_nodes(
                                                 let choices = versions.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>();
                                                 if !choices.is_empty() {
                                                     let item_id = item.get("slug").and_then(serde_json::Value::as_str)
-                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str)).unwrap_or("entry");
+                                                        .or_else(|| item.get("id").and_then(serde_json::Value::as_str))
+                                                        .map(str::to_owned)
+                                                        .unwrap_or_else(|| format!("entry-{item_index}"));
                                                     let version_state = egui::Id::new(("module-ui-list-version", module_id, id, item_id));
                                                     selected_version = ui.ctx().data(|data| data.get_temp::<String>(version_state))
                                                         .filter(|saved| choices.contains(&saved.as_str()))
                                                         .or_else(|| default_version_field.as_ref().and_then(|field| item.get(field)).and_then(serde_json::Value::as_str).filter(|value| choices.contains(value)).map(str::to_owned))
                                                         .unwrap_or_else(|| choices[0].to_owned());
-                                                    ui.horizontal(|ui| {
-                                                        ui.label("Modpack version");
+                                                    ui.vertical(|ui| {
+                                                        ui.label(dim("Version"));
                                                         egui::ComboBox::from_id_salt(version_state)
+                                                            .width(ui.available_width())
                                                             .selected_text(&selected_version)
                                                             .show_ui(ui, |ui| {
                                                                 for version in &choices {
@@ -704,10 +790,14 @@ fn render_nodes(
                                                 }
                                             }
                                         }
-                                        ui.add_space(5.0);
+                                        if !row_actions.is_empty() || row_action.is_some() {
+                                            ui.add_space(8.0);
+                                            ui.separator();
+                                            ui.add_space(4.0);
+                                        }
                                         ui.horizontal_wrapped(|ui| {
                                             for row in row_actions {
-                                                if ui.button(&row.label).clicked() {
+                                                if ui.add(secondary_button(&row.label)).clicked() {
                                                     let mut action = row.action.clone();
                                                     replace_item_tokens(&mut action.params, item);
                                                     selected.push((format!("{id}-{}", row.label), action));
@@ -730,10 +820,20 @@ fn render_nodes(
                                 });
                             }
                         } else {
-                            ui.label("The module returned data in an unexpected format.");
+                            card().show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(egui::RichText::new("Unexpected list response").strong().color(WARN));
+                                ui.label(dim("The module response did not contain the expected list."));
+                            });
                         }
                     }
-                    Err(_) => { ui.label(raw); }
+                    Err(_) => {
+                        card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(egui::RichText::new("Could not read module data").strong().color(DANGER));
+                            ui.label(dim("The module returned data that Ferrum could not parse."));
+                        });
+                    }
                 }
             }
             UiNode::AvatarPreview { id, key } => {
@@ -741,8 +841,23 @@ fn render_nodes(
             }
             UiNode::Status { key, .. } => {
                 let Some(raw) = status_values.get(key) else { continue; };
-                ui.label(format_status_value(raw));
-                render_microsoft_qr(ui, raw);
+                let message = format_status_value(raw);
+                let tone = status_tone(&message);
+                let color = status_color(tone);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_top(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(9.0, 20.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, color);
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(&message).color(color));
+                            if tone == StatusTone::Error {
+                                ui.label(dim("Check the details above and retry if appropriate."));
+                            }
+                        });
+                    });
+                    render_microsoft_qr(ui, raw);
+                });
             }
         }
     }
@@ -1006,6 +1121,14 @@ mod tests {
             "version_number": "release-123",
             "file_id": "release-123"
         }));
+    }
+
+    #[test]
+    fn module_status_messages_receive_semantic_tones() {
+        assert_eq!(status_tone("Installed version 1.2.0."), StatusTone::Success);
+        assert_eq!(status_tone("Could not save module settings."), StatusTone::Error);
+        assert_eq!(status_tone("Update available · 1.2.0"), StatusTone::Warning);
+        assert_eq!(status_tone("Loading available versions…"), StatusTone::Neutral);
     }
 
     #[test]

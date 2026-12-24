@@ -33,8 +33,11 @@ use windows::{ContentKind, ContentState, EditState, InstanceDialog, ModsState, M
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
-    Featured,
     Library,
+    Modpacks,
+    Modules,
+    Settings,
+    Featured,
     Browse,
     Studio,
     Account,
@@ -49,6 +52,7 @@ pub struct App {
     rx: Receiver<Event>,
     logo: Option<egui::TextureHandle>,
     tab: Tab,
+    library_filter: String,
     active_module: Option<String>,
     active_module_screen: Option<String>,
     featured: Vec<Featured>,
@@ -118,6 +122,7 @@ pub struct App {
     module_preview_loading: bool,
     module_install_loading: bool,
     module_permission_selection: HashSet<crate::module_system::manifest::ModulePermission>,
+    module_permission_confirm: Option<(String, String, crate::module_system::manifest::ModulePermission)>,
     module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry,
     module_ui_status: HashMap<String, String>,
     module_ui_report: Option<crate::module_system::module_client::UiDiscoveryReport>,
@@ -229,7 +234,8 @@ impl App {
             _rt: rt,
             rx,
             logo,
-            tab: Tab::InstalledModules,
+            tab: Tab::Library,
+            library_filter: String::new(),
             active_module: None,
             active_module_screen: None,
             featured: vec![],
@@ -299,6 +305,7 @@ impl App {
             module_preview_loading: false,
             module_install_loading: false,
             module_permission_selection: HashSet::new(),
+            module_permission_confirm: None,
             module_ui_registry: crate::module_system::ui_registry::UiContributionRegistry::default(),
             module_ui_status: HashMap::new(),
             module_ui_report: None,
@@ -407,6 +414,21 @@ impl App {
                                 state.message = Some((true, format!("Found {} compatible mod(s).", state.add_results.len())));
                             }
                             Err(error) => state.message = Some((false, format!("Mod search failed: {error}"))),
+                        }
+                    }
+                }
+                Event::TheseusModVersions { instance_id, project_id, result } => {
+                    if let Some(state) = self.theseus_mods.as_mut()
+                        && state.instance.id == instance_id
+                    {
+                        state.loading_versions.remove(&project_id);
+                        match result {
+                            Ok(versions) if !versions.is_empty() => {
+                                state.selected_versions.insert(project_id.clone(), versions[0].0.clone());
+                                state.versions.insert(project_id, versions);
+                            }
+                            Ok(_) => state.message = Some((false, "No compatible versions were found for this Minecraft version and loader.".into())),
+                            Err(error) => state.message = Some((false, format!("Could not load compatible versions: {error}"))),
                         }
                     }
                 }
@@ -1481,7 +1503,7 @@ impl eframe::App for App {
 
         // Refresh pack-level Modrinth links periodically while the Library is in use.
         // This does not query individual mod updates; those remain user-initiated.
-        if self.tab == Tab::Library
+        if self.tab == Tab::Modpacks
             && !self.theseus_loading
             && self.last_theseus_refresh.elapsed() >= Duration::from_secs(30 * 60)
         {
@@ -1556,12 +1578,8 @@ impl eframe::App for App {
                             } else {
                                 *done as f32 / *total as f32
                             };
-                            ui.add(
-                                egui::ProgressBar::new(frac)
-                                    .desired_width(260.0)
-                                    .fill(accent())
-                                    .text(format!("{label}  {done}/{total}")),
-                            );
+                            let progress_width = (ui.available_width() * 0.42).clamp(96.0, 260.0);
+                            progress_bar(ui, frac, format!("{label}  {done}/{total}"), progress_width);
                         }
                         // The status text gets whatever space is left and is cut off rather than
                         // running underneath the controls.
@@ -1616,12 +1634,9 @@ impl eframe::App for App {
                     }),
             )
             .show(ui, |ui| match self.tab {
-                Tab::Featured => self.featured_tab(ui),
-                Tab::Library => self.library_tab(ui),
-                Tab::Browse => self.browse_tab(ui),
-                Tab::Account => self.account_tab(ui),
-                Tab::Studio => self.packwiz_tab(ui),
-                Tab::InstalledModules => {
+                Tab::Library => self.installed_games_tab(ui),
+                Tab::Modpacks => self.library_tab(ui),
+                Tab::Modules | Tab::InstalledModules => {
                     egui::ScrollArea::vertical()
                         .id_salt("installed-modules-page-scroll")
                         .auto_shrink([false, false])
@@ -1633,6 +1648,10 @@ impl eframe::App for App {
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.modules_tab(ui, true));
                 },
+                Tab::Settings | Tab::Account => self.account_tab(ui),
+                Tab::Featured => self.featured_tab(ui),
+                Tab::Browse => self.browse_tab(ui),
+                Tab::Studio => self.packwiz_tab(ui),
                 Tab::ActiveModule => {
                     egui::ScrollArea::vertical()
                         .id_salt("active-module-page-scroll")
@@ -1654,16 +1673,18 @@ impl eframe::App for App {
             let mut later = false;
             let mut review: Option<(String, String, String)> = None;
             egui::Window::new("Module updates available")
+            .frame(dialog_frame())
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .open(&mut open)
                 .show(ctx, |ui| {
-                    ui.set_min_width(360.0);
+                    let min_width = responsive_dialog_min_width(ui.ctx(), 360.0);
+                    ui.set_min_width(min_width);
                     ui.label("Newer versions of installed modules are available.");
                     for (id, name, installed, available, metadata_url) in &self.module_updates {
                         ui.separator();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(name).strong());
                                 ui.label(dim(&format!("{id} · {installed} → {available}")));
@@ -1694,12 +1715,14 @@ impl eframe::App for App {
                 let mut install = false;
                 let mut dismiss = false;
                 egui::Window::new("Launcher update available")
+            .frame(dialog_frame())
                     .collapsible(false)
                     .resizable(false)
                     .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                     .open(&mut open)
                     .show(ctx, |ui| {
-                        ui.set_min_width(320.0);
+                        let min_width = responsive_dialog_min_width(ui.ctx(), 320.0);
+                        ui.set_min_width(min_width);
                         ui.heading(format!("Version {} is available", info.version));
                         ui.label(format!("You're running version {}.", env!("CARGO_PKG_VERSION")));
                         ui.label("A newer launcher build is ready to install.");
@@ -1710,7 +1733,7 @@ impl eframe::App for App {
                             ui.add(egui::Spinner::new());
                             ui.label("Downloading and verifying update...");
                         }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             let can_install = !self.launcher_update_installing && !self.busy && !self.playing;
                             if ui.add_enabled(can_install, primary("Install update")).clicked() {
                                 install = true;

@@ -1129,7 +1129,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
 
             "module.ui.describe" | "minecraft.studio.ui.describe" => {
-                Outcome::Success(json!({
+                let mut contribution = json!({
                     "schema_version": 1,
                     "module_id": ID,
                     "screens": [
@@ -1145,6 +1145,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "account",
                             "title": "Account & Skins",
                             "nodes": [
+                                { "type": "group", "id": "microsoft-account-group", "label": "Microsoft account", "children": [
                                 { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
                                 { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
                                 { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
@@ -1155,7 +1156,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "status", "id": "account-sign-in-result", "key": "microsoft-sign-in" },
                                 { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
-                                { "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
+                                                                ] },
+{ "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
                                     { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
                                     { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
                                     { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
@@ -1190,6 +1192,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "settings",
                             "title": "Minecraft Settings",
                             "nodes": [
+                                { "type": "group", "id": "curseforge-api-group", "label": "CurseForge API access", "children": [
                                 { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
                                 { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
                                 { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
@@ -1197,7 +1200,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "action", "id": "curseforge-remove-key", "label": "Remove saved API key", "action": { "method": "minecraft.settings.curseforge.remove", "params": {} } },
                                 { "type": "status", "id": "curseforge-save-result", "key": "curseforge-save-key" },
                                 { "type": "status", "id": "curseforge-remove-result", "key": "curseforge-remove-key" },
-                                { "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
+                                                                ] },
+{ "type": "text", "id": "minecraft-settings-note", "text": "Microsoft sign-in, skin uploads, cape management and the rotating 3D skin preview are available under Account & Skins." }
                             ]
                         },
                         {
@@ -1235,15 +1239,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
                                     { "type": "action", "id": "import-instance", "label": "Import archive", "action": { "method": "minecraft.instances.import", "params": { "archive_path": { "$input": "instance-archive-path" }, "new_name": { "$input": "import-instance-name" } } } }
                                 ] },
-                                { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] },
-                                { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
-                                { "type": "status", "id": "instance-create-status", "key": "create-instance" },
-                                { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
-                                { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
-                                { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
-                                { "type": "status", "id": "instance-export-status", "key": "export-instance" },
-                                { "type": "status", "id": "instance-import-status", "key": "import-instance" }
-                            ]
+                                { "type": "group", "id": "instance-inventory-group", "label": "Installed instance inventory", "children": [
+                                    { "type": "data_list", "id": "instances-list", "key": "refresh-instances", "collection": "instances", "primary_field": "name", "secondary_fields": ["minecraft_version", "loader", "loader_version"] }
+                                ] },
+                                { "type": "group", "id": "instance-operation-results-group", "label": "Operation results", "children": [
+                                    { "type": "status", "id": "loader-version-status", "key": "find-loader-versions" },
+                                    { "type": "status", "id": "instance-create-status", "key": "create-instance" },
+                                    { "type": "status", "id": "instance-rename-status", "key": "rename-instance" },
+                                    { "type": "status", "id": "instance-duplicate-status", "key": "duplicate-instance" },
+                                    { "type": "status", "id": "instance-settings-status", "key": "get-instance-settings" },
+                                    { "type": "status", "id": "instance-export-status", "key": "export-instance" },
+                                    { "type": "status", "id": "instance-import-status", "key": "import-instance" },
+                                    { "type": "status", "id": "instance-operation-summary", "key": "refresh-instances" }
+                                ] }
                         },
                         {
                             "id": "modpack-studio",
@@ -1257,21 +1265,63 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "studio-workspace",
                             "title": "Project workspace",
                             "nodes": [
-                                { "type": "text", "id": "workspace-intro", "text": "Create or open a Packwiz project to manage its metadata, mods, updates and exports." },
-                                { "type": "status", "id": "active-project", "key": "active_project" },
-                                { "type": "status", "id": "project-validation", "key": "validation" }
+                                { "type": "text", "id": "workspace-intro", "text": "Create a Packwiz project or open an existing project directory. Project actions use the selected project path." },
+                                { "type": "group", "id": "studio-create-project-group", "label": "Create a project", "children": [
+                                    { "type": "folder_picker", "id": "studio-new-project-path", "label": "New project directory", "placeholder": "Choose where the Packwiz project will be created" },
+                                    { "type": "text_input", "id": "studio-new-project-name", "label": "Project name", "placeholder": "My modpack" },
+                                    { "type": "text_input", "id": "studio-new-project-minecraft", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
+                                    { "type": "select", "id": "studio-new-project-loader", "label": "Mod loader", "options": ["fabric", "quilt", "forge", "neoforge"], "default": "fabric" },
+                                    { "type": "text_input", "id": "studio-new-project-loader-version", "label": "Loader version", "placeholder": "Required for modded projects" },
+                                    { "type": "text_input", "id": "studio-new-project-author", "label": "Author", "placeholder": "Optional author name" },
+                                    { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-new-project-path" }, "name": { "$input": "studio-new-project-name" }, "minecraft_version": { "$input": "studio-new-project-minecraft" }, "loader": { "$input": "studio-new-project-loader" }, "loader_version": { "$input": "studio-new-project-loader-version" }, "author": { "$input": "studio-new-project-author" } } } },
+                                    { "type": "status", "id": "studio-create-project-result", "key": "studio-create-project" }
+                                ] },
+                                { "type": "group", "id": "studio-open-project-group", "label": "Open an existing project", "children": [
+                                    { "type": "folder_picker", "id": "studio-open-project-path", "label": "Packwiz project directory", "placeholder": "Select a directory containing pack.toml" },
+                                    { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "status", "id": "active-project", "key": "studio-open-project" }
+                                ] },
+                                { "type": "group", "id": "studio-project-maintenance-group", "label": "Project checks and maintenance", "children": [
+                                    { "type": "action", "id": "studio-validate-project", "label": "Validate project", "action": { "method": "minecraft.studio.project.validate", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "action", "id": "studio-refresh-project", "label": "Refresh Packwiz index", "action": { "method": "minecraft.studio.project.refresh", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
+                                    { "type": "status", "id": "project-validation", "key": "studio-validate-project" },
+                                    { "type": "status", "id": "project-refresh-result", "key": "studio-refresh-project" }
+                                ] }
                             ]
                         },
                         {
                             "id": "studio-inventory",
                             "title": "Mod inventory",
                             "nodes": [
-                                { "type": "text", "id": "inventory-intro", "text": "Installed project mods, source details, pinned versions and update status will appear here after a project is opened." },
-                                { "type": "status", "id": "inventory-count", "key": "mod_count" }
+                                { "type": "text", "id": "inventory-intro", "text": "Review the mods indexed by the selected Packwiz project." },
+                                { "type": "group", "id": "studio-inventory-controls-group", "label": "Project mod inventory", "children": [
+                                    { "type": "folder_picker", "id": "studio-inventory-project-path", "label": "Packwiz project directory", "placeholder": "Select the project directory" },
+                                    { "type": "action", "id": "studio-list-project-mods", "label": "Load mod inventory", "action": { "method": "minecraft.studio.mods.list", "params": { "project_path": { "$input": "studio-inventory-project-path" } } } },
+                                    { "type": "data_list", "id": "studio-mod-inventory-list", "key": "studio-list-project-mods", "collection": "mods", "primary_field": "name", "secondary_fields": ["source", "detail", "version_id"] },
+                                    { "type": "status", "id": "inventory-count", "key": "studio-list-project-mods" }
+                                ] }
                             ]
                         }
                     ]
-                }))
+                });
+                if let Some(screens) = contribution.get_mut("screens").and_then(Value::as_array_mut) {
+                    for screen in screens {
+                        let screen_id = screen.get("id").and_then(Value::as_str).unwrap_or("screen");
+                        let screen_title = screen.get("title").and_then(Value::as_str).unwrap_or("Module screen");
+                        if let Some(nodes) = screen.get_mut("nodes").and_then(Value::as_array_mut) {
+                            if !nodes.is_empty() {
+                                let children = std::mem::take(nodes);
+                                *nodes = vec![json!({
+                                    "type": "group",
+                                    "id": format!("minecraft-{screen_id}-content"),
+                                    "label": screen_title,
+                                    "children": children
+                                })];
+                            }
+                        }
+                    }
+                }
+                Outcome::Success(contribution)
             },
             "minecraft.studio.project.open" => {
                 match request.params.get("project_path").and_then(Value::as_str) {
