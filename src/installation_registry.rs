@@ -12,7 +12,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{Mutex, atomic::{AtomicU64, Ordering}},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,6 +22,7 @@ const MAX_STORE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_FILES: usize = 100_000;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 static TEMP_ID: AtomicU64 = AtomicU64::new(1);
+static REGISTRY_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -123,7 +124,7 @@ impl InstallationRegistry {
             #[cfg(windows)]
             {
                 if path.exists() {
-                    let backup = data_root.join(format!(".{STORE_FILE}.{}.backup", std::process::id()));
+                    let backup = data_root.join(format!(".{STORE_FILE}.{}.{}.backup", std::process::id(), TEMP_ID.fetch_add(1, Ordering::Relaxed)));
                     let _ = fs::remove_file(&backup);
                     fs::rename(&path, &backup).with_context(|| format!("staging previous {}", path.display()))?;
                     if let Err(error) = fs::rename(&temp, &path) {
@@ -185,6 +186,8 @@ pub fn record_installation_scoped(
     data_root: &Path, module_id: &str, component_id: &str, installation_root: &Path,
     version: &str, source: &str, scope_paths: &[String],
 ) -> Result<InstallationRecord> {
+    let _guard = REGISTRY_WRITE_LOCK.lock()
+        .map_err(|_| anyhow::anyhow!("installation registry lock is poisoned"))?;
     validate_identity(module_id, component_id, version, source)?;
     let root = canonical_real_directory(installation_root)?;
     let files = snapshot_scope(&root, scope_paths)?;
