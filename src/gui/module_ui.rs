@@ -4,7 +4,7 @@
 //! Module actions are returned to the caller and must be dispatched through
 //! the permission-checked module client, never executed directly here.
 
-use super::theme::{accent, card as shared_card, on_accent, primary as shared_primary, secondary as shared_secondary};
+use super::theme::{accent, card as shared_card, dim, on_accent, primary as shared_primary, secondary as shared_secondary, DANGER, WARN};
 use crate::module_system::protocol::{UiAction, UiContribution, UiNode};
 use eframe::egui;
 use std::{collections::HashMap, hash::{Hash, Hasher}, time::Duration};
@@ -153,6 +153,42 @@ fn collect_saved_inputs(
             }
             _ => {}
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusTone {
+    Neutral,
+    Success,
+    Warning,
+    Error,
+}
+
+fn status_tone(message: &str) -> StatusTone {
+    let value = message.trim().to_ascii_lowercase();
+    if ["error:", "failed:", "failure:", "could not ", "unable to ", "rejected "]
+        .iter().any(|prefix| value.starts_with(prefix))
+    {
+        StatusTone::Error
+    } else if ["warning:", "update available", "needs attention", "not signed in"]
+        .iter().any(|phrase| value.contains(phrase))
+    {
+        StatusTone::Warning
+    } else if ["installed", "updated", "removed", "signed in as", "opened "]
+        .iter().any(|phrase| value.starts_with(phrase))
+    {
+        StatusTone::Success
+    } else {
+        StatusTone::Neutral
+    }
+}
+
+fn status_color(tone: StatusTone) -> egui::Color32 {
+    match tone {
+        StatusTone::Neutral => super::theme::DIM,
+        StatusTone::Success => accent(),
+        StatusTone::Warning => WARN,
+        StatusTone::Error => DANGER,
     }
 }
 
@@ -752,8 +788,23 @@ fn render_nodes(
             }
             UiNode::Status { key, .. } => {
                 let Some(raw) = status_values.get(key) else { continue; };
-                ui.label(format_status_value(raw));
-                render_microsoft_qr(ui, raw);
+                let message = format_status_value(raw);
+                let tone = status_tone(&message);
+                let color = status_color(tone);
+                card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_top(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(9.0, 20.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, color);
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(&message).color(color));
+                            if tone == StatusTone::Error {
+                                ui.label(dim("Review the details above and retry the action when the cause is resolved."));
+                            }
+                        });
+                    });
+                    render_microsoft_qr(ui, raw);
+                });
             }
         }
     }
@@ -1017,6 +1068,14 @@ mod tests {
             "version_number": "release-123",
             "file_id": "release-123"
         }));
+    }
+
+    #[test]
+    fn module_status_messages_receive_semantic_tones() {
+        assert_eq!(status_tone("Installed version 1.2.0."), StatusTone::Success);
+        assert_eq!(status_tone("Could not save module settings."), StatusTone::Error);
+        assert_eq!(status_tone("Update available · 1.2.0"), StatusTone::Warning);
+        assert_eq!(status_tone("Loading available versions…"), StatusTone::Neutral);
     }
 
     #[test]
