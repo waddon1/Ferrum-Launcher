@@ -21,44 +21,97 @@ pub async fn request<T: DeserializeOwned>(
     method: &str,
     params: Value,
 ) -> Result<T> {
-    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
-        .context("cannot load module activation state; refusing module access")?;
-    if !lifecycle.is_enabled(module_id)? {
-        bail!("module '{module_id}' is disabled in Ferrum; enable it in the Modules screen before invoking it");
-    }
-    let module = find_installed_module(data_root, module_id)?;
-    ensure_supported_platform(&module.manifest)?;
-    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
-
-    let permissions = PermissionStore::load(data_root)
-        .context("cannot load module permission approvals; refusing module access")?;
-    let args = vec![
-        "--data-root".to_owned(),
-        data_root.to_string_lossy().into_owned(),
-    ];
-    let mut process = ModuleProcess::start(
-        &module.executable,
-        &args,
-        &module.manifest,
-        env!("CARGO_PKG_VERSION"),
-    )
-    .await?;
-    let result = process
-        .request_authorized_typed::<T>(&module.manifest, &permissions, method, params)
-        .await;
-    let termination = process.terminate().await;
-    let response = result?;
-    termination.context("module did not terminate cleanly")?;
-    Ok(response)
+    let value = request_value(data_root, module_id, method, params).await?;
+    serde_json::from_value(value).context("module response did not match the expected DTO")
 }
 
+/// Invoke a module and consume the standard FME installation event/query envelope.
+/// Modules report completed operations; Core performs and persists all tracking.
 pub async fn request_value(
     data_root: &Path,
     module_id: &str,
     method: &str,
     params: Value,
 ) -> Result<Value> {
-    request(data_root, module_id, method, params).await
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing module access")?;
+    if !lifecycle.is_enabled(module_id) {
+        bail!("module '{module_id}' is disabled in Ferrum; enable it in the Modules screen before invoking it");
+    }
+    let module = find_installed_module(data_root, module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing module access")?;
+    let args = vec!["--data-root".to_owned(), data_root.to_string_lossy().into_owned()];
+    let mut process = ModuleProcess::start(
+        &module.executable, &args, &module.manifest, env!("CARGO_PKG_VERSION"),
+    ).await?;
+    let result = process.request_authorized(
+        &module.manifest, &permissions, method, params,
+    ).await;
+    let termination = process.terminate().await;
+    let response = result?;
+    termination.context("module did not terminate cleanly")?;
+    match response {
+        crate::module_system::protocol::ResponseOutcome::Success(value) =>
+            process_installation_envelope(data_root, module_id, value),
+        crate::module_system::protocol::ResponseOutcome::Error(error) =>
+            bail!("module operation '{}' failed ({}): {}", method, error.code, error.message),
+    }
+}
+
+/// Consume host-owned installation events and read requests attached to a module
+/// response. The envelope is removed before the response reaches UI/domain callers.
+fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: Value) -> Result<Value> {
+    let events = value.as_object_mut()
+        .and_then(|object| object.remove("fme_installation_events"))
+        .and_then(|items| items.as_array().cloned()).unwrap_or_default();
+    let queries = value.as_object_mut()
+        .and_then(|object| object.remove("fme_installation_queries"))
+        .and_then(|items| items.as_array().cloned()).unwrap_or_default();
+    if events.is_empty() && queries.is_empty() { return Ok(value); }
+
+    let mut recorded = Vec::new();
+    let mut verified = Vec::new();
+    let mut errors = Vec::new();
+    for event in events {
+        let component = event.get("component_id").and_then(Value::as_str);
+        let root = event.get("installation_root").and_then(Value::as_str);
+        let version = event.get("version").and_then(Value::as_str);
+        let source = event.get("source").and_then(Value::as_str);
+        match (component, root, version, source) {
+            (Some(component), Some(root), Some(version), Some(source)) =>
+                match crate::installation_registry::record_installation(
+                    data_root, module_id, component, Path::new(root), version, source,
+                ) {
+                    Ok(record) => recorded.push(serde_json::to_value(record)?),
+                    Err(error) => errors.push(format!("{component}: {error:#}")),
+                },
+            _ => errors.push("module returned a malformed installation event".into()),
+        }
+    }
+    for query in queries {
+        let component = query.get("component_id").and_then(Value::as_str);
+        let root = query.get("installation_root").and_then(Value::as_str);
+        let observed = query.get("observed_version").and_then(Value::as_str);
+        match (component, root) {
+            (Some(component), Some(root)) =>
+                match crate::installation_registry::verify_installation(
+                    data_root, module_id, component, Path::new(root), observed,
+                ) {
+                    Ok(report) => verified.push(serde_json::to_value(report)?),
+                    Err(error) => errors.push(format!("{component}: {error:#}")),
+                },
+            _ => errors.push("module returned a malformed installation query".into()),
+        }
+    }
+    if let Some(object) = value.as_object_mut() {
+        object.insert("installation_tracking".into(), serde_json::json!({
+            "recorded": recorded, "verified": verified, "errors": errors
+        }));
+    }
+    Ok(value)
 }
 
 pub fn find_installed_module(
@@ -164,7 +217,8 @@ where F: FnMut(Value) {
     let response = result?;
     termination.context("module did not terminate cleanly")?;
     match response {
-        crate::module_system::protocol::ResponseOutcome::Success(value) => Ok(value),
+        crate::module_system::protocol::ResponseOutcome::Success(value) =>
+            process_installation_envelope(data_root, &contribution.module_id, value),
         crate::module_system::protocol::ResponseOutcome::Error(error) =>
             bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
     }
