@@ -1007,6 +1007,10 @@ impl App {
         let mut catalogue_filter = ui.ctx().data(|data| {
             data.get_temp::<String>(catalogue_filter_id).unwrap_or_default()
         });
+        let installed_filter_id = egui::Id::new("installed-module-search");
+        let mut installed_filter = ui.ctx().data(|data| {
+            data.get_temp::<String>(installed_filter_id).unwrap_or_default()
+        });
         let title = if show_store { "Discover modules" } else { "Installed modules" };
         let description = if show_store {
             "Discover, review and install game modules from the official catalogue"
@@ -1030,6 +1034,14 @@ impl App {
                     destination = Some(Tab::Modules);
                 }
             } else {
+                ui.add(
+                    egui::TextEdit::singleline(&mut installed_filter)
+                        .hint_text("Search installed modules…")
+                        .desired_width(190.0),
+                );
+                if !installed_filter.is_empty() && ui.small_button("Clear").clicked() {
+                    installed_filter.clear();
+                }
                 if ui.add_enabled(!self.module_catalogue_loading, egui::Button::new("Check for updates")).clicked() {
                     refresh_catalogue = true;
                 }
@@ -1043,6 +1055,8 @@ impl App {
         });
         if show_store {
             ui.ctx().data_mut(|data| data.insert_temp(catalogue_filter_id, catalogue_filter.clone()));
+        } else {
+            ui.ctx().data_mut(|data| data.insert_temp(installed_filter_id, installed_filter.clone()));
         }
         if let Some(tab) = destination {
             self.tab = tab;
@@ -1365,7 +1379,7 @@ impl App {
                 return;
             }
         };
-        let modules: Vec<_> = report.modules.iter().map(|module| {
+        let mut modules: Vec<_> = report.modules.iter().map(|module| {
             let update = self.module_catalogue.as_ref().and_then(|catalogue| {
                 catalogue.available_versions(&module.manifest.id)
                     .filter(|candidate| module_version_is_newer(&candidate.version, &module.manifest.version))
@@ -1384,6 +1398,22 @@ impl App {
                 update,
             )
         }).collect();
+        let filter = installed_filter.trim().to_lowercase();
+        modules.retain(|(id, name, _, description, _, _, _)| {
+            filter.is_empty()
+                || id.to_lowercase().contains(&filter)
+                || name.to_lowercase().contains(&filter)
+                || description.to_lowercase().contains(&filter)
+        });
+        ui.label(dim(&format!("{} installed module(s){}", modules.len(),
+            if filter.is_empty() { String::new() } else { format!(" matching \"{}\"", installed_filter.trim()) })));
+        if modules.is_empty() && !report.modules.is_empty() {
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("No matching installed modules").strong());
+                ui.label(dim("Try another module name, ID or description."));
+            });
+        }
         let mut activation_change: Option<(String, bool)> = None;
         let mut update_request: Option<(String, String, String)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
