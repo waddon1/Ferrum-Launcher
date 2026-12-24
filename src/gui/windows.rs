@@ -220,6 +220,7 @@ impl App {
         let playing = self.playing;
         let instance_id = state.instance.id.clone();
         egui::Window::new(format!("{} — Manage mods", state.instance.name))
+            .frame(dialog_frame())
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -470,6 +471,7 @@ impl App {
             .collect();
 
         egui::Window::new(format!("{} - mods", st.inst.name))
+            .frame(dialog_frame())
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -769,6 +771,7 @@ impl App {
         let mut test: Option<String> = None;
 
         egui::Window::new(format!("{} - settings", st.name))
+            .frame(dialog_frame())
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -918,6 +921,7 @@ impl App {
         let mut remove: Option<String> = None;
         let mut open_folder = false;
         egui::Window::new(format!("{} - {}", st.inst.name, st.kind.label()))
+            .frame(dialog_frame())
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -1077,6 +1081,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(if state.duplicate { "Duplicate instance" } else { "Rename instance" })
+            .frame(dialog_frame())
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
