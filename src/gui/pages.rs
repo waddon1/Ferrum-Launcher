@@ -230,7 +230,7 @@ impl App {
         // live in each instance's Manage menu rather than competing with Play.
         let search_id = egui::Id::new("library-instance-search");
         let mut search = ui.ctx().data(|data| data.get_temp::<String>(search_id)).unwrap_or_default();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut search)
                 .hint_text("Search your installed modpacks...")
                 .desired_width((ui.available_width() - 110.0).max(180.0)));
@@ -521,7 +521,7 @@ impl App {
         ui.add_space(8.0);
 
         let mut go = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Search modpacks, e.g. fabulously optimized")
@@ -551,7 +551,7 @@ impl App {
                 for h in &hits {
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             self.icons.show(ui, h.icon_url.as_deref(), &h.title, 60.0);
                             ui.vertical(|ui| {
                                 ui.set_max_width((ui.available_width() - 120.0).max(200.0));
