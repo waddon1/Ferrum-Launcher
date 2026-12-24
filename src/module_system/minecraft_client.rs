@@ -640,32 +640,49 @@ pub struct TheseusModpackInstance {
 }
 
 /// Return only Theseus instances linked to a modpack. Ordinary vanilla profiles are excluded.
+fn theseus_instance_rows(response: &Value) -> Result<&[Value]> {
+    if let Some(rows) = response.as_array() {
+        return Ok(rows);
+    }
+    // The official Minecraft module returns a structured inventory envelope;
+    // older module/runtime versions returned the raw Theseus metadata array.
+    response.get("instances")
+        .or_else(|| response.get("modpacks"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .context("Minecraft module instance response did not contain an instances array")
+}
+
+/// Return only Theseus instances linked to a modpack. Ordinary vanilla profiles are excluded.
 pub async fn list_theseus_modpacks(
     data_root: &Path,
 ) -> Result<Option<Vec<TheseusModpackInstance>>> {
     let Some(response) = list_theseus_instances(data_root).await? else {
         return Ok(None);
     };
-    // Theseus serializes instance::list() as Vec<InstanceMetadata> directly.
-    let rows = response
-        .as_array()
-        .context("Theseus instance list did not contain an array")?;
+    let rows = theseus_instance_rows(&response)?;
     let mut packs = Vec::new();
+    let empty = Value::Null;
     for row in rows {
-        let instance = row.get("instance").context("Theseus instance metadata is missing its instance")?;
-        let id = instance.get("id").and_then(Value::as_str).context("Theseus instance has no ID")?;
-        let link = row.get("link").context("Theseus instance metadata is missing its link")?;
+        // The module's current protocol flattens instance metadata into each
+        // item. Retain compatibility with the earlier nested Theseus shape.
+        let instance = row.get("instance").unwrap_or(row);
+        let id = instance.get("id").and_then(Value::as_str)
+            .or_else(|| row.get("id").and_then(Value::as_str))
+            .context("Theseus instance has no ID")?;
+        let link = row.get("link").unwrap_or(&empty);
         let imported = link.get("imported_modpack").filter(|value| !value.is_null());
-        let modrinth_link = link.get("modrinth_modpack").is_some();
+        let modrinth_link = link.get("modrinth_modpack").is_some_and(|value| !value.is_null());
+        let server_link = link.get("server_project_modpack").is_some_and(|value| !value.is_null());
         let imported_has_version = imported.is_some_and(|value| {
             value.get("project_id").and_then(Value::as_str).is_some()
                 && value.get("version_id").and_then(Value::as_str).is_some()
         });
-        if !modrinth_link && imported.is_none() {
+        if !modrinth_link && !server_link && imported.is_none() {
             continue;
         }
 
-        let (info, update_check_failed) = if modrinth_link || imported_has_version {
+        let (info, update_check_failed) = if modrinth_link || server_link || imported_has_version {
             match get_theseus_modpack_info(data_root, id).await {
                 Ok(Some(value)) if !value.is_null() => (Some(value), false),
                 Ok(_) => (None, true),
@@ -674,26 +691,35 @@ pub async fn list_theseus_modpacks(
         } else {
             (None, false)
         };
-        let content_set = row.get("applied_content_set")
-            .context("Theseus instance metadata is missing its content set")?;
+        let content_set = row.get("applied_content_set").unwrap_or(&empty);
         let version = info.as_ref().and_then(|value| value.get("version")).filter(|value| !value.is_null());
         let update = info.as_ref().and_then(|value| value.get("update_version")).filter(|value| !value.is_null());
         let imported_name = imported.and_then(|value| value.get("name")).and_then(Value::as_str);
         let imported_version = imported.and_then(|value| value.get("version_number")).and_then(Value::as_str);
+        let instance_name = instance.get("name").or_else(|| row.get("name")).and_then(Value::as_str)
+            .unwrap_or("Unnamed modpack");
         let pack_name = info.as_ref().and_then(|value| value.pointer("/project/title")).and_then(Value::as_str)
             .or(imported_name)
-            .or_else(|| instance.get("name").and_then(Value::as_str))
-            .unwrap_or("Modpack");
+            .or_else(|| row.get("pack_name").and_then(Value::as_str))
+            .unwrap_or(instance_name);
         packs.push(TheseusModpackInstance {
             id: id.to_owned(),
-            name: instance.get("name").and_then(Value::as_str).unwrap_or("Unnamed modpack").to_owned(),
+            name: instance_name.to_owned(),
             pack_name: pack_name.to_owned(),
             pack_version: version.and_then(|value| value.get("version_number")).and_then(Value::as_str)
-                .or(imported_version).unwrap_or("Imported").to_owned(),
-            minecraft_version: content_set.get("game_version").and_then(Value::as_str).unwrap_or("Unknown").to_owned(),
-            loader: content_set.get("loader").and_then(Value::as_str).unwrap_or("vanilla").to_owned(),
-            loader_version: content_set.get("loader_version").and_then(Value::as_str).map(str::to_owned),
-            icon_url: info.as_ref().and_then(|value| value.pointer("/project/icon_url")).and_then(Value::as_str).map(str::to_owned),
+                .or(imported_version)
+                .or_else(|| row.get("pack_version").and_then(Value::as_str))
+                .unwrap_or("Imported").to_owned(),
+            minecraft_version: content_set.get("game_version").and_then(Value::as_str)
+                .or_else(|| row.get("minecraft_version").and_then(Value::as_str))
+                .unwrap_or("Unknown").to_owned(),
+            loader: content_set.get("loader").and_then(Value::as_str)
+                .or_else(|| row.get("loader").and_then(Value::as_str))
+                .unwrap_or("vanilla").to_owned(),
+            loader_version: content_set.get("loader_version").and_then(Value::as_str)
+                .or_else(|| row.get("loader_version").and_then(Value::as_str)).map(str::to_owned),
+            icon_url: info.as_ref().and_then(|value| value.pointer("/project/icon_url")).and_then(Value::as_str)
+                .or_else(|| row.get("icon_url").and_then(Value::as_str)).map(str::to_owned),
             update_check_failed,
             update_version: if info.as_ref().and_then(|value| value.get("has_update")).and_then(Value::as_bool).unwrap_or(false) {
                 update.and_then(|value| value.get("version_number")).and_then(Value::as_str).map(str::to_owned)
