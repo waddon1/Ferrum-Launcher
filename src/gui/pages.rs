@@ -611,6 +611,77 @@ impl App {
 
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "Nexus Mods account");
+                ui.label(dim("Connect your Nexus account once in Ferrum. Core stores the API credential in your operating-system credential manager so supported game modules can use the shared Nexus service without handling your key."));
+                ui.label(&self.nexus_account_status);
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Personal API key");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.nexus_api_key_input)
+                            .password(true)
+                            .hint_text("Paste your Nexus Mods API key")
+                            .desired_width(300.0)
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(!self.nexus_api_key_input.trim().is_empty(), primary("Save API key")).clicked() {
+                        match crate::secrets::set_nexus_api_key(&self.nexus_api_key_input) {
+                            Ok(()) => {
+                                self.nexus_api_key_input.clear();
+                                self.nexus_account_status = "Nexus API key saved securely. Validate the connection to confirm your account.".into();
+                                self.status = "Nexus API key saved in the operating-system credential manager.".into();
+                            }
+                            Err(error) => {
+                                self.nexus_account_status = format!("Could not save Nexus API key: {error:#}");
+                                self.push_log(format!("Nexus credential storage failed: {error:#}"));
+                            }
+                        }
+                    }
+                    if ui.add_enabled(
+                        crate::secrets::has_nexus_api_key() && !self.nexus_validation_loading,
+                        egui::Button::new(if self.nexus_validation_loading { "Validating…" } else { "Validate connection" })
+                    ).clicked() {
+                        self.nexus_validation_loading = true;
+                        self.nexus_account_status = "Contacting Nexus Mods…".into();
+                        let handle = self.handle.clone();
+                        handle.spawn(async move {
+                            let result = async {
+                                let client = crate::nexus::NexusClient::from_saved_account()?;
+                                client.validate_account().await
+                            }.await.map_err(|error| format!("{error:#}"));
+                            events::emit(Event::NexusAccountValidated(result));
+                        });
+                    }
+                    if ui.add_enabled(crate::secrets::has_nexus_api_key(), secondary("Disconnect")).clicked() {
+                        match crate::secrets::delete_nexus_api_key() {
+                            Ok(()) => {
+                                self.nexus_api_key_input.clear();
+                                self.nexus_account_status = "Nexus Mods is disconnected.".into();
+                                self.status = "Nexus Mods account disconnected.".into();
+                            }
+                            Err(error) => {
+                                self.nexus_account_status = format!("Could not remove Nexus credentials: {error:#}");
+                                self.push_log(format!("Nexus credential removal failed: {error:#}"));
+                            }
+                        }
+                    }
+                });
+                if self.nexus_validation_loading {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::Spinner::new());
+                        ui.label("Validating Nexus account…");
+                    });
+                }
+                ui.label(dim("Personal API keys are intended for development and personal use. Ferrum's public release will use Nexus-approved application registration and SSO."));
+                if ui.link("Open Nexus API Access settings").clicked() {
+                    open_url("https://www.nexusmods.com/users/myaccount?tab=api%20access");
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Launcher updates");
                 ui.label(dim(&format!("Installed version: {}", env!("CARGO_PKG_VERSION"))));
                 if updater::is_flatpak_install() {
