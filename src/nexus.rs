@@ -104,13 +104,28 @@ impl NexusClient {
         use tokio::io::AsyncWriteExt;
 
         let (links, _) = self.download_links(game_domain, file_version_id, None, None).await?;
-        let directory = data_root.join("nexus-downloads").join(game_domain);
-        tokio::fs::create_dir_all(&directory).await
-            .context("creating Core's Nexus download staging directory")?;
+        let canonical_root = tokio::fs::canonicalize(data_root).await
+            .context("resolving Ferrum's data directory for Nexus staging")?;
+        if !tokio::fs::metadata(&canonical_root).await?.is_dir() {
+            bail!("Ferrum's data directory is not a directory");
+        }
+        let staging_root = canonical_root.join("nexus-downloads");
+        let directory = staging_root.join(game_domain);
+        for path in [&staging_root, &directory] {
+            match tokio::fs::symlink_metadata(path).await {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+                Ok(_) => bail!("refusing to use a non-directory or symlink in Core's Nexus staging path"),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    tokio::fs::create_dir(path).await
+                        .context("creating a Core Nexus staging directory")?;
+                }
+                Err(error) => return Err(error).context("inspecting Core's Nexus staging directory"),
+            }
+        }
         let destination = directory.join(format!("file-{file_version_id}.archive"));
         let temporary = directory.join(format!(".file-{file_version_id}.part"));
 
-        for path in [&directory, &destination, &temporary] {
+        for path in [&destination, &temporary] {
             if let Ok(metadata) = tokio::fs::symlink_metadata(path).await {
                 if metadata.file_type().is_symlink() {
                     bail!("refusing to use a symlink in Core's Nexus staging directory");
