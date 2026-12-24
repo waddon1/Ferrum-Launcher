@@ -19,7 +19,7 @@ src/nexus.rs owns the typed API client. It provides:
 - account identity and Premium/supporter status;
 - internal signed v3 download-link resolution for a validated game domain and numeric file-version ID;
 - streamed archive downloads into Core-owned private staging, with per-file progress, optional catalogue-size verification, and SHA-256 calculation;
-- optional short-lived key and expires parameters for the user's website-authorised free-account download flow (not yet wired into the module-facing download action).
+- parsing of website-issued NXM links for free-account downloads; Core verifies the NXM game domain and exact file ID before using the temporary key/expiry pair.
 
 Signed CDN destinations are accepted only when they are HTTPS URLs. The client never accepts an arbitrary API base URL or arbitrary download destination from a module.
 
@@ -36,6 +36,6 @@ Core verifies that the calling module is enabled, compatible with the installed 
 
 - Official Nexus SSO is pending application registration and the slug from Nexus Mods.
 - The UI currently supports manual personal API-key entry for development and testing.
-- Free-account NXM key/expiry authorisation is not yet connected to the module-facing download action.
+- Free-account downloads require the user to paste the complete NXM link generated for that exact file by Nexus' Download with Manager action. Core validates the game and file identity and does not forward the link to the module.
 - Batch download orchestration is not yet available; modules currently request one file per action.
 - The v3 download-link endpoint is experimental and may change; keep response parsing strict and covered by tests.
