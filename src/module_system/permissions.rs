@@ -160,6 +160,31 @@ impl PermissionStore {
         self.save(data_root)
     }
 
+    /// Authorise a Core-hosted service on behalf of an installed module.
+    /// Host services are not module RPC methods, but still require the module
+    /// to declare and receive explicit approval for every required permission.
+    pub fn authorize_core_service(
+        &self,
+        manifest: &ModuleManifest,
+        required: &[ModulePermission],
+    ) -> Result<()> {
+        manifest.validate().map_err(anyhow::Error::msg)?;
+        self.validate()?;
+        let declared: BTreeSet<_> = manifest.permissions.iter()
+            .map(|declaration| declaration.permission).collect();
+        let approved = self.approved_set(&manifest.id, &manifest.version);
+        for permission in required {
+            if !declared.contains(permission) {
+                bail!("module manifest does not declare Core service permission '{permission:?}'");
+            }
+            if !approved.contains(permission) {
+                bail!("permission '{permission:?}' has not been approved for module '{}' version '{}'",
+                    manifest.id, manifest.version);
+            }
+        }
+        Ok(())
+    }
+
     /// Check that an RPC operation is covered by explicit consent for this
     /// exact module version. Unknown operations fail closed.
     pub fn authorize_method(&self, manifest: &ModuleManifest, method: &str) -> Result<()> {
