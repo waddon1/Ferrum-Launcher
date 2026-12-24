@@ -1597,7 +1597,8 @@ impl App {
                 .num_columns(columns)
                 .spacing(egui::vec2(14.0, 14.0))
                 .show(ui, |ui| {
-                    for (index, (id, title, version, description, screen_count, has_ui)) in visible_games.iter().enumerate() {
+                    for (index, game) in visible_games.iter().enumerate() {
+                        let (id, title, version, description, screen_count, has_ui) = *game;
                         card().show(ui, |ui| {
                             ui.set_min_width((ui.available_width() - 18.0).max(220.0));
                             ui.horizontal(|ui| {
@@ -1648,7 +1649,9 @@ impl App {
             let identity = format!("{id} {title}").to_lowercase();
             identity.contains("rdr2") || identity.contains("red dead redemption")
         });
-        if !rdr2_present {
+        let show_rdr2 = !rdr2_present
+            && (filter.is_empty() || "red dead redemption 2 rdr2".contains(&filter));
+        if show_rdr2 {
             ui.add_space(8.0);
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
