@@ -127,6 +127,11 @@ pub(super) fn dialog_frame() -> egui::Frame {
         .stroke(Stroke::new(1.0, STROKE))
 }
 
+/// Keep modal content usable without forcing a fixed width on small viewports.
+pub(super) fn responsive_dialog_min_width(ctx: &egui::Context, preferred: f32) -> f32 {
+    (ctx.content_rect().width() - 48.0).max(200.0).min(preferred)
+}
+
 pub(super) fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(
         RichText::new(text.to_string())
