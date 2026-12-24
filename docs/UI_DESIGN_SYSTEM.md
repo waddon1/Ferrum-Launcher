@@ -270,7 +270,7 @@ Modules separates installed integrations from the official catalogue. Both views
 
 Active game-module headers show the installed module version alongside the shared Back to Library action, so the current integration context remains visible while navigating its contributed screens.
 
-The Mass Effect module's adoption of shared Aurora group styling is tracked separately in [Official-Ferrum-Modules PR #4](https://github.com/waddon1/Official-Ferrum-Modules/pull/4). Further work remains to refine individual screens, improve game artwork/metadata through a deliberate contract, and expand shared cross-game inventory support. Keep proposed capabilities clearly distinguished from implemented ones.
+The Minecraft module now wraps each contributed screen's root content in a stable, screen-specific schema-v1 group, so its Featured, Account & Skins, Settings, Instances and Modpack Studio workflows use the same Core-owned Aurora card surface. Existing actions, input IDs, nested groups and RPC methods are preserved. The Mass Effect module's adoption of shared Aurora group styling is tracked separately in [Official-Ferrum-Modules PR #4](https://github.com/waddon1/Official-Ferrum-Modules/pull/4). Further work remains to refine individual screens, improve game artwork/metadata through a deliberate contract, and expand shared cross-game inventory support. Keep proposed capabilities clearly distinguished from implemented ones.
 
 ## 11. Change policy
 
