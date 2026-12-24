@@ -1484,7 +1484,7 @@ impl eframe::App for App {
 
         // Refresh pack-level Modrinth links periodically while the Library is in use.
         // This does not query individual mod updates; those remain user-initiated.
-        if self.tab == Tab::Library
+        if self.tab == Tab::Modpacks
             && !self.theseus_loading
             && self.last_theseus_refresh.elapsed() >= Duration::from_secs(30 * 60)
         {
