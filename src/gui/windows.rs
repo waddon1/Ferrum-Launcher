@@ -442,6 +442,11 @@ impl App {
             match action {
                 TheseusModAction::Search(query) => {
                     state.searching = true;
+                    state.add_results.clear();
+                    state.versions.clear();
+                    state.selected_versions.clear();
+                    state.loading_versions.clear();
+                    state.preview = None;
                     let mc = state.instance.minecraft_version.clone();
                     let loader = state.instance.loader.clone();
                     std::thread::spawn(move || {
