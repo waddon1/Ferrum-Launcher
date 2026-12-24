@@ -14,6 +14,7 @@ mod modrinth;
 mod mods;
 mod packwiz;
 mod mojang;
+mod nexus;
 #[allow(dead_code)]
 pub mod module_system;
 mod sandbox;
