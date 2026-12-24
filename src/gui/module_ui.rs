@@ -620,7 +620,7 @@ fn render_nodes(
                         .resizable(true)
                         .open(&mut open)
                         .show(ui.ctx(), |ui| {
-                            ui.set_min_width(420.0);
+                            ui.set_min_width(responsive_dialog_min_width(ui.ctx(), 420.0));
                             render_nodes(ui, children, module_id, status_values, inputs, selected, screen_changed);
                         });
                 }
