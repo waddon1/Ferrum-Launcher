@@ -284,22 +284,6 @@ where
             let client = crate::nexus::NexusClient::from_saved_account()?;
             serde_json::to_value(client.validate_account().await?)?
         }
-        "core.nexus.file.download_links" => {
-            let game_domain = action.params.get("game_domain").and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing game_domain"))?;
-            let file_version_id = action.params.get("file_version_id").and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing file_version_id"))?;
-            let nxm_key = action.params.get("nxm_key").and_then(Value::as_str);
-            let nxm_expires = action.params.get("nxm_expires").and_then(Value::as_i64);
-            if action.params.get("nxm_key").is_some() != action.params.get("nxm_expires").is_some() {
-                bail!("Core Nexus request must provide both nxm_key and nxm_expires");
-            }
-            let client = crate::nexus::NexusClient::from_saved_account()?;
-            let (links, expires_at) = client.download_links(
-                game_domain, file_version_id, nxm_key, nxm_expires
-            ).await?;
-            serde_json::json!({ "links": links, "expires_at": expires_at })
-        }
         "core.nexus.file.download" => {
             let game_domain = action.params.get("game_domain").and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("Core Nexus request is missing game_domain"))?;
