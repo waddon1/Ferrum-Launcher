@@ -50,6 +50,8 @@ pub enum Event {
     NexusSsoFinished(Result<String, String>),
     /// Result of disconnecting the saved Nexus account.
     NexusLogoutFinished(Result<(), String>),
+    /// Result of the user-initiated LMP file-list metadata request.
+    NexusModFiles(Result<Vec<serde_json::Value>, String>),
     /// A pack icon finished loading: (width, height, RGBA bytes), or None if it failed.
     Icon {
         url: String,
