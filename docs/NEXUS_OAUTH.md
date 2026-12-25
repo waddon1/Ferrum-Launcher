@@ -79,7 +79,14 @@ All authenticated requests identify Ferrum consistently:
 
 The client sends the user/application-specific key only as the `APIKEY` header to `https://api.nexusmods.com/v1/`. It uses a persistent HTTP client, a 30-second timeout, disables redirects so credentials cannot be forwarded to another origin, caps JSON responses at 8 MiB and paces API requests at no more than 20 per second. It does not retry HTTP 429 responses; it surfaces `Retry-After` so the caller can back off without bypassing Nexus quotas.
 
-Only typed, user-initiated operations should be exposed to modules. No bulk crawling, mirroring or rehosting Nexus catalogues, and no background request loop using a user's key. Download-link requests must follow an explicit user download action and, for free accounts, use only the short-lived `key` and `expires` values the user obtained from Nexus's website-generated Download with Manager link. Never fabricate those values.
+Only typed, user-initiated operations are exposed to modules. No bulk crawling, mirroring or rehosting Nexus catalogues, and no background request loop using a user's key.
+
+For Mass Effect Legendary Edition LMP, Core exposes:
+- A read-only mod-file metadata request for the fixed LMP mod (mod 2009).
+- A live update-chain request that follows only Nexus's author-declared `old_file_id -> new_file_id` relationships. Missing files, duplicate installed-version matches, branches, cycles and archived/deleted targets fail closed. The plan does not claim that the archive is a binary delta.
+- A selected-file download operation. The module provides the selected file's metadata and, for free users, the complete `nxm://` Download with Manager link. Core validates that the link matches the exact LMP mod/file and that the short-lived `key` and `expires` values are present together and not expired. Premium users can leave the link blank. Ferrum never fabricates these parameters.
+
+Core obtains the official download mirror links, follows only validated HTTPS redirects, caps archive downloads at 8 GiB, checks the downloaded size against Nexus metadata where available, computes SHA-256 and stores the ZIP/7z under the Mass Effect module's managed `data/nexus-downloads/` directory. The module receives only the completed local path, size and SHA-256; it never receives the Nexus API key or signed CDN URL. Downloading does not automatically extract, apply or install the archive.
 
 ## Commands
 
@@ -94,7 +101,7 @@ Only typed, user-initiated operations should be exposed to modules. No bulk craw
 
 1. Receive Ferrum's actual app slug from Nexus, configure it for the AppImage and Flatpak build pipelines, and complete a live browser SSO test against that registered application.
 2. Verify the real registered-key REST requests and user-initiated download flow against a Nexus account, including free-account `key`/`expires` handling.
-3. Route the Mass Effect module's user-facing metadata and download actions through typed core operations; modules must not receive raw API keys or unrestricted generic API access. The Settings-page LMP metadata request is a review/test surface, not yet the module's download workflow.
+3. Test the Mass Effect module's live metadata, author-declared update-chain and selected archive-download actions against Nexus. Confirm the file metadata, file-update relationships, Premium download flow and free-account Download with Manager token handling with a real account.
 4. Send Nexus the review build, source code, application name, short description and logo, then complete their review before publishing the registered integration.
 
-The review-key path is for Nexus's application-review stage only. The SSO transport and GUI controls are implemented, but live registered-account login is still blocked until Nexus issues Ferrum its slug and the resulting application is tested with a real Nexus account.
+The review-key path is for Nexus's application-review stage only. The SSO transport, GUI controls, permission-checked LMP metadata/update-chain bridge and Core-owned archive downloader are implemented. Live registered-account login and real archive download testing remain blocked until Nexus issues Ferrum its application slug and a real account test can be completed.
