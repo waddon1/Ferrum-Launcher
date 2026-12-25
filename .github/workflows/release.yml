@@ -59,6 +59,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           WADDON1_LAUNCHER_VARIANT: linux-vulkan
+          FERRUM_NEXUS_SSO_SLUG: ${{ vars.FERRUM_NEXUS_SSO_SLUG }}
         run: |
           rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
           cargo build --release
@@ -107,8 +108,10 @@ jobs:
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Build Flatpak and local bundle
+        env:
+          FERRUM_NEXUS_SSO_SLUG: ${{ vars.FERRUM_NEXUS_SSO_SLUG }}
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --env=FERRUM_NEXUS_SSO_SLUG="$FERRUM_NEXUS_SSO_SLUG" --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
           flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Import Flatpak repository signing key
         env:
