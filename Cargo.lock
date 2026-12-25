@@ -1151,6 +1151,7 @@ dependencies = [
  "tar",
  "tokio",
  "toml",
+ "url",
  "wgpu",
  "zip",
  "qrcode",
