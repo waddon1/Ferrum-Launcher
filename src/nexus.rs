@@ -258,22 +258,24 @@ fn response_detail(body: &[u8]) -> String {
     String::from_utf8_lossy(body).chars().take(300).collect()
 }
 
-async fn response_json(response: reqwest::Response) -> Result<Value> {
+async fn response_json(mut response: reqwest::Response) -> Result<Value> {
     let status = response.status();
     let retry_after = response
         .headers()
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
-    let declared_length = response
-        .content_length()
-        .context("Nexus response did not declare a Content-Length; refusing an unbounded response")?;
-    if declared_length > MAX_RESPONSE_BYTES as u64 {
+
+    if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
         bail!("Nexus response exceeded the {} MiB safety limit", MAX_RESPONSE_BYTES / 1024 / 1024);
     }
-    let body = response.bytes().await.context("reading Nexus response body")?;
-    if body.len() > MAX_RESPONSE_BYTES {
-        bail!("Nexus response exceeded the {} MiB safety limit", MAX_RESPONSE_BYTES / 1024 / 1024);
+
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("reading Nexus response body")? {
+        if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            bail!("Nexus response exceeded the {} MiB safety limit", MAX_RESPONSE_BYTES / 1024 / 1024);
+        }
+        body.extend_from_slice(&chunk);
     }
 
     if !status.is_success() {
