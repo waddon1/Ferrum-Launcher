@@ -604,6 +604,93 @@ impl App {
  gutter(ui);
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "Nexus Mods account");
+                ui.label(dim("Connect your Nexus Mods account to authorise Ferrum's registered application. Your application-specific API key is stored in the operating-system credential store and is never sent to Ferrum servers."));
+                ui.label(dim(&self.nexus_status));
+                if self.nexus_connecting {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Waiting for Nexus SSO...");
+                    });
+                }
+                let sso_available = crate::nexus::sso_is_configured();
+                if !sso_available {
+                    ui.label(dim("Nexus has not issued Ferrum its application SSO slug yet. The connect action will be enabled when registration is complete."));
+                }
+                let can_connect = sso_available && !self.nexus_connecting;
+                let can_disconnect = self.nexus_username.is_some() && !self.nexus_connecting;
+                let can_refresh = !self.nexus_connecting;
+                let mut connect_clicked = false;
+                let mut refresh_clicked = false;
+                let mut disconnect_clicked = false;
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(can_connect, primary("Connect Nexus account")).clicked() {
+                        connect_clicked = true;
+                    }
+                    if ui.add_enabled(can_refresh, egui::Button::new("Refresh status")).clicked() {
+                        refresh_clicked = true;
+                    }
+                    if ui.add_enabled(can_disconnect, egui::Button::new("Disconnect")).clicked() {
+                        disconnect_clicked = true;
+                    }
+                });
+                if connect_clicked {
+                    self.connect_nexus();
+                }
+                if refresh_clicked {
+                    self.check_nexus_status();
+                }
+                if disconnect_clicked {
+                    self.disconnect_nexus();
+                }
+
+                ui.separator();
+                section_title(ui, "Nexus API test — Mass Effect Legendary Edition");
+                ui.label(dim("Fetch the official LMP mod's file metadata using your connected Nexus account. This is a user-triggered read-only request; it does not download or install files."));
+                let can_fetch_files = self.nexus_username.is_some() && !self.nexus_files_loading;
+                let mut fetch_files_clicked = false;
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(
+                        can_fetch_files,
+                        egui::Button::new(if self.nexus_files_loading { "Fetching LMP files..." } else { "Fetch LMP file metadata" }),
+                    ).clicked() {
+                        fetch_files_clicked = true;
+                    }
+                    if self.nexus_files_loading {
+                        ui.spinner();
+                    }
+                });
+                if fetch_files_clicked {
+                    self.fetch_nexus_lmp_files();
+                }
+                if !self.nexus_lmp_files.is_empty() {
+                    ui.label(dim(&format!("{} file entries returned by Nexus.", self.nexus_lmp_files.len())));
+                    for file in self.nexus_lmp_files.iter().take(12) {
+                        let file_id = file.get("file_id").and_then(serde_json::Value::as_u64);
+                        let name = file.get("name").and_then(serde_json::Value::as_str).unwrap_or("Unnamed file");
+                        let version = file.get("version").and_then(serde_json::Value::as_str).unwrap_or("");
+                        let category = file.get("category_name").and_then(serde_json::Value::as_str).unwrap_or("FILE");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(name).strong());
+                            if !version.is_empty() {
+                                ui.label(dim(version));
+                            }
+                            ui.label(dim(category));
+                            if let Some(file_id) = file_id {
+                                let url = format!("https://www.nexusmods.com/masseffectlegendaryedition/mods/2009?tab=files&file_id={file_id}");
+                                ui.hyperlink_to("Open on Nexus", url);
+                            }
+                        });
+                    }
+                    if self.nexus_lmp_files.len() > 12 {
+                        ui.label(dim("Showing the first 12 entries. Open the mod page on Nexus to browse the full list."));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Minecraft account");
                 ui.label(dim("Microsoft sign-in is managed in the Minecraft module under Account & Skins. That single account is shared with Theseus and is required to launch installed modpacks."));
             });
@@ -1893,7 +1980,6 @@ impl App {
                 format!("{}{action_id}", super::module_ui::ACTION_RUNNING_PREFIX),
                 "running".to_owned(),
             );
-            self.module_ui_status.remove(&format!("{}{action_id}", super::module_ui::ACTION_PROGRESS_PREFIX));
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()
             } else if action.method.contains("modrinth.search") {
@@ -1926,10 +2012,10 @@ impl App {
                         if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
                         events::emit(Event::ModuleUiActionProgress(progress_action_id.clone(), status));
                     }
-                ));
+                )).map_err(|error| format!("{error:#}"));
                 let result = match result {
                     Ok(value) => Ok((action_id.clone(), value)),
-                    Err(error) => Err((action_id, format!("{error:#}"))),
+                    Err(error) => Err((action_id, error)),
                 };
                 events::emit(Event::ModuleUiAction(result));
             });
@@ -2267,12 +2353,8 @@ impl App {
                         self.handle.spawn(async move {
                             let result = crate::module_system::module_client::dispatch_ui_action(
                                 &root, &contribution, &action
-                            ).await;
-                            let result = match result {
-                                Ok(value) => Ok((action_id.clone(), value)),
-                                Err(error) => Err((action_id, format!("{error:#}"))),
-                            };
-                            events::emit(Event::ModuleUiAction(result));
+                            ).await.map_err(|error| format!("{error:#}"));
+                            events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
                         });
                     }
                     if !self.module_status.is_empty() {

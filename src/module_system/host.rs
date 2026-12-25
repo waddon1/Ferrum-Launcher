@@ -56,6 +56,7 @@ impl ModuleProcess {
         // Do not inherit the launcher's CurseForge key into an independently installed module.
         let mut child = Command::new(executable)
             .env_remove("WADDON1_CURSEFORGE_API_KEY")
+            .env_remove("FERRUM_NEXUS_TEST_API_KEY")
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

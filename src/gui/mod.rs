@@ -81,6 +81,11 @@ pub struct App {
     instance_dialog: Option<InstanceDialog>,
     java_test: Option<String>,
     settings: Settings,
+    nexus_username: Option<String>,
+    nexus_status: String,
+    nexus_connecting: bool,
+    nexus_files_loading: bool,
+    nexus_lmp_files: Vec<serde_json::Value>,
     query: String,
     hits: Vec<Hit>,
     searched: bool,
@@ -265,6 +270,11 @@ impl App {
             instance_dialog: None,
             java_test: None,
             settings,
+            nexus_username: None,
+            nexus_status: "Checking Nexus account status...".into(),
+            nexus_connecting: false,
+            nexus_files_loading: false,
+            nexus_lmp_files: Vec::new(),
             query: String::new(),
             hits: vec![],
             searched: false,
@@ -319,6 +329,7 @@ impl App {
             minecraft_studio_project_path: None,
             minecraft_studio_project_loading: false,
         };
+        app.check_nexus_status();
         app.refresh();
         app.refresh_module_inventory(); // discover enabled module navigation at startup
         app.refresh_module_catalogue(); // check installed modules for updates on every start
@@ -557,6 +568,66 @@ impl App {
                     self.searched = true;
                 }
                 Event::JavaTest(msg) => self.java_test = Some(msg),
+                Event::NexusStatus(result) => {
+                    match result {
+                        Ok(Some(username)) => {
+                            self.nexus_status = format!("Connected as {username}");
+                            self.nexus_username = Some(username);
+                        }
+                        Ok(None) => {
+                            self.nexus_status = "Not connected to Nexus Mods.".into();
+                            self.nexus_username = None;
+                        }
+                        Err(error) => {
+                            self.nexus_status = format!("Could not check Nexus account: {error}");
+                            self.push_log(format!("Nexus account check failed: {error}"));
+                        }
+                    }
+                }
+                Event::NexusSsoFinished(result) => {
+                    self.nexus_connecting = false;
+                    match result {
+                        Ok(username) => {
+                            self.nexus_status = format!("Connected as {username}");
+                            self.nexus_username = Some(username.clone());
+                            self.status = format!("Connected to Nexus Mods as {username}.");
+                            self.push_log(format!("Nexus SSO completed for {username}."));
+                        }
+                        Err(error) => {
+                            self.nexus_status = format!("Connection failed: {error}");
+                            self.fail(&format!("Nexus SSO failed: {error}"));
+                        }
+                    }
+                }
+                Event::NexusLogoutFinished(result) => {
+                    self.nexus_connecting = false;
+                    match result {
+                        Ok(()) => {
+                            self.nexus_username = None;
+                            self.nexus_lmp_files.clear();
+                            self.nexus_files_loading = false;
+                            self.nexus_status = "Disconnected from Nexus Mods.".into();
+                            self.status = "Nexus Mods account disconnected.".into();
+                        }
+                        Err(error) => {
+                            self.nexus_status = format!("Could not disconnect: {error}");
+                            self.fail(&format!("Could not disconnect Nexus Mods: {error}"));
+                        }
+                    }
+                }
+                Event::NexusModFiles(result) => {
+                    self.nexus_files_loading = false;
+                    match result {
+                        Ok(files) => {
+                            let count = files.len();
+                            self.nexus_lmp_files = files;
+                            self.status = format!("Loaded {count} LMP files from Nexus Mods.");
+                        }
+                        Err(error) => {
+                            self.fail(&format!("Could not retrieve LMP files from Nexus Mods: {error}"));
+                        }
+                    }
+                }
                 Event::InstanceChoices { versions, loader_versions, mc, loader, error } => {
                     if self.create_instance_choices_mc == mc && self.create_instance_choices_loader == loader {
                         self.create_instance_versions = versions;
@@ -1045,6 +1116,75 @@ impl App {
     // ---- background actions ---------------------------------------------------------------
 
 
+
+    pub(super) fn check_nexus_status(&mut self) {
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            let result = crate::nexus::whoami().await.map_err(|error| format!("{error:#}"));
+            events::emit(Event::NexusStatus(result));
+        });
+    }
+
+    pub(super) fn connect_nexus(&mut self) {
+        if self.nexus_connecting {
+            return;
+        }
+        if !crate::nexus::sso_is_configured() {
+            self.nexus_status = "Nexus has not issued Ferrum its registered SSO application slug yet.".into();
+            return;
+        }
+        self.nexus_connecting = true;
+        self.nexus_status = "Waiting for Nexus browser authorisation...".into();
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            let result = crate::nexus::login_sso()
+                .await
+                .map(|identity| identity.username)
+                .map_err(|error| format!("{error:#}"));
+            events::emit(Event::NexusSsoFinished(result));
+        });
+    }
+
+    pub(super) fn fetch_nexus_lmp_files(&mut self) {
+        if self.nexus_files_loading {
+            return;
+        }
+        if self.nexus_username.is_none() {
+            self.nexus_status = "Connect a Nexus Mods account before requesting mod metadata.".into();
+            return;
+        }
+        self.nexus_files_loading = true;
+        self.status = "Requesting LMP file metadata from Nexus Mods...".into();
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            let result = crate::nexus::mod_files("masseffectlegendaryedition", 2009)
+                .await
+                .map_err(|error| format!("{error:#}"))
+                .and_then(|value| {
+                    value.get("files")
+                        .and_then(serde_json::Value::as_array)
+                        .cloned()
+                        .ok_or_else(|| "Nexus returned an unexpected LMP file-list response.".to_string())
+                });
+            events::emit(Event::NexusModFiles(result));
+        });
+    }
+
+    pub(super) fn disconnect_nexus(&mut self) {
+        if self.nexus_connecting {
+            return;
+        }
+        self.nexus_connecting = true;
+        self.nexus_status = "Removing saved Nexus credentials...".into();
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            let result = tokio::task::spawn_blocking(crate::nexus::logout)
+                .await
+                .map_err(|error| format!("Nexus logout task failed: {error}"))
+                .and_then(|result| result.map_err(|error| format!("{error:#}")));
+            events::emit(Event::NexusLogoutFinished(result));
+        });
+    }
 
     fn check_launcher_update(&mut self) {
         if updater::is_flatpak_install() { return; }
