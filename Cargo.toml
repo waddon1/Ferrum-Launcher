@@ -24,7 +24,8 @@ toml = "1.2"
 sha1 = "0.11"
 sha2 = "0.11"
 tar = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util", "net"] }
+url = "2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "windows-native", "crypto-rust"] }
 
