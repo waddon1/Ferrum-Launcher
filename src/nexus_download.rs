@@ -237,10 +237,11 @@ async fn download_mirror_to_temp(
             }
         }
 
-        Ok::<(u64, String), anyhow::Error>((
-            bytes_written,
-            format!("{:x}", hasher.finalize()),
-        ))
+        let digest = hasher.finalize();
+        let sha256 = digest.iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        Ok::<(u64, String), anyhow::Error>((bytes_written, sha256))
     }.await;
 
     if result.is_err() {
