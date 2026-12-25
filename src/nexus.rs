@@ -853,8 +853,21 @@ fn project_mod_file_catalog(value: Value) -> Result<Value> {
         bail!("Nexus returned too many update-chain entries for a single mod request");
     }
 
+    let projected_files: Vec<Value> = files.iter().map(|file| {
+        let mut projected = project_file_fields(file, FILE_FIELDS);
+        let size_kb = file.get("size_kb").and_then(Value::as_f64)
+            .or_else(|| file.get("size").and_then(Value::as_f64));
+        if let Some(size_kb) = size_kb.filter(|size| size.is_finite() && *size > 0.0) {
+            let bytes = (size_kb * 1024.0).round();
+            if bytes <= u64::MAX as f64 {
+                projected["size_in_bytes"] = Value::from(bytes as u64);
+            }
+        }
+        projected
+    }).collect();
+
     Ok(serde_json::json!({
-        "files": files.iter().map(|file| project_file_fields(file, FILE_FIELDS)).collect::<Vec<_>>(),
+        "files": projected_files,
         "file_updates": updates.iter().map(|item| project_file_fields(item, UPDATE_FIELDS)).collect::<Vec<_>>()
     }))
 }
