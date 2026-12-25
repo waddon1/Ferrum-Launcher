@@ -907,13 +907,11 @@ pub async fn login_sso() -> Result<Identity> {
                     break;
                 }
                 Ok(Some(Ok(Message::Close(_)))) => {
-                    reconnect = true;
-                    break;
+                                        break;
                 }
                 Ok(Some(Ok(Message::Ping(payload)))) => {
                     if socket.send(Message::Pong(payload)).await.is_err() {
-                        reconnect = true;
-                        break;
+                                                break;
                     }
                 }
                 Ok(Some(Ok(Message::Pong(_)))) => {}
