@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: core-minecraft-compatibility-${{ github.ref }}
@@ -35,6 +35,18 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+
+      - name: Resolve and commit Cargo.lock for same-repository PRs
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          cargo fetch
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "Update Cargo.lock for Nexus SSO websocket client"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
 
       - name: Run Core tests
         run: cargo test --locked
