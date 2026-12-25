@@ -8,6 +8,7 @@ use ring::{
 
 const SERVICE: &str = "com.waddon1.modpack-launcher";
 const CURSEFORGE_USER: &str = "curseforge-api-key";
+const NEXUS_API_KEY_USER: &str = "nexus-personal-api-key-review-only";
 const ACCOUNT_KEY_USER: &str = "account-encryption-key";
 const ACCOUNT_MAGIC: &[u8; 8] = b"W1ACCT01";
 const ACCOUNT_AAD: &[u8] = b"waddon1-launcher/account/v1";
@@ -115,5 +116,36 @@ pub fn delete_curseforge_api_key() -> Result<()> {
     match entry(CURSEFORGE_USER)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(error).context("removing the CurseForge API key from the secure credential store"),
+    }
+}
+
+
+/// Store a Nexus personal API key for the Nexus application-review build only.
+/// The caller must validate the key before storing it.
+pub fn set_nexus_api_key(value: &str) -> Result<()> {
+    let value = value.trim();
+    if value.is_empty() {
+        bail!("enter a Nexus Mods personal API key first");
+    }
+    entry(NEXUS_API_KEY_USER)?
+        .set_password(value)
+        .context("saving the Nexus personal API key to the secure credential store")
+}
+
+/// Read the Nexus personal API key used by the application-review build.
+pub fn get_nexus_api_key() -> Result<Option<String>> {
+    match entry(NEXUS_API_KEY_USER)?.get_password() {
+        Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
+        Ok(_) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error).context("reading the Nexus personal API key from the secure credential store"),
+    }
+}
+
+/// Remove the Nexus personal API key from the operating-system credential store.
+pub fn delete_nexus_api_key() -> Result<()> {
+    match entry(NEXUS_API_KEY_USER)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(error).context("removing the Nexus personal API key from the secure credential store"),
     }
 }
