@@ -8,7 +8,7 @@ use ring::{
 
 const SERVICE: &str = "com.waddon1.modpack-launcher";
 const CURSEFORGE_USER: &str = "curseforge-api-key";
-const NEXUS_API_KEY_USER: &str = "nexus-personal-api-key-review-only";
+const NEXUS_API_KEY_USER: &str = "nexus-api-key";
 const ACCOUNT_KEY_USER: &str = "account-encryption-key";
 const ACCOUNT_MAGIC: &[u8; 8] = b"W1ACCT01";
 const ACCOUNT_AAD: &[u8] = b"waddon1-launcher/account/v1";
@@ -120,8 +120,7 @@ pub fn delete_curseforge_api_key() -> Result<()> {
 }
 
 
-/// Store a Nexus personal API key for the Nexus application-review build only.
-/// The caller must validate the key before storing it.
+/// Store a validated Nexus API key (review personal key or registered SSO key).
 pub fn set_nexus_api_key(value: &str) -> Result<()> {
     let value = value.trim();
     if value.is_empty() {
@@ -129,23 +128,23 @@ pub fn set_nexus_api_key(value: &str) -> Result<()> {
     }
     entry(NEXUS_API_KEY_USER)?
         .set_password(value)
-        .context("saving the Nexus personal API key to the secure credential store")
+        .context("saving the Nexus API key to the secure credential store")
 }
 
-/// Read the Nexus personal API key used by the application-review build.
+/// Read the locally stored Nexus API key.
 pub fn get_nexus_api_key() -> Result<Option<String>> {
     match entry(NEXUS_API_KEY_USER)?.get_password() {
         Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
         Ok(_) => Ok(None),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(error) => Err(error).context("reading the Nexus personal API key from the secure credential store"),
+        Err(error) => Err(error).context("reading the Nexus API key from the secure credential store"),
     }
 }
 
-/// Remove the Nexus personal API key from the operating-system credential store.
+/// Remove the Nexus API key from the operating-system credential store.
 pub fn delete_nexus_api_key() -> Result<()> {
     match entry(NEXUS_API_KEY_USER)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(error).context("removing the Nexus personal API key from the secure credential store"),
+        Err(error) => Err(error).context("removing the Nexus API key from the secure credential store"),
     }
 }
