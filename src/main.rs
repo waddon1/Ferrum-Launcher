@@ -14,6 +14,7 @@ mod modrinth;
 mod mods;
 mod packwiz;
 mod mojang;
+mod nexus;
 #[allow(dead_code)]
 pub mod module_system;
 mod sandbox;
@@ -93,8 +94,14 @@ enum Cmd {
     Login,
     /// Forget the saved Microsoft account
     Logout,
-    /// Show the signed-in account
+    /// Show the signed-in Microsoft account
     Whoami,
+    /// Connect Ferrum to Nexus Mods using OAuth 2.0 + PKCE
+    NexusLogin,
+    /// Disconnect the saved Nexus Mods account
+    NexusLogout,
+    /// Show Nexus Mods connection status
+    NexusWhoami,
     /// Launch an instance
     Launch {
         instance: String,
@@ -319,6 +326,24 @@ async fn run(cmd: Cmd) -> Result<()> {
             match auth::load()? {
                 Some(a) => println!("{} ({})", a.username, a.uuid),
                 None => println!("Not signed in. Run: waddon1-launcher login"),
+            }
+            Ok(())
+        }
+        Cmd::NexusLogin => {
+            let tokens = nexus::login().await?;
+            println!("Connected to Nexus Mods (token type: {}).", if tokens.token_type.is_empty() { "unspecified" } else { &tokens.token_type });
+            Ok(())
+        }
+        Cmd::NexusLogout => {
+            nexus::logout()?;
+            println!("Nexus Mods connection removed.");
+            Ok(())
+        }
+        Cmd::NexusWhoami => {
+            if nexus::load_tokens()?.is_some() {
+                println!("Connected to Nexus Mods.");
+            } else {
+                println!("Not connected to Nexus Mods. Run: ferrum-launcher nexus-login");
             }
             Ok(())
         }
