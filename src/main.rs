@@ -14,6 +14,8 @@ mod modrinth;
 mod mods;
 mod packwiz;
 mod mojang;
+mod nexus;
+mod nexus_download;
 #[allow(dead_code)]
 pub mod module_system;
 mod sandbox;
@@ -93,8 +95,26 @@ enum Cmd {
     Login,
     /// Forget the saved Microsoft account
     Logout,
-    /// Show the signed-in account
+    /// Show the signed-in Microsoft account
     Whoami,
+    /// Connect to Ferrum's registered Nexus Mods application using SSO
+    NexusSsoLogin,
+    /// Experimental OAuth 2.0 + PKCE prototype (not registered-app SSO)
+    NexusLogin,
+    /// Disconnect the saved Nexus Mods account
+    NexusLogout,
+    /// Show Nexus Mods connection status
+    NexusWhoami,
+    /// Store and validate a Nexus personal API key (application-review build only)
+    #[cfg(feature = "nexus-testing-personal-api-key")]
+    NexusSetApiKey,
+    /// List files for a Nexus mod using the connected account
+    NexusModFiles {
+        #[arg(long, default_value = "masseffectlegendaryedition")]
+        game_domain: String,
+        #[arg(long, default_value_t = 2009)]
+        mod_id: u64,
+    },
     /// Launch an instance
     Launch {
         instance: String,
@@ -320,6 +340,39 @@ async fn run(cmd: Cmd) -> Result<()> {
                 Some(a) => println!("{} ({})", a.username, a.uuid),
                 None => println!("Not signed in. Run: waddon1-launcher login"),
             }
+            Ok(())
+        }
+        Cmd::NexusSsoLogin => {
+            let identity = nexus::login_sso().await?;
+            println!("Connected to Nexus Mods as {}.", identity.username);
+            Ok(())
+        }
+        Cmd::NexusLogin => {
+            let tokens = nexus::login().await?;
+            println!("Connected to Nexus Mods (token type: {}).", if tokens.token_type.is_empty() { "unspecified" } else { &tokens.token_type });
+            Ok(())
+        }
+        Cmd::NexusLogout => {
+            nexus::logout()?;
+            println!("Nexus Mods connection removed.");
+            Ok(())
+        }
+        Cmd::NexusWhoami => {
+            match nexus::whoami().await? {
+                Some(username) => println!("Connected to Nexus Mods as {username}."),
+                None => println!("Not connected to Nexus Mods."),
+            }
+            Ok(())
+        }
+        Cmd::NexusModFiles { game_domain, mod_id } => {
+            let files = nexus::mod_files(&game_domain, mod_id).await?;
+            println!("{}", serde_json::to_string_pretty(&files)?);
+            Ok(())
+        }
+        #[cfg(feature = "nexus-testing-personal-api-key")]
+        Cmd::NexusSetApiKey => {
+            let identity = nexus::set_test_api_key().await?;
+            println!("Validated and stored the Nexus application-review API key for {}.", identity.username);
             Ok(())
         }
         Cmd::Launch {

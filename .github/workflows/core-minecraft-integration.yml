@@ -39,6 +39,9 @@ jobs:
       - name: Run Core tests
         run: cargo test --locked
 
+      - name: Test Nexus application-review feature
+        run: cargo test --locked --features nexus-testing-personal-api-key
+
       - name: Run Minecraft module and FME tests
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
@@ -46,6 +49,34 @@ jobs:
 
       - name: Build Core release binary
         run: cargo build --locked --release
+
+      - name: Verify normal build hides personal-key entry command
+        run: |
+          set -euo pipefail
+          if target/release/ferrum-launcher --help | grep -q "nexus-set-api-key"; then
+            echo "Personal-key entry command must not exist in a normal build."
+            exit 1
+          fi
+          target/release/ferrum-launcher --help | grep -q "nexus-mod-files"
+
+      - name: Build Nexus application-review binary
+        run: cargo build --locked --release --features nexus-testing-personal-api-key
+
+      - name: Verify review build exposes personal-key entry command
+        run: |
+          set -euo pipefail
+          target/release/ferrum-launcher nexus-set-api-key --help >/dev/null
+          target/release/ferrum-launcher --help | grep -q "nexus-mod-files"
+
+      - name: Upload Nexus application-review build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrum-nexus-review-linux-x86_64
+          path: |
+            target/release/ferrum-launcher
+            docs/NEXUS_OAUTH.md
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build Minecraft module release binary
         env:
