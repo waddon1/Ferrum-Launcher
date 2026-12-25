@@ -715,6 +715,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn api_requests_identify_ferrum_and_current_version() {
+        let request = identify_application(
+            reqwest::Client::new().get("https://api.nexusmods.com/v1/users/validate"),
+        )
+        .build()
+        .expect("the static Nexus request should build");
+
+        assert_eq!(request.headers().get("Application-Name").unwrap(), APP_NAME);
+        assert_eq!(request.headers().get("Application-Version").unwrap(), APP_VERSION);
+        assert_eq!(
+            request.headers().get(reqwest::header::USER_AGENT).unwrap(),
+            &format!("FerrumLauncher/{APP_VERSION}")
+        );
+        assert_eq!(
+            request.headers().get(reqwest::header::ACCEPT).unwrap(),
+            "application/json"
+        );
+    }
+
+    #[test]
     fn pkce_challenge_matches_the_rfc_7636_s256_test_vector() {
         let challenge = pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
         assert_eq!(challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
