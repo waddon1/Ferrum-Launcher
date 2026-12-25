@@ -96,6 +96,8 @@ enum Cmd {
     Logout,
     /// Show the signed-in Microsoft account
     Whoami,
+    /// Connect to Ferrum's registered Nexus Mods application using SSO
+    NexusSsoLogin,
     /// Experimental OAuth 2.0 + PKCE prototype (not registered-app SSO)
     NexusLogin,
     /// Disconnect the saved Nexus Mods account
