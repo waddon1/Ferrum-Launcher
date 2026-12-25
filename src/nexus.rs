@@ -742,10 +742,14 @@ fn validate_sso_slug(raw: &str) -> Result<String> {
 }
 
 fn configured_sso_slug() -> Result<String> {
-    let runtime = env::var("FERRUM_NEXUS_SSO_SLUG").ok();
+    let runtime = env::var("FERRUM_NEXUS_SSO_SLUG")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let embedded = option_env!("FERRUM_NEXUS_SSO_SLUG")
+        .filter(|value| !value.trim().is_empty());
     let slug = runtime
         .as_deref()
-        .or(option_env!("FERRUM_NEXUS_SSO_SLUG"))
+        .or(embedded)
         .context("Nexus has not issued Ferrum its registered SSO application slug yet")?;
     validate_sso_slug(slug)
 }
