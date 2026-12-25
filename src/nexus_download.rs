@@ -158,6 +158,7 @@ async fn download_mirror_to_temp(
     raw_url: &str,
     temp_path: &Path,
     expected_size: Option<u64>,
+    on_progress: &mut impl FnMut(u64, Option<u64>),
 ) -> Result<(u64, String)> {
     let mut temp_created = false;
     let result = async {
@@ -204,6 +205,7 @@ async fn download_mirror_to_temp(
             .await
             .context("could not create the temporary Nexus archive file")?;
         temp_created = true;
+        let total_bytes = response.content_length();
         let mut hasher = Sha256::new();
         let mut bytes_written = 0u64;
 
@@ -222,6 +224,7 @@ async fn download_mirror_to_temp(
             hasher.update(&chunk);
             file.write_all(&chunk).await
                 .context("writing the temporary Nexus archive")?;
+            on_progress(bytes_written, total_bytes);
         }
 
         file.flush().await.context("flushing the downloaded Nexus archive")?;
@@ -258,6 +261,7 @@ pub(crate) async fn download_module_file(
     data_root: &Path,
     module_id: &str,
     params: &Value,
+    on_progress: &mut impl FnMut(u64, Option<u64>),
 ) -> Result<Value> {
     if module_id != MASS_EFFECT_MODULE_ID {
         bail!("Nexus archive downloads are only enabled for the Mass Effect module");
@@ -331,7 +335,7 @@ pub(crate) async fn download_module_file(
             TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
             index
         ));
-        match download_mirror_to_temp(&client, mirror, &temp_path, expected_size).await {
+        match download_mirror_to_temp(&client, mirror, &temp_path, expected_size, on_progress).await {
             Ok((size, sha256)) => {
                 completed = Some((temp_path, size, sha256));
                 break;
