@@ -1991,6 +1991,7 @@ impl App {
             let root = crate::util::root();
             let handle = self.handle.clone();
             let selected_contribution = contribution.clone();
+            let progress_action_id = action_id.clone();
             std::thread::spawn(move || {
                 let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
                     &root, &selected_contribution, &action,
@@ -2009,10 +2010,14 @@ impl App {
                             if all > 0 { status.push_str(&format!("\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
                         }
                         if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
-                        events::emit(Event::ModuleUiActionProgress(status));
+                        events::emit(Event::ModuleUiActionProgress(progress_action_id.clone(), status));
                     }
                 )).map_err(|error| format!("{error:#}"));
-                events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
+                let result = match result {
+                    Ok(value) => Ok((action_id.clone(), value)),
+                    Err(error) => Err((action_id, error)),
+                };
+                events::emit(Event::ModuleUiAction(result));
             });
         }
         if self.module_status.starts_with("Installing modpack:") {
