@@ -1,22 +1,40 @@
-//! Nexus Mods OAuth 2.0 Authorization Code + PKCE integration.
+//! Nexus Mods API, OAuth and application-review integration.
 //!
-//! Nexus issues the OAuth client ID and registered callback URI to each app.
-//! Those values, plus the OAuth endpoints/scopes, are supplied at runtime;
-//! no unregistered client identity is guessed or embedded in Ferrum.
+//! The personal-API-key path is compiled only into the application-review
+//! build. Production authentication is expected to use the mechanism Nexus
+//! registers for Ferrum (normally its application SSO slug); OAuth remains
+//! configurable until Nexus confirms Ferrum's production client details.
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keyring::Entry;
-use ring::{digest, rand::{SecureRandom, SystemRandom}};
+use ring::{
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
 use serde::{Deserialize, Serialize};
-use std::env;
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, process::Command};
+use serde_json::Value;
+use std::{
+    env,
+    sync::OnceLock,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    process::Command,
+    sync::Mutex,
+};
 use url::Url;
 
 const SERVICE: &str = "io.github.waddon1.ferrum-launcher";
 const ACCOUNT: &str = "nexus-oauth-tokens";
 const APP_NAME: &str = "Ferrum Launcher";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
+const API_REQUEST_INTERVAL: Duration = Duration::from_millis(50);
+const TOKEN_REFRESH_SKEW_SECS: u64 = 60;
 
 #[derive(Clone, Debug)]
 struct Config {
@@ -38,45 +56,111 @@ pub struct Tokens {
     pub expires_in: Option<u64>,
     #[serde(default)]
     pub scope: Option<String>,
+    #[serde(default)]
+    obtained_at: u64,
+    #[serde(default)]
+    client_id: Option<String>,
+    #[serde(default)]
+    token_url: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct TokenError {
-    error: Option<String>,
-    error_description: Option<String>,
+#[derive(Clone, Debug)]
+pub struct Identity {
+    pub username: String,
+    pub user_id: Option<u64>,
+}
+
+impl Identity {
+    fn from_value(value: &Value) -> Self {
+        let username = value
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| value.get("username").and_then(Value::as_str))
+            .or_else(|| value.pointer("/user/username").and_then(Value::as_str))
+            .unwrap_or("Nexus account")
+            .to_string();
+        let user_id = value
+            .get("user_id")
+            .and_then(Value::as_u64)
+            .or_else(|| value.get("user_id").and_then(Value::as_str).and_then(|s| s.parse().ok()))
+            .or_else(|| value.pointer("/user/id").and_then(Value::as_u64));
+        Self { username, user_id }
+    }
 }
 
 impl Config {
     fn from_env() -> Result<Self> {
         let required = |name: &str| -> Result<String> {
             env::var(name).with_context(|| format!(
-                "Nexus OAuth is not configured: set {name} to the value issued/confirmed by Nexus Mods"
+                "Nexus OAuth is not configured: set {name} to the value issued or confirmed by Nexus Mods"
             ))
         };
+
         let client_id = required("FERRUM_NEXUS_CLIENT_ID")?;
-        let authorize_url = Url::parse(&required("FERRUM_NEXUS_AUTHORIZE_URL")?)
-            .context("invalid FERRUM_NEXUS_AUTHORIZE_URL")?;
-        let token_url = Url::parse(&required("FERRUM_NEXUS_TOKEN_URL")?)
-            .context("invalid FERRUM_NEXUS_TOKEN_URL")?;
-        let redirect_uri = Url::parse(&required("FERRUM_NEXUS_REDIRECT_URI")?)
-            .context("invalid FERRUM_NEXUS_REDIRECT_URI")?;
-        if authorize_url.scheme() != "https" || token_url.scheme() != "https" {
-            bail!("Nexus OAuth authorization and token endpoints must use HTTPS");
+        if client_id.trim().is_empty() || client_id.chars().any(char::is_control) {
+            bail!("FERRUM_NEXUS_CLIENT_ID is empty or contains control characters");
         }
-        if redirect_uri.scheme() != "http"
-            || redirect_uri.host_str() != Some("127.0.0.1")
-            || redirect_uri.port().is_none()
-        {
-            bail!("the registered desktop callback must be an explicit http://127.0.0.1:<port>/... loopback URI");
+
+        let authorize_url = validate_oauth_endpoint(
+            &required("FERRUM_NEXUS_AUTHORIZE_URL")?,
+            "FERRUM_NEXUS_AUTHORIZE_URL",
+            "/oauth/authorize",
+        )?;
+        let token_url = validate_oauth_endpoint(
+            &required("FERRUM_NEXUS_TOKEN_URL")?,
+            "FERRUM_NEXUS_TOKEN_URL",
+            "/oauth/token",
+        )?;
+        if authorize_url.host_str() != token_url.host_str() {
+            bail!("Nexus OAuth authorization and token endpoints must use the same Nexus user-service host");
         }
-        Ok(Self {
-            client_id,
-            authorize_url,
-            token_url,
-            redirect_uri,
-            scope: env::var("FERRUM_NEXUS_OAUTH_SCOPE").unwrap_or_default(),
-        })
+
+        let redirect_uri = validate_redirect_uri(&required("FERRUM_NEXUS_REDIRECT_URI")?)?;
+        let scope = env::var("FERRUM_NEXUS_OAUTH_SCOPE").unwrap_or_default();
+        if scope.chars().any(char::is_control) {
+            bail!("FERRUM_NEXUS_OAUTH_SCOPE contains control characters");
+        }
+
+        Ok(Self { client_id, authorize_url, token_url, redirect_uri, scope })
     }
+}
+
+fn validate_oauth_endpoint(raw: &str, variable: &str, expected_path: &str) -> Result<Url> {
+    let url = Url::parse(raw).with_context(|| format!("invalid {variable}"))?;
+    let host = url.host_str().unwrap_or_default();
+    if url.scheme() != "https"
+        || !matches!(host, "users.nexusmods.com" | "users.nexusmods.dev")
+        || url.path() != expected_path
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        bail!(
+            "{variable} must be the official HTTPS Nexus user-service endpoint at {expected_path}"
+        );
+    }
+    Ok(url)
+}
+
+fn validate_redirect_uri(raw: &str) -> Result<Url> {
+    let url = Url::parse(raw).context("invalid FERRUM_NEXUS_REDIRECT_URI")?;
+    if url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.port().is_none()
+        || url.port() == Some(0)
+        || !url.path().starts_with('/')
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        bail!(
+            "the registered desktop callback must be http://127.0.0.1:<non-zero-port>/<path> without credentials, query or fragment"
+        );
+    }
+    Ok(url)
 }
 
 fn credential() -> Result<Entry> {
@@ -85,33 +169,199 @@ fn credential() -> Result<Entry> {
 
 pub fn load_tokens() -> Result<Option<Tokens>> {
     match credential()?.get_password() {
-        Ok(value) => Ok(Some(serde_json::from_str(&value).context("saved Nexus token record is invalid")?)),
+        Ok(value) => {
+            let tokens: Tokens =
+                serde_json::from_str(&value).context("saved Nexus token record is invalid")?;
+            if tokens.access_token.trim().is_empty() {
+                bail!("saved Nexus token record contains an empty access token");
+            }
+            Ok(Some(tokens))
+        }
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(error) => Err(error).context("reading Nexus tokens from the OS credential store"),
     }
 }
 
 fn save_tokens(tokens: &Tokens) -> Result<()> {
-    credential()?.set_password(&serde_json::to_string(tokens)?)
+    credential()?
+        .set_password(&serde_json::to_string(tokens)?)
         .context("saving Nexus tokens to the OS credential store")
 }
 
 pub fn logout() -> Result<()> {
     match credential()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(error) => Err(error).context("removing Nexus tokens from the OS credential store"),
+        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Err(error) => return Err(error).context("removing Nexus tokens from the OS credential store"),
     }
+    crate::secrets::delete_nexus_api_key()?;
+    Ok(())
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
 }
 
 fn random_urlsafe(bytes: usize) -> Result<String> {
     let mut value = vec![0u8; bytes];
-    SystemRandom::new().fill(&mut value)
+    SystemRandom::new()
+        .fill(&mut value)
         .map_err(|_| anyhow::anyhow!("secure random generation failed"))?;
     Ok(URL_SAFE_NO_PAD.encode(value))
 }
 
 fn pkce_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, verifier.as_bytes()).as_ref())
+}
+
+fn http_client() -> Result<&'static reqwest::Client> {
+    static CLIENT: OnceLock<std::result::Result<reqwest::Client, String>> = OnceLock::new();
+    match CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            // Never forward an API key or bearer token to a redirect target.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| error.to_string())
+    }) {
+        Ok(client) => Ok(client),
+        Err(error) => bail!("could not initialise the Nexus HTTP client: {error}"),
+    }
+}
+
+fn identify_application(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    request
+        .header("Application-Name", APP_NAME)
+        .header("Application-Version", APP_VERSION)
+        .header(reqwest::header::USER_AGENT, format!("FerrumLauncher/{APP_VERSION}"))
+        .header(reqwest::header::ACCEPT, "application/json")
+}
+
+fn response_detail(body: &[u8]) -> String {
+    if let Ok(value) = serde_json::from_slice::<Value>(body) {
+        for key in ["error_description", "message", "errorMessage", "error"] {
+            if let Some(message) = value.get(key).and_then(Value::as_str) {
+                if !message.trim().is_empty() {
+                    return message.chars().take(300).collect();
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(body).chars().take(300).collect()
+}
+
+async fn response_json(mut response: reqwest::Response) -> Result<Value> {
+    let status = response.status();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+
+    if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
+        bail!("Nexus response exceeded the {} MiB safety limit", MAX_RESPONSE_BYTES / 1024 / 1024);
+    }
+
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("reading Nexus response body")? {
+        if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            bail!("Nexus response exceeded the {} MiB safety limit", MAX_RESPONSE_BYTES / 1024 / 1024);
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    if !status.is_success() {
+        let detail = response_detail(&body);
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            match retry_after {
+                Some(delay) => bail!("Nexus rate limit reached (HTTP 429). Retry-After: {delay}. Ferrum did not retry automatically."),
+                None => bail!("Nexus rate limit reached (HTTP 429). Reduce request frequency; Ferrum did not retry automatically."),
+            }
+        }
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            bail!("Nexus rejected the saved credentials (HTTP 401): {detail}");
+        }
+        bail!("Nexus returned HTTP {status}: {detail}");
+    }
+
+    serde_json::from_slice(&body).context("Nexus returned invalid JSON")
+}
+
+fn api_url(path: &str) -> Result<Url> {
+    let path = path.strip_prefix('/').unwrap_or(path);
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('?')
+        || path.contains('#')
+        || path.contains('\\')
+    {
+        bail!("Nexus API path must be a non-empty relative path without query or fragment");
+    }
+    for segment in path.split('/') {
+        if segment.is_empty()
+            || segment == "."
+            || segment == ".."
+            || !segment.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+            })
+        {
+            bail!("Nexus API path contains an invalid or unsafe segment");
+        }
+    }
+    let url = Url::parse(&format!("https://api.nexusmods.com/v1/{path}"))?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("api.nexusmods.com")
+        || !url.path().starts_with("/v1/")
+    {
+        bail!("refusing to send Nexus credentials outside the official REST API origin");
+    }
+    Ok(url)
+}
+
+async fn wait_for_api_slot() {
+    static NEXT_SLOT: OnceLock<Mutex<Instant>> = OnceLock::new();
+    let limiter = NEXT_SLOT.get_or_init(|| Mutex::new(Instant::now()));
+    let mut next = limiter.lock().await;
+    let now = Instant::now();
+    let slot = if *next > now { *next } else { now };
+    *next = slot + API_REQUEST_INTERVAL;
+    let delay = slot.saturating_duration_since(now);
+    drop(next);
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
+}
+
+async fn api_get_with_key(url: &Url, api_key: &str) -> Result<Value> {
+    wait_for_api_slot().await;
+    let response = identify_application(http_client()?.get(url.clone()))
+        .header("APIKEY", api_key)
+        .send()
+        .await
+        .context("requesting Nexus Mods REST API with the review personal API key")?;
+    response_json(response).await
+}
+
+async fn exchange_token(token_url: &Url, form: &[(&str, &str)]) -> Result<Tokens> {
+    let response = identify_application(http_client()?.post(token_url.clone()))
+        .form(form)
+        .send()
+        .await
+        .context("requesting a Nexus OAuth token")?;
+    let value = response_json(response).await?;
+    let mut tokens: Tokens =
+        serde_json::from_value(value).context("Nexus token response was not valid OAuth JSON")?;
+    if tokens.access_token.trim().is_empty() {
+        bail!("Nexus returned an empty access token");
+    }
+    if !tokens.token_type.is_empty() && !tokens.token_type.eq_ignore_ascii_case("bearer") {
+        bail!("Nexus returned an unsupported OAuth token type");
+    }
+    tokens.token_type = "Bearer".to_string();
+    tokens.obtained_at = now_unix();
+    tokens.token_url = Some(token_url.to_string());
+    Ok(tokens)
 }
 
 async fn open_browser(url: &str) -> Result<()> {
@@ -125,10 +375,121 @@ async fn open_browser(url: &str) -> Result<()> {
     command.args(["url.dll,FileProtocolHandler", url]);
     #[cfg(not(target_os = "windows"))]
     command.arg(url);
-    command.spawn().context("could not open the Nexus authorisation page")?;
+    command
+        .spawn()
+        .context("could not open the Nexus authorisation page")?;
     Ok(())
 }
 
+async fn callback_response(
+    stream: &mut tokio::net::TcpStream,
+    status: &str,
+    body: &str,
+) -> Result<()> {
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await?;
+    Ok(())
+}
+
+async fn read_callback_request(stream: &mut tokio::net::TcpStream) -> Result<String> {
+    let mut request = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    loop {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            bail!("Nexus callback connection closed before sending an HTTP request");
+        }
+        request.extend_from_slice(&chunk[..read]);
+        if request.windows(4).any(|window| window == b"\r\n\r\n") {
+            break;
+        }
+        if request.len() > 8192 {
+            bail!("Nexus OAuth callback request headers exceeded the safety limit");
+        }
+    }
+    String::from_utf8(request).context("Nexus callback request was not valid HTTP text")
+}
+
+async fn receive_authorisation_code(
+    listener: TcpListener,
+    callback_base: Url,
+    expected_state: String,
+) -> Result<String> {
+    tokio::time::timeout(CALLBACK_TIMEOUT, async move {
+        loop {
+            let (mut stream, peer) = listener.accept().await?;
+            if !peer.ip().is_loopback() {
+                continue;
+            }
+
+            let request = read_callback_request(&mut stream).await?;
+            let line = request.lines().next().unwrap_or_default();
+            let mut parts = line.split_whitespace();
+            let method = parts.next().unwrap_or_default();
+            let target = parts.next().unwrap_or_default();
+
+            if method != "GET" || !target.starts_with('/') || target.starts_with("//") {
+                callback_response(&mut stream, "400 Bad Request", "Invalid callback request.").await?;
+                continue;
+            }
+
+            let callback = match callback_base.join(target) {
+                Ok(url) => url,
+                Err(_) => {
+                    callback_response(&mut stream, "400 Bad Request", "Invalid callback URL.").await?;
+                    continue;
+                }
+            };
+            if callback.scheme() != callback_base.scheme()
+                || callback.host_str() != callback_base.host_str()
+                || callback.port() != callback_base.port()
+                || callback.path() != callback_base.path()
+                || callback.fragment().is_some()
+            {
+                callback_response(&mut stream, "404 Not Found", "Callback path not found.").await?;
+                continue;
+            }
+
+            let mut code = None;
+            let mut state = None;
+            let mut oauth_error = None;
+            for (key, value) in callback.query_pairs() {
+                match key.as_ref() {
+                    "code" => code = Some(value.into_owned()),
+                    "state" => state = Some(value.into_owned()),
+                    "error" => oauth_error = Some(value.into_owned()),
+                    _ => {}
+                }
+            }
+
+            if state.as_deref() != Some(expected_state.as_str()) {
+                callback_response(&mut stream, "400 Bad Request", "Nexus authorisation state did not match.").await?;
+                bail!("Nexus OAuth state validation failed");
+            }
+            if let Some(error) = oauth_error {
+                callback_response(&mut stream, "400 Bad Request", "Nexus authorisation failed. Return to Ferrum.").await?;
+                bail!("Nexus authorisation failed: {}", error.chars().take(120).collect::<String>());
+            }
+            let code = code.context("Nexus callback did not include an authorisation code")?;
+            if code.is_empty() {
+                callback_response(&mut stream, "400 Bad Request", "Nexus did not return an authorisation code.").await?;
+                bail!("Nexus callback returned an empty authorisation code");
+            }
+            callback_response(
+                &mut stream,
+                "200 OK",
+                "Nexus authorisation received. You can close this tab and return to Ferrum.",
+            )
+            .await?;
+            return Ok::<String, anyhow::Error>(code);
+        }
+    })
+    .await
+    .context("Nexus authorisation timed out after five minutes")?
+}
 
 pub async fn login() -> Result<Tokens> {
     let config = Config::from_env()?;
@@ -138,91 +499,197 @@ pub async fn login() -> Result<Tokens> {
     let mut authorization = config.authorize_url.clone();
     {
         let mut query = authorization.query_pairs_mut();
-        query.append_pair("response_type", "code")
+        query
+            .append_pair("response_type", "code")
             .append_pair("client_id", &config.client_id)
             .append_pair("redirect_uri", config.redirect_uri.as_str())
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state);
-        if !config.scope.is_empty() { query.append_pair("scope", &config.scope); }
-    }
-    let callback_base = config.redirect_uri.clone();
-    let expected_state = state.clone();
-    let listener = TcpListener::bind((config.redirect_uri.host_str().unwrap(), config.redirect_uri.port().unwrap())).await
-        .with_context(|| format!("could not bind registered callback {}", config.redirect_uri))?;
-    let callback_task = tokio::spawn(async move {
-        let (mut stream, _) = tokio::time::timeout(std::time::Duration::from_secs(300), listener.accept())
-            .await.context("Nexus authorisation timed out after five minutes")??;
-        let mut request = vec![0u8; 8192];
-        let n = stream.read(&mut request).await?;
-        let line = std::str::from_utf8(&request[..n])?.lines().next().unwrap_or_default();
-        let target = line.split_whitespace().nth(1).context("invalid OAuth callback request")?;
-        let callback = callback_base.join(target).context("invalid OAuth callback URL")?;
-        if callback.path() != callback_base.path() { bail!("OAuth callback arrived on an unexpected path"); }
-        let mut code = None;
-        let mut got_state = None;
-        let mut oauth_error = None;
-        for (key, value) in callback.query_pairs() {
-            match key.as_ref() {
-                "code" => code = Some(value.into_owned()),
-                "state" => got_state = Some(value.into_owned()),
-                "error" => oauth_error = Some(value.into_owned()),
-                _ => {}
-            }
+        if !config.scope.is_empty() {
+            query.append_pair("scope", &config.scope);
         }
-        let ok = got_state.as_deref() == Some(expected_state.as_str()) && code.is_some() && oauth_error.is_none();
-        let body = if ok { "Nexus authorisation received. You can close this tab and return to Ferrum." } else { "Nexus authorisation failed. Return to Ferrum." };
-        let response = format!("HTTP/1.1 {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", if ok {"200 OK"} else {"400 Bad Request"}, body.len(), body);
-        stream.write_all(response.as_bytes()).await?;
-        if let Some(error) = oauth_error { bail!("Nexus authorisation failed: {error}"); }
-        if !ok { bail!("Nexus OAuth state validation failed or no authorisation code was returned"); }
-        Ok::<String, anyhow::Error>(code.unwrap())
-    });
-    open_browser(authorization.as_str()).await?;
-    let code = callback_task.await.context("OAuth callback task failed")??;
-    let response = reqwest::Client::new().post(config.token_url)
-        .header("Accept", "application/json")
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("client_id", config.client_id.as_str()),
-            ("code", code.as_str()),
-            ("redirect_uri", config.redirect_uri.as_str()),
-            ("code_verifier", verifier.as_str()),
-        ])
-        .send().await.context("exchanging Nexus authorisation code")?;
-    let status = response.status();
-    let body = response.text().await.unwrap_or_default();
-    if !status.is_success() {
-        let detail = serde_json::from_str::<TokenError>(&body).ok()
-            .and_then(|e| e.error_description.or(e.error))
-            .unwrap_or_else(|| body.chars().take(300).collect());
-        bail!("Nexus token exchange failed (HTTP {status}): {detail}");
     }
-    let tokens: Tokens = serde_json::from_str(&body).context("Nexus token response was not valid OAuth JSON")?;
-    if tokens.access_token.is_empty() { bail!("Nexus returned an empty access token"); }
+
+    let listener = TcpListener::bind((
+        config.redirect_uri.host_str().unwrap_or("127.0.0.1"),
+        config.redirect_uri.port().context("Nexus callback URI has no port")?,
+    ))
+    .await
+    .with_context(|| format!("could not bind the registered callback {}", config.redirect_uri))?;
+
+    let callback_task = tokio::spawn(receive_authorisation_code(
+        listener,
+        config.redirect_uri.clone(),
+        state,
+    ));
+    if let Err(error) = open_browser(authorization.as_str()).await {
+        callback_task.abort();
+        let _ = callback_task.await;
+        return Err(error);
+    }
+    let code = callback_task
+        .await
+        .context("Nexus OAuth callback task failed")??;
+
+    let form = [
+        ("grant_type", "authorization_code"),
+        ("client_id", config.client_id.as_str()),
+        ("code", code.as_str()),
+        ("redirect_uri", config.redirect_uri.as_str()),
+        ("code_verifier", verifier.as_str()),
+    ];
+    let mut tokens = exchange_token(&config.token_url, &form).await?;
+    tokens.client_id = Some(config.client_id);
+    tokens.token_url = Some(config.token_url.to_string());
     save_tokens(&tokens)?;
     Ok(tokens)
 }
 
-/// Authenticated, application-identified REST request. The caller chooses the
-/// endpoint; this client does not scrape or bulk-mirror Nexus metadata.
-pub async fn get_json(path: &str) -> Result<serde_json::Value> {
-    let tokens = load_tokens()?.context("not connected to Nexus Mods; sign in first")?;
-    let path = path.trim_start_matches('/');
-    let url = format!("https://api.nexusmods.com/v1/{path}");
-    let response = reqwest::Client::new().get(url)
-        .bearer_auth(tokens.access_token)
-        .header("Application-Name", APP_NAME)
-        .header("Application-Version", APP_VERSION)
-        .header("User-Agent", format!("FerrumLauncher/{APP_VERSION}"))
-        .header("Accept", "application/json")
-        .send().await.context("requesting Nexus Mods API")?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        bail!("Nexus API returned HTTP {status}: {}", body.chars().take(300).collect::<String>());
+fn token_is_expiring(tokens: &Tokens) -> bool {
+    match tokens.expires_in {
+        Some(lifetime) => {
+            tokens.obtained_at == 0
+                || now_unix() >= tokens.obtained_at.saturating_add(lifetime.saturating_sub(TOKEN_REFRESH_SKEW_SECS))
+        }
+        None => false,
     }
-    response.json().await.context("Nexus API returned invalid JSON")
+}
+
+async fn refresh_tokens(rejected_token: Option<&str>) -> Result<Option<Tokens>> {
+    static REFRESH_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let lock = REFRESH_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().await;
+
+    let current = load_tokens()?.context("not connected to Nexus Mods; sign in first")?;
+    if let Some(rejected) = rejected_token {
+        // Another concurrent request may already have replaced this token.
+        if current.access_token != rejected {
+            return Ok(Some(current));
+        }
+    } else if !token_is_expiring(&current) {
+        return Ok(Some(current));
+    }
+
+    let Some(refresh_token) = current.refresh_token.as_deref() else {
+        return Ok(None);
+    };
+
+    let (client_id, token_url) = match (&current.client_id, &current.token_url) {
+        (Some(client_id), Some(token_url)) => (
+            client_id.clone(),
+            validate_oauth_endpoint(token_url, "saved Nexus token URL", "/oauth/token")?,
+        ),
+        _ => {
+            let config = Config::from_env()?;
+            (config.client_id, config.token_url)
+        }
+    };
+
+    let form = [
+        ("grant_type", "refresh_token"),
+        ("client_id", client_id.as_str()),
+        ("refresh_token", refresh_token),
+    ];
+    let mut renewed = exchange_token(&token_url, &form).await?;
+    if renewed.refresh_token.is_none() {
+        renewed.refresh_token = current.refresh_token.clone();
+    }
+    renewed.client_id = Some(client_id);
+    renewed.token_url = Some(token_url.to_string());
+    if renewed.scope.is_none() {
+        renewed.scope = current.scope;
+    }
+    save_tokens(&renewed)?;
+    Ok(Some(renewed))
+}
+
+async fn current_oauth_tokens() -> Result<Tokens> {
+    let tokens = load_tokens()?.context("not connected to Nexus Mods; sign in first")?;
+    if !token_is_expiring(&tokens) {
+        return Ok(tokens);
+    }
+    refresh_tokens(None)
+        .await?
+        .context("the Nexus access token has expired and no refresh token is available; run nexus-login again")
+}
+
+async fn oauth_get(url: &Url) -> Result<Value> {
+    let tokens = current_oauth_tokens().await?;
+    wait_for_api_slot().await;
+    let response = identify_application(http_client()?.get(url.clone()))
+        .bearer_auth(&tokens.access_token)
+        .send()
+        .await
+        .context("requesting an authenticated Nexus endpoint")?;
+
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let rejected = tokens.access_token.clone();
+        if let Some(renewed) = refresh_tokens(Some(&rejected)).await? {
+            wait_for_api_slot().await;
+            let retry = identify_application(http_client()?.get(url.clone()))
+                .bearer_auth(&renewed.access_token)
+                .send()
+                .await
+                .context("retrying a Nexus request with the refreshed OAuth token")?;
+            return response_json(retry).await;
+        }
+    }
+    response_json(response).await
+}
+
+pub async fn get_json(path: &str) -> Result<Value> {
+    let url = api_url(path)?;
+
+    #[cfg(feature = "nexus-testing-personal-api-key")]
+    if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
+        return api_get_with_key(&url, &api_key).await;
+    }
+
+    oauth_get(&url).await
+}
+
+async fn validate_api_key(api_key: &str) -> Result<Identity> {
+    let value = api_get_with_key(&api_url("users/validate")?, api_key).await?;
+    Ok(Identity::from_value(&value))
+}
+
+/// Read the personal API key from a shell environment variable, validate it
+/// against Nexus, then store it locally for the application-review build.
+#[cfg(feature = "nexus-testing-personal-api-key")]
+pub async fn set_test_api_key() -> Result<Identity> {
+    let api_key = env::var("FERRUM_NEXUS_TEST_API_KEY")
+        .context("set FERRUM_NEXUS_TEST_API_KEY in the environment for this one command; do not put the key in command arguments")?;
+    let api_key = api_key.trim();
+    if api_key.is_empty() {
+        bail!("FERRUM_NEXUS_TEST_API_KEY is empty");
+    }
+    let identity = validate_api_key(api_key).await?;
+    crate::secrets::set_nexus_api_key(api_key)?;
+    Ok(identity)
+}
+
+pub async fn whoami() -> Result<Option<String>> {
+    #[cfg(feature = "nexus-testing-personal-api-key")]
+    if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
+        let identity = validate_api_key(&api_key).await?;
+        return Ok(Some(identity.username));
+    }
+
+    if load_tokens()?.is_none() {
+        return Ok(None);
+    }
+
+    let tokens = current_oauth_tokens().await?;
+    let host = tokens
+        .token_url
+        .as_deref()
+        .and_then(|value| Url::parse(value).ok())
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| "users.nexusmods.com".to_string());
+    let userinfo = Url::parse(&format!("https://{host}/oauth/userinfo"))?;
+    let value = oauth_get(&userinfo).await?;
+    Ok(Some(Identity::from_value(&value).username))
 }
 
 #[cfg(test)]
@@ -230,16 +697,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pkce_challenge_is_s256_base64url_without_padding() {
+    fn pkce_challenge_matches_the_rfc_7636_s256_test_vector() {
         let challenge = pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
-        assert_eq!(challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSnja5v4");
+        assert_eq!(challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
         assert!(!challenge.contains('='));
     }
 
     #[test]
-    fn callback_requires_explicit_loopback_port_and_https_endpoints() {
-        let redirect = Url::parse("http://127.0.0.1:43821/oauth/callback").unwrap();
-        assert_eq!(redirect.host_str(), Some("127.0.0.1"));
-        assert_eq!(redirect.port(), Some(43821));
+    fn oauth_endpoints_must_be_official_https_nexus_hosts() {
+        assert!(validate_oauth_endpoint(
+            "https://users.nexusmods.com/oauth/authorize",
+            "authorize",
+            "/oauth/authorize",
+        ).is_ok());
+        assert!(validate_oauth_endpoint(
+            "https://users.nexusmods.dev/oauth/token",
+            "token",
+            "/oauth/token",
+        ).is_ok());
+        assert!(validate_oauth_endpoint(
+            "https://example.com/oauth/token",
+            "token",
+            "/oauth/token",
+        ).is_err());
+        assert!(validate_oauth_endpoint(
+            "http://users.nexusmods.com/oauth/token",
+            "token",
+            "/oauth/token",
+        ).is_err());
+        assert!(validate_oauth_endpoint(
+            "https://users.nexusmods.com.evil.example/oauth/token",
+            "token",
+            "/oauth/token",
+        ).is_err());
+        assert!(validate_oauth_endpoint(
+            "https://users.nexusmods.com/other",
+            "token",
+            "/oauth/token",
+        ).is_err());
+    }
+
+    #[test]
+    fn redirect_uri_must_be_registered_loopback_http() {
+        assert!(validate_redirect_uri("http://127.0.0.1:43821/oauth/callback").is_ok());
+        assert!(validate_redirect_uri("http://localhost:43821/oauth/callback").is_err());
+        assert!(validate_redirect_uri("http://192.168.1.8:43821/oauth/callback").is_err());
+        assert!(validate_redirect_uri("https://127.0.0.1:43821/oauth/callback").is_err());
+        assert!(validate_redirect_uri("http://127.0.0.1/oauth/callback").is_err());
+        assert!(validate_redirect_uri("http://127.0.0.1:0/oauth/callback").is_err());
+    }
+
+    #[test]
+    fn api_paths_cannot_change_origin_or_escape_v1() {
+        assert!(api_url("games/skyrim/mods/1.json").is_ok());
+        assert!(api_url("/users/validate").is_ok());
+        assert!(api_url("../users/validate").is_err());
+        assert!(api_url("games//mods").is_err());
+        assert!(api_url("https://example.com").is_err());
+        assert!(api_url("users/validate?x=1").is_err());
+        assert!(api_url("users/%2e%2e/validate").is_err());
+    }
+
+    #[test]
+    fn token_expiry_uses_a_refresh_skew() {
+        let mut tokens = Tokens {
+            access_token: "access".into(),
+            refresh_token: Some("refresh".into()),
+            token_type: "Bearer".into(),
+            expires_in: Some(300),
+            scope: None,
+            obtained_at: now_unix(),
+            client_id: None,
+            token_url: None,
+        };
+        assert!(!token_is_expiring(&tokens));
+        tokens.obtained_at = now_unix().saturating_sub(250);
+        assert!(token_is_expiring(&tokens));
     }
 }
