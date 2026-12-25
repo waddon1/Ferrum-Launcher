@@ -112,6 +112,7 @@ jobs:
           FERRUM_NEXUS_SSO_SLUG: ${{ vars.FERRUM_NEXUS_SSO_SLUG }}
         run: |
           python3 - <<'PY'
+          import json
           import os
           import re
           from pathlib import Path
@@ -124,12 +125,12 @@ jobs:
               raise SystemExit("FERRUM_NEXUS_SSO_SLUG contains invalid characters.")
           manifest = Path("packaging/flatpak/io.github.waddon1.ModpackLauncher.yml")
           contents = manifest.read_text(encoding="utf-8")
-          marker = "        WADDON1_LAUNCHER_VARIANT: linux-vulkan\\n"
+          marker = "        WADDON1_LAUNCHER_VARIANT: linux-vulkan\n"
           if marker not in contents:
               raise SystemExit("Could not find the Flatpak build environment insertion point.")
           contents = contents.replace(
               marker,
-              marker + f"        FERRUM_NEXUS_SSO_SLUG: {slug}\\n",
+              marker + f"        FERRUM_NEXUS_SSO_SLUG: {json.dumps(slug)}\n",
               1,
           )
           manifest.write_text(contents, encoding="utf-8")
