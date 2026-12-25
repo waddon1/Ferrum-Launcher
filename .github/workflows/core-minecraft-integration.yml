@@ -39,6 +39,9 @@ jobs:
       - name: Run Core tests
         run: cargo test --locked
 
+      - name: Test Nexus application-review feature
+        run: cargo test --locked --features nexus-testing-personal-api-key
+
       - name: Run Minecraft module and FME tests
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
@@ -46,6 +49,9 @@ jobs:
 
       - name: Build Core release binary
         run: cargo build --locked --release
+
+      - name: Build Nexus application-review binary
+        run: cargo build --locked --release --features nexus-testing-personal-api-key
 
       - name: Build Minecraft module release binary
         env:
