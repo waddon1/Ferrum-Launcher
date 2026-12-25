@@ -636,7 +636,7 @@ async fn oauth_get(url: &Url) -> Result<Value> {
     response_json(response).await
 }
 
-pub async fn get_json(path: &str) -> Result<Value> {
+async fn get_json(path: &str) -> Result<Value> {
     let url = api_url(path)?;
 
     if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
