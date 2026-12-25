@@ -300,6 +300,42 @@ fn ensure_supported_platform(manifest: &ModuleManifest) -> Result<()> {
 /// Dispatch a user-selected action from a previously validated module UI
 /// contribution. The action must still be present in that exact contribution;
 /// manifest permission checks are then applied by the normal RPC client.
+async fn dispatch_core_ui_action(
+    data_root: &Path,
+    contribution: &UiContribution,
+    action: &UiAction,
+) -> Result<Option<Value>> {
+    if action.method != "mass_effect.nexus.file.download" {
+        return Ok(None);
+    }
+    if contribution.module_id != "io.github.waddon1.mass-effect" {
+        bail!("this Core download action is only available to the Mass Effect module");
+    }
+
+    let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
+        .context("cannot load module activation state; refusing Nexus download")?;
+    if !lifecycle.is_enabled(&contribution.module_id)? {
+        bail!("module '{}' is disabled in Ferrum; enable it in the Modules screen before downloading files", contribution.module_id);
+    }
+    let module = find_installed_module(data_root, &contribution.module_id)?;
+    ensure_supported_platform(&module.manifest)?;
+    module.manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
+
+    let permissions = PermissionStore::load(data_root)
+        .context("cannot load module permission approvals; refusing Nexus download")?;
+    // This method is declared in the Mass Effect manifest and must have
+    // user-approved NetworkAccess, UseStoredCredentials and WriteModuleData.
+    permissions.authorize_method(&module.manifest, &action.method)?;
+
+    crate::nexus_download::download_module_file(
+        data_root,
+        &module.manifest.id,
+        &action.params,
+    )
+    .await
+    .map(Some)
+}
+
 pub async fn dispatch_ui_action(
     data_root: &Path,
     contribution: &UiContribution,
@@ -310,6 +346,9 @@ pub async fn dispatch_ui_action(
         .map_err(|error| anyhow::anyhow!("invalid module UI contribution: {error}"))?;
     if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
         bail!("requested UI action was not declared by the module contribution");
+    }
+    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action).await? {
+        return Ok(result);
     }
     request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
 }
@@ -325,6 +364,10 @@ where F: FnMut(Value) {
         &contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(),
         action,
     ) { bail!("requested UI action was not declared by the module contribution"); }
+
+    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action).await? {
+        return Ok(result);
+    }
 
     let lifecycle = crate::module_system::lifecycle::ModuleLifecycleStore::load(data_root)
         .context("cannot load module activation state; refusing module access")?;
