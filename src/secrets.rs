@@ -134,7 +134,7 @@ pub fn set_nexus_api_key(value: &str) -> Result<()> {
 
 /// Read the locally stored Nexus API key.
 pub fn get_nexus_api_key() -> Result<Option<String>> {
-    match entry(NEXUS_API_KEY_USER)?.get_password() {
+    match Entry::new(NEXUS_SERVICE, NEXUS_API_KEY_USER).context("opening the Nexus credential store")?.get_password() {
         Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
         Ok(_) => Ok(None),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -144,7 +144,7 @@ pub fn get_nexus_api_key() -> Result<Option<String>> {
 
 /// Remove the Nexus API key from the operating-system credential store.
 pub fn delete_nexus_api_key() -> Result<()> {
-    match entry(NEXUS_API_KEY_USER)?.delete_credential() {
+    match Entry::new(NEXUS_SERVICE, NEXUS_API_KEY_USER).context("opening the Nexus credential store")?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(error).context("removing the Nexus API key from the secure credential store"),
     }
