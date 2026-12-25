@@ -339,6 +339,11 @@ async fn run(cmd: Cmd) -> Result<()> {
             }
             Ok(())
         }
+        Cmd::NexusSsoLogin => {
+            let identity = nexus::login_sso().await?;
+            println!("Connected to Nexus Mods as {}.", identity.username);
+            Ok(())
+        }
         Cmd::NexusLogin => {
             let tokens = nexus::login().await?;
             println!("Connected to Nexus Mods (token type: {}).", if tokens.token_type.is_empty() { "unspecified" } else { &tokens.token_type });
