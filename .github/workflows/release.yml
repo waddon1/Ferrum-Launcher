@@ -107,11 +107,38 @@ jobs:
         run: |
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --system --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
-      - name: Build Flatpak and local bundle
+      - name: Configure Nexus SSO slug in Flatpak build manifest
         env:
           FERRUM_NEXUS_SSO_SLUG: ${{ vars.FERRUM_NEXUS_SSO_SLUG }}
         run: |
-          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --env=FERRUM_NEXUS_SSO_SLUG="$FERRUM_NEXUS_SSO_SLUG" --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          slug = os.environ.get("FERRUM_NEXUS_SSO_SLUG", "").strip()
+          if not slug:
+              print("Nexus has not issued Ferrum an SSO slug; Flatpak will build with SSO disabled.")
+              raise SystemExit(0)
+          if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", slug):
+              raise SystemExit("FERRUM_NEXUS_SSO_SLUG contains invalid characters.")
+          manifest = Path("packaging/flatpak/io.github.waddon1.ModpackLauncher.yml")
+          contents = manifest.read_text(encoding="utf-8")
+          marker = "        WADDON1_LAUNCHER_VARIANT: linux-vulkan\\n"
+          if marker not in contents:
+              raise SystemExit("Could not find the Flatpak build environment insertion point.")
+          contents = contents.replace(
+              marker,
+              marker + f"        FERRUM_NEXUS_SSO_SLUG: {slug}\\n",
+              1,
+          )
+          manifest.write_text(contents, encoding="utf-8")
+          print("Configured the Nexus registered-app slug for this Flatpak build.")
+          PY
+
+      - name: Build Flatpak and local bundle
+        run: |
+          flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
           flatpak build-bundle repo ferrum-launcher-x86_64.flatpak io.github.waddon1.FerrumLauncher stable --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
       - name: Import Flatpak repository signing key
         env:
