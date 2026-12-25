@@ -1893,7 +1893,6 @@ impl App {
                 format!("{}{action_id}", super::module_ui::ACTION_RUNNING_PREFIX),
                 "running".to_owned(),
             );
-            self.module_ui_status.remove(&format!("{}{action_id}", super::module_ui::ACTION_PROGRESS_PREFIX));
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()
             } else if action.method.contains("modrinth.search") {
@@ -1907,7 +1906,7 @@ impl App {
             let selected_contribution = contribution.clone();
             let progress_action_id = action_id.clone();
             std::thread::spawn(move || {
-                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
+                let mut result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
                     &root, &selected_contribution, &action,
                     |progress| {
                         let stage = progress.get("stage").and_then(serde_json::Value::as_str).unwrap_or("Working");
@@ -1918,18 +1917,58 @@ impl App {
                         let bytes_total = progress.get("bytes_total").and_then(serde_json::Value::as_u64);
                         let mut status = format!("Operation in progress: {stage}");
                         if let (Some(done), Some(all)) = (completed, total) {
-                            status.push_str(&format!("\nFiles completed: {done} of {all}"));
+                            status.push_str(&format!("\\nFiles completed: {done} of {all}"));
                         }
                         if let (Some(done), Some(all)) = (received, bytes_total) {
-                            if all > 0 { status.push_str(&format!("\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
+                            if all > 0 { status.push_str(&format!("\\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
                         }
-                        if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
+                        if let Some(file) = file { status.push_str(&format!("\\nFile: {file}")); }
                         events::emit(Event::ModuleUiActionProgress(progress_action_id.clone(), status));
                     }
-                ));
+                )).map_err(|error| format!("{error:#}"));
+
+                // Begin-login returns the public device verification URL and user
+                // code. Show them immediately, then finish the device-code poll
+                // automatically in the background until approval or expiry.
+                if action.method == "minecraft.account.begin_login" {
+                    result = match result {
+                        Ok(started) => {
+                            let uri = started.get("qr_url").or_else(|| started.get("verification_uri"))
+                                .and_then(serde_json::Value::as_str);
+                            let code = started.get("user_code").and_then(serde_json::Value::as_str);
+                            (|| -> Result<serde_json::Value, String> {
+                                let uri = uri.ok_or("Minecraft sign-in did not return a Microsoft verification URL.")?;
+                                let code = code.ok_or("Minecraft sign-in did not return a Microsoft device code.")?;
+                                events::emit(Event::DeviceCode { uri: uri.to_owned(), code: code.to_owned() });
+                                events::emit(Event::ModuleUiActionProgress(
+                                    progress_action_id.clone(),
+                                    "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into()
+                                ));
+                                let completed = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.complete_login",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let account_status = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.status",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let mut completed = completed;
+                                if let Some(object) = completed.as_object_mut() {
+                                    object.insert("account_status".into(), account_status);
+                                }
+                                Ok(completed)
+                            })()
+                        }
+                        Err(error) => Err(error),
+                    };
+                }
                 let result = match result {
                     Ok(value) => Ok((action_id.clone(), value)),
-                    Err(error) => Err((action_id, format!("{error:#}"))),
+                    Err(error) => Err((action_id, error)),
                 };
                 events::emit(Event::ModuleUiAction(result));
             });
