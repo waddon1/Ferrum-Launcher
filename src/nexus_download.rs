@@ -159,6 +159,7 @@ async fn download_mirror_to_temp(
     temp_path: &Path,
     expected_size: Option<u64>,
 ) -> Result<(u64, String)> {
+    let mut temp_created = false;
     let result = async {
         let mut url = validate_signed_download_url(raw_url)?;
         let mut response = None;
@@ -202,6 +203,7 @@ async fn download_mirror_to_temp(
             .open(temp_path)
             .await
             .context("could not create the temporary Nexus archive file")?;
+        temp_created = true;
         let mut hasher = Sha256::new();
         let mut bytes_written = 0u64;
 
@@ -244,7 +246,7 @@ async fn download_mirror_to_temp(
         Ok::<(u64, String), anyhow::Error>((bytes_written, sha256))
     }.await;
 
-    if result.is_err() {
+    if result.is_err() && temp_created {
         let _ = async_fs::remove_file(temp_path).await;
     }
     result
@@ -315,9 +317,13 @@ pub(crate) async fn download_module_file(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        async_fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o600))
-            .await
-            .context("could not restrict permissions on the downloaded Nexus archive")?;
+        if let Err(error) = async_fs::set_permissions(
+            &temp_path,
+            std::fs::Permissions::from_mode(0o600),
+        ).await {
+            let _ = async_fs::remove_file(&temp_path).await;
+            return Err(error).context("could not restrict permissions on the downloaded Nexus archive");
+        }
     }
 
     if let Err(error) = async_fs::hard_link(&temp_path, &destination).await {
