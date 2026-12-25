@@ -691,7 +691,12 @@ fn parse_nxm_download_auth(
     let segments: Vec<_> = url.path_segments()
         .context("Download with Manager link has no path")?
         .collect();
-    if segments.as_slice() != ["", "mods", &mod_id.to_string(), "files", &file_id.to_string()] {
+    if segments.len() != 4
+        || segments[0] != "mods"
+        || segments[1] != mod_id.to_string()
+        || segments[2] != "files"
+        || segments[3] != file_id.to_string()
+    {
         bail!("Download with Manager link does not match the selected Nexus mod and file");
     }
 
