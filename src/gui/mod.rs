@@ -604,6 +604,8 @@ impl App {
                     match result {
                         Ok(()) => {
                             self.nexus_username = None;
+                            self.nexus_lmp_files.clear();
+                            self.nexus_files_loading = false;
                             self.nexus_status = "Disconnected from Nexus Mods.".into();
                             self.status = "Nexus Mods account disconnected.".into();
                         }
