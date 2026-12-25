@@ -53,6 +53,16 @@ jobs:
       - name: Build Nexus application-review binary
         run: cargo build --locked --release --features nexus-testing-personal-api-key
 
+      - name: Upload Nexus application-review build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferrum-nexus-review-linux-x86_64
+          path: |
+            target/release/ferrum-launcher
+            docs/NEXUS_OAUTH.md
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build Minecraft module release binary
         env:
           FERRUM_MSA_CLIENT_ID: ${{ vars.FERRUM_MSA_CLIENT_ID }}
