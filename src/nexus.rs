@@ -383,6 +383,9 @@ async fn open_browser(url: &str) -> Result<()> {
     #[cfg(not(target_os = "windows"))]
     command.arg(url);
     command
+        // The review-only personal API key must never be inherited by a browser
+        // launcher process, even when Ferrum itself was started from that shell.
+        .env_remove("FERRUM_NEXUS_TEST_API_KEY")
         .spawn()
         .context("could not open the Nexus authorisation page")?;
     Ok(())
