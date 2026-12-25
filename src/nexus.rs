@@ -39,7 +39,7 @@ const API_REQUEST_INTERVAL: Duration = Duration::from_millis(50);
 const TOKEN_REFRESH_SKEW_SECS: u64 = 60;
 const SSO_ENDPOINT: &str = "wss://sso.nexusmods.com";
 const SSO_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
-const SSO_READ_INTERVAL: Duration = Duration::from_secs(20);
+const SSO_READ_INTERVAL: Duration = Duration::from_secs(30);
 const SSO_MAX_RECONNECTS: usize = 3;
 const SSO_MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
