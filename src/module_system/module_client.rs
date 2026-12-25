@@ -6,7 +6,7 @@
 use crate::module_system::{
     host::ModuleProcess,
     protocol::{UiAction, UiContribution, UiNode},
-    manifest::{Architecture, ModuleManifest, OperatingSystem},
+    manifest::{Architecture, ModuleManifest, ModulePermission, OperatingSystem},
     permissions::PermissionStore,
     registry::{InstalledModule, discover_installed_modules},
 };
@@ -57,8 +57,10 @@ pub async fn request_value(
     let response = result?;
     termination.context("module did not terminate cleanly")?;
     match response {
-        crate::module_system::protocol::ResponseOutcome::Success(value) =>
-            process_installation_envelope(data_root, module_id, value),
+        crate::module_system::protocol::ResponseOutcome::Success(value) => {
+            let value = process_installation_envelope(data_root, module_id, value)?;
+            process_nexus_request_envelope(&module.manifest, &permissions, method, value).await
+        }
         crate::module_system::protocol::ResponseOutcome::Error(error) =>
             bail!("module operation '{}' failed ({}): {}", method, error.code, error.message),
     }
@@ -122,6 +124,122 @@ fn process_installation_envelope(data_root: &Path, module_id: &str, mut value: V
         object.insert("installation_tracking".into(), serde_json::json!({
             "recorded": recorded, "verified": verified, "errors": errors
         }));
+    }
+    Ok(value)
+}
+
+const MAX_NEXUS_MODULE_REQUESTS: usize = 1;
+const MASS_EFFECT_LMP_DOMAIN: &str = "masseffectlegendaryedition";
+const MASS_EFFECT_LMP_MOD_ID: u64 = 2009;
+
+fn validate_nexus_method_permissions(method: &str, declared: &[ModulePermission]) -> Result<()> {
+    if method != "mass_effect.nexus.lmp_files" {
+        bail!("module method is not allowed to request Nexus credentials");
+    }
+    if !declared.contains(&ModulePermission::NetworkAccess)
+        || !declared.contains(&ModulePermission::UseStoredCredentials)
+    {
+        bail!("Nexus requests require both network_access and use_stored_credentials in the method declaration");
+    }
+    Ok(())
+}
+
+fn parse_mass_effect_lmp_nexus_request(value: &Value) -> Result<(String, String, u64)> {
+    let requests = value
+        .get("nexus_requests")
+        .and_then(Value::as_array)
+        .context("module Nexus request envelope must contain an array")?;
+    if requests.len() != MAX_NEXUS_MODULE_REQUESTS {
+        bail!("Mass Effect LMP metadata requests must contain exactly one operation");
+    }
+
+    let request = requests.first().context("missing Nexus metadata request")?;
+    let object = request
+        .as_object()
+        .context("Nexus metadata request must be an object")?;
+    if object.len() != 4 {
+        bail!("Nexus metadata request contains unsupported fields");
+    }
+    let request_id = object.get("id").and_then(Value::as_str)
+        .context("Nexus metadata request is missing its ID")?;
+    let operation = object.get("operation").and_then(Value::as_str)
+        .context("Nexus metadata request is missing its operation")?;
+    let game_domain = object.get("game_domain").and_then(Value::as_str)
+        .context("Nexus metadata request is missing its game domain")?;
+    let mod_id = object.get("mod_id").and_then(Value::as_u64)
+        .context("Nexus metadata request is missing its numeric mod ID")?;
+
+    if request_id != "lmp-files"
+        || operation != "mod_files"
+        || game_domain != MASS_EFFECT_LMP_DOMAIN
+        || mod_id != MASS_EFFECT_LMP_MOD_ID
+    {
+        bail!("Mass Effect module requested a Nexus operation outside the approved LMP metadata scope");
+    }
+
+    Ok((request_id.to_string(), game_domain.to_string(), mod_id))
+}
+
+/// Consume one narrowly scoped Nexus request from an approved Mass Effect RPC.
+/// The Nexus key stays inside Core; only the projected file metadata is returned
+/// to the module process. The ordinary method call has already passed the
+/// permission store's user-grant check before this function is reached.
+async fn process_nexus_request_envelope(
+    manifest: &ModuleManifest,
+    permissions: &PermissionStore,
+    method: &str,
+    mut value: Value,
+) -> Result<Value> {
+    let requests_present = value
+        .as_object()
+        .is_some_and(|object| object.contains_key("nexus_requests"));
+    if !requests_present {
+        return Ok(value);
+    }
+
+    if manifest.id != "io.github.waddon1.mass-effect" {
+        bail!("only the Mass Effect module may request the approved LMP Nexus metadata operation");
+    }
+    let declared = manifest.rpc_permissions.iter()
+        .find(|permission| permission.method == method)
+        .context("Nexus request was returned by an unregistered module method")?;
+    validate_nexus_method_permissions(method, &declared.permissions)?;
+
+    // Re-check the exact version's user grants at the privileged host boundary.
+    permissions.authorize_method(manifest, method)?;
+
+    let (request_id, game_domain, mod_id) =
+        parse_mass_effect_lmp_nexus_request(&value)?;
+    let result = crate::nexus::mod_files(&game_domain, mod_id).await;
+
+    let Some(object) = value.as_object_mut() else {
+        bail!("module Nexus response envelope must be a JSON object");
+    };
+    object.remove("nexus_requests");
+    match result {
+        Ok(metadata) => {
+            object.insert(
+                "nexus_files".into(),
+                metadata.get("files").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+            );
+            object.insert(
+                "nexus_file_updates".into(),
+                metadata.get("file_updates").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+            );
+            object.insert("nexus_status".into(), Value::String("loaded".into()));
+            object.insert("nexus_results".into(), serde_json::json!([{
+                "id": request_id,
+                "status": "success"
+            }]));
+        }
+        Err(error) => {
+            object.insert("nexus_status".into(), Value::String("failed".into()));
+            object.insert("nexus_results".into(), serde_json::json!([{
+                "id": request_id,
+                "status": "error",
+                "message": format!("{error:#}")
+            }]));
+        }
     }
     Ok(value)
 }
@@ -229,8 +347,10 @@ where F: FnMut(Value) {
     let response = result?;
     termination.context("module did not terminate cleanly")?;
     match response {
-        crate::module_system::protocol::ResponseOutcome::Success(value) =>
-            process_installation_envelope(data_root, &contribution.module_id, value),
+        crate::module_system::protocol::ResponseOutcome::Success(value) => {
+            let value = process_installation_envelope(data_root, &contribution.module_id, value)?;
+            process_nexus_request_envelope(&module.manifest, &permissions, &action.method, value).await
+        }
         crate::module_system::protocol::ResponseOutcome::Error(error) =>
             bail!("module operation '{}' failed ({}): {}", action.method, error.code, error.message),
     }
@@ -273,6 +393,112 @@ fn params_match(declared: &Value, requested: &Value) -> bool {
             items.len() == actual.len() && items.iter().zip(actual).all(|(a, b)| params_match(a, b))
         }),
         _ => declared == requested,
+    }
+}
+
+#[cfg(test)]
+mod nexus_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn nexus_operation_requires_the_exact_lmp_method_and_both_permissions() {
+        let permissions = [
+            ModulePermission::NetworkAccess,
+            ModulePermission::UseStoredCredentials,
+        ];
+        assert!(validate_nexus_method_permissions(
+            "mass_effect.nexus.lmp_files", &permissions
+        ).is_ok());
+        assert!(validate_nexus_method_permissions(
+            "mass_effect.update.chain.check", &permissions
+        ).is_err());
+        assert!(validate_nexus_method_permissions(
+            "mass_effect.nexus.lmp_files", &[ModulePermission::NetworkAccess]
+        ).is_err());
+        assert!(validate_nexus_method_permissions(
+            "mass_effect.nexus.lmp_files", &[ModulePermission::UseStoredCredentials]
+        ).is_err());
+    }
+
+    #[test]
+    fn nexus_envelope_accepts_only_the_fixed_lmp_file_metadata_request() {
+        let request = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-files",
+                "operation": "mod_files",
+                "game_domain": "masseffectlegendaryedition",
+                "mod_id": 2009
+            }]
+        });
+        let parsed = parse_mass_effect_lmp_nexus_request(&request).unwrap();
+        assert_eq!(parsed.0, "lmp-files");
+        assert_eq!(parsed.1, MASS_EFFECT_LMP_DOMAIN);
+        assert_eq!(parsed.2, MASS_EFFECT_LMP_MOD_ID);
+    }
+
+    #[test]
+    fn nexus_envelope_rejects_arbitrary_mods_and_operations() {
+        let wrong_mod = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-files",
+                "operation": "mod_files",
+                "game_domain": "masseffectlegendaryedition",
+                "mod_id": 1
+            }]
+        });
+        assert!(parse_mass_effect_lmp_nexus_request(&wrong_mod).is_err());
+
+        let wrong_operation = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-files",
+                "operation": "download_link",
+                "game_domain": "masseffectlegendaryedition",
+                "mod_id": 2009
+            }]
+        });
+        assert!(parse_mass_effect_lmp_nexus_request(&wrong_operation).is_err());
+
+        let arbitrary_domain = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-files",
+                "operation": "mod_files",
+                "game_domain": "skyrim",
+                "mod_id": 2009
+            }]
+        });
+        assert!(parse_mass_effect_lmp_nexus_request(&arbitrary_domain).is_err());
+    }
+
+    #[test]
+    fn nexus_envelope_rejects_extra_fields_and_multiple_requests() {
+        let extra = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-files",
+                "operation": "mod_files",
+                "game_domain": "masseffectlegendaryedition",
+                "mod_id": 2009,
+                "api_key": "must-not-be-accepted"
+            }]
+        });
+        assert!(parse_mass_effect_lmp_nexus_request(&extra).is_err());
+
+        let multiple = serde_json::json!({
+            "nexus_requests": [
+                {
+                    "id": "lmp-files",
+                    "operation": "mod_files",
+                    "game_domain": "masseffectlegendaryedition",
+                    "mod_id": 2009
+                },
+                {
+                    "id": "another",
+                    "operation": "mod_files",
+                    "game_domain": "masseffectlegendaryedition",
+                    "mod_id": 2009
+                }
+            ]
+        });
+        assert!(parse_mass_effect_lmp_nexus_request(&multiple).is_err());
     }
 }
 
