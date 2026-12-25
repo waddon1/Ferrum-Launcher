@@ -99,6 +99,7 @@ pub struct App {
     show_log: bool,
     drop_layer: egui::Id,
     device: Option<(String, String)>,
+    device_qr: Option<egui::TextureHandle>,
     status: String,
     launcher_update: Option<ReleaseInfo>,
     launcher_update_checking: bool,
@@ -288,6 +289,7 @@ impl App {
             show_log: false,
             drop_layer: egui::Id::unique("waddon1-drop-overlay"),
             device: None,
+            device_qr: None,
             status: "Ready.".into(),
             launcher_update: None,
             launcher_update_checking: false,
@@ -404,6 +406,29 @@ impl App {
                     if is_microsoft_url(&uri) {
                         open_url(&uri);
                     }
+                    let qr_texture = qrcode::QrCode::new(uri.as_bytes()).ok().map(|qr| {
+                        let modules = qr.width();
+                        let quiet_zone = 4usize;
+                        let scale = 5usize;
+                        let dimension = (modules + quiet_zone * 2) * scale;
+                        let mut pixels = vec![Color32::WHITE; dimension * dimension];
+                        for y in 0..modules {
+                            for x in 0..modules {
+                                if qr[(x, y)] == qrcode::Color::Dark {
+                                    let left = (x + quiet_zone) * scale;
+                                    let top = (y + quiet_zone) * scale;
+                                    for dy in 0..scale {
+                                        for dx in 0..scale {
+                                            pixels[(top + dy) * dimension + left + dx] = Color32::BLACK;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        let image = egui::ColorImage::new([dimension, dimension], pixels);
+                        ctx.load_texture("microsoft-device-code-qr", image, egui::TextureOptions::NEAREST)
+                    });
+                    self.device_qr = qr_texture;
                     self.device = Some((uri, code));
                 }
                 Event::TheseusModsLoaded { instance_id, result } => {
@@ -1020,6 +1045,10 @@ impl App {
                         Ok((action_id, value)) => {
                             self.module_ui_status.remove(&format!("{}{action_id}", module_ui::ACTION_RUNNING_PREFIX));
                             self.module_ui_status.remove(&format!("{}{action_id}", module_ui::ACTION_PROGRESS_PREFIX));
+                            if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(true) {
+                                self.device = None;
+                                self.device_qr = None;
+                            }
                             let display = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
                             self.module_ui_status.insert(action_id.clone(), display);
                             for key in module_ui::requested_refreshes(&value) {
@@ -1823,6 +1852,38 @@ impl eframe::App for App {
         self.theseus_manage_window(ctx);
         self.content_window(ctx);
         self.instance_dialog_window(ctx);
+
+        if let Some((uri, code)) = self.device.clone() {
+            let mut open = true;
+            let mut reopen = false;
+            egui::Window::new("Microsoft sign-in")
+                .frame(dialog_frame())
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.set_min_width(300.0);
+                    ui.label("Scan this QR code with your phone, or open the sign-in page.");
+                    if let Some(qr) = &self.device_qr {
+                        ui.vertical_centered(|ui| {
+                            ui.image((qr.id(), qr.size_vec2()));
+                        });
+                    }
+                    ui.add_space(6.0);
+                    ui.label("Microsoft device code");
+                    ui.heading(RichText::new(&code).monospace().strong());
+                    if ui.button("Open Microsoft sign-in page").clicked() {
+                        reopen = true;
+                    }
+                    ui.label(dim("Leave Ferrum open. Sign-in will complete automatically after approval."));
+                });
+            if reopen { open_url(&uri); }
+            if !open {
+                self.device = None;
+                self.device_qr = None;
+            }
+        }
 
         // Prompt for module updates after the startup catalogue check completes.
         if self.module_update_popup {
