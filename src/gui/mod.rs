@@ -84,6 +84,8 @@ pub struct App {
     nexus_username: Option<String>,
     nexus_status: String,
     nexus_connecting: bool,
+    nexus_files_loading: bool,
+    nexus_lmp_files: Vec<serde_json::Value>,
     query: String,
     hits: Vec<Hit>,
     searched: bool,
@@ -271,6 +273,8 @@ impl App {
             nexus_username: None,
             nexus_status: "Checking Nexus account status...".into(),
             nexus_connecting: false,
+            nexus_files_loading: false,
+            nexus_lmp_files: Vec::new(),
             query: String::new(),
             hits: vec![],
             searched: false,
@@ -606,6 +610,19 @@ impl App {
                         Err(error) => {
                             self.nexus_status = format!("Could not disconnect: {error}");
                             self.fail(&format!("Could not disconnect Nexus Mods: {error}"));
+                        }
+                    }
+                }
+                Event::NexusModFiles(result) => {
+                    self.nexus_files_loading = false;
+                    match result {
+                        Ok(files) => {
+                            let count = files.len();
+                            self.nexus_lmp_files = files;
+                            self.status = format!("Loaded {count} LMP files from Nexus Mods.");
+                        }
+                        Err(error) => {
+                            self.fail(&format!("Could not retrieve LMP files from Nexus Mods: {error}"));
                         }
                     }
                 }
@@ -1122,6 +1139,31 @@ impl App {
                 .map(|identity| identity.username)
                 .map_err(|error| format!("{error:#}"));
             events::emit(Event::NexusSsoFinished(result));
+        });
+    }
+
+    pub(super) fn fetch_nexus_lmp_files(&mut self) {
+        if self.nexus_files_loading {
+            return;
+        }
+        if self.nexus_username.is_none() {
+            self.nexus_status = "Connect a Nexus Mods account before requesting mod metadata.".into();
+            return;
+        }
+        self.nexus_files_loading = true;
+        self.status = "Requesting LMP file metadata from Nexus Mods...".into();
+        let handle = self.handle.clone();
+        handle.spawn(async move {
+            let result = crate::nexus::mod_files("masseffectlegendaryedition", 2009)
+                .await
+                .map_err(|error| format!("{error:#}"))
+                .and_then(|value| {
+                    value.get("files")
+                        .and_then(serde_json::Value::as_array)
+                        .cloned()
+                        .ok_or_else(|| "Nexus returned an unexpected LMP file-list response.".to_string())
+                });
+            events::emit(Event::NexusModFiles(result));
         });
     }
 
