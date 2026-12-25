@@ -889,7 +889,6 @@ pub async fn login_sso() -> Result<Identity> {
             continue;
         }
 
-        let mut reconnect = false;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -901,12 +900,10 @@ pub async fn login_sso() -> Result<Identity> {
                 Err(_) => {
                     // Keep the session alive while the user completes browser approval.
                     if socket.send(Message::Ping(Default::default())).await.is_err() {
-                        reconnect = true;
                         break;
                     }
                 }
                 Ok(None) | Ok(Some(Err(_))) => {
-                    reconnect = true;
                     break;
                 }
                 Ok(Some(Ok(Message::Close(_)))) => {
@@ -946,13 +943,13 @@ pub async fn login_sso() -> Result<Identity> {
             }
         }
 
-        if reconnect {
-            reconnects += 1;
-            if reconnects > SSO_MAX_RECONNECTS {
-                bail!("Nexus SSO disconnected too many times while waiting for approval");
-            }
-            tokio::time::sleep(sso_retry_delay(reconnects)).await;
+        // The only normal exit from the receive loop is a lost/closed socket;
+        // successful authorisation returns above and protocol errors propagate.
+        reconnects += 1;
+        if reconnects > SSO_MAX_RECONNECTS {
+            bail!("Nexus SSO disconnected too many times while waiting for approval");
         }
+        tokio::time::sleep(sso_retry_delay(reconnects)).await;
     }
 }
 
