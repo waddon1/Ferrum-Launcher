@@ -488,6 +488,7 @@ async fn dispatch_core_ui_action(
     data_root: &Path,
     contribution: &UiContribution,
     action: &UiAction,
+    on_progress: &mut impl FnMut(Value),
 ) -> Result<Option<Value>> {
     if action.method != "mass_effect.nexus.file.download" {
         return Ok(None);
@@ -511,13 +512,21 @@ async fn dispatch_core_ui_action(
     // user-approved NetworkAccess, UseStoredCredentials and WriteModuleData.
     permissions.authorize_method(&module.manifest, &action.method)?;
 
-    crate::nexus_download::download_module_file(
+    on_progress(serde_json::json!({"stage":"Checking Nexus file metadata and requesting a download link"}));
+    let result = crate::nexus_download::download_module_file(
         data_root,
         &module.manifest.id,
         &action.params,
-    )
-    .await
-    .map(Some)
+        &mut |received, total| {
+            on_progress(serde_json::json!({
+                "stage":"Downloading Nexus archive",
+                "bytes_received":received,
+                "bytes_total":total.unwrap_or(0)
+            }));
+        },
+    ).await?;
+    on_progress(serde_json::json!({"stage":"Publishing completed archive"}));
+    Ok(Some(result))
 }
 
 pub async fn dispatch_ui_action(
@@ -531,7 +540,8 @@ pub async fn dispatch_ui_action(
     if !contains_action(&contribution.screens.iter().flat_map(|screen| screen.nodes.iter()).cloned().collect::<Vec<_>>(), action) {
         bail!("requested UI action was not declared by the module contribution");
     }
-    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action).await? {
+    let mut no_progress = |_| {};
+    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action, &mut no_progress).await? {
         return Ok(result);
     }
     request_value(data_root, &contribution.module_id, &action.method, action.params.clone()).await
@@ -549,7 +559,7 @@ where F: FnMut(Value) {
         action,
     ) { bail!("requested UI action was not declared by the module contribution"); }
 
-    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action).await? {
+    if let Some(result) = dispatch_core_ui_action(data_root, contribution, action, &mut on_progress).await? {
         return Ok(result);
     }
 
