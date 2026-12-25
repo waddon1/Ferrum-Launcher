@@ -7,6 +7,7 @@
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use futures_util::{SinkExt, StreamExt};
 use keyring::Entry;
 use ring::{
     digest,
@@ -25,6 +26,7 @@ use tokio::{
     process::Command,
     sync::Mutex,
 };
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 use url::Url;
 
 const SERVICE: &str = "io.github.waddon1.FerrumLauncher";
@@ -35,6 +37,11 @@ const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const API_REQUEST_INTERVAL: Duration = Duration::from_millis(50);
 const TOKEN_REFRESH_SKEW_SECS: u64 = 60;
+const SSO_ENDPOINT: &str = "wss://sso.nexusmods.com";
+const SSO_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const SSO_READ_INTERVAL: Duration = Duration::from_secs(20);
+const SSO_MAX_RECONNECTS: usize = 12;
+const SSO_MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
 struct Config {
@@ -708,6 +715,244 @@ pub async fn whoami() -> Result<Option<String>> {
     let userinfo = Url::parse(&format!("https://{host}/oauth/userinfo"))?;
     let value = oauth_get(&userinfo).await?;
     Ok(Some(Identity::from_value(&value).username))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SsoMessage {
+    ConnectionToken(String),
+    ApiKey(String),
+}
+
+fn validate_sso_slug(raw: &str) -> Result<String> {
+    let slug = raw.trim();
+    if slug.is_empty()
+        || slug.len() > 128
+        || !slug.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+        })
+    {
+        bail!("the Nexus application slug is missing or invalid");
+    }
+    Ok(slug.to_string())
+}
+
+fn configured_sso_slug() -> Result<String> {
+    let runtime = env::var("FERRUM_NEXUS_SSO_SLUG").ok();
+    let slug = runtime
+        .as_deref()
+        .or(option_env!("FERRUM_NEXUS_SSO_SLUG"))
+        .context("Nexus has not issued Ferrum its registered SSO application slug yet")?;
+    validate_sso_slug(slug)
+}
+
+/// Whether the registered Nexus SSO application slug is available at runtime
+/// or was embedded into this build by the release pipeline.
+pub fn sso_is_configured() -> bool {
+    configured_sso_slug().is_ok()
+}
+
+fn random_uuid_v4() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| anyhow::anyhow!("secure random UUID generation failed"))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3],
+        bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11],
+        bytes[12], bytes[13], bytes[14], bytes[15]
+    ))
+}
+
+fn parse_sso_message(raw: &str) -> Result<SsoMessage> {
+    if raw.len() > SSO_MAX_MESSAGE_BYTES {
+        bail!("Nexus SSO sent a message larger than the safety limit");
+    }
+
+    let value: Value =
+        serde_json::from_str(raw).context("Nexus SSO returned malformed JSON")?;
+    let success = value
+        .get("success")
+        .and_then(Value::as_bool)
+        .context("Nexus SSO response did not include a success flag")?;
+    if !success {
+        let detail = value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("Nexus rejected the SSO request");
+        let detail: String = detail
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(240)
+            .collect();
+        bail!("Nexus SSO failed: {detail}");
+    }
+
+    let data = value
+        .get("data")
+        .and_then(Value::as_object)
+        .context("Nexus SSO success response did not contain a data object")?;
+
+    if let Some(token) = data.get("connection_token").and_then(Value::as_str) {
+        let token = token.trim();
+        if token.is_empty()
+            || token.len() > 1024
+            || token.chars().any(char::is_control)
+        {
+            bail!("Nexus SSO returned an invalid connection token");
+        }
+        return Ok(SsoMessage::ConnectionToken(token.to_string()));
+    }
+
+    if let Some(api_key) = data.get("api_key").and_then(Value::as_str) {
+        let api_key = api_key.trim();
+        if api_key.is_empty()
+            || api_key.len() > 4096
+            || api_key.chars().any(char::is_control)
+        {
+            bail!("Nexus SSO returned an invalid API key");
+        }
+        return Ok(SsoMessage::ApiKey(api_key.to_string()));
+    }
+
+    bail!("Nexus SSO returned an unrecognised protocol-2 message");
+}
+
+fn sso_retry_delay(reconnects: usize) -> Duration {
+    Duration::from_secs((1 + reconnects / 3).min(5) as u64)
+}
+
+/// Complete Nexus's registered-application SSO protocol 2 login.
+///
+/// The request ID and connection token are retained only for this in-memory
+/// session. Reconnects reuse both values as required by Nexus. The API key is
+/// validated against the Nexus REST API before it is persisted locally.
+pub async fn login_sso() -> Result<Identity> {
+    let slug = configured_sso_slug()?;
+    let request_id = random_uuid_v4()?;
+    let mut authorise_url = Url::parse("https://www.nexusmods.com/sso")?;
+    authorise_url
+        .query_pairs_mut()
+        .append_pair("id", &request_id)
+        .append_pair("application", &slug);
+
+    let deadline = Instant::now() + SSO_LOGIN_TIMEOUT;
+    let mut connection_token: Option<String> = None;
+    let mut browser_opened = false;
+    let mut reconnects = 0usize;
+
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            bail!("Nexus SSO timed out before account authorisation completed");
+        }
+
+        let connect_for = remaining.min(Duration::from_secs(25));
+        let connection = tokio::time::timeout(
+            connect_for,
+            connect_async(SSO_ENDPOINT),
+        )
+        .await;
+
+        let (mut socket, _) = match connection {
+            Ok(Ok(connection)) => connection,
+            Ok(Err(_)) | Err(_) => {
+                reconnects += 1;
+                if reconnects > SSO_MAX_RECONNECTS {
+                    bail!("Could not maintain a connection to Nexus SSO after repeated attempts");
+                }
+                tokio::time::sleep(sso_retry_delay(reconnects)).await;
+                continue;
+            }
+        };
+
+        let hello = serde_json::json!({
+            "id": request_id,
+            "token": connection_token.as_deref(),
+            "protocol": 2
+        });
+        if socket
+            .send(Message::Text(hello.to_string().into()))
+            .await
+            .is_err()
+        {
+            reconnects += 1;
+            if reconnects > SSO_MAX_RECONNECTS {
+                bail!("Could not send the Nexus SSO protocol-2 handshake");
+            }
+            tokio::time::sleep(sso_retry_delay(reconnects)).await;
+            continue;
+        }
+
+        if !browser_opened {
+            open_browser(authorise_url.as_str()).await?;
+            browser_opened = true;
+        }
+
+        let mut reconnect = false;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                bail!("Nexus SSO timed out before account authorisation completed");
+            }
+            let wait_for = remaining.min(SSO_READ_INTERVAL);
+
+            match tokio::time::timeout(wait_for, socket.next()).await {
+                Err(_) => {
+                    // Keep the session alive while the user completes browser approval.
+                    if socket.send(Message::Ping(Default::default())).await.is_err() {
+                        reconnect = true;
+                        break;
+                    }
+                }
+                Ok(None) | Ok(Some(Err(_))) => {
+                    reconnect = true;
+                    break;
+                }
+                Ok(Some(Ok(Message::Close(_)))) => {
+                    reconnect = true;
+                    break;
+                }
+                Ok(Some(Ok(Message::Ping(payload)))) => {
+                    if socket.send(Message::Pong(payload)).await.is_err() {
+                        reconnect = true;
+                        break;
+                    }
+                }
+                Ok(Some(Ok(Message::Pong(_)))) => {}
+                Ok(Some(Ok(Message::Text(text)))) => {
+                    match parse_sso_message(text.as_str())? {
+                        SsoMessage::ConnectionToken(token) => {
+                            connection_token = Some(token);
+                        }
+                        SsoMessage::ApiKey(api_key) => {
+                            let identity = validate_api_key(&api_key)
+                                .await
+                                .context("Nexus SSO returned a key that could not be validated")?;
+                            crate::secrets::set_nexus_api_key(&api_key)?;
+                            let _ = socket.send(Message::Close(None)).await;
+                            return Ok(identity);
+                        }
+                    }
+                }
+                Ok(Some(Ok(Message::Binary(_)))) => {
+                    bail!("Nexus SSO returned an unsupported binary protocol message");
+                }
+                Ok(Some(Ok(Message::Frame(_)))) => {}
+            }
+        }
+
+        if reconnect {
+            reconnects += 1;
+            if reconnects > SSO_MAX_RECONNECTS {
+                bail!("Nexus SSO disconnected too many times while waiting for approval");
+            }
+            tokio::time::sleep(sso_retry_delay(reconnects)).await;
+        }
+    }
 }
 
 #[cfg(test)]
