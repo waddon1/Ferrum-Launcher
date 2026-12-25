@@ -783,14 +783,38 @@ pub(crate) async fn download_urls(
     if candidates.len() > 10 {
         bail!("Nexus returned too many mirrors for one file request");
     }
-    let urls: Vec<String> = candidates.iter()
-        .filter_map(|candidate| candidate.get("URI").and_then(Value::as_str))
-        .map(str::to_owned)
-        .collect();
+    let mut urls = Vec::with_capacity(candidates.len());
+    for candidate in &candidates {
+        let raw = candidate
+            .get("URI")
+            .and_then(Value::as_str)
+            .context("Nexus returned a download mirror without a URI")?;
+        urls.push(validate_download_mirror(raw)?);
+    }
     if urls.is_empty() {
         bail!("Nexus returned download mirrors in an unsupported format");
     }
     Ok(urls)
+}
+
+/// Signed archive mirrors are bearer-like download capabilities. Keep them
+/// HTTPS-only and reject malformed origins before any downstream downloader
+/// can open them. Callers must not log or persist these URLs.
+fn validate_download_mirror(raw: &str) -> Result<String> {
+    if raw.is_empty() || raw.len() > 8192 || raw.chars().any(char::is_control) {
+        bail!("Nexus returned an invalid or oversized download mirror URL");
+    }
+    let url = Url::parse(raw).context("Nexus returned a malformed download mirror URL")?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some_and(|port| port != 443)
+        || url.fragment().is_some()
+    {
+        bail!("Nexus returned a download mirror that does not use a safe HTTPS URL");
+    }
+    Ok(url.to_string())
 }
 
 
@@ -1334,6 +1358,33 @@ mod tests {
             Some("nxm://masseffectlegendaryedition/mods/2009/files/14807?key=k&expires=1"),
             "masseffectlegendaryedition", 2009, 14807
         ).is_err());
+    }
+
+    #[test]
+    fn nexus_download_mirrors_must_be_safe_https_urls() {
+        assert_eq!(
+            validate_download_mirror("https://files.example.net/archive.zip?token=short-lived").unwrap(),
+            "https://files.example.net/archive.zip?token=short-lived"
+        );
+        assert!(validate_download_mirror("http://files.example.net/archive.zip").is_err());
+        assert!(validate_download_mirror("https://user:pass@files.example.net/archive.zip").is_err());
+        assert!(validate_download_mirror("https://files.example.net:8443/archive.zip").is_err());
+        assert!(validate_download_mirror("https://files.example.net/archive.zip#fragment").is_err());
+        assert!(validate_download_mirror("https://files.example.net/archive.zip\n").is_err());
+        assert!(validate_download_mirror(&format!("https://files.example.net/{}", "x".repeat(8200))).is_err());
+    }
+
+    #[test]
+    fn nexus_download_mirror_lists_reject_any_invalid_entry() {
+        let response = serde_json::json!([
+            {"URI": "https://files.example.net/one.zip"},
+            {"URI": "http://files.example.net/two.zip"}
+        ]);
+        let candidates = response.as_array().unwrap();
+        let result: Result<Vec<String>> = candidates.iter().map(|candidate| {
+            validate_download_mirror(candidate.get("URI").and_then(Value::as_str).unwrap_or_default())
+        }).collect();
+        assert!(result.is_err());
     }
 
     #[test]
