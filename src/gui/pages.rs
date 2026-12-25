@@ -1993,7 +1993,7 @@ impl App {
             let selected_contribution = contribution.clone();
             let progress_action_id = action_id.clone();
             std::thread::spawn(move || {
-                let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
+                let mut result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
                     &root, &selected_contribution, &action,
                     |progress| {
                         let stage = progress.get("stage").and_then(serde_json::Value::as_str).unwrap_or("Working");
@@ -2013,6 +2013,54 @@ impl App {
                         events::emit(Event::ModuleUiActionProgress(progress_action_id.clone(), status));
                     }
                 )).map_err(|error| format!("{error:#}"));
+
+                // Microsoft device-code login must finish after the user approves
+                // the displayed code. Keep this in the worker thread so the GUI
+                // remains responsive while the module polls for completion.
+                if action.method == "minecraft.account.begin_login" {
+                    result = match result {
+                        Ok(started) => {
+                            let uri = started
+                                .get("qr_url")
+                                .or_else(|| started.get("verification_uri"))
+                                .and_then(serde_json::Value::as_str);
+                            let code = started
+                                .get("user_code")
+                                .and_then(serde_json::Value::as_str);
+                            (|| -> Result<serde_json::Value, String> {
+                                let uri = uri.ok_or("Minecraft sign-in did not return a Microsoft verification URL.")?;
+                                let code = code.ok_or("Minecraft sign-in did not return a Microsoft device code.")?;
+                                events::emit(Event::DeviceCode {
+                                    uri: uri.to_owned(),
+                                    code: code.to_owned(),
+                                });
+                                events::emit(Event::ModuleUiActionProgress(
+                                    progress_action_id.clone(),
+                                    "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into(),
+                                ));
+                                let completed = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.complete_login",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let account_status = handle.block_on(crate::module_system::module_client::request_value(
+                                    &root,
+                                    &selected_contribution.module_id,
+                                    "minecraft.account.status",
+                                    serde_json::json!({}),
+                                )).map_err(|error| format!("{error:#}"))?;
+                                let mut completed = completed;
+                                if let Some(object) = completed.as_object_mut() {
+                                    object.insert("account_status".into(), account_status);
+                                }
+                                Ok(completed)
+                            })()
+                        }
+                        Err(error) => Err(error),
+                    };
+                }
+
                 let result = match result {
                     Ok(value) => Ok((action_id.clone(), value)),
                     Err(error) => Err((action_id, error)),
