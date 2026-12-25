@@ -105,6 +105,13 @@ enum Cmd {
     /// Store and validate a Nexus personal API key (application-review build only)
     #[cfg(feature = "nexus-testing-personal-api-key")]
     NexusSetApiKey,
+    /// List files for a Nexus mod using the connected account
+    NexusModFiles {
+        #[arg(long, default_value = "masseffectlegendaryedition")]
+        game_domain: String,
+        #[arg(long, default_value_t = 2009)]
+        mod_id: u64,
+    },
     /// Launch an instance
     Launch {
         instance: String,
@@ -347,6 +354,11 @@ async fn run(cmd: Cmd) -> Result<()> {
                 Some(username) => println!("Connected to Nexus Mods as {username}."),
                 None => println!("Not connected to Nexus Mods."),
             }
+            Ok(())
+        }
+        Cmd::NexusModFiles { game_domain, mod_id } => {
+            let files = nexus::mod_files(&game_domain, mod_id).await?;
+            println!("{}", serde_json::to_string_pretty(&files)?);
             Ok(())
         }
         #[cfg(feature = "nexus-testing-personal-api-key")]
