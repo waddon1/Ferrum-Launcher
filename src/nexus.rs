@@ -27,7 +27,7 @@ use tokio::{
 };
 use url::Url;
 
-const SERVICE: &str = "io.github.waddon1.ferrum-launcher";
+const SERVICE: &str = "io.github.waddon1.FerrumLauncher";
 const ACCOUNT: &str = "nexus-oauth-tokens";
 const APP_NAME: &str = "Ferrum Launcher";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
