@@ -47,6 +47,7 @@ jobs:
         env:
           WADDON1_LAUNCHER_VARIANT: linux-vulkan
           FERRUM_BUILD_COMMIT: ${{ github.sha }}
+          FERRUM_NEXUS_SSO_SLUG: ${{ vars.FERRUM_NEXUS_SSO_SLUG }}
         run: cargo build --locked --release --bin ferrum-launcher
 
       - name: Prepare AppDir and bundle runtime libraries
