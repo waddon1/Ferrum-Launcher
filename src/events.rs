@@ -44,6 +44,12 @@ pub enum Event {
     FilePicked(Result<Option<String>, String>),
     /// Result of a "Test Java" button press.
     JavaTest(String),
+    /// Result of checking the saved Nexus account without changing credentials.
+    NexusStatus(Result<Option<String>, String>),
+    /// Result of a registered Nexus SSO authorisation.
+    NexusSsoFinished(Result<String, String>),
+    /// Result of disconnecting the saved Nexus account.
+    NexusLogoutFinished(Result<(), String>),
     /// A pack icon finished loading: (width, height, RGBA bytes), or None if it failed.
     Icon {
         url: String,
