@@ -331,6 +331,7 @@ async fn wait_for_api_slot() {
     }
 }
 
+#[cfg(feature = "nexus-testing-personal-api-key")]
 async fn api_get_with_key(url: &Url, api_key: &str) -> Result<Value> {
     wait_for_api_slot().await;
     let response = identify_application(http_client()?.get(url.clone()))
@@ -647,6 +648,7 @@ pub async fn get_json(path: &str) -> Result<Value> {
     oauth_get(&url).await
 }
 
+#[cfg(feature = "nexus-testing-personal-api-key")]
 async fn validate_api_key(api_key: &str) -> Result<Identity> {
     let value = api_get_with_key(&api_url("users/validate")?, api_key).await?;
     Ok(Identity::from_value(&value))
