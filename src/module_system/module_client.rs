@@ -383,6 +383,11 @@ async fn process_nexus_request_envelope(
                 ) {
                     Ok(plan) => {
                         object.insert("nexus_update_chain_status".into(), Value::String("loaded".into()));
+                        object.insert("status".into(), plan.get("status").cloned().unwrap_or(Value::String("loaded".into())));
+                        object.insert("steps".into(), plan.get("steps").cloned().unwrap_or_else(|| Value::Array(Vec::new())));
+                        object.insert("installed_version".into(), plan.get("installed_version").cloned().unwrap_or(Value::Null));
+                        object.insert("target_version".into(), plan.get("target_version").cloned().unwrap_or(Value::Null));
+                        object.insert("nexus_update_chain_message".into(), plan.get("message").cloned().unwrap_or(Value::Null));
                         object.insert("nexus_update_chain".into(), plan);
                     }
                     Err(error) => {
