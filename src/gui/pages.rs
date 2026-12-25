@@ -643,6 +643,49 @@ impl App {
                 if disconnect_clicked {
                     self.disconnect_nexus();
                 }
+
+                ui.separator();
+                section_title(ui, "Nexus API test — Mass Effect Legendary Edition");
+                ui.label(dim("Fetch the official LMP mod's file metadata using your connected Nexus account. This is a user-triggered read-only request; it does not download or install files."));
+                let can_fetch_files = self.nexus_username.is_some() && !self.nexus_files_loading;
+                let mut fetch_files_clicked = false;
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(
+                        can_fetch_files,
+                        egui::Button::new(if self.nexus_files_loading { "Fetching LMP files..." } else { "Fetch LMP file metadata" }),
+                    ).clicked() {
+                        fetch_files_clicked = true;
+                    }
+                    if self.nexus_files_loading {
+                        ui.spinner();
+                    }
+                });
+                if fetch_files_clicked {
+                    self.fetch_nexus_lmp_files();
+                }
+                if !self.nexus_lmp_files.is_empty() {
+                    ui.label(dim(&format!("{} file entries returned by Nexus.", self.nexus_lmp_files.len())));
+                    for file in self.nexus_lmp_files.iter().take(12) {
+                        let file_id = file.get("file_id").and_then(serde_json::Value::as_u64);
+                        let name = file.get("name").and_then(serde_json::Value::as_str).unwrap_or("Unnamed file");
+                        let version = file.get("version").and_then(serde_json::Value::as_str).unwrap_or("");
+                        let category = file.get("category_name").and_then(serde_json::Value::as_str).unwrap_or("FILE");
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(name).strong());
+                            if !version.is_empty() {
+                                ui.label(dim(version));
+                            }
+                            ui.label(dim(category));
+                            if let Some(file_id) = file_id {
+                                let url = format!("https://www.nexusmods.com/masseffectlegendaryedition/mods/2009?tab=files&file_id={file_id}");
+                                ui.hyperlink_to("Open on Nexus", url);
+                            }
+                        });
+                    }
+                    if self.nexus_lmp_files.len() > 12 {
+                        ui.label(dim("Showing the first 12 entries. Open the mod page on Nexus to browse the full list."));
+                    }
+                }
             });
             ui.add_space(8.0);
 
