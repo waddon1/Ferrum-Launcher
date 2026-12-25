@@ -102,6 +102,9 @@ enum Cmd {
     NexusLogout,
     /// Show Nexus Mods connection status
     NexusWhoami,
+    /// Store and validate a Nexus personal API key (application-review build only)
+    #[cfg(feature = "nexus-testing-personal-api-key")]
+    NexusSetApiKey,
     /// Launch an instance
     Launch {
         instance: String,
@@ -340,11 +343,16 @@ async fn run(cmd: Cmd) -> Result<()> {
             Ok(())
         }
         Cmd::NexusWhoami => {
-            if nexus::load_tokens()?.is_some() {
-                println!("Connected to Nexus Mods.");
-            } else {
-                println!("Not connected to Nexus Mods. Run: ferrum-launcher nexus-login");
+            match nexus::whoami().await? {
+                Some(username) => println!("Connected to Nexus Mods as {username}."),
+                None => println!("Not connected to Nexus Mods."),
             }
+            Ok(())
+        }
+        #[cfg(feature = "nexus-testing-personal-api-key")]
+        Cmd::NexusSetApiKey => {
+            let identity = nexus::set_test_api_key().await?;
+            println!("Validated and stored the Nexus application-review API key for {}.", identity.username);
             Ok(())
         }
         Cmd::Launch {
