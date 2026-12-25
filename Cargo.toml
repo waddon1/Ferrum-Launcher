@@ -9,12 +9,12 @@ description = "Ferrum Launcher — a modular, game-neutral launcher and module h
 eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
 anyhow = "1"
 base64 = "0.23.1"
-qrcode = { version = "0.14", default-features = false }
 clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context", "suggestions"] }
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 md-5 = "0.11"
+qrcode = { version = "0.14", default-features = false }
 ring = "0.17.14"
 rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "form", "http2", "stream"] }
