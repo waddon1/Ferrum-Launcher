@@ -309,9 +309,11 @@ fn plan_nexus_lmp_updates(
         .and_then(|step| step.get("version"))
         .and_then(Value::as_str)
         .unwrap_or(installed_version);
-    let status = if steps.is_empty() { "up_to_date" } else { "update_available" };
+    let status = if steps.is_empty() { "no_declared_updates" } else { "update_available" };
     let message = if steps.is_empty() {
-        format!("LMP {installed_version} has no further author-declared update steps in Nexus metadata.")
+        format!(
+            "Nexus declares no successor file for the installed LMP {installed_version}. This does not prove that the installation is the latest release; check the Project Milan file page for a newer full package."
+        )
     } else {
         format!(
             "{} author-declared Nexus file update step(s) are available after LMP {installed_version}. Download and inspect them in the listed order; this does not assert that they are binary deltas.",
@@ -392,6 +394,9 @@ async fn process_nexus_request_envelope(
                     }
                     Err(error) => {
                         object.insert("nexus_update_chain_status".into(), Value::String("failed".into()));
+                        object.insert("status".into(), Value::String("failed".into()));
+                        object.insert("message".into(), Value::String(error.clone()));
+                        object.insert("steps".into(), Value::Array(Vec::new()));
                         object.insert("nexus_update_chain_error".into(), Value::String(error));
                         object.insert("nexus_update_chain".into(), serde_json::json!({
                             "status": "failed",
@@ -672,7 +677,7 @@ mod nexus_envelope_tests {
     fn nexus_update_planner_detects_up_to_date_installation() {
         let (files, updates) = sample_nexus_files();
         let plan = plan_nexus_lmp_updates(&files, &updates, "1.1.1").unwrap();
-        assert_eq!(plan["status"], "up_to_date");
+        assert_eq!(plan["status"], "no_declared_updates");
         assert_eq!(plan["steps"].as_array().unwrap().len(), 0);
     }
 
