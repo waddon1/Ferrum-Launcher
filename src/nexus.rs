@@ -331,14 +331,13 @@ async fn wait_for_api_slot() {
     }
 }
 
-#[cfg(feature = "nexus-testing-personal-api-key")]
 async fn api_get_with_key(url: &Url, api_key: &str) -> Result<Value> {
     wait_for_api_slot().await;
     let response = identify_application(http_client()?.get(url.clone()))
         .header("APIKEY", api_key)
         .send()
         .await
-        .context("requesting Nexus Mods REST API with the review personal API key")?;
+        .context("requesting Nexus Mods REST API with the locally stored API key")?;
     response_json(response).await
 }
 
@@ -640,7 +639,6 @@ async fn oauth_get(url: &Url) -> Result<Value> {
 pub async fn get_json(path: &str) -> Result<Value> {
     let url = api_url(path)?;
 
-    #[cfg(feature = "nexus-testing-personal-api-key")]
     if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
         return api_get_with_key(&url, &api_key).await;
     }
@@ -648,7 +646,21 @@ pub async fn get_json(path: &str) -> Result<Value> {
     oauth_get(&url).await
 }
 
-#[cfg(feature = "nexus-testing-personal-api-key")]
+
+/// Validate a Nexus game domain and numerical mod identifier before constructing
+/// a typed mod-file request. The caller must only invoke this for a user action.
+pub async fn mod_files(game_domain: &str, mod_id: u64) -> Result<Value> {
+    let domain = game_domain.trim().to_ascii_lowercase();
+    if domain.is_empty()
+        || domain.len() > 100
+        || !domain.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        || mod_id == 0
+    {
+        bail!("invalid Nexus game domain or mod ID");
+    }
+    get_json(&format!("games/{domain}/mods/{mod_id}/files")).await
+}
+
 async fn validate_api_key(api_key: &str) -> Result<Identity> {
     let value = api_get_with_key(&api_url("users/validate")?, api_key).await?;
     Ok(Identity::from_value(&value))
@@ -670,7 +682,6 @@ pub async fn set_test_api_key() -> Result<Identity> {
 }
 
 pub async fn whoami() -> Result<Option<String>> {
-    #[cfg(feature = "nexus-testing-personal-api-key")]
     if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
         let identity = validate_api_key(&api_key).await?;
         return Ok(Some(identity.username));
