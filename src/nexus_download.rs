@@ -269,15 +269,43 @@ pub(crate) async fn download_module_file(
         .context("select a numeric Nexus mod ID")?;
     let file_id = params.get("file_id").and_then(Value::as_u64)
         .context("select a numeric Nexus file ID")?;
-    let file_name = params.get("file_name").and_then(Value::as_str)
+    let requested_file_name = params.get("file_name").and_then(Value::as_str)
         .context("Nexus file metadata did not include an archive filename")?;
     let nxm_link = params.get("nxm_link").and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty());
-    let expected_size = params.get("expected_size").and_then(Value::as_u64)
+    let requested_size = params.get("expected_size").and_then(Value::as_u64)
         .filter(|value| *value > 0);
 
     if game_domain != MASS_EFFECT_GAME_DOMAIN || mod_id != MASS_EFFECT_LMP_MOD_ID || file_id == 0 {
         bail!("only files belonging to the Project Milan LMP Nexus mod can be downloaded through this action");
+    }
+    if requested_size.is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
+        bail!("Nexus file metadata exceeds Ferrum's 8 GiB download limit");
+    }
+
+    // Do not trust the module's row data as the authority for filename or size.
+    // Re-fetch the fixed mod's file catalog in Core and match the exact file ID.
+    let catalogue = crate::nexus::mod_files(game_domain, mod_id).await?;
+    let files = catalogue.get("files").and_then(Value::as_array)
+        .context("Nexus did not return the LMP file catalogue before download")?;
+    let selected = files.iter()
+        .find(|file| file.get("file_id").and_then(Value::as_u64) == Some(file_id))
+        .context("the selected file ID is not present in the current Nexus LMP file catalogue")?;
+    let category = selected.get("category_name").and_then(Value::as_str).unwrap_or("");
+    if matches!(category.to_ascii_lowercase().as_str(), "deleted" | "archived") {
+        bail!("the selected Nexus LMP file is marked {category} and cannot be downloaded through Ferrum");
+    }
+    let file_name = selected.get("file_name").and_then(Value::as_str)
+        .context("Nexus file metadata does not contain the actual archive filename")?;
+    if requested_file_name != file_name {
+        bail!("the selected archive filename no longer matches the current Nexus file metadata; refresh the file list");
+    }
+    let expected_size = selected.get("size_in_bytes").and_then(Value::as_u64)
+        .filter(|value| *value > 0);
+    if let (Some(requested), Some(official)) = (requested_size, expected_size) {
+        if requested.abs_diff(official) > EXPECTED_SIZE_TOLERANCE_BYTES {
+            bail!("the selected archive size no longer matches Nexus metadata; refresh the file list");
+        }
     }
     if expected_size.is_some_and(|size| size > MAX_DOWNLOAD_BYTES) {
         bail!("Nexus file metadata exceeds Ferrum's 8 GiB download limit");
