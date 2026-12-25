@@ -220,9 +220,12 @@ fn plan_nexus_lmp_updates(
         if file_by_id.insert(id, file).is_some() {
             return Err(format!("Nexus returned duplicate metadata for LMP file {id}."));
         }
-        let version = file.get("version").and_then(Value::as_str).unwrap_or("").trim();
+        let file_version = file.get("version").and_then(Value::as_str).unwrap_or("").trim();
         let mod_version = file.get("mod_version").and_then(Value::as_str).unwrap_or("").trim();
-        if version == installed_version.trim() || mod_version == installed_version.trim() {
+        // Nexus distinguishes the archive's version from the game-mod release.
+        // Prefer mod_version; use version only when mod_version is absent.
+        let installed_release = if mod_version.is_empty() { file_version } else { mod_version };
+        if installed_release == installed_version.trim() {
             installed_matches.push(id);
         }
     }
@@ -279,9 +282,9 @@ fn plan_nexus_lmp_updates(
         }
 
         let name = file.get("name").and_then(Value::as_str).unwrap_or("LMP update");
-        let version = file.get("version").and_then(Value::as_str)
-            .or_else(|| file.get("mod_version").and_then(Value::as_str))
-            .unwrap_or("");
+        let file_version = file.get("version").and_then(Value::as_str).unwrap_or("");
+        let mod_version = file.get("mod_version").and_then(Value::as_str).unwrap_or("");
+        let version = if mod_version.trim().is_empty() { file_version } else { mod_version };
         let file_name = file.get("file_name").and_then(Value::as_str).unwrap_or("");
         let size = file.get("size_in_bytes").and_then(Value::as_u64);
         steps.push(serde_json::json!({
@@ -289,6 +292,8 @@ fn plan_nexus_lmp_updates(
             "file_id": next_id,
             "name": name,
             "version": version,
+            "mod_version": mod_version,
+            "file_version": file_version,
             "category_name": category,
             "file_name": file_name,
             "size_in_bytes": size,
@@ -625,9 +630,9 @@ mod nexus_envelope_tests {
     fn sample_nexus_files() -> (Value, Value) {
         (
             serde_json::json!([
-                {"file_id":14807,"name":"LMP 1.0.36","version":"1.0.36","category_name":"MAIN","file_name":"lmp-1.0.36.7z","size_in_bytes":1000},
-                {"file_id":14988,"name":"LMP 1.1","version":"1.1","category_name":"PATCH","file_name":"lmp-1.1.zip","size_in_bytes":500},
-                {"file_id":15020,"name":"LMP 1.1.1","version":"1.1.1","category_name":"PATCH","file_name":"lmp-1.1.1.zip","size_in_bytes":600}
+                {"file_id":14807,"name":"LMP package 143","version":"143","mod_version":"1.0.36","category_name":"MAIN","file_name":"lmp-1.0.36.7z","size_in_bytes":1000},
+                {"file_id":14988,"name":"LMP patch package 144","version":"144","mod_version":"1.1","category_name":"PATCH","file_name":"lmp-1.1.zip","size_in_bytes":500},
+                {"file_id":15020,"name":"LMP patch package 145","version":"145","mod_version":"1.1.1","category_name":"PATCH","file_name":"lmp-1.1.1.zip","size_in_bytes":600}
             ]),
             serde_json::json!([
                 {"old_file_id":14807,"new_file_id":14988},
