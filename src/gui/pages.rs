@@ -2353,8 +2353,12 @@ impl App {
                         self.handle.spawn(async move {
                             let result = crate::module_system::module_client::dispatch_ui_action(
                                 &root, &contribution, &action
-                            ).await.map_err(|error| format!("{error:#}"));
-                            events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
+                            ).await;
+                            let result = match result {
+                                Ok(value) => Ok((action_id.clone(), value)),
+                                Err(error) => Err((action_id, format!("{error:#}"))),
+                            };
+                            events::emit(Event::ModuleUiAction(result));
                         });
                     }
                     if !self.module_status.is_empty() {
