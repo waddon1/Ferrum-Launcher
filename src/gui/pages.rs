@@ -1893,6 +1893,7 @@ impl App {
                 format!("{}{action_id}", super::module_ui::ACTION_RUNNING_PREFIX),
                 "running".to_owned(),
             );
+            self.module_ui_status.remove(&format!("{}{action_id}", super::module_ui::ACTION_PROGRESS_PREFIX));
             self.module_status = if action.method.contains("modpacks.install") {
                 "Installing modpack: downloading files and preparing the Minecraft instance…".into()
             } else if action.method.contains("modrinth.search") {
@@ -1904,6 +1905,7 @@ impl App {
             let root = crate::util::root();
             let handle = self.handle.clone();
             let selected_contribution = contribution.clone();
+            let progress_action_id = action_id.clone();
             std::thread::spawn(move || {
                 let result = handle.block_on(crate::module_system::module_client::dispatch_ui_action_with_progress(
                     &root, &selected_contribution, &action,
@@ -1922,10 +1924,14 @@ impl App {
                             if all > 0 { status.push_str(&format!("\nCurrent file: {:.1}%", done as f64 * 100.0 / all as f64)); }
                         }
                         if let Some(file) = file { status.push_str(&format!("\nFile: {file}")); }
-                        events::emit(Event::ModuleUiActionProgress(status));
+                        events::emit(Event::ModuleUiActionProgress(progress_action_id.clone(), status));
                     }
-                )).map_err(|error| format!("{error:#}"));
-                events::emit(Event::ModuleUiAction(result.map(|value| (action_id, value))));
+                ));
+                let result = match result {
+                    Ok(value) => Ok((action_id.clone(), value)),
+                    Err(error) => Err((action_id, format!("{error:#}"))),
+                };
+                events::emit(Event::ModuleUiAction(result));
             });
         }
         if self.module_status.starts_with("Installing modpack:") {
@@ -2261,8 +2267,12 @@ impl App {
                         self.handle.spawn(async move {
                             let result = crate::module_system::module_client::dispatch_ui_action(
                                 &root, &contribution, &action
-                            ).await.map_err(|error| format!("{error:#}"));
-                            events::emit(Event::ModuleUiAction(result.map(|value| (action_id.clone(), value))));
+                            ).await;
+                            let result = match result {
+                                Ok(value) => Ok((action_id.clone(), value)),
+                                Err(error) => Err((action_id, format!("{error:#}"))),
+                            };
+                            events::emit(Event::ModuleUiAction(result));
                         });
                     }
                     if !self.module_status.is_empty() {

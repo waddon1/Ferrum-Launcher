@@ -81,6 +81,8 @@ fn secondary_button(label: &str) -> egui::Button<'static> {
 pub const REFRESH_PREFIX: &str = "__refresh:";
 /// Marker stored while a module action is executing.
 pub const ACTION_RUNNING_PREFIX: &str = "__running:";
+/// Per-action progress text, kept separate from the global status banner.
+pub const ACTION_PROGRESS_PREFIX: &str = "__progress:";
 
 pub fn action_running(status_values: &HashMap<String, String>, action_id: &str) -> bool {
     status_values.contains_key(&format!("{ACTION_RUNNING_PREFIX}{action_id}"))
@@ -450,12 +452,16 @@ fn render_nodes(
                     let button = ui.add_enabled(!busy, secondary_button(&button_label));
                     if running {
                         ui.add(egui::Spinner::new());
-                        ui.label(dim("In progress…"));
                     }
                     if button.clicked() {
                         selected.push((id.clone(), action.clone()));
                     }
                 });
+                if let Some(progress) = status_values.get(&format!("{ACTION_PROGRESS_PREFIX}{id}")) {
+                    ui.indent(("module-action-progress", module_id, id), |ui| {
+                        ui.label(dim(progress));
+                    });
+                }
             }
             UiNode::ModpackCard { id, title, description, icon_data, downloads, followers, versions, version_labels, badges, default_version, action_label, action } => {
                 card().show(ui, |ui| {
