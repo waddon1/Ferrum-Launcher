@@ -1015,6 +1015,14 @@ fn random_uuid_v4() -> Result<String> {
     ))
 }
 
+fn sso_handshake_message(request_id: &str, connection_token: Option<&str>) -> Value {
+    serde_json::json!({
+        "id": request_id,
+        "token": connection_token,
+        "protocol": 2
+    })
+}
+
 fn parse_sso_message(raw: &str) -> Result<SsoMessage> {
     if raw.len() > SSO_MAX_MESSAGE_BYTES {
         bail!("Nexus SSO sent a message larger than the safety limit");
@@ -1117,11 +1125,8 @@ pub async fn login_sso() -> Result<Identity> {
             }
         };
 
-        let hello = serde_json::json!({
-            "id": request_id,
-            "token": connection_token.as_deref(),
-            "protocol": 2
-        });
+        let hello = sso_handshake_message(&request_id, connection_token.as_deref());
+
         if socket
             .send(Message::Text(hello.to_string().into()))
             .await
@@ -1209,6 +1214,19 @@ mod tests {
         assert!(validate_sso_slug("not a slug").is_err());
         assert!(validate_sso_slug("slug/redirect").is_err());
         assert!(validate_sso_slug(&"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn nexus_sso_protocol_two_handshake_uses_null_then_reused_connection_token() {
+        let initial = sso_handshake_message("request-id", None);
+        assert_eq!(initial["id"], "request-id");
+        assert!(initial["token"].is_null());
+        assert_eq!(initial["protocol"], 2);
+
+        let reconnect = sso_handshake_message("request-id", Some("connection-token"));
+        assert_eq!(reconnect["id"], "request-id");
+        assert_eq!(reconnect["token"], "connection-token");
+        assert_eq!(reconnect["protocol"], 2);
     }
 
     #[test]
