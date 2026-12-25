@@ -49,7 +49,7 @@ Ferrum now implements the official Nexus protocol-2 SSO session:
 6. Respond to WebSocket pings and send a keepalive ping every 30 seconds while waiting for the user's browser approval.
 7. On successful authorisation, read `data.api_key`, validate it through the Nexus REST API and store it in the operating-system credential store. Never log the key, put it in settings files or transmit it to a Ferrum-operated server.
 
-Both the CLI and the graphical Settings page use this same SSO implementation. The Settings page checks the saved account at startup and provides Connect, Refresh status and Disconnect actions. The Connect action remains disabled until the application slug is configured; Ferrum does not invent one.
+Both the CLI and the graphical Settings page use this same SSO implementation. The Settings page checks the saved account at startup and provides Connect, Refresh status and Disconnect actions. The Connect action remains disabled until the application slug is configured; Ferrum does not invent one. Once connected, the Settings page also provides a user-triggered LMP file metadata request for the Mass Effect Legendary Edition mod. It displays the returned file name, version, category and Nexus file page. This action is read-only; it does not download or install files.
 
 Configure the slug for development/testing with `FERRUM_NEXUS_SSO_SLUG` in the process environment. A release build can embed the Nexus-issued value at compile time using the same variable. This value is an application identifier, not a secret. Do not put a developer's personal API key in this variable.
 
@@ -94,7 +94,7 @@ Only typed, user-initiated operations should be exposed to modules. No bulk craw
 
 1. Receive Ferrum's actual app slug from Nexus, configure it for the AppImage and Flatpak build pipelines, and complete a live browser SSO test against that registered application.
 2. Verify the real registered-key REST requests and user-initiated download flow against a Nexus account, including free-account `key`/`expires` handling.
-3. Route the Mass Effect module's user-facing metadata and download actions through typed core operations; modules must not receive raw API keys or unrestricted generic API access.
+3. Route the Mass Effect module's user-facing metadata and download actions through typed core operations; modules must not receive raw API keys or unrestricted generic API access. The Settings-page LMP metadata request is a review/test surface, not yet the module's download workflow.
 4. Send Nexus the review build, source code, application name, short description and logo, then complete their review before publishing the registered integration.
 
 The review-key path is for Nexus's application-review stage only. The SSO transport and GUI controls are implemented, but live registered-account login is still blocked until Nexus issues Ferrum its slug and the resulting application is tested with a real Nexus account.
