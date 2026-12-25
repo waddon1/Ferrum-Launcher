@@ -27,6 +27,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Check out the PR head itself so the lockfile commit is fast-forwarded
+          # onto the feature branch rather than pushing a synthetic merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       - name: Install Linux native build dependencies
         run: |
