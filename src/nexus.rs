@@ -670,6 +670,72 @@ fn validate_game_domain(game_domain: &str) -> Result<String> {
     Ok(domain)
 }
 
+fn project_file_fields(value: &Value, fields: &[&str]) -> Value {
+    let mut projected = serde_json::Map::new();
+    if let Some(source) = value.as_object() {
+        for field in fields {
+            if let Some(value) = source.get(*field) {
+                projected.insert((*field).to_string(), value.clone());
+            }
+        }
+    }
+    Value::Object(projected)
+}
+
+/// Return only the metadata needed by Ferrum's file-list and update-chain UI.
+/// In particular, this projection never returns download URLs or other opaque
+/// link data. Downloads must be a separate user-triggered operation.
+fn project_mod_file_catalog(value: Value) -> Result<Value> {
+    const MAX_FILES: usize = 500;
+    const FILE_FIELDS: &[&str] = &[
+        "file_id",
+        "category_id",
+        "category_name",
+        "name",
+        "description",
+        "version",
+        "size",
+        "size_kb",
+        "file_name",
+        "uploaded_timestamp",
+        "uploaded_time",
+        "mod_version",
+        "is_primary",
+    ];
+    const UPDATE_FIELDS: &[&str] = &[
+        "new_file_id",
+        "new_file_name",
+        "old_file_id",
+        "old_file_name",
+        "uploaded_timestamp",
+        "uploaded_time",
+    ];
+
+    let object = value
+        .as_object()
+        .context("Nexus returned an invalid mod-file catalog")?;
+    let files = object
+        .get("files")
+        .and_then(Value::as_array)
+        .context("Nexus mod-file response did not contain a files array")?;
+    if files.len() > MAX_FILES {
+        bail!("Nexus returned too many file entries for a single mod request");
+    }
+    let updates = object
+        .get("file_updates")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if updates.len() > MAX_FILES {
+        bail!("Nexus returned too many update-chain entries for a single mod request");
+    }
+
+    Ok(serde_json::json!({
+        "files": files.iter().map(|file| project_file_fields(file, FILE_FIELDS)).collect::<Vec<_>>(),
+        "file_updates": updates.iter().map(|item| project_file_fields(item, UPDATE_FIELDS)).collect::<Vec<_>>()
+    }))
+}
+
 /// List a mod's files. Call only in response to an explicit user request; do
 /// not use this helper to crawl or mirror mod catalogues.
 pub async fn mod_files(game_domain: &str, mod_id: u64) -> Result<Value> {
@@ -677,7 +743,8 @@ pub async fn mod_files(game_domain: &str, mod_id: u64) -> Result<Value> {
     if mod_id == 0 {
         bail!("invalid Nexus mod ID");
     }
-    get_json(&format!("games/{domain}/mods/{mod_id}/files")).await
+    let response = get_json(&format!("games/{domain}/mods/{mod_id}/files")).await?;
+    project_mod_file_catalog(response)
 }
 
 async fn validate_api_key(api_key: &str) -> Result<Identity> {
@@ -1086,6 +1153,45 @@ mod tests {
         assert!(validate_redirect_uri("https://127.0.0.1:43821/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1:0/oauth/callback").is_err());
+    }
+
+    #[test]
+    fn mod_file_catalog_projection_keeps_only_user_facing_metadata() {
+        let value = serde_json::json!({
+            "files": [{
+                "file_id": 14807,
+                "name": "LMP 1.0.36",
+                "version": "1.0.36",
+                "category_name": "MAIN",
+                "size_kb": 1024,
+                "download_url": "https://cdn.invalid/secret",
+                "content_preview_link": "https://cdn.invalid/preview"
+            }],
+            "file_updates": [{
+                "old_file_id": 14807,
+                "new_file_id": 14988,
+                "old_file_name": "LMP 1.0.36",
+                "new_file_name": "LMP 1.1",
+                "download_url": "https://cdn.invalid/secret"
+            }]
+        });
+        let projected = project_mod_file_catalog(value).unwrap();
+        assert_eq!(projected["files"][0]["file_id"], 14807);
+        assert_eq!(projected["files"][0]["version"], "1.0.36");
+        assert!(projected["files"][0].get("download_url").is_none());
+        assert!(projected["files"][0].get("content_preview_link").is_none());
+        assert_eq!(projected["file_updates"][0]["new_file_id"], 14988);
+        assert!(projected["file_updates"][0].get("download_url").is_none());
+    }
+
+    #[test]
+    fn mod_file_catalog_projection_rejects_malformed_and_oversized_lists() {
+        assert!(project_mod_file_catalog(serde_json::json!({})).is_err());
+        let too_many = serde_json::json!({
+            "files": vec![serde_json::json!({"file_id": 1}); 501],
+            "file_updates": []
+        });
+        assert!(project_mod_file_catalog(too_many).is_err());
     }
 
     #[test]
