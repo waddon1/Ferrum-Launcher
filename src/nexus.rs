@@ -647,16 +647,23 @@ pub async fn get_json(path: &str) -> Result<Value> {
 }
 
 
-/// Validate a Nexus game domain and numerical mod identifier before constructing
-/// a typed mod-file request. The caller must only invoke this for a user action.
-pub async fn mod_files(game_domain: &str, mod_id: u64) -> Result<Value> {
+fn validate_game_domain(game_domain: &str) -> Result<String> {
     let domain = game_domain.trim().to_ascii_lowercase();
     if domain.is_empty()
         || domain.len() > 100
         || !domain.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        || mod_id == 0
     {
-        bail!("invalid Nexus game domain or mod ID");
+        bail!("invalid Nexus game domain");
+    }
+    Ok(domain)
+}
+
+/// List a mod's files. Call only in response to an explicit user request; do
+/// not use this helper to crawl or mirror mod catalogues.
+pub async fn mod_files(game_domain: &str, mod_id: u64) -> Result<Value> {
+    let domain = validate_game_domain(game_domain)?;
+    if mod_id == 0 {
+        bail!("invalid Nexus mod ID");
     }
     get_json(&format!("games/{domain}/mods/{mod_id}/files")).await
 }
@@ -756,6 +763,15 @@ mod tests {
         assert!(validate_redirect_uri("https://127.0.0.1:43821/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1:0/oauth/callback").is_err());
+    }
+
+    #[test]
+    fn game_domains_are_normalised_and_confined() {
+        assert_eq!(validate_game_domain("MassEffectLegendaryEdition").unwrap(), "masseffectlegendaryedition");
+        assert!(validate_game_domain("").is_err());
+        assert!(validate_game_domain("mass-effect/../users").is_err());
+        assert!(validate_game_domain("example.com").is_err());
+        assert!(validate_game_domain("mass_effect").is_err());
     }
 
     #[test]
