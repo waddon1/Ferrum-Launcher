@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keyring::Entry;
 use ring::{digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
-use std::{env, io};
+use std::env;
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, process::Command};
 use url::Url;
 
@@ -129,49 +129,6 @@ async fn open_browser(url: &str) -> Result<()> {
     Ok(())
 }
 
-async fn receive_callback(config: &Config, expected_state: &str) -> Result<String> {
-    let host = config.redirect_uri.host_str().context("callback has no host")?;
-    let port = config.redirect_uri.port().context("callback has no port")?;
-    let listener = TcpListener::bind((host, port)).await
-        .with_context(|| format!("could not bind OAuth callback at {}", config.redirect_uri))?;
-    let (mut stream, _) = tokio::time::timeout(std::time::Duration::from_secs(300), listener.accept())
-        .await.context("Nexus authorisation timed out after five minutes")??;
-    let mut request = vec![0u8; 8192];
-    let n = stream.read(&mut request).await?;
-    let line = std::str::from_utf8(&request[..n])?.lines().next().unwrap_or_default();
-    let target = line.split_whitespace().nth(1).context("invalid OAuth callback request")?;
-    let callback = config.redirect_uri.join(target).context("invalid OAuth callback URL")?;
-    if callback.path() != config.redirect_uri.path() {
-        bail!("OAuth callback arrived on an unexpected path");
-    }
-    let mut code = None;
-    let mut state = None;
-    let mut error = None;
-    for (key, value) in callback.query_pairs() {
-        match key.as_ref() {
-            "code" => code = Some(value.into_owned()),
-            "state" => state = Some(value.into_owned()),
-            "error" => error = Some(value.into_owned()),
-            _ => {}
-        }
-    }
-    let (status, message) = if state.as_deref() != Some(expected_state) {
-        ("400 Bad Request", "Authorisation failed: state did not match. Return to Ferrum.")
-    } else if let Some(error) = error {
-        let safe = format!("Nexus authorisation was declined or failed ({error}). Return to Ferrum.");
-        let response = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", safe.len(), safe);
-        let _ = stream.write_all(response.as_bytes()).await;
-        bail!("Nexus authorisation failed: {error}");
-    } else if code.is_none() {
-        ("400 Bad Request", "Authorisation response did not contain a code. Return to Ferrum.")
-    } else {
-        ("200 OK", "Nexus authorisation received. You can close this browser tab and return to Ferrum.")
-    };
-    let response = format!("HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{message}", message.len());
-    stream.write_all(response.as_bytes()).await?;
-    if status != "200 OK" { bail!("Nexus OAuth callback was invalid"); }
-    Ok(code.expect("checked above"))
-}
 
 pub async fn login() -> Result<Tokens> {
     let config = Config::from_env()?;
@@ -189,6 +146,8 @@ pub async fn login() -> Result<Tokens> {
             .append_pair("state", &state);
         if !config.scope.is_empty() { query.append_pair("scope", &config.scope); }
     }
+    let callback_base = config.redirect_uri.clone();
+    let expected_state = state.clone();
     let listener = TcpListener::bind((config.redirect_uri.host_str().unwrap(), config.redirect_uri.port().unwrap())).await
         .with_context(|| format!("could not bind registered callback {}", config.redirect_uri))?;
     let callback_task = tokio::spawn(async move {
@@ -198,9 +157,8 @@ pub async fn login() -> Result<Tokens> {
         let n = stream.read(&mut request).await?;
         let line = std::str::from_utf8(&request[..n])?.lines().next().unwrap_or_default();
         let target = line.split_whitespace().nth(1).context("invalid OAuth callback request")?;
-        let callback = Url::parse(&format!("{}{}", config.redirect_uri, target.trim_start_matches('/')))
-            .or_else(|_| config.redirect_uri.join(target)).context("invalid OAuth callback URL")?;
-        if callback.path() != config.redirect_uri.path() { bail!("OAuth callback arrived on an unexpected path"); }
+        let callback = callback_base.join(target).context("invalid OAuth callback URL")?;
+        if callback.path() != callback_base.path() { bail!("OAuth callback arrived on an unexpected path"); }
         let mut code = None;
         let mut got_state = None;
         let mut oauth_error = None;
@@ -212,7 +170,7 @@ pub async fn login() -> Result<Tokens> {
                 _ => {}
             }
         }
-        let ok = got_state.as_deref() == Some(state.as_str()) && code.is_some() && oauth_error.is_none();
+        let ok = got_state.as_deref() == Some(expected_state.as_str()) && code.is_some() && oauth_error.is_none();
         let body = if ok { "Nexus authorisation received. You can close this tab and return to Ferrum." } else { "Nexus authorisation failed. Return to Ferrum." };
         let response = format!("HTTP/1.1 {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", if ok {"200 OK"} else {"400 Bad Request"}, body.len(), body);
         stream.write_all(response.as_bytes()).await?;
