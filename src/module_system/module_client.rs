@@ -682,7 +682,7 @@ mod nexus_envelope_tests {
         ).is_ok());
         assert!(validate_nexus_method_permissions(
             "mass_effect.update.chain.check", &permissions
-        ).is_err());
+        ).is_ok());
         assert!(validate_nexus_method_permissions(
             "mass_effect.nexus.lmp_files", &[ModulePermission::NetworkAccess]
         ).is_err());
@@ -701,10 +701,35 @@ mod nexus_envelope_tests {
                 "mod_id": 2009
             }]
         });
-        let parsed = parse_mass_effect_lmp_nexus_request(&request).unwrap();
+        let parsed = parse_mass_effect_lmp_nexus_request(
+            &request, "mass_effect.nexus.lmp_files"
+        ).unwrap();
         assert_eq!(parsed.0, "lmp-files");
         assert_eq!(parsed.1, MASS_EFFECT_LMP_DOMAIN);
         assert_eq!(parsed.2, MASS_EFFECT_LMP_MOD_ID);
+        assert_eq!(parsed.3, None);
+    }
+
+    #[test]
+    fn nexus_update_chain_request_requires_an_installed_version() {
+        let request = serde_json::json!({
+            "nexus_requests": [{
+                "id": "lmp-update-chain",
+                "operation": "mod_files",
+                "game_domain": "masseffectlegendaryedition",
+                "mod_id": 2009,
+                "installed_version": "1.0.36"
+            }]
+        });
+        let parsed = parse_mass_effect_lmp_nexus_request(
+            &request, "mass_effect.update.chain.check"
+        ).unwrap();
+        assert_eq!(parsed.0, "lmp-update-chain");
+        assert_eq!(parsed.3.as_deref(), Some("1.0.36"));
+
+        assert!(parse_mass_effect_lmp_nexus_request(
+            &request, "mass_effect.nexus.lmp_files"
+        ).is_err());
     }
 
     #[test]
@@ -717,7 +742,7 @@ mod nexus_envelope_tests {
                 "mod_id": 1
             }]
         });
-        assert!(parse_mass_effect_lmp_nexus_request(&wrong_mod).is_err());
+        assert!(parse_mass_effect_lmp_nexus_request(&wrong_mod, "mass_effect.nexus.lmp_files").is_err());
 
         let wrong_operation = serde_json::json!({
             "nexus_requests": [{
@@ -727,7 +752,7 @@ mod nexus_envelope_tests {
                 "mod_id": 2009
             }]
         });
-        assert!(parse_mass_effect_lmp_nexus_request(&wrong_operation).is_err());
+        assert!(parse_mass_effect_lmp_nexus_request(&wrong_operation, "mass_effect.nexus.lmp_files").is_err());
 
         let arbitrary_domain = serde_json::json!({
             "nexus_requests": [{
@@ -737,7 +762,7 @@ mod nexus_envelope_tests {
                 "mod_id": 2009
             }]
         });
-        assert!(parse_mass_effect_lmp_nexus_request(&arbitrary_domain).is_err());
+        assert!(parse_mass_effect_lmp_nexus_request(&arbitrary_domain, "mass_effect.nexus.lmp_files").is_err());
     }
 
     #[test]
@@ -751,7 +776,7 @@ mod nexus_envelope_tests {
                 "api_key": "must-not-be-accepted"
             }]
         });
-        assert!(parse_mass_effect_lmp_nexus_request(&extra).is_err());
+        assert!(parse_mass_effect_lmp_nexus_request(&extra, "mass_effect.nexus.lmp_files").is_err());
 
         let multiple = serde_json::json!({
             "nexus_requests": [
@@ -769,7 +794,7 @@ mod nexus_envelope_tests {
                 }
             ]
         });
-        assert!(parse_mass_effect_lmp_nexus_request(&multiple).is_err());
+        assert!(parse_mass_effect_lmp_nexus_request(&multiple, "mass_effect.nexus.lmp_files").is_err());
     }
 }
 
