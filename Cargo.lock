@@ -1139,6 +1139,7 @@ dependencies = [
  "image",
  "keyring",
  "md-5",
+ "qrcode",
  "reflink-copy",
  "reqwest",
  "rfd",
@@ -1153,7 +1154,6 @@ dependencies = [
  "toml",
  "wgpu",
  "zip",
- "qrcode",
 ]
 
 [[package]]
