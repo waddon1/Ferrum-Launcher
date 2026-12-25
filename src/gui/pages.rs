@@ -604,6 +604,50 @@ impl App {
  gutter(ui);
             card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                section_title(ui, "Nexus Mods account");
+                ui.label(dim("Connect your Nexus Mods account to authorise Ferrum's registered application. Your application-specific API key is stored in the operating-system credential store and is never sent to Ferrum servers."));
+                ui.label(dim(&self.nexus_status));
+                if self.nexus_connecting {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Waiting for Nexus SSO...");
+                    });
+                }
+                let sso_available = crate::nexus::sso_is_configured();
+                if !sso_available {
+                    ui.label(dim("Nexus has not issued Ferrum its application SSO slug yet. The connect action will be enabled when registration is complete."));
+                }
+                let can_connect = sso_available && !self.nexus_connecting;
+                let can_disconnect = self.nexus_username.is_some() && !self.nexus_connecting;
+                let can_refresh = !self.nexus_connecting;
+                let mut connect_clicked = false;
+                let mut refresh_clicked = false;
+                let mut disconnect_clicked = false;
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(can_connect, primary("Connect Nexus account")).clicked() {
+                        connect_clicked = true;
+                    }
+                    if ui.add_enabled(can_refresh, egui::Button::new("Refresh status")).clicked() {
+                        refresh_clicked = true;
+                    }
+                    if ui.add_enabled(can_disconnect, egui::Button::new("Disconnect")).clicked() {
+                        disconnect_clicked = true;
+                    }
+                });
+                if connect_clicked {
+                    self.connect_nexus();
+                }
+                if refresh_clicked {
+                    self.check_nexus_status();
+                }
+                if disconnect_clicked {
+                    self.disconnect_nexus();
+                }
+            });
+            ui.add_space(8.0);
+
+            card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_title(ui, "Minecraft account");
                 ui.label(dim("Microsoft sign-in is managed in the Minecraft module under Account & Skins. That single account is shared with Theseus and is required to launch installed modpacks."));
             });
