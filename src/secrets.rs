@@ -7,6 +7,7 @@ use ring::{
 };
 
 const SERVICE: &str = "com.waddon1.modpack-launcher";
+const NEXUS_SERVICE: &str = "io.github.waddon1.FerrumLauncher";
 const CURSEFORGE_USER: &str = "curseforge-api-key";
 const NEXUS_API_KEY_USER: &str = "nexus-api-key";
 const ACCOUNT_KEY_USER: &str = "account-encryption-key";
@@ -126,7 +127,7 @@ pub fn set_nexus_api_key(value: &str) -> Result<()> {
     if value.is_empty() {
         bail!("enter a Nexus Mods personal API key first");
     }
-    entry(NEXUS_API_KEY_USER)?
+    Entry::new(NEXUS_SERVICE, NEXUS_API_KEY_USER).context("opening the Nexus credential store")?
         .set_password(value)
         .context("saving the Nexus API key to the secure credential store")
 }
