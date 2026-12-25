@@ -549,7 +549,7 @@ pub async fn dispatch_ui_action(
 
 /// Dispatch a declared UI action while forwarding module progress notifications.
 pub async fn dispatch_ui_action_with_progress<F>(
-    data_root: &Path, contribution: &UiContribution, action: &UiAction, on_progress: F,
+    data_root: &Path, contribution: &UiContribution, action: &UiAction, mut on_progress: F,
 ) -> Result<Value>
 where F: FnMut(Value) {
     contribution.validate(&contribution.module_id)
