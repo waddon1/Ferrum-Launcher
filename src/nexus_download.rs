@@ -4,7 +4,7 @@
 //! Modules receive only the completed archive path, byte count and digest.
 
 use anyhow::{bail, Context, Result};
-use reqwest::{header::LOCATION, redirect::Policy, Client, StatusCode};
+use reqwest::{header::LOCATION, redirect::Policy, Client};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -292,7 +292,6 @@ pub(crate) async fn download_module_file(
     }
 
     let client = download_client()?;
-    let mut last_error = None;
     let mut completed = None;
     for (index, mirror) in mirrors.iter().enumerate() {
         let temp_path = download_dir.join(format!(
@@ -306,14 +305,20 @@ pub(crate) async fn download_module_file(
                 completed = Some((temp_path, size, sha256));
                 break;
             }
-            Err(error) => {
-                last_error = Some(error);
-            }
+            Err(_) => {}
         }
     }
 
     let (temp_path, size, sha256) = completed
         .context("all Nexus file mirrors failed; no archive was published")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        async_fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o600))
+            .await
+            .context("could not restrict permissions on the downloaded Nexus archive")?;
+    }
+
     if let Err(error) = async_fs::hard_link(&temp_path, &destination).await {
         let _ = async_fs::remove_file(&temp_path).await;
         if error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -323,14 +328,6 @@ pub(crate) async fn download_module_file(
     }
     let _ = async_fs::remove_file(&temp_path).await;
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o600))
-            .context("could not restrict permissions on the downloaded Nexus archive")?;
-    }
-
-    let _ = last_error;
     Ok(json!({
         "status": "downloaded",
         "game_domain": game_domain,
@@ -342,4 +339,53 @@ pub(crate) async fn download_module_file(
         "sha256": sha256,
         "message": "Nexus archive downloaded and verified against the selected file size metadata. The archive was not installed."
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_filename_is_sanitised_and_limited_to_supported_formats() {
+        assert_eq!(
+            safe_archive_filename("LMP_1.0.36.zip", 14807).unwrap(),
+            "14807-LMP_1.0.36.zip"
+        );
+        assert_eq!(
+            safe_archive_filename("Legendary Edition Multiplayer.7z", 14988).unwrap(),
+            "14988-Legendary Edition Multiplayer.7z"
+        );
+        assert!(safe_archive_filename("../outside.zip", 14807).is_err());
+        assert!(safe_archive_filename("payload.exe", 14807).is_err());
+        assert!(safe_archive_filename("payload.zip\\n", 14807).is_err());
+    }
+
+    #[test]
+    fn nexus_mirror_urls_must_be_public_https_without_credentials() {
+        assert!(validate_signed_download_url(
+            "https://cf-files.nexusmods.com/download?id=14807&key=signed"
+        ).is_ok());
+        assert!(validate_signed_download_url("http://cf-files.nexusmods.com/file.zip").is_err());
+        assert!(validate_signed_download_url("https://localhost/file.zip").is_err());
+        assert!(validate_signed_download_url("https://127.0.0.1/file.zip").is_err());
+        assert!(validate_signed_download_url("https://user:pass@example.com/file.zip").is_err());
+        assert!(validate_signed_download_url("https://example.com:444/file.zip").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn module_download_directory_rejects_symlinked_modules_root() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "ferrum-nexus-download-test-{}-{}",
+            std::process::id(),
+            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, root.join("modules")).unwrap();
+        assert!(module_download_directory(&root, MASS_EFFECT_MODULE_ID).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
