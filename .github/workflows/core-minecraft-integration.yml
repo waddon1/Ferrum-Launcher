@@ -36,10 +36,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
-      - name: Diagnose generated Cargo.lock differences
-        run: |
-          cargo generate-lockfile
-          git diff -- Cargo.lock
       - name: Run Core tests
         run: cargo test --locked
 
