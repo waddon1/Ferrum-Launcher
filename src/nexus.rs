@@ -757,7 +757,19 @@ pub(crate) async fn download_urls(
             .append_pair("key", key)
             .append_pair("expires", &expires.to_string());
     }
-    let response = get_authenticated_json(&url).await?;
+    // Download-link query parameters may contain the user's short-lived NXM key.
+    // Require a saved Nexus API key and redact the transport error so the query
+    // string can never appear in a reqwest error chain.
+    let api_key = crate::secrets::get_nexus_api_key()?
+        .context("connect a Nexus account before requesting an archive download")?;
+    wait_for_api_slot().await;
+    let response = identify_application(http_client()?.get(url))
+        .header("APIKEY", api_key)
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("the Nexus download-link request failed before an HTTP response was received"))?;
+    let response = response_json(response).await?;
+
     let candidates = response.as_array()
         .or_else(|| response.get("download_links").and_then(Value::as_array))
         .cloned()
