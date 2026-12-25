@@ -133,7 +133,10 @@ const MASS_EFFECT_LMP_DOMAIN: &str = "masseffectlegendaryedition";
 const MASS_EFFECT_LMP_MOD_ID: u64 = 2009;
 
 fn validate_nexus_method_permissions(method: &str, declared: &[ModulePermission]) -> Result<()> {
-    if method != "mass_effect.nexus.lmp_files" {
+    if !matches!(
+        method,
+        "mass_effect.nexus.lmp_files" | "mass_effect.update.chain.check"
+    ) {
         bail!("module method is not allowed to request Nexus credentials");
     }
     if !declared.contains(&ModulePermission::NetworkAccess)
@@ -144,7 +147,10 @@ fn validate_nexus_method_permissions(method: &str, declared: &[ModulePermission]
     Ok(())
 }
 
-fn parse_mass_effect_lmp_nexus_request(value: &Value) -> Result<(String, String, u64)> {
+fn parse_mass_effect_lmp_nexus_request(
+    value: &Value,
+    method: &str,
+) -> Result<(String, String, u64, Option<String>)> {
     let requests = value
         .get("nexus_requests")
         .and_then(Value::as_array)
@@ -157,9 +163,6 @@ fn parse_mass_effect_lmp_nexus_request(value: &Value) -> Result<(String, String,
     let object = request
         .as_object()
         .context("Nexus metadata request must be an object")?;
-    if object.len() != 4 {
-        bail!("Nexus metadata request contains unsupported fields");
-    }
     let request_id = object.get("id").and_then(Value::as_str)
         .context("Nexus metadata request is missing its ID")?;
     let operation = object.get("operation").and_then(Value::as_str)
@@ -168,16 +171,161 @@ fn parse_mass_effect_lmp_nexus_request(value: &Value) -> Result<(String, String,
         .context("Nexus metadata request is missing its game domain")?;
     let mod_id = object.get("mod_id").and_then(Value::as_u64)
         .context("Nexus metadata request is missing its numeric mod ID")?;
+    let installed_version = object.get("installed_version").and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .map(str::to_string);
 
-    if request_id != "lmp-files"
+    let expected = match method {
+        "mass_effect.nexus.lmp_files" => ("lmp-files", false),
+        "mass_effect.update.chain.check" => ("lmp-update-chain", true),
+        _ => bail!("module method is not allowed to request Nexus metadata"),
+    };
+    if object.len() != if expected.1 { 5 } else { 4 }
+        || request_id != expected.0
         || operation != "mod_files"
         || game_domain != MASS_EFFECT_LMP_DOMAIN
         || mod_id != MASS_EFFECT_LMP_MOD_ID
+        || expected.1 != installed_version.is_some()
+        || installed_version.as_ref().is_some_and(|version| version.len() > 128)
     {
         bail!("Mass Effect module requested a Nexus operation outside the approved LMP metadata scope");
     }
 
-    Ok((request_id.to_string(), game_domain.to_string(), mod_id))
+    Ok((request_id.to_string(), game_domain.to_string(), mod_id, installed_version))
+}
+
+/// Build a chain using only Nexus's author-declared old-file -> new-file
+/// relationships. No ordering or patch semantics are inferred from file IDs,
+/// names or upload dates; ambiguous branches and missing files fail closed.
+fn plan_nexus_lmp_updates(
+    files: &Value,
+    file_updates: &Value,
+    installed_version: &str,
+) -> Result<Value, String> {
+    const MAX_FILES: usize = 500;
+    const MAX_STEPS: usize = 50;
+
+    let files = files.as_array().ok_or("Nexus did not return an LMP file list")?;
+    let updates = file_updates.as_array().ok_or("Nexus did not return LMP file-update relationships")?;
+    if files.len() > MAX_FILES || updates.len() > MAX_FILES {
+        return Err("Nexus returned an oversized LMP update graph; no update plan was created.".into());
+    }
+
+    let mut file_by_id = std::collections::BTreeMap::<u64, &Value>::new();
+    let mut installed_matches = Vec::<u64>::new();
+    for file in files {
+        let id = file.get("file_id").and_then(Value::as_u64)
+            .ok_or("Nexus returned an LMP file without a numeric file ID")?;
+        if file_by_id.insert(id, file).is_some() {
+            return Err(format!("Nexus returned duplicate metadata for LMP file {id}."));
+        }
+        let version = file.get("version").and_then(Value::as_str).unwrap_or("").trim();
+        let mod_version = file.get("mod_version").and_then(Value::as_str).unwrap_or("").trim();
+        if version == installed_version.trim() || mod_version == installed_version.trim() {
+            installed_matches.push(id);
+        }
+    }
+    if installed_matches.is_empty() {
+        return Err(format!(
+            "Installed LMP version {installed_version} is not represented in the live Nexus file metadata. Ferrum will not guess an update starting file; use the full-package installer or inspect the installation."
+        ));
+    }
+    if installed_matches.len() > 1 {
+        return Err(format!(
+            "Installed LMP version {installed_version} matches multiple Nexus files. The update starting point is ambiguous."
+        ));
+    }
+
+    let mut outgoing = std::collections::BTreeMap::<u64, Vec<u64>>::new();
+    for edge in updates {
+        let old_id = edge.get("old_file_id").and_then(Value::as_u64)
+            .ok_or("Nexus returned an update relationship without an old file ID")?;
+        let new_id = edge.get("new_file_id").and_then(Value::as_u64)
+            .ok_or("Nexus returned an update relationship without a new file ID")?;
+        if old_id == 0 || new_id == 0 || old_id == new_id {
+            return Err("Nexus returned an invalid LMP file-update relationship.".into());
+        }
+        let targets = outgoing.entry(old_id).or_default();
+        if !targets.contains(&new_id) {
+            targets.push(new_id);
+        }
+    }
+
+    let mut visited = std::collections::BTreeSet::<u64>::new();
+    let mut current = installed_matches[0];
+    visited.insert(current);
+    let mut steps = Vec::<Value>::new();
+
+    loop {
+        let Some(targets) = outgoing.get(&current) else { break; };
+        if targets.is_empty() { break; }
+        if targets.len() != 1 {
+            return Err(format!(
+                "Nexus declares multiple successor files after LMP file {current}. The update chain branches, so Ferrum will not guess which package to apply."
+            ));
+        }
+        let next_id = targets[0];
+        if !visited.insert(next_id) {
+            return Err("Nexus LMP file-update relationships contain a cycle; no update plan was created.".into());
+        }
+        let file = file_by_id.get(&next_id)
+            .ok_or_else(|| format!("Nexus update relationship points to file {next_id}, but its file metadata is missing."))?;
+        let category = file.get("category_name").and_then(Value::as_str).unwrap_or("UNKNOWN");
+        if matches!(category.to_ascii_lowercase().as_str(), "archived" | "deleted" | "old_version") {
+            return Err(format!(
+                "Nexus's next declared LMP file {next_id} is categorised as {category}; Ferrum stopped rather than skipping a required step."
+            ));
+        }
+
+        let name = file.get("name").and_then(Value::as_str).unwrap_or("LMP update");
+        let version = file.get("version").and_then(Value::as_str)
+            .or_else(|| file.get("mod_version").and_then(Value::as_str))
+            .unwrap_or("");
+        let file_name = file.get("file_name").and_then(Value::as_str).unwrap_or("");
+        let size = file.get("size_in_bytes").and_then(Value::as_u64);
+        steps.push(serde_json::json!({
+            "step": steps.len() + 1,
+            "file_id": next_id,
+            "name": name,
+            "version": version,
+            "category_name": category,
+            "file_name": file_name,
+            "size_in_bytes": size,
+            "nexus_url": format!(
+                "https://www.nexusmods.com/{}/mods/{}?tab=files&file_id={}",
+                MASS_EFFECT_LMP_DOMAIN, MASS_EFFECT_LMP_MOD_ID, next_id
+            ),
+            "requires_manual_download_authorisation": true,
+            "archive_is_not_assumed_to_be_a_binary_delta": true
+        }));
+        if steps.len() > MAX_STEPS {
+            return Err("Nexus LMP update chain exceeds 50 steps; no automatic plan was created.".into());
+        }
+        current = next_id;
+    }
+
+    let target_version = steps.last()
+        .and_then(|step| step.get("version"))
+        .and_then(Value::as_str)
+        .unwrap_or(installed_version);
+    let status = if steps.is_empty() { "up_to_date" } else { "update_available" };
+    let message = if steps.is_empty() {
+        format!("LMP {installed_version} has no further author-declared update steps in Nexus metadata.")
+    } else {
+        format!(
+            "{} author-declared Nexus file update step(s) are available after LMP {installed_version}. Download and inspect them in the listed order; this does not assert that they are binary deltas.",
+            steps.len()
+        )
+    };
+
+    Ok(serde_json::json!({
+        "status": status,
+        "installed_version": installed_version,
+        "target_version": target_version,
+        "steps": steps,
+        "message": message
+    }))
 }
 
 /// Consume one narrowly scoped Nexus request from an approved Mass Effect RPC.
@@ -208,8 +356,8 @@ async fn process_nexus_request_envelope(
     // Re-check the exact version's user grants at the privileged host boundary.
     permissions.authorize_method(manifest, method)?;
 
-    let (request_id, game_domain, mod_id) =
-        parse_mass_effect_lmp_nexus_request(&value)?;
+    let (request_id, game_domain, mod_id, installed_version) =
+        parse_mass_effect_lmp_nexus_request(&value, method)?;
     let result = crate::nexus::mod_files(&game_domain, mod_id).await;
 
     let Some(object) = value.as_object_mut() else {
@@ -227,6 +375,27 @@ async fn process_nexus_request_envelope(
                 metadata.get("file_updates").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
             );
             object.insert("nexus_status".into(), Value::String("loaded".into()));
+            if let Some(installed_version) = installed_version.as_deref() {
+                match plan_nexus_lmp_updates(
+                    object.get("nexus_files").unwrap_or(&Value::Null),
+                    object.get("nexus_file_updates").unwrap_or(&Value::Null),
+                    installed_version,
+                ) {
+                    Ok(plan) => {
+                        object.insert("nexus_update_chain_status".into(), Value::String("loaded".into()));
+                        object.insert("nexus_update_chain".into(), plan);
+                    }
+                    Err(error) => {
+                        object.insert("nexus_update_chain_status".into(), Value::String("failed".into()));
+                        object.insert("nexus_update_chain_error".into(), Value::String(error));
+                        object.insert("nexus_update_chain".into(), serde_json::json!({
+                            "status": "failed",
+                            "installed_version": installed_version,
+                            "steps": []
+                        }));
+                    }
+                }
+            }
             object.insert("nexus_results".into(), serde_json::json!([{
                 "id": request_id,
                 "status": "success"
@@ -442,6 +611,65 @@ fn params_match(declared: &Value, requested: &Value) -> bool {
 #[cfg(test)]
 mod nexus_envelope_tests {
     use super::*;
+
+    fn sample_nexus_files() -> (Value, Value) {
+        (
+            serde_json::json!([
+                {"file_id":14807,"name":"LMP 1.0.36","version":"1.0.36","category_name":"MAIN","file_name":"lmp-1.0.36.7z","size_in_bytes":1000},
+                {"file_id":14988,"name":"LMP 1.1","version":"1.1","category_name":"PATCH","file_name":"lmp-1.1.zip","size_in_bytes":500},
+                {"file_id":15020,"name":"LMP 1.1.1","version":"1.1.1","category_name":"PATCH","file_name":"lmp-1.1.1.zip","size_in_bytes":600}
+            ]),
+            serde_json::json!([
+                {"old_file_id":14807,"new_file_id":14988},
+                {"old_file_id":14988,"new_file_id":15020}
+            ])
+        )
+    }
+
+    #[test]
+    fn nexus_update_planner_follows_author_declared_file_edges() {
+        let (files, updates) = sample_nexus_files();
+        let plan = plan_nexus_lmp_updates(&files, &updates, "1.0.36").unwrap();
+        assert_eq!(plan["status"], "update_available");
+        assert_eq!(plan["target_version"], "1.1.1");
+        assert_eq!(plan["steps"].as_array().unwrap().len(), 2);
+        assert_eq!(plan["steps"][0]["file_id"], 14988);
+        assert_eq!(plan["steps"][1]["file_id"], 15020);
+        assert_eq!(plan["steps"][0]["category_name"], "PATCH");
+        assert_eq!(plan["steps"][0]["archive_is_not_assumed_to_be_a_binary_delta"], true);
+    }
+
+    #[test]
+    fn nexus_update_planner_fails_closed_on_missing_or_ambiguous_start_and_branch() {
+        let (files, updates) = sample_nexus_files();
+        assert!(plan_nexus_lmp_updates(&files, &updates, "0.9.0").is_err());
+
+        let mut duplicate = files.clone();
+        duplicate.as_array_mut().unwrap().push(serde_json::json!({
+            "file_id": 15021, "version": "1.0.36", "category_name": "MAIN"
+        }));
+        assert!(plan_nexus_lmp_updates(&duplicate, &updates, "1.0.36").is_err());
+
+        let branched = serde_json::json!([
+            {"old_file_id":14807,"new_file_id":14988},
+            {"old_file_id":14807,"new_file_id":15020}
+        ]);
+        assert!(plan_nexus_lmp_updates(&files, &branched, "1.0.36").is_err());
+
+        let cycle = serde_json::json!([
+            {"old_file_id":14807,"new_file_id":14988},
+            {"old_file_id":14988,"new_file_id":14807}
+        ]);
+        assert!(plan_nexus_lmp_updates(&files, &cycle, "1.0.36").is_err());
+    }
+
+    #[test]
+    fn nexus_update_planner_detects_up_to_date_installation() {
+        let (files, updates) = sample_nexus_files();
+        let plan = plan_nexus_lmp_updates(&files, &updates, "1.1.1").unwrap();
+        assert_eq!(plan["status"], "up_to_date");
+        assert_eq!(plan["steps"].as_array().unwrap().len(), 0);
+    }
 
     #[test]
     fn nexus_operation_requires_the_exact_lmp_method_and_both_permissions() {
