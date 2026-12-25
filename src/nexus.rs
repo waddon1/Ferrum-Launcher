@@ -40,7 +40,7 @@ const TOKEN_REFRESH_SKEW_SECS: u64 = 60;
 const SSO_ENDPOINT: &str = "wss://sso.nexusmods.com";
 const SSO_LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const SSO_READ_INTERVAL: Duration = Duration::from_secs(20);
-const SSO_MAX_RECONNECTS: usize = 12;
+const SSO_MAX_RECONNECTS: usize = 3;
 const SSO_MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
@@ -887,11 +887,6 @@ pub async fn login_sso() -> Result<Identity> {
             continue;
         }
 
-        if !browser_opened {
-            open_browser(authorise_url.as_str()).await?;
-            browser_opened = true;
-        }
-
         let mut reconnect = false;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -927,6 +922,10 @@ pub async fn login_sso() -> Result<Identity> {
                     match parse_sso_message(text.as_str())? {
                         SsoMessage::ConnectionToken(token) => {
                             connection_token = Some(token);
+                            if !browser_opened {
+                                open_browser(authorise_url.as_str()).await?;
+                                browser_opened = true;
+                            }
                         }
                         SsoMessage::ApiKey(api_key) => {
                             let identity = validate_api_key(&api_key)
