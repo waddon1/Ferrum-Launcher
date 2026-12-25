@@ -960,6 +960,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nexus_sso_slug_is_validated_before_browser_redirect() {
+        assert_eq!(validate_sso_slug("ferrum-launcher").unwrap(), "ferrum-launcher");
+        assert_eq!(validate_sso_slug("Ferrum_2.0").unwrap(), "Ferrum_2.0");
+        assert!(validate_sso_slug("").is_err());
+        assert!(validate_sso_slug("not a slug").is_err());
+        assert!(validate_sso_slug("slug/redirect").is_err());
+        assert!(validate_sso_slug(&"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn nexus_sso_protocol_two_connection_token_is_parsed() {
+        let message = parse_sso_message(
+            r#"{"success":true,"data":{"connection_token":"X5SjO3P4i8tiBgMdYVTCh3z57ZnWVK5z"},"error":null}"#,
+        ).unwrap();
+        assert_eq!(
+            message,
+            SsoMessage::ConnectionToken("X5SjO3P4i8tiBgMdYVTCh3z57ZnWVK5z".into())
+        );
+    }
+
+    #[test]
+    fn nexus_sso_protocol_two_application_key_is_parsed_without_logging_it() {
+        let message = parse_sso_message(
+            r#"{"success":true,"data":{"api_key":"A-valid-test-key"},"error":null}"#,
+        ).unwrap();
+        assert_eq!(message, SsoMessage::ApiKey("A-valid-test-key".into()));
+    }
+
+    #[test]
+    fn nexus_sso_errors_and_unknown_messages_are_rejected() {
+        assert!(parse_sso_message(
+            r#"{"success":false,"data":null,"error":"User denied the request"}"#
+        ).is_err());
+        assert!(parse_sso_message(
+            r#"{"success":true,"data":{"unexpected":"value"},"error":null}"#
+        ).is_err());
+        assert!(parse_sso_message(
+            r#"{"success":true,"data":{"api_key":"bad\nkey"},"error":null}"#
+        ).is_err());
+        assert!(parse_sso_message(&" ".repeat(SSO_MAX_MESSAGE_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn nexus_sso_request_id_is_a_random_rfc4122_version_four_uuid() {
+        let id = random_uuid_v4().unwrap();
+        assert_eq!(id.len(), 36);
+        assert_eq!(id.as_bytes()[8], b'-');
+        assert_eq!(id.as_bytes()[13], b'-');
+        assert_eq!(id.as_bytes()[18], b'-');
+        assert_eq!(id.as_bytes()[23], b'-');
+        assert_eq!(id.as_bytes()[14], b'4');
+        assert!(matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+    }
+
+    #[test]
     fn api_requests_identify_ferrum_and_current_version() {
         let request = identify_application(
             reqwest::Client::new().get("https://api.nexusmods.com/v1/users/validate"),
