@@ -648,14 +648,132 @@ async fn oauth_get(url: &Url) -> Result<Value> {
     response_json(response).await
 }
 
+async fn get_authenticated_json(url: &Url) -> Result<Value> {
+    if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
+        return api_get_with_key(url, &api_key).await;
+    }
+    oauth_get(url).await
+}
+
 async fn get_json(path: &str) -> Result<Value> {
     let url = api_url(path)?;
+    get_authenticated_json(&url).await
+}
 
-    if let Some(api_key) = crate::secrets::get_nexus_api_key()? {
-        return api_get_with_key(&url, &api_key).await;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NxmDownloadAuth {
+    pub key: Option<String>,
+    pub expires: Option<u64>,
+}
+
+fn parse_nxm_download_auth(
+    raw: Option<&str>,
+    game_domain: &str,
+    mod_id: u64,
+    file_id: u64,
+) -> Result<NxmDownloadAuth> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(NxmDownloadAuth { key: None, expires: None });
+    };
+    if raw.len() > 8192 || raw.chars().any(char::is_control) {
+        bail!("Nexus Download with Manager link is invalid or too large");
+    }
+    let url = Url::parse(raw).context("could not parse the Nexus Download with Manager link")?;
+    if url.scheme() != "nxm"
+        || url.host_str() != Some(game_domain)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+    {
+        bail!("Download with Manager link does not belong to the selected Nexus game");
+    }
+    let segments: Vec<_> = url.path_segments()
+        .context("Download with Manager link has no path")?
+        .collect();
+    if segments.as_slice() != ["", "mods", &mod_id.to_string(), "files", &file_id.to_string()] {
+        bail!("Download with Manager link does not match the selected Nexus mod and file");
     }
 
-    oauth_get(&url).await
+    let mut key = None;
+    let mut expires = None;
+    for (name, value) in url.query_pairs() {
+        match name.as_ref() {
+            "key" => {
+                if key.is_some() {
+                    bail!("Download with Manager link contains duplicate key parameters");
+                }
+                let value = value.into_owned();
+                if value.is_empty() || value.len() > 2048 || value.chars().any(char::is_control) {
+                    bail!("Download with Manager link contains an invalid key");
+                }
+                key = Some(value);
+            }
+            "expires" => {
+                if expires.is_some() {
+                    bail!("Download with Manager link contains duplicate expiry parameters");
+                }
+                let parsed = value.parse::<u64>()
+                    .context("Download with Manager link contains an invalid expiry time")?;
+                if parsed <= now_unix() {
+                    bail!("Download with Manager link has expired; copy a fresh link from Nexus");
+                }
+                expires = Some(parsed);
+            }
+            _ => {}
+        }
+    }
+
+    match (&key, expires) {
+        (Some(_), Some(_)) | (None, None) => {}
+        _ => bail!("Download with Manager link must contain both key and expires parameters"),
+    }
+    Ok(NxmDownloadAuth { key, expires })
+}
+
+/// Request the signed Nexus file mirrors for one user-selected file. Returned
+/// URLs are crate-private and must never be sent to a module or written to logs.
+pub(crate) async fn download_urls(
+    game_domain: &str,
+    mod_id: u64,
+    file_id: u64,
+    nxm_link: Option<&str>,
+) -> Result<Vec<String>> {
+    let domain = validate_game_domain(game_domain)?;
+    if mod_id == 0 || file_id == 0 {
+        bail!("Nexus mod and file IDs must be positive integers");
+    }
+    let auth = parse_nxm_download_auth(nxm_link, &domain, mod_id, file_id)?;
+    let mut url = api_url(&format!(
+        "games/{domain}/mods/{mod_id}/files/{file_id}/download_link"
+    ))?;
+    if let (Some(key), Some(expires)) = (auth.key.as_deref(), auth.expires) {
+        url.query_pairs_mut()
+            .append_pair("key", key)
+            .append_pair("expires", &expires.to_string());
+    }
+    let response = get_authenticated_json(&url).await?;
+    let candidates = response.as_array()
+        .or_else(|| response.get("download_links").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_else(|| {
+            response.get("download_link").cloned()
+                .into_iter().collect()
+        });
+    if candidates.is_empty() {
+        bail!("Nexus did not return any download mirrors for the selected file");
+    }
+    if candidates.len() > 10 {
+        bail!("Nexus returned too many mirrors for one file request");
+    }
+    let urls: Vec<String> = candidates.iter()
+        .filter_map(|candidate| candidate.get("URI").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect();
+    if urls.is_empty() {
+        bail!("Nexus returned download mirrors in an unsupported format");
+    }
+    Ok(urls)
 }
 
 
@@ -1153,6 +1271,55 @@ mod tests {
         assert!(validate_redirect_uri("https://127.0.0.1:43821/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1/oauth/callback").is_err());
         assert!(validate_redirect_uri("http://127.0.0.1:0/oauth/callback").is_err());
+    }
+
+    #[test]
+    fn nxm_download_auth_requires_a_link_matching_the_selected_lmp_file() {
+        let link = "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=download-key&expires=4102444800&user_id=123";
+        let parsed = parse_nxm_download_auth(
+            Some(link), "masseffectlegendaryedition", 2009, 14807
+        ).unwrap();
+        assert_eq!(parsed.key.as_deref(), Some("download-key"));
+        assert_eq!(parsed.expires, Some(4102444800));
+        assert_eq!(
+            parse_nxm_download_auth(None, "masseffectlegendaryedition", 2009, 14807).unwrap(),
+            NxmDownloadAuth { key: None, expires: None }
+        );
+    }
+
+    #[test]
+    fn nxm_download_auth_rejects_wrong_mod_wrong_file_and_expired_tokens() {
+        let link = "nxm://masseffectlegendaryedition/mods/2009/files/14807?key=k&expires=4102444800";
+        assert!(parse_nxm_download_auth(
+            Some(link), "masseffectlegendaryedition", 1, 14807
+        ).is_err());
+        assert!(parse_nxm_download_auth(
+            Some(link), "masseffectlegendaryedition", 2009, 14988
+        ).is_err());
+        assert!(parse_nxm_download_auth(
+            Some("nxm://skyrim/mods/2009/files/14807?key=k&expires=4102444800"),
+            "masseffectlegendaryedition", 2009, 14807
+        ).is_err());
+        assert!(parse_nxm_download_auth(
+            Some("nxm://masseffectlegendaryedition/mods/2009/files/14807?key=k&expires=1"),
+            "masseffectlegendaryedition", 2009, 14807
+        ).is_err());
+    }
+
+    #[test]
+    fn nxm_download_auth_requires_key_and_expiry_together() {
+        assert!(parse_nxm_download_auth(
+            Some("nxm://masseffectlegendaryedition/mods/2009/files/14807?key=only-key"),
+            "masseffectlegendaryedition", 2009, 14807
+        ).is_err());
+        assert!(parse_nxm_download_auth(
+            Some("nxm://masseffectlegendaryedition/mods/2009/files/14807?expires=4102444800"),
+            "masseffectlegendaryedition", 2009, 14807
+        ).is_err());
+        assert!(parse_nxm_download_auth(
+            Some("http://example.invalid/mods/2009/files/14807?key=k&expires=4102444800"),
+            "masseffectlegendaryedition", 2009, 14807
+        ).is_err());
     }
 
     #[test]
