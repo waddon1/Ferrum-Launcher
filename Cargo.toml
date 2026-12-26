@@ -1,6 +1,6 @@
 [package]
 name = "ferrum-launcher"
-version = "1.0.49"
+version = "1.0.50"
 edition = "2024"
 rust-version = "1.100"
 description = "Ferrum Launcher — a modular, game-neutral launcher and module host"
@@ -46,7 +46,7 @@ rfd = { version = "0.18", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 reflink-copy = "0.1.34"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-wgpu = { version = "31.0.1", default-features = false, features = ["vulkan"] }
+wgpu = { version = "30.0.2", default-features = false, features = ["vulkan"] }
 
 [profile.release]
 lto = false
