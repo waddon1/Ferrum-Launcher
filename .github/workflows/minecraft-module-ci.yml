@@ -71,7 +71,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload Linux module and FME CLI binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ferrum-minecraft-module-${{ steps.module-version.outputs.version }}-linux-x86_64
           path: |
