@@ -1,0 +1,35 @@
+name: Repair Linux Vulkan Cargo lockfile
+
+on:
+  push:
+    branches: [fix/linux-vulkan-cargo-lock]
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate-lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Regenerate and validate lockfile
+        run: |
+          cargo update --workspace
+          cargo test --locked
+          cargo build --locked --release --bin ferrum-launcher
+      - name: Commit regenerated lockfile and remove repair workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/repair-linux-vulkan-lock.yml
+          if git diff --cached --quiet; then
+            echo "No lockfile or workflow changes to commit."
+            exit 0
+          fi
+          git add Cargo.lock
+          git commit -m "Fix Linux Vulkan Cargo lockfile"
+          git push origin HEAD:${{ github.ref_name }}
