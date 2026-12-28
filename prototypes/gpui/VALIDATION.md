@@ -35,3 +35,7 @@
 
 ## Integration gate
 Do not replace the production egui shell until the prototype has passed the desktop checks and the existing module host, account, installation and update flows have been connected and regression-tested.
+
+## Update permission preview
+- [ ] Update review identifies the target version and highlights newly requested or expanded permissions.
+- [ ] Update review uses “Accept and update”; declining leaves the installed version and its grants unchanged.
