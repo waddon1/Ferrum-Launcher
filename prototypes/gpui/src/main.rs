@@ -116,15 +116,15 @@ impl AuroraShell {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .px_3()
+                    .px(if self.sidebar_collapsed { px(2.) } else { px(12.) })
                     .py_2()
                     .rounded_md()
                     .bg(if selected { rgb(0x29212a) } else { rgb(COLOR_NAV_IDLE) })
                     .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_NAV) })
                     .child(
                         div()
-                            .w(px(7.))
-                            .h(px(7.))
+                            .w(if self.sidebar_collapsed { px(0.) } else { px(7.) })
+                            .h(if self.sidebar_collapsed { px(0.) } else { px(7.) })
                             .rounded_full()
                             .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
                     )
