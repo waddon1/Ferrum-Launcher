@@ -57,3 +57,9 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Escape dismisses cancellable dialogs and does not interrupt a non-cancellable commit phase.
 - [ ] Backdrop interaction cannot activate controls behind the dialog.
 - [ ] Verify focus order and visible focus indicators with keyboard-only navigation.
+
+## Responsive permission modal
+- [ ] At a narrow window width, the permission modal remains within the viewport with visible outer margins.
+- [ ] At narrow widths, permission descriptions and scope labels remain readable without horizontal clipping.
+- [ ] Footer text and actions wrap cleanly when they cannot fit on one row.
+- [ ] At standard desktop widths, the modal remains capped at its intended 620 px maximum width.
