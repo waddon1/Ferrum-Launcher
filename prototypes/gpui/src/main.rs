@@ -83,15 +83,21 @@ struct AuroraShell {
     install_trigger_focus: FocusHandle,
     update_trigger_focus: FocusHandle,
     dialog_return_focus: Option<FocusHandle>,
+    installed_modules: Vec<ferrum_launcher::InstalledModuleSummary>,
     module_count_label: String,
     module_inventory_error: Option<String>,
 }
 
 impl AuroraShell {
     fn new(cx: &mut Context<Self>) -> Self {
-        let (module_count_label, module_inventory_error) = match ferrum_launcher::installed_modules() {
-            Ok(modules) => (format!("{} modules installed", modules.len()), None),
-            Err(error) => ("Module inventory unavailable".to_owned(), Some(format!("{error:#}"))),
+        let (installed_modules, module_count_label, module_inventory_error) = match ferrum_launcher::installed_modules() {
+            Ok(modules) => (modules, String::new(), None),
+            Err(error) => (Vec::new(), "Module inventory unavailable".to_owned(), Some(format!("{error:#}"))),
+        };
+        let module_count_label = if module_inventory_error.is_none() {
+            format!("{} modules installed", installed_modules.len())
+        } else {
+            module_count_label
         };
         Self {
             active: Destination::Library,
@@ -107,6 +113,7 @@ impl AuroraShell {
             install_trigger_focus: cx.focus_handle(),
             update_trigger_focus: cx.focus_handle(),
             dialog_return_focus: None,
+            installed_modules,
             module_count_label,
             module_inventory_error,
         }
@@ -118,10 +125,12 @@ impl AuroraShell {
         match ferrum_launcher::installed_modules() {
             Ok(modules) => {
                 self.module_count_label = format!("{} modules installed", modules.len());
+                self.installed_modules = modules;
                 self.module_inventory_error = None;
             }
             Err(error) => {
                 self.module_count_label = "Module inventory unavailable".to_owned();
+                self.installed_modules.clear();
                 self.module_inventory_error = Some(format!("{error:#}"));
             }
         }
@@ -765,29 +774,52 @@ impl AuroraShell {
                         .child(div().text_color(rgb(0xf0f2f5)).text_xl().child("Installed modules"))
                         .child(div().text_color(rgb(0x8792a0)).text_sm().child("Your games, ready when you are.")),
                 )
+                .when(self.module_inventory_error.is_some(), |content| {
+                    content.child(
+                        div()
+                            .rounded_md()
+                            .bg(rgb(0x30252c))
+                            .border_1()
+                            .border_color(rgb(0x70414a))
+                            .p_3()
+                            .text_color(rgb(0xffa0a6))
+                            .text_sm()
+                            .child(self.module_inventory_error.clone().unwrap_or_default()),
+                    )
+                })
+                .when(self.installed_modules.is_empty() && self.module_inventory_error.is_none(), |content| {
+                    content.child(
+                        div()
+                            .rounded_lg()
+                            .bg(rgb(COLOR_SURFACE_SUBTLE))
+                            .border_1()
+                            .border_color(rgb(COLOR_BORDER_SUBTLE))
+                            .p_6()
+                            .text_color(rgb(COLOR_TEXT_SECONDARY))
+                            .text_sm()
+                            .child("No installed modules were found. Discover a module to get started."),
+                    )
+                })
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .child(self.game_card(
-                            "Minecraft",
-                            "Modrinth modpacks and instances",
-                            "MODRINTH",
-                            "MINECRAFT",
-                            0x263a36,
-                            Destination::Minecraft,
-                            cx,
-                        ))
-                        .child(self.game_card(
-                            "Mass Effect Legendary Edition",
-                            "Legendary Edition Multiplayer",
-                            "LMP",
-                            "MASS EFFECT",
-                            0x293344,
-                            Destination::MassEffect,
-                            cx,
-                        )),
+                        .children(self.installed_modules.iter().map(|module| {
+                            div()
+                                .w(px(320.))
+                                .rounded_lg()
+                                .bg(rgb(COLOR_SURFACE))
+                                .border_1()
+                                .border_color(rgb(COLOR_BORDER))
+                                .p_5()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, module.version)))
+                        })),
                 ),
             Destination::Discover => div()
                 .flex()
