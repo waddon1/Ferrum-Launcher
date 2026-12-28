@@ -76,8 +76,8 @@ Before installing or updating a module, show one permission review dialog contai
 - **Library:** installed games/modules only; open a game workspace, launch where supported, and reach its settings.
 - **Discover:** browse supported games and providers; show compatibility and requirements before installation.
 - **Downloads:** active and recent installs/updates, with progress and actionable failures.
-- **Minecraft workspace:** Featured Modrinth packs, installed instances, instance actions and explicit update controls. No background individual-mod update checks.
-- **Mass Effect workspace:** separate LMP, MilanHost and LMP Launcher status/actions; detection and install location are visible.
+- **Minecraft workspace:** Separate Featured Modrinth discovery from the installed-instance library. Make installation, launch, settings and explicit modpack updates easy to distinguish. No background individual-mod update checks.
+- **Mass Effect workspace:** Show LMP, MilanHost and LMP Launcher as independently versioned components, with separate update actions and a visible game-detection/install-location state.
 - **Settings:** application-wide preferences first; module-specific preferences stay in the relevant game workspace.
 
 ## Accessibility and interaction
@@ -100,3 +100,7 @@ Before installing or updating a module, show one permission review dialog contai
 7. Verify the complete permission set is shown before install/update, decline cancels the operation cleanly, undeclared capabilities are denied, and the host enforces every accepted grant without bypassing Flatpak or OS-level restrictions.
 
 Until these gates pass, Aurora 2.0 remains an isolated prototype and the existing production UI remains the supported interface.
+
+## Workspace hierarchy iteration
+
+The GPUI preview now gives Minecraft a distinct Modrinth discovery surface and installed-instance surface, each with its own heading, purpose and next action. The Mass Effect workspace groups LMP, MilanHost and LMP Launcher into independent component cards with separate version/status rows and update actions. These controls remain visual previews: they do not yet call the module host, inspect local installations, or execute updates. Do not present placeholder status as detected runtime state.
