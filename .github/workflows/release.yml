@@ -139,7 +139,6 @@ jobs:
           manifest.write_text(contents, encoding="utf-8")
           print("Configured the Nexus registered-app slug for this Flatpak build.")
           PY
-
       - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
@@ -161,8 +160,6 @@ jobs:
           echo "FLATPAK_GPG_FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
       - name: Sign application commit and repository summary
         run: |
-          # The summary signature alone is not enough: OSTree also verifies
-          # the application commit itself when the remote has GPG verification enabled.
           flatpak build-sign repo io.github.waddon1.FerrumLauncher stable --gpg-sign="$FLATPAK_GPG_FINGERPRINT"
           flatpak build-update-repo --generate-static-deltas --gpg-sign="$FLATPAK_GPG_FINGERPRINT" repo
       - name: Prepare Flatpakref site
@@ -211,9 +208,15 @@ jobs:
     name: Publish signed Flatpak repository
     runs-on: ubuntu-24.04
     needs: [flatpak]
+    # Use a dedicated environment to avoid stale branch/tag allowlists on
+    # the auto-created github-pages environment blocking release-tag deployments.
+    # actions/deploy-pages supports a custom environment name.
     environment:
-      name: github-pages
+      name: ferrum-flatpak-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - name: Deploy repository to GitHub Pages
         id: deployment
