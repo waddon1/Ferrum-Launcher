@@ -80,3 +80,14 @@ pub fn save_settings(settings: &settings::Settings) -> Result<()> {
 pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::ListInstancesResponse>> {
     module_system::minecraft_client::list_instances(&data_root()).await
 }
+
+/// Ask the installed Mass Effect module for its declarative UI contribution.
+/// The host still validates the module manifest and authorizes the RPC method.
+pub async fn mass_effect_ui_contribution() -> Result<serde_json::Value> {
+    module_system::module_client::request_value(
+        &data_root(),
+        "io.github.waddon1.mass-effect",
+        "module.ui.describe",
+        serde_json::json!({}),
+    ).await
+}
