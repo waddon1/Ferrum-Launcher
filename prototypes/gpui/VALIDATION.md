@@ -34,11 +34,12 @@
 - [ ] Ferrum approval does not bypass Flatpak or operating-system permissions.
 
 ## Core integration
-- [ ] GPUI links against the Ferrum Core library facade rather than duplicating module logic.
-- [ ] Library inventory is loaded from the validated Core module registry on startup.
-- [ ] Refresh reloads the actual installed-module inventory and surfaces discovery errors.
+- [x] GPUI links against the Ferrum Core library facade rather than duplicating module logic.
+- [x] Library inventory is loaded from the validated Core module registry on startup.
+- [x] Refresh reloads the actual installed-module inventory and surfaces discovery errors.
 - [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
-- [ ] Discover uses the official module catalogue and exposes validated release metadata.
+- [x] Discover fetches the authoritative combined official module catalogue through Core and renders validated module metadata and non-yanked published version labels.
+- [ ] Discover provides release detail inspection and permission review for a selected exact release.
 - [ ] Install/update permission review is built from the exact validated target manifest before download or filesystem mutation.
 - [ ] Accepted installs and updates use the existing Core installer, permission store and host enforcement.
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
