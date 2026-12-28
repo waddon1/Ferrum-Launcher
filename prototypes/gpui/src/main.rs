@@ -79,6 +79,7 @@ struct AuroraShell {
     dialog_focus: FocusHandle,
     decline_focus: FocusHandle,
     accept_focus: FocusHandle,
+    dialog_focus_on_accept: bool,
     install_trigger_focus: FocusHandle,
     update_trigger_focus: FocusHandle,
     dialog_return_focus: Option<FocusHandle>,
@@ -96,6 +97,7 @@ impl AuroraShell {
             dialog_focus: cx.focus_handle(),
             decline_focus: cx.focus_handle(),
             accept_focus: cx.focus_handle(),
+            dialog_focus_on_accept: false,
             install_trigger_focus: cx.focus_handle(),
             update_trigger_focus: cx.focus_handle(),
             dialog_return_focus: None,
@@ -496,11 +498,13 @@ impl AuroraShell {
             .on_key_down(cx.listener(|this, event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => this.close_dialog(window, cx),
-                    "tab" if event.keystroke.modifiers.shift => {
-                        window.focus(&this.accept_focus, cx);
-                    }
                     "tab" => {
-                        window.focus(&this.decline_focus, cx);
+                        this.dialog_focus_on_accept = !this.dialog_focus_on_accept;
+                        if this.dialog_focus_on_accept {
+                            window.focus(&this.accept_focus, cx);
+                        } else {
+                            window.focus(&this.decline_focus, cx);
+                        }
                     }
                     _ => {}
                 }
@@ -793,6 +797,7 @@ impl AuroraShell {
                                             this.permission_review_is_update = false;
                                             this.dialog_return_focus = Some(this.install_trigger_focus.clone());
                                             this.show_permission_review = true;
+                                            this.dialog_focus_on_accept = false;
                                             window.focus(&this.decline_focus, cx);
                                             cx.notify();
                                         }))
