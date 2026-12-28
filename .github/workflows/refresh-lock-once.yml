@@ -1,0 +1,35 @@
+name: Regenerate Cargo.lock after credential store migration
+
+on:
+  push:
+    branches:
+      - fix/secure-dbus-keyring-backend
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate-lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Configure SHA-256 Git repository support
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fix/secure-dbus-keyring-backend
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libdbus-1-dev libx11-dev libxkbcommon-dev libwayland-dev libxrandr-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev
+      - name: Resolve and compile the updated credential backend
+        run: cargo check --all-targets
+      - name: Commit the regenerated lockfile and remove this one-time workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/refresh-lock-once.yml
+          git add Cargo.lock
+          git commit -m "chore: regenerate lockfile for secure credential backend"
+          git pull --rebase origin fix/secure-dbus-keyring-backend
+          git push origin HEAD:fix/secure-dbus-keyring-backend
