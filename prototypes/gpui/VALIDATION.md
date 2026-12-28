@@ -8,6 +8,7 @@
 - [ ] Bazzite with native Wayland session.
 - [ ] Bazzite under XWayland.
 - [ ] Verify HiDPI scaling, resize behavior, keyboard focus and scrolling.
+- [ ] Resize through narrow and wide window sizes; confirm game cards and workspace panels wrap without horizontal clipping.
 - [ ] Confirm the actual GPUI rendering backend on Linux; GPU acceleration alone does not prove Vulkan is used.
 - [ ] Enforce Ferrum's Vulkan-only Linux requirement before production adoption; reject an OpenGL backend rather than silently falling back to it.
 - [ ] Measure software-rendering behavior separately, without treating it as proof of Vulkan compliance.
