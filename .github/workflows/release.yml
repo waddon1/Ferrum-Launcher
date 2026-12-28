@@ -1,8 +1,9 @@
 name: Publish Ferrum Linux Vulkan release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'V*'
   workflow_dispatch:
     inputs:
       tag:
@@ -16,7 +17,7 @@ permissions:
   id-token: write
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   linux-vulkan:
@@ -81,6 +82,8 @@ jobs:
     name: Build and sign Linux Flatpak
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure SHA-256 Git repository support
+        run: git config --global init.defaultObjectFormat sha256
       - name: Check out Linux Vulkan branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -229,7 +232,18 @@ jobs:
         run: |
           cd dist
           for file in *; do sha256sum "$file" > "$file.sha256"; done
-      - name: Upload assets to the existing GitHub Release
+      - name: Create GitHub Release when missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo waddon1/Ferrum-Launcher >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "Ferrum Launcher $RELEASE_TAG" \
+              --generate-notes \
+              --target Linux-Vulkan \
+              --repo waddon1/Ferrum-Launcher
+          fi
+      - name: Upload assets to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Ferrum-Launcher
