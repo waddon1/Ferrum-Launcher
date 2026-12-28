@@ -8,7 +8,7 @@
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use futures_util::{SinkExt, StreamExt};
-use keyring::Entry;
+use keyring_core::{Entry, Error as KeyringError};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
@@ -171,7 +171,7 @@ fn validate_redirect_uri(raw: &str) -> Result<Url> {
 }
 
 fn credential() -> Result<Entry> {
-    Entry::new(SERVICE, ACCOUNT).context("opening the OS credential store for Nexus")
+    crate::secrets::entry_for(SERVICE, ACCOUNT).context("opening the OS credential store for Nexus")
 }
 
 pub fn load_tokens() -> Result<Option<Tokens>> {
@@ -184,7 +184,7 @@ pub fn load_tokens() -> Result<Option<Tokens>> {
             }
             Ok(Some(tokens))
         }
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(KeyringError::NoEntry) => Ok(None),
         Err(error) => Err(error).context("reading Nexus tokens from the OS credential store"),
     }
 }
@@ -197,7 +197,7 @@ fn save_tokens(tokens: &Tokens) -> Result<()> {
 
 pub fn logout() -> Result<()> {
     match credential()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Ok(()) | Err(KeyringError::NoEntry) => {}
         Err(error) => return Err(error).context("removing Nexus tokens from the OS credential store"),
     }
     crate::secrets::delete_nexus_api_key()?;

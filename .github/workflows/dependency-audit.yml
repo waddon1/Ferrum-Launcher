@@ -41,6 +41,10 @@ jobs:
           cargo machete
       - name: Report duplicate dependency versions
         run: cargo tree --locked -d
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit the locked dependency graph
+        run: cargo audit --deny warnings
       - name: Check all targets
         run: cargo check --all-targets --locked
       - name: Run tests
