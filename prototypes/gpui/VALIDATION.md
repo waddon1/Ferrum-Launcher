@@ -71,3 +71,5 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Escape closes the dialog and restores focus to the exact install/update trigger.
 - [ ] Activating either action closes the dialog and restores focus to its trigger.
 - [ ] Focus indicators remain visible on both actions.
+
+- [ ] Clicking the dimmed backdrop does not activate or dismiss underlying page controls.
