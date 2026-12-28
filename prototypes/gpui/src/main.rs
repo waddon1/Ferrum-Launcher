@@ -485,6 +485,7 @@ impl AuroraShell {
             .absolute()
             .inset_0()
             .bg(rgba(0x05080dc8))
+            .p_4()
             .flex()
             .items_center()
             .justify_center()
@@ -514,7 +515,8 @@ impl AuroraShell {
 
     fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .w(px(620.))
+            .w_full()
+            .max_w(px(620.))
             .rounded_lg()
             .bg(rgb(0x191f28))
             .shadow_lg()
@@ -562,8 +564,10 @@ impl AuroraShell {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap_3()
                     .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No installation begins until you accept."))
                     .child(
                         div()
