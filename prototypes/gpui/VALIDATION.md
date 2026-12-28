@@ -48,3 +48,11 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Press Escape and verify the modal closes without granting permissions or starting an operation.
 - [ ] Verify Decline leaves the installed module unchanged; verify the preview accept action does not claim to perform a real install or update.
 - [ ] Verify the modal remains usable at narrow window sizes and with keyboard navigation.
+
+## Shared dialog behavior
+- [ ] Every Aurora dialog is rendered through the shared `dialog_overlay` shell; no dialog creates a separate backdrop or Escape handler.
+- [ ] Opening a dialog moves focus into the dialog, and closing restores focus to the exact invoking control.
+- [ ] Tab and Shift+Tab remain within the active modal dialog.
+- [ ] Escape dismisses cancellable dialogs and does not interrupt a non-cancellable commit phase.
+- [ ] Backdrop interaction cannot activate controls behind the dialog.
+- [ ] Verify focus order and visible focus indicators with keyboard-only navigation.
