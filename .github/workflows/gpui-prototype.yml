@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "prototypes/gpui/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/gpui-prototype.yml"
   push:
     branches:
