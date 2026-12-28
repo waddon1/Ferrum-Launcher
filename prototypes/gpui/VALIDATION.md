@@ -39,3 +39,12 @@ Do not replace the production egui shell until the prototype has passed the desk
 ## Update permission preview
 - [ ] Update review identifies the target version and highlights newly requested or expanded permissions.
 - [ ] Update review uses “Accept and update”; declining leaves the installed version and its grants unchanged.
+
+
+## Permission review modal
+- [ ] Open the install review and verify it is centred above the entire application.
+- [ ] Verify the backdrop dims the sidebar and page content without allowing clicks through.
+- [ ] Open the update review and verify the newly requested permission remains highlighted.
+- [ ] Press Escape and verify the modal closes without granting permissions or starting an operation.
+- [ ] Verify Decline leaves the installed module unchanged; verify the preview accept action does not claim to perform a real install or update.
+- [ ] Verify the modal remains usable at narrow window sizes and with keyboard navigation.
