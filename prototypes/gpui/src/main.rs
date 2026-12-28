@@ -72,6 +72,7 @@ impl Destination {
 struct AuroraShell {
     active: Destination,
     notice: &'static str,
+    sidebar_collapsed: bool,
 }
 
 impl Default for AuroraShell {
@@ -79,6 +80,7 @@ impl Default for AuroraShell {
         Self {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
+            sidebar_collapsed: false,
         }
     }
 }
@@ -87,10 +89,12 @@ impl AuroraShell {
     fn nav_item(
         &self,
         label: &'static str,
+        short_label: &'static str,
         destination: Destination,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.active == destination;
+        let nav_label = if self.sidebar_collapsed { short_label } else { label };
 
         div()
             .id(label)
@@ -108,7 +112,7 @@ impl AuroraShell {
             }))
             .child(
                 div()
-                    .w(px(202.))
+                    .w(if self.sidebar_collapsed { px(42.) } else { px(202.) })
                     .flex()
                     .items_center()
                     .gap_3()
@@ -124,13 +128,13 @@ impl AuroraShell {
                             .rounded_full()
                             .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
                     )
-                    .child(label),
+                    .child(nav_label),
             )
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .w(px(238.))
+            .w(if self.sidebar_collapsed { px(76.) } else { px(238.) })
             .h_full()
             .flex()
             .flex_col()
@@ -163,12 +167,12 @@ impl AuroraShell {
                             .flex()
                             .flex_col()
                             .gap_0()
-                            .child(div().text_color(rgb(0xf2f3f5)).text_lg().child("FERRUM"))
+                            .child(div().text_color(rgb(0xf2f3f5)).text_lg().child(if self.sidebar_collapsed { "F" } else { "FERRUM" }))
                             .child(
                                 div()
                                     .text_color(rgb(COLOR_TEXT_LABEL))
                                     .text_xs()
-                                    .child("GAME PLATFORM"),
+                                    .child(if self.sidebar_collapsed { "" } else { "GAME PLATFORM" }),
                             ),
                     ),
             )
@@ -177,9 +181,9 @@ impl AuroraShell {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.nav_item("Library", Destination::Library, cx))
-                    .child(self.nav_item("Discover", Destination::Discover, cx))
-                    .child(self.nav_item("Downloads", Destination::Downloads, cx)),
+                    .child(self.nav_item("Library", "L", Destination::Library, cx))
+                    .child(self.nav_item("Discover", "D", Destination::Discover, cx))
+                    .child(self.nav_item("Downloads", "↓", Destination::Downloads, cx)),
             )
             .child(
                 div()
@@ -191,20 +195,20 @@ impl AuroraShell {
                             .px_3()
                             .text_xs()
                             .text_color(rgb(COLOR_TEXT_LABEL_DIM))
-                            .child("YOUR MODULES"),
+                            .child(if self.sidebar_collapsed { "" } else { "YOUR MODULES" }),
                     )
-                    .child(self.nav_item("Minecraft", Destination::Minecraft, cx))
-                    .child(self.nav_item("Mass Effect", Destination::MassEffect, cx)),
+                    .child(self.nav_item("Minecraft", "MC", Destination::Minecraft, cx))
+                    .child(self.nav_item("Mass Effect", "ME", Destination::MassEffect, cx)),
             )
             .child(div().flex_1())
-            .child(self.nav_item("Settings", Destination::Settings, cx))
+            .child(self.nav_item("Settings", "S", Destination::Settings, cx))
             .child(
                 div()
                     .px_3()
                     .py_2()
                     .text_xs()
                     .text_color(rgb(COLOR_TEXT_QUIET))
-                    .child("AURORA 2.0  ·  PREVIEW"),
+                    .child(if self.sidebar_collapsed { "AURORA 2.0" } else { "AURORA 2.0  ·  PREVIEW" }),
             )
     }
 
@@ -654,10 +658,33 @@ impl AuroraShell {
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_LABEL)).child(self.active.eyebrow()))
-                            .child(div().text_color(rgb(COLOR_TEXT_PRIMARY)).text_2xl().child(self.active.title())),
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .id("sidebar-toggle")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.sidebar_collapsed = !this.sidebar_collapsed;
+                                        cx.notify();
+                                    }))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .border_1()
+                                    .border_color(rgb(COLOR_BUTTON_BORDER))
+                                    .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                    .text_sm()
+                                    .child(if self.sidebar_collapsed { "Expand" } else { "Collapse" }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(div().text_xs().text_color(rgb(COLOR_ACCENT_LABEL)).child(self.active.eyebrow()))
+                                    .child(div().text_color(rgb(COLOR_TEXT_PRIMARY)).text_2xl().child(self.active.title())),
+                            ),
                     )
                     .child(
                         div()
