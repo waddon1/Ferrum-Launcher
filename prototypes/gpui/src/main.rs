@@ -77,6 +77,8 @@ struct AuroraShell {
     show_permission_review: bool,
     permission_review_is_update: bool,
     dialog_focus: FocusHandle,
+    decline_focus: FocusHandle,
+    accept_focus: FocusHandle,
     install_trigger_focus: FocusHandle,
     update_trigger_focus: FocusHandle,
     dialog_return_focus: Option<FocusHandle>,
@@ -92,6 +94,8 @@ impl AuroraShell {
             show_permission_review: false,
             permission_review_is_update: false,
             dialog_focus: cx.focus_handle(),
+            decline_focus: cx.focus_handle(),
+            accept_focus: cx.focus_handle(),
             install_trigger_focus: cx.focus_handle(),
             update_trigger_focus: cx.focus_handle(),
             dialog_return_focus: None,
@@ -490,8 +494,15 @@ impl AuroraShell {
             .items_center()
             .justify_center()
             .on_key_down(cx.listener(|this, event, window, cx| {
-                if event.keystroke.key.as_str() == "escape" {
-                    this.close_dialog(window, cx);
+                match event.keystroke.key.as_str() {
+                    "escape" => this.close_dialog(window, cx),
+                    "tab" if event.keystroke.modifiers.shift => {
+                        window.focus(&this.accept_focus, cx);
+                    }
+                    "tab" => {
+                        window.focus(&this.decline_focus, cx);
+                    }
+                    _ => {}
                 }
             }))
             .child(content)
@@ -576,6 +587,7 @@ impl AuroraShell {
                             .child(
                                 div()
                                     .id("decline-module-permissions")
+                                    .track_focus(&self.decline_focus)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.show_permission_review = false;
                                         this.notice = if this.permission_review_is_update { "Update cancelled. The installed module and its permissions were left unchanged." } else { "Installation cancelled. No module permissions were granted." };
@@ -598,6 +610,7 @@ impl AuroraShell {
                             .child(
                                 div()
                                     .id("accept-module-permissions")
+                                    .track_focus(&self.accept_focus)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.show_permission_review = false;
                                         this.notice = if this.permission_review_is_update { "Update permissions accepted in the UI preview. No update was performed." } else { "Permissions accepted in the UI preview. No installation was performed." };
@@ -780,7 +793,7 @@ impl AuroraShell {
                                             this.permission_review_is_update = false;
                                             this.dialog_return_focus = Some(this.install_trigger_focus.clone());
                                             this.show_permission_review = true;
-                                            window.focus(&this.dialog_focus, cx);
+                                            window.focus(&this.decline_focus, cx);
                                             cx.notify();
                                         }))
                                         .px_4()
