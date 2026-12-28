@@ -33,8 +33,21 @@
 - [ ] Runtime filesystem, network, process and secret access is enforced by the module host, not trusted to the UI.
 - [ ] Ferrum approval does not bypass Flatpak or operating-system permissions.
 
+## Core integration
+- [ ] GPUI links against the Ferrum Core library facade rather than duplicating module logic.
+- [ ] Library inventory is loaded from the validated Core module registry on startup.
+- [ ] Refresh reloads the actual installed-module inventory and surfaces discovery errors.
+- [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
+- [ ] Discover uses the official module catalogue and exposes validated release metadata.
+- [ ] Install/update permission review is built from the exact validated target manifest before download or filesystem mutation.
+- [ ] Accepted installs and updates use the existing Core installer, permission store and host enforcement.
+- [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
+- [ ] Minecraft actions use the existing Minecraft module client and Theseus RPC.
+- [ ] Mass Effect actions use the Mass Effect module RPC and installation registry.
+- [ ] Settings read and persist through Ferrum Core settings/storage APIs.
+
 ## Integration gate
-Do not replace the production egui shell until the prototype has passed the desktop checks and the existing module host, account, installation and update flows have been connected and regression-tested.
+Do not replace the production egui shell until the prototype has passed the desktop checks and every existing module host, account, installation, update, launch and settings flow has been connected and regression-tested.
 
 ## Update permission preview
 - [ ] Update review identifies the target version and highlights newly requested or expanded permissions.
