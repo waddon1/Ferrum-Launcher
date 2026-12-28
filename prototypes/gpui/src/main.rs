@@ -86,6 +86,9 @@ struct AuroraShell {
     installed_modules: Vec<ferrum_launcher::InstalledModuleSummary>,
     module_count_label: String,
     module_inventory_error: Option<String>,
+    catalogue_modules: Vec<ferrum_launcher::module_system::catalogue::CatalogueModule>,
+    catalogue_loading: bool,
+    catalogue_error: Option<String>,
 }
 
 impl AuroraShell {
@@ -116,11 +119,41 @@ impl AuroraShell {
             installed_modules,
             module_count_label,
             module_inventory_error,
+            catalogue_modules: Vec::new(),
+            catalogue_loading: false,
+            catalogue_error: None,
         }
     }
 }
 
 impl AuroraShell {
+    fn refresh_catalogue(&mut self, cx: &mut Context<Self>) {
+        if self.catalogue_loading {
+            return;
+        }
+        self.catalogue_loading = true;
+        self.catalogue_error = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::official_module_catalogue().await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalogue_loading = false;
+                match result {
+                    Ok(catalogue) => {
+                        this.catalogue_modules = catalogue.modules;
+                        this.catalogue_error = None;
+                    }
+                    Err(error) => {
+                        this.catalogue_modules.clear();
+                        this.catalogue_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn refresh_module_inventory(&mut self) {
         match ferrum_launcher::installed_modules() {
             Ok(modules) => {
@@ -837,83 +870,82 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MODULE CATALOGUE"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Discover games and tools"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Add a game module to bring its install, update and launch workflows into Ferrum.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse the official Ferrum game modules and inspect their published versions."))
                         .child(
                             div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .mt_2()
-                                .child(
-                                    div()
-                                        .id("preview-permission-review")
-                                        .track_focus(&self.install_trigger_focus)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.permission_review_is_update = false;
-                                            this.dialog_return_focus = Some(this.install_trigger_focus.clone());
-                                            this.show_permission_review = true;
-                                            this.dialog_focus_on_accept = false;
-                                            window.focus(&this.decline_focus, cx);
-                                            cx.notify();
-                                        }))
-                                        .px_4()
-                                        .py_2()
-                                        .rounded_md()
-                                        .bg(rgb(COLOR_ACCENT_PRIMARY))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_ACCENT_HOVER))
-                                        .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
-                                        .text_color(rgb(COLOR_TEXT_BRIGHT))
-                                        .text_sm()
-                                        .child("Preview install permissions"),
-                                )
-                                .child(
-                                    div()
-                                        .id("preview-update-permissions")
-                                        .track_focus(&self.update_trigger_focus)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.permission_review_is_update = true;
-                                            this.dialog_return_focus = Some(this.update_trigger_focus.clone());
-                                            this.show_permission_review = true;
-                                            window.focus(&this.dialog_focus, cx);
-                                            cx.notify();
-                                        }))
-                                        .px_4()
-                                        .py_2()
-                                        .rounded_md()
-                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BUTTON_BORDER))
-                                        .hover(|style| style.bg(rgb(0x343d49)))
-                                        .text_color(rgb(COLOR_TEXT_SECONDARY))
-                                        .text_sm()
-                                        .child("Preview update permissions"),
-                                ),
+                                .id("refresh-official-catalogue")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.refresh_catalogue(cx);
+                                }))
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(COLOR_ACCENT_PRIMARY))
+                                .border_1()
+                                .border_color(rgb(COLOR_ACCENT_HOVER))
+                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                .text_sm()
+                                .child(if self.catalogue_loading { "Loading catalogue…" } else { "Refresh official catalogue" }),
                         ),
                 )
+                .when(self.catalogue_error.is_some(), |content| {
+                    content.child(
+                        div()
+                            .rounded_md()
+                            .bg(rgb(0x30252c))
+                            .border_1()
+                            .border_color(rgb(0x70414a))
+                            .p_3()
+                            .text_color(rgb(0xffa0a6))
+                            .text_sm()
+                            .child(self.catalogue_error.clone().unwrap_or_default()),
+                    )
+                })
+                .when(self.catalogue_modules.is_empty() && self.catalogue_error.is_none(), |content| {
+                    content.child(
+                        div()
+                            .rounded_lg()
+                            .bg(rgb(COLOR_SURFACE_SUBTLE))
+                            .border_1()
+                            .border_color(rgb(COLOR_BORDER_SUBTLE))
+                            .p_6()
+                            .text_color(rgb(COLOR_TEXT_SECONDARY))
+                            .text_sm()
+                            .child(if self.catalogue_loading { "Connecting to the official module catalogues…" } else { "Refresh the catalogue to load available game modules." }),
+                    )
+                })
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .child(self.game_card(
-                            "Minecraft",
-                            "Modrinth modpacks, instances and updates",
-                            "AVAILABLE",
-                            "MINECRAFT",
-                            0x263a36,
-                            Destination::Minecraft,
-                            cx,
-                        ))
-                        .child(self.game_card(
-                            "Mass Effect Legendary Edition",
-                            "Legendary Edition Multiplayer tools",
-                            "AVAILABLE",
-                            "MASS EFFECT",
-                            0x293344,
-                            Destination::MassEffect,
-                            cx,
-                        )),
+                        .children(self.catalogue_modules.iter().map(|module| {
+                            let versions = module.versions.iter()
+                                .filter(|version| !version.yanked)
+                                .map(|version| version.version.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let version_label = if versions.is_empty() {
+                                "No published installable release".to_owned()
+                            } else {
+                                format!("Available versions: {versions}")
+                            };
+                            div()
+                                .w(px(340.))
+                                .rounded_lg()
+                                .bg(rgb(COLOR_SURFACE))
+                                .border_1()
+                                .border_color(rgb(COLOR_BORDER))
+                                .p_5()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(module.id.clone()))
+                                .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child(version_label))
+                        })),
                 ),
             Destination::Downloads => div()
                 .flex()
