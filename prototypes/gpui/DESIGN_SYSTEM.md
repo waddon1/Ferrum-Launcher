@@ -63,6 +63,8 @@ Show operation name, target game, current phase, progress when measurable, and a
 ### Dialog
 Short title, concise explanation, focused controls, clear primary action and Cancel. Preserve form values when validation fails.
 
+Aurora dialogs must be hosted by the shared `dialog_overlay` shell rather than implementing independent backdrops or keyboard handlers. The shared shell owns modal placement, dimmed backdrop, focus tracking and Escape dismissal; dialog builders own only their content and operation-specific state. Before production use, complete focus trapping, initial focus on the first meaningful control, and restoration to the exact invoking control on close. Escape must not dismiss a dialog while an irreversible operation is in a non-cancellable commit phase.
+
 ### Empty state
 Explain why the surface is empty and provide the next useful action. Avoid decorative illustrations that displace the action.
 
