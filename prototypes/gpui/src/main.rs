@@ -2,6 +2,39 @@ use gpui::{
     div, prelude::*, px, rgb, App, Context, IntoElement, Render, Window, WindowOptions,
 };
 
+// Aurora 2.0 palette: keep visual tokens centralized for consistent iteration.
+const COLOR_CANVAS: u32 = 0x0d1117;
+const COLOR_SIDEBAR: u32 = 0x11151b;
+const COLOR_SURFACE: u32 = 0x1a2029;
+const COLOR_SURFACE_HERO: u32 = 0x1b2029;
+const COLOR_SURFACE_SELECTED: u32 = 0x20232d;
+const COLOR_NAV_IDLE: u32 = 0x15191f;
+const COLOR_SURFACE_SUBTLE: u32 = 0x151b22;
+const COLOR_BORDER: u32 = 0x303946;
+const COLOR_BORDER_SUBTLE: u32 = 0x29313b;
+const COLOR_TEXT_PRIMARY: u32 = 0xf2f4f7;
+const COLOR_TEXT_BRIGHT: u32 = 0xf5f6f8;
+const COLOR_TEXT_DEFAULT: u32 = 0xe9edf2;
+const COLOR_TEXT_SECONDARY: u32 = 0xa2acb8;
+const COLOR_TEXT_NAV: u32 = 0xa4abb6;
+const COLOR_TEXT_MUTED: u32 = 0x929daa;
+const COLOR_TEXT_LABEL: u32 = 0x77818e;
+const COLOR_TEXT_LABEL_DIM: u32 = 0x697482;
+const COLOR_TEXT_QUIET: u32 = 0x65707d;
+const COLOR_ACCENT_PRIMARY: u32 = 0xc83f4c;
+const COLOR_ACCENT_BORDER: u32 = 0xc94c59;
+const COLOR_ACCENT: u32 = 0xd94350;
+const COLOR_ACCENT_HOVER: u32 = 0xe45b67;
+const COLOR_ACCENT_TEXT: u32 = 0xff858c;
+const COLOR_ACCENT_SELECTED: u32 = 0xff777f;
+const COLOR_ACCENT_LABEL: u32 = 0xe16a73;
+const COLOR_SUCCESS: u32 = 0x66bd8a;
+const COLOR_NAV_MARKER: u32 = 0x515965;
+const COLOR_SIDEBAR_BORDER: u32 = 0x272e38;
+const COLOR_AVATAR: u32 = 0x343b47;
+const COLOR_BUTTON_SECONDARY: u32 = 0x252c36;
+const COLOR_BUTTON_BORDER: u32 = 0x3a4552;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Destination {
     Library,
