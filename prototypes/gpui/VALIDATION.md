@@ -45,7 +45,7 @@
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
 - [ ] Minecraft actions use the existing Minecraft module client and Theseus RPC.
 - [ ] Mass Effect actions use the Mass Effect module RPC and installation registry.
-- [ ] Settings read and persist through Ferrum Core settings/storage APIs.
+- [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
 
 ## Integration gate
 Do not replace the production egui shell until the prototype has passed the desktop checks and every existing module host, account, installation, update, launch and settings flow has been connected and regression-tested.
