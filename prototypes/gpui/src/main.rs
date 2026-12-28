@@ -226,7 +226,7 @@ impl FerrumShell {
                             .px_2()
                             .py_1()
                             .rounded_md()
-                            .bg(rgb(0x10151dcc))
+                            .bg(rgb(0x10151d))
                             .text_color(rgb(0xe2e6eb))
                             .text_xs()
                             .child(category),
