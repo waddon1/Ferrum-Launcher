@@ -1,6 +1,6 @@
 use gpui::{
     div, prelude::*, px, rgb, rgba, App, AnimationExt as _, Context, IntoElement, Render,
-    FocusHandle, SpringAnimation, SpringConfig, Window, WindowOptions,
+    FocusHandle, KeyDownEvent, SpringAnimation, SpringConfig, Window, WindowOptions,
 };
 
 // Aurora 2.0 palette: keep visual tokens centralized for consistent iteration.
@@ -292,7 +292,7 @@ impl AuroraShell {
                     _ => cx.notify(),
                 }
             }))
-            .on_key_down(cx.listener(move |this, event, _, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 let next = match event.keystroke.key.as_str() {
                     "up" => Some((destination_index + 5) % 6),
                     "down" => Some((destination_index + 1) % 6),
@@ -349,6 +349,7 @@ impl AuroraShell {
                                 div()
                                     .w(px(if self.sidebar_collapsed { 0.0 } else { 112.0 }))
                                     .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .overflow_hidden()
                                     .with_spring(
                                         format!("nav-label-width-{label}"),
                                         SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
@@ -356,27 +357,12 @@ impl AuroraShell {
                                             .with_epsilon(0.25),
                                         |element, width| element.w(width),
                                     )
-                                    .with_spring(
-                                        format!("nav-label-opacity-{label}"),
-                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
-                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
-                                            .with_epsilon(0.01),
-                                        |element, opacity| element.opacity(opacity),
-                                    )
-                                    .overflow_hidden()
                                     .child(label),
                             )
                             .child(
                                 div()
                                     .w(px(0.0))
-                                    .opacity(0.0)
-                                    .with_spring(
-                                        format!("nav-compact-opacity-{label}"),
-                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
-                                            .to(if self.sidebar_collapsed { 1.0 } else { 0.0 })
-                                            .with_epsilon(0.01),
-                                        |element, opacity| element.opacity(opacity),
-                                    )
+                                    .opacity(if self.sidebar_collapsed { 1.0 } else { 0.0 })
                                     .child(icon),
                             ),
                     ),
@@ -429,6 +415,7 @@ impl AuroraShell {
                                 div()
                                     .w(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
                                     .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .overflow_hidden()
                                     .with_spring(
                                         "aurora-wordmark-width",
                                         SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
@@ -436,20 +423,13 @@ impl AuroraShell {
                                             .with_epsilon(0.25),
                                         |element, width| element.w(width),
                                     )
-                                    .with_spring(
-                                        "aurora-wordmark-opacity",
-                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
-                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
-                                            .with_epsilon(0.01),
-                                        |element, opacity| element.opacity(opacity),
-                                    )
-                                    .overflow_hidden()
                                     .child(div().text_color(rgb(0xf2f3f5)).text_lg().child("FERRUM")),
                             )
                             .child(
                                 div()
                                     .w(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
                                     .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .overflow_hidden()
                                     .with_spring(
                                         "aurora-tagline-width",
                                         SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
@@ -457,14 +437,6 @@ impl AuroraShell {
                                             .with_epsilon(0.25),
                                         |element, width| element.w(width),
                                     )
-                                    .with_spring(
-                                        "aurora-tagline-opacity",
-                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
-                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
-                                            .with_epsilon(0.01),
-                                        |element, opacity| element.opacity(opacity),
-                                    )
-                                    .overflow_hidden()
                                     .child(
                                         div()
                                             .text_color(rgb(COLOR_TEXT_LABEL))
@@ -651,7 +623,7 @@ impl AuroraShell {
             .justify_center()
             // Consume backdrop clicks so they cannot activate controls behind the modal.
             .on_click(cx.listener(|_, _, _, _| {}))
-            .on_key_down(cx.listener(|this, event, window, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => this.close_dialog(window, cx),
                     "tab" => {
@@ -684,7 +656,7 @@ impl AuroraShell {
         cx.notify();
     }
 
-    fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement + 'static {
         div()
             .w_full()
             .max_w(px(620.))
