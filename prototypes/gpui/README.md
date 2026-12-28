@@ -1,6 +1,6 @@
 # Aurora 2.0 — Ferrum's GPUI interface
 
-Aurora 2.0 is Ferrum's next-generation native desktop interface, built as an isolated GPUI prototype. It does not replace the production egui interface or change Ferrum's module protocol, installation engines, account handling, or data storage.
+Aurora 2.0 is Ferrum's next-generation native desktop interface, currently developed as a GPUI frontend alongside the production egui interface. It now links to Ferrum Core through a renderer-neutral Rust library facade for validated installed-module discovery. It does not yet replace the production interface or connect every install, update, launch, account and storage workflow.
 
 ## Design system
 
@@ -24,4 +24,4 @@ The prototype uses the upstream Zed GPUI repository, with both GPUI and its plat
 - A task-oriented visual foundation for later install, update, configure and launch dialogs.
 - No webview and no changes to production runtime behavior.
 
-This is a visual/interaction prototype only. Game cards currently use placeholder artwork and do not invoke real module operations. Before production integration, validate GPUI on Bazzite/Wayland, XWayland, Flatpak and Windows, then connect its views to the existing Rust core through the current module host interfaces.
+The Library reads the live, validated installed-module inventory from Ferrum Core and includes a refresh action. Other game-workspace controls remain previews until their module RPC and operation flows are connected. Game artwork is still placeholder styling. Before production adoption, validate GPUI on Bazzite/Wayland, XWayland, Flatpak and Windows, then connect and regression-test all remaining workflows.
