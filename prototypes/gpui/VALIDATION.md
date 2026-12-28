@@ -51,7 +51,8 @@ Do not replace the production egui shell until the prototype has passed the desk
 
 ## Shared dialog behavior
 - [ ] Every Aurora dialog is rendered through the shared `dialog_overlay` shell; no dialog creates a separate backdrop or Escape handler.
-- [ ] Opening a dialog moves focus into the dialog, and closing restores focus to the exact invoking control.
+- [ ] Opening a dialog moves focus to its tracked modal container, and closing restores focus to the exact invoking control (including Escape, Decline and Accept).
+- [ ] Tab and Shift+Tab remain within the active modal dialog; verify wrapping in both directions.
 - [ ] Tab and Shift+Tab remain within the active modal dialog.
 - [ ] Escape dismisses cancellable dialogs and does not interrupt a non-cancellable commit phase.
 - [ ] Backdrop interaction cannot activate controls behind the dialog.
