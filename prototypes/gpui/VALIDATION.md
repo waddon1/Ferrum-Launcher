@@ -63,3 +63,11 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] At narrow widths, permission descriptions and scope labels remain readable without horizontal clipping.
 - [ ] Footer text and actions wrap cleanly when they cannot fit on one row.
 - [ ] At standard desktop widths, the modal remains capped at its intended 620 px maximum width.
+
+## Permission dialog keyboard loop
+- [ ] Opening either permission preview places keyboard focus on Decline.
+- [ ] Tab moves focus between Decline and the primary action without reaching controls behind the modal.
+- [ ] Shift+Tab cycles in the reverse direction between the same two actions.
+- [ ] Escape closes the dialog and restores focus to the exact install/update trigger.
+- [ ] Activating either action closes the dialog and restores focus to its trigger.
+- [ ] Focus indicators remain visible on both actions.
