@@ -82,14 +82,14 @@ impl AuroraShell {
                     .px_3()
                     .py_2()
                     .rounded_md()
-                    .bg(if selected { rgb(0x29212a) } else { rgb(0x15191f) })
-                    .text_color(if selected { rgb(0xff777f) } else { rgb(0xa4abb6) })
+                    .bg(if selected { rgb(0x29212a) } else { rgb(COLOR_NAV_IDLE) })
+                    .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_NAV) })
                     .child(
                         div()
                             .w(px(7.))
                             .h(px(7.))
                             .rounded_full()
-                            .bg(if selected { rgb(0xf0525f) } else { rgb(0x515965) }),
+                            .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
                     )
                     .child(label),
             )
@@ -103,9 +103,9 @@ impl AuroraShell {
             .flex_col()
             .gap_6()
             .p_4()
-            .bg(rgb(0x11151b))
+            .bg(rgb(COLOR_SIDEBAR))
             .border_r_1()
-            .border_color(rgb(0x272e38))
+            .border_color(rgb(COLOR_SIDEBAR_BORDER))
             .child(
                 div()
                     .flex()
@@ -118,7 +118,7 @@ impl AuroraShell {
                             .w(px(34.))
                             .h(px(34.))
                             .rounded_lg()
-                            .bg(rgb(0xd94350))
+                            .bg(rgb(COLOR_ACCENT))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -133,7 +133,7 @@ impl AuroraShell {
                             .child(div().text_color(rgb(0xf2f3f5)).text_lg().child("FERRUM"))
                             .child(
                                 div()
-                                    .text_color(rgb(0x77818e))
+                                    .text_color(rgb(COLOR_TEXT_LABEL))
                                     .text_xs()
                                     .child("GAME PLATFORM"),
                             ),
@@ -157,7 +157,7 @@ impl AuroraShell {
                         div()
                             .px_3()
                             .text_xs()
-                            .text_color(rgb(0x697482))
+                            .text_color(rgb(COLOR_TEXT_LABEL_DIM))
                             .child("YOUR MODULES"),
                     )
                     .child(self.nav_item("Minecraft", Destination::Minecraft, cx))
@@ -170,7 +170,7 @@ impl AuroraShell {
                     .px_3()
                     .py_2()
                     .text_xs()
-                    .text_color(rgb(0x65707d))
+                    .text_color(rgb(COLOR_TEXT_QUIET))
                     .child("AURORA 2.0  ·  PREVIEW"),
             )
     }
@@ -204,9 +204,9 @@ impl AuroraShell {
             .gap_3()
             .p_3()
             .rounded_lg()
-            .bg(if selected { rgb(0x20232d) } else { rgb(0x1a2029) })
+            .bg(if selected { rgb(COLOR_SURFACE_SELECTED) } else { rgb(COLOR_SURFACE) })
             .border_1()
-            .border_color(if selected { rgb(0xc94c59) } else { rgb(0x303946) })
+            .border_color(if selected { rgb(COLOR_ACCENT_BORDER) } else { rgb(COLOR_BORDER) })
             .child(
                 div()
                     .h(px(142.))
@@ -219,7 +219,7 @@ impl AuroraShell {
                     .p_4()
                     .child(
                         div()
-                            .text_color(rgb(0xf5f6f8))
+                            .text_color(rgb(COLOR_TEXT_BRIGHT))
                             .text_2xl()
                             .child(monogram),
                     )
@@ -245,7 +245,7 @@ impl AuroraShell {
                             .flex_col()
                             .gap_1()
                             .child(div().text_color(rgb(0xf1f3f5)).text_lg().child(name))
-                            .child(div().text_color(rgb(0x929daa)).text_sm().child(subtitle)),
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(subtitle)),
                     )
                     .child(
                         div()
@@ -253,7 +253,7 @@ impl AuroraShell {
                             .py_2()
                             .rounded_md()
                             .bg(rgb(0x34303a))
-                            .text_color(rgb(0xff858c))
+                            .text_color(rgb(COLOR_ACCENT_TEXT))
                             .text_sm()
                             .child("Open"),
                     ),
@@ -284,10 +284,10 @@ impl AuroraShell {
             .px_4()
             .py_2()
             .rounded_md()
-            .bg(if primary { rgb(0xc83f4c) } else { rgb(0x252c36) })
+            .bg(if primary { rgb(COLOR_ACCENT_PRIMARY) } else { rgb(COLOR_BUTTON_SECONDARY) })
             .border_1()
-            .border_color(if primary { rgb(0xe45b67) } else { rgb(0x3a4552) })
-            .text_color(rgb(0xf5f6f8))
+            .border_color(if primary { rgb(COLOR_ACCENT_HOVER) } else { rgb(COLOR_BUTTON_BORDER) })
+            .text_color(rgb(COLOR_TEXT_BRIGHT))
             .text_sm()
             .child(label)
     }
@@ -302,7 +302,7 @@ impl AuroraShell {
                     div()
                         .w_full()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
@@ -314,9 +314,9 @@ impl AuroraShell {
                                 .flex()
                                 .flex_col()
                                 .gap_3()
-                                .child(div().text_xs().text_color(rgb(0xff858c)).child("YOUR LIBRARY"))
-                                .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Your games. Your mods. Your control."))
-                                .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Manage your installed game modules from one place."))
+                                .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("YOUR LIBRARY"))
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Your games. Your mods. Your control."))
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Manage your installed game modules from one place."))
                                 .child(
                                     div()
                                         .flex()
@@ -376,16 +376,16 @@ impl AuroraShell {
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(0xff858c)).child("MODULE CATALOGUE"))
-                        .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Discover games and tools"))
-                        .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Add a game module to bring its install, update and launch workflows into Ferrum.")),
+                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MODULE CATALOGUE"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Discover games and tools"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Add a game module to bring its install, update and launch workflows into Ferrum.")),
                 )
                 .child(
                     div()
@@ -417,29 +417,29 @@ impl AuroraShell {
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(0xff858c)).child("ACTIVITY"))
-                        .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Downloads and updates"))
-                        .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Installation progress and update history will be collected here.")),
+                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("ACTIVITY"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installation progress and update history will be collected here.")),
                 )
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x151b22))
+                        .bg(rgb(COLOR_SURFACE_SUBTLE))
                         .border_1()
-                        .border_color(rgb(0x29313b))
+                        .border_color(rgb(COLOR_BORDER_SUBTLE))
                         .p_6()
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap_2()
-                        .child(div().text_color(rgb(0xe9edf2)).text_lg().child("No active tasks"))
+                        .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No active tasks"))
                         .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its progress will appear here.")),
                 ),
             Destination::Minecraft => div()
@@ -449,16 +449,16 @@ impl AuroraShell {
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(0xff858c)).child("MINECRAFT MODULE"))
-                        .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Modrinth modpacks and instances"))
-                        .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Install modpacks, manage instances, review updates and launch Minecraft from a focused workspace.")),
+                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MINECRAFT MODULE"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Modrinth modpacks and instances"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Install modpacks, manage instances, review updates and launch Minecraft from a focused workspace.")),
                 )
                 .child(
                     div()
@@ -468,29 +468,29 @@ impl AuroraShell {
                             div()
                                 .flex_1()
                                 .rounded_lg()
-                                .bg(rgb(0x1a2029))
+                                .bg(rgb(COLOR_SURFACE))
                                 .border_1()
-                                .border_color(rgb(0x303946))
+                                .border_color(rgb(COLOR_BORDER))
                                 .p_5()
                                 .flex()
                                 .flex_col()
                                 .gap_2()
                                 .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("Featured modpacks"))
-                                .child(div().text_color(rgb(0x929daa)).text_sm().child("Browse curated Modrinth packs and install a pack into your library.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Browse curated Modrinth packs and install a pack into your library.")),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .rounded_lg()
-                                .bg(rgb(0x1a2029))
+                                .bg(rgb(COLOR_SURFACE))
                                 .border_1()
-                                .border_color(rgb(0x303946))
+                                .border_color(rgb(COLOR_BORDER))
                                 .p_5()
                                 .flex()
                                 .flex_col()
                                 .gap_2()
                                 .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("Your instances"))
-                                .child(div().text_color(rgb(0x929daa)).text_sm().child("Launch, configure, update or remove installed modpacks.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Launch, configure, update or remove installed modpacks.")),
                         ),
                 ),
             Destination::MassEffect => div()
@@ -500,16 +500,16 @@ impl AuroraShell {
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(0xff858c)).child("MASS EFFECT LEGENDARY EDITION"))
-                        .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Legendary Edition Multiplayer"))
-                        .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Manage your LMP installation and its supporting components independently.")),
+                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MASS EFFECT LEGENDARY EDITION"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Legendary Edition Multiplayer"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Manage your LMP installation and its supporting components independently.")),
                 )
                 .child(
                     div()
@@ -519,43 +519,43 @@ impl AuroraShell {
                             div()
                                 .flex_1()
                                 .rounded_lg()
-                                .bg(rgb(0x1a2029))
+                                .bg(rgb(COLOR_SURFACE))
                                 .border_1()
-                                .border_color(rgb(0x303946))
+                                .border_color(rgb(COLOR_BORDER))
                                 .p_5()
                                 .flex()
                                 .flex_col()
                                 .gap_2()
                                 .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("LMP"))
-                                .child(div().text_color(rgb(0x929daa)).text_sm().child("Install, detect and update the multiplayer files.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Install, detect and update the multiplayer files.")),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .rounded_lg()
-                                .bg(rgb(0x1a2029))
+                                .bg(rgb(COLOR_SURFACE))
                                 .border_1()
-                                .border_color(rgb(0x303946))
+                                .border_color(rgb(COLOR_BORDER))
                                 .p_5()
                                 .flex()
                                 .flex_col()
                                 .gap_2()
                                 .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("MilanHost"))
-                                .child(div().text_color(rgb(0x929daa)).text_sm().child("Check and update the host component separately.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Check and update the host component separately.")),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .rounded_lg()
-                                .bg(rgb(0x1a2029))
+                                .bg(rgb(COLOR_SURFACE))
                                 .border_1()
-                                .border_color(rgb(0x303946))
+                                .border_color(rgb(COLOR_BORDER))
                                 .p_5()
                                 .flex()
                                 .flex_col()
                                 .gap_2()
                                 .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("LMP Launcher"))
-                                .child(div().text_color(rgb(0x929daa)).text_sm().child("Manage the launcher component when required.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Manage the launcher component when required.")),
                         ),
                 ),
             Destination::Settings => div()
@@ -565,31 +565,31 @@ impl AuroraShell {
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1b2029))
+                        .bg(rgb(COLOR_SURFACE_HERO))
                         .border_1()
                         .border_color(rgb(0x34303a))
                         .p_6()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(div().text_xs().text_color(rgb(0xff858c)).child("PREFERENCES"))
-                        .child(div().text_color(rgb(0xf5f6f8)).text_2xl().child("Ferrum settings"))
-                        .child(div().text_color(rgb(0xa2acb8)).text_sm().child("Application-wide preferences, module configuration and storage locations.")),
+                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PREFERENCES"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Ferrum settings"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Application-wide preferences, module configuration and storage locations.")),
                 )
                 .child(
                     div()
                         .rounded_lg()
-                        .bg(rgb(0x1a2029))
+                        .bg(rgb(COLOR_SURFACE))
                         .border_1()
-                        .border_color(rgb(0x303946))
+                        .border_color(rgb(COLOR_BORDER))
                         .p_5()
                         .flex()
                         .flex_col()
                         .gap_3()
                         .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("Application"))
-                        .child(div().text_color(rgb(0x929daa)).text_sm().child("Appearance  ·  Dark"))
-                        .child(div().text_color(rgb(0x929daa)).text_sm().child("Updates  ·  Check manually"))
-                        .child(div().text_color(rgb(0x929daa)).text_sm().child("Diagnostics  ·  Local logs only")),
+                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Appearance  ·  Dark"))
+                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Updates  ·  Check manually"))
+                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Diagnostics  ·  Local logs only")),
                 ),
         }
     }
@@ -602,7 +602,7 @@ impl AuroraShell {
             .flex_col()
             .gap_6()
             .p_8()
-            .bg(rgb(0x0d1117))
+            .bg(rgb(COLOR_CANVAS))
             .child(
                 div()
                     .flex()
@@ -613,8 +613,8 @@ impl AuroraShell {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_xs().text_color(rgb(0xe16a73)).child(self.active.eyebrow()))
-                            .child(div().text_color(rgb(0xf2f4f7)).text_2xl().child(self.active.title())),
+                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_LABEL)).child(self.active.eyebrow()))
+                            .child(div().text_color(rgb(COLOR_TEXT_PRIMARY)).text_2xl().child(self.active.title())),
                     )
                     .child(
                         div()
@@ -628,7 +628,7 @@ impl AuroraShell {
                                     .rounded_md()
                                     .bg(rgb(0x191f28))
                                     .border_1()
-                                    .border_color(rgb(0x303946))
+                                    .border_color(rgb(COLOR_BORDER))
                                     .text_color(rgb(0x9ca7b4))
                                     .text_sm()
                                     .child("2 modules installed"),
@@ -638,11 +638,11 @@ impl AuroraShell {
                                     .w(px(34.))
                                     .h(px(34.))
                                     .rounded_full()
-                                    .bg(rgb(0x343b47))
+                                    .bg(rgb(COLOR_AVATAR))
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_color(rgb(0xf2f4f7))
+                                    .text_color(rgb(COLOR_TEXT_PRIMARY))
                                     .child("F"),
                             ),
                     ),
@@ -656,10 +656,10 @@ impl AuroraShell {
                     .px_4()
                     .py_3()
                     .rounded_md()
-                    .bg(rgb(0x151b22))
+                    .bg(rgb(COLOR_SURFACE_SUBTLE))
                     .border_1()
-                    .border_color(rgb(0x29313b))
-                    .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(rgb(0x66bd8a)))
+                    .border_color(rgb(COLOR_BORDER_SUBTLE))
+                    .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(rgb(COLOR_SUCCESS)))
                     .child(div().text_color(rgb(0xaab4c0)).text_sm().child(self.notice)),
             )
     }
@@ -670,8 +670,8 @@ impl Render for AuroraShell {
         div()
             .size_full()
             .flex()
-            .bg(rgb(0x0d1117))
-            .text_color(rgb(0xe9edf2))
+            .bg(rgb(COLOR_CANVAS))
+            .text_color(rgb(COLOR_TEXT_DEFAULT))
             .child(self.sidebar(cx))
             .child(self.main_panel(cx))
     }
