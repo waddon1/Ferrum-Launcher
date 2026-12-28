@@ -95,7 +95,6 @@ impl AuroraShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.active == destination;
-        let nav_label = if self.sidebar_collapsed { short_label } else { label };
 
         div()
             .id(label)
@@ -129,7 +128,45 @@ impl AuroraShell {
                             .rounded_full()
                             .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
                     )
-                    .child(nav_label),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(px(if self.sidebar_collapsed { 0.0 } else { 112.0 }))
+                                    .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .with_spring(
+                                        format!("nav-label-width-{label}"),
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(px(if self.sidebar_collapsed { 0.0 } else { 112.0 }))
+                                            .with_epsilon(0.25),
+                                        |element, width| element.w(width),
+                                    )
+                                    .with_spring(
+                                        format!("nav-label-opacity-{label}"),
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                            .with_epsilon(0.01),
+                                        |element, opacity| element.opacity(opacity),
+                                    )
+                                    .overflow_hidden()
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .w(px(24.0))
+                                    .opacity(if self.sidebar_collapsed { 1.0 } else { 0.0 })
+                                    .with_spring(
+                                        format!("nav-compact-opacity-{label}"),
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(if self.sidebar_collapsed { 1.0 } else { 0.0 })
+                                            .with_epsilon(0.01),
+                                        |element, opacity| element.opacity(opacity),
+                                    )
+                                    .child(short_label),
+                            ),
+                    ),
             )
     }
 
