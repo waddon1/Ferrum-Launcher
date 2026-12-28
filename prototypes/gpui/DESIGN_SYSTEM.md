@@ -36,6 +36,8 @@ Use red sparingly. It identifies the primary action, selected navigation and mea
 - Keep the global sidebar persistent and visually separate from page content.
 - Provide a compact navigation mode for smaller windows; retain distinct short labels so destinations remain identifiable when the sidebar is collapsed.
 - Animate sidebar width with a restrained, target-driven GPUI spring. Keep the spring ID stable so rapid toggles retarget smoothly, and respect GPUI's reduced-motion setting.
+- Give navigation and action surfaces restrained hover feedback; keep the selected destination visibly distinct from hover.
+- Keep sidebar destinations keyboard reachable, with arrow-key movement and Home/End navigation.
 - Use a consistent content gutter and align page titles, descriptions and primary actions.
 - Prefer flexible widths and scrolling over fixed-width content rows. Cards must remain usable in narrow windows and at high DPI.
 - Group related controls into panels; do not turn every setting into a separate page.
