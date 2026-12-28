@@ -66,6 +66,9 @@ Short title, concise explanation, focused controls, clear primary action and Can
 ### Empty state
 Explain why the surface is empty and provide the next useful action. Avoid decorative illustrations that displace the action.
 
+### Module permission prompt
+Use one focused, just-in-time dialog when a module first requests a capability. State the module name, the specific capability, why it is needed, and the scope of access in plain language. Provide **Allow** and **Deny** actions; do not make users work through a separate permission-settings wizard for ordinary module capabilities. Remember the decision per module and capability, show existing grants in module settings, and allow revocation. A denial must disable only the feature that needs the capability and explain how to enable it later. Never silently broaden an existing grant: a request for a wider path, new device, or more powerful capability requires a new prompt. The module host—not the dialog alone—must enforce grants through a capability broker, scoped handles or equivalent checks. Keep operating-system and sandbox permissions distinct: a Ferrum approval cannot override Flatpak restrictions or replace an OS portal prompt where one is required.
+
 ## Page contracts
 
 - **Library:** installed games/modules only; open a game workspace, launch where supported, and reach its settings.
@@ -92,5 +95,6 @@ Explain why the surface is empty and provide the next useful action. Avoid decor
 4. Connect the existing module host, account services, installation registry and task/activity model through stable Rust interfaces.
 5. Test real Minecraft and Mass Effect workflows end to end before replacing the production egui shell.
 6. Compare startup time, idle CPU, memory use and interaction latency against the current UI.
+7. Verify module capability grants are enforced by the host, scoped to the approved resource, persistent across restarts, revocable, and unable to bypass Flatpak or OS-level restrictions.
 
 Until these gates pass, Aurora 2.0 remains an isolated prototype and the existing production UI remains the supported interface.
