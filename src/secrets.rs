@@ -34,7 +34,7 @@ fn initialize_credential_store() -> Result<()> {
     }
 }
 
-fn entry_for(service: &str, user: &str) -> Result<Entry> {
+pub(crate) fn entry_for(service: &str, user: &str) -> Result<Entry> {
     initialize_credential_store()?;
     Entry::new(service, user).context("opening the operating-system credential store")
 }
@@ -127,7 +127,7 @@ pub fn get_curseforge_api_key() -> Result<Option<String>> {
     match entry(CURSEFORGE_USER)?.get_password() {
         Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
         Ok(_) => Ok(None),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(KeyringError::NoEntry) => Ok(None),
         Err(error) => Err(error).context("reading the CurseForge API key from the secure credential store"),
     }
 }
@@ -138,7 +138,7 @@ pub fn has_curseforge_api_key() -> bool {
 
 pub fn delete_curseforge_api_key() -> Result<()> {
     match entry(CURSEFORGE_USER)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(error) => Err(error).context("removing the CurseForge API key from the secure credential store"),
     }
 }
@@ -160,7 +160,7 @@ pub fn get_nexus_api_key() -> Result<Option<String>> {
     match Entry::new(NEXUS_SERVICE, NEXUS_API_KEY_USER).context("opening the Nexus credential store")?.get_password() {
         Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
         Ok(_) => Ok(None),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(KeyringError::NoEntry) => Ok(None),
         Err(error) => Err(error).context("reading the Nexus API key from the secure credential store"),
     }
 }
@@ -168,7 +168,7 @@ pub fn get_nexus_api_key() -> Result<Option<String>> {
 /// Remove the Nexus API key from the operating-system credential store.
 pub fn delete_nexus_api_key() -> Result<()> {
     match Entry::new(NEXUS_SERVICE, NEXUS_API_KEY_USER).context("opening the Nexus credential store")?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(error) => Err(error).context("removing the Nexus API key from the secure credential store"),
     }
 }
