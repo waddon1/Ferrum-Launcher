@@ -418,6 +418,22 @@ fn status_input_value(
     Some((raw.clone(), text))
 }
 
+/// Use the shared primary treatment for operations that commit a change.
+/// Read-only checks and navigation remain secondary across every module.
+fn is_primary_module_action(method: &str) -> bool {
+    matches!(
+        method.rsplit('.').next(),
+        Some("apply")
+            | Some("execute")
+            | Some("install")
+            | Some("launch")
+            | Some("import")
+            | Some("create")
+            | Some("remove")
+            | Some("delete")
+    )
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -449,7 +465,11 @@ fn render_nodes(
                     label.clone()
                 };
                 ui.horizontal(|ui| {
-                    let button = ui.add_enabled(!busy, secondary_button(&button_label));
+                    let button = if is_primary_module_action(&action.method) {
+                        ui.add_enabled(!busy, primary_button(&button_label))
+                    } else {
+                        ui.add_enabled(!busy, secondary_button(&button_label))
+                    };
                     if running {
                         ui.add(egui::Spinner::new());
                     }
@@ -689,7 +709,7 @@ fn render_nodes(
                 if !result_signature.is_empty() && result_signature != previous_signature {
                     open = true;
                 }
-                if ui.add(secondary_button(label)).clicked() {
+                if ui.add(secondary_button(label).min_size(egui::vec2(132.0, 36.0))).clicked() {
                     open = true;
                 }
                 if dialog_has_signed_in_result(children, status_values) {
