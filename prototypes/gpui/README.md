@@ -4,7 +4,7 @@ Aurora 2.0 is Ferrum's next-generation native desktop interface, built as an iso
 
 ## Design system
 
-See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for Aurora 2.0's visual tokens, page contracts, interaction patterns, accessibility rules and production adoption gates.
+See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for Aurora 2.0's visual tokens, page contracts, interaction patterns, accessibility rules and production adoption gates. [MODULE_PERMISSIONS.md](MODULE_PERMISSIONS.md) defines the single install/update permission review and the module-host enforcement contract.
 
 ## Run
 
