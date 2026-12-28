@@ -89,6 +89,8 @@ struct AuroraShell {
     catalogue_modules: Vec<ferrum_launcher::module_system::catalogue::CatalogueModule>,
     catalogue_loading: bool,
     catalogue_error: Option<String>,
+    settings: ferrum_launcher::settings::Settings,
+    settings_notice: Option<String>,
 }
 
 impl AuroraShell {
@@ -122,6 +124,8 @@ impl AuroraShell {
             catalogue_modules: Vec::new(),
             catalogue_loading: false,
             catalogue_error: None,
+            settings: ferrum_launcher::load_settings(),
+            settings_notice: None,
         }
     }
 }
@@ -1159,7 +1163,7 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PREFERENCES"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Ferrum settings"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Application-wide preferences, module configuration and storage locations.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("These preferences are loaded from and saved through Ferrum Core.")),
                 )
                 .child(
                     div()
@@ -1170,11 +1174,110 @@ impl AuroraShell {
                         .p_5()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("Application"))
-                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Appearance  ·  Dark"))
-                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Updates  ·  Check manually"))
-                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Diagnostics  ·  Local logs only")),
+                        .gap_4()
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Game settings"))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(format!("Memory allocation · {} GB", self.settings.memory_gb)))
+                                .child(
+                                    div().flex().gap_2()
+                                        .child(
+                                            div().id("memory-decrease")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let previous = this.settings.memory_gb;
+                                                    this.settings.memory_gb = previous.saturating_sub(1).max(1);
+                                                    if let Err(error) = ferrum_launcher::save_settings(&this.settings) {
+                                                        this.settings.memory_gb = previous;
+                                                        this.settings_notice = Some(format!("Could not save settings: {error:#}"));
+                                                    } else {
+                                                        this.settings_notice = Some("Memory allocation saved.".to_owned());
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                                .px_3().py_2().rounded_md()
+                                                .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                                .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                                .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                                .child("−"),
+                                        )
+                                        .child(
+                                            div().id("memory-increase")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let previous = this.settings.memory_gb;
+                                                    this.settings.memory_gb = previous.saturating_add(1).min(64);
+                                                    if let Err(error) = ferrum_launcher::save_settings(&this.settings) {
+                                                        this.settings.memory_gb = previous;
+                                                        this.settings_notice = Some(format!("Could not save settings: {error:#}"));
+                                                    } else {
+                                                        this.settings_notice = Some("Memory allocation saved.".to_owned());
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                                .px_3().py_2().rounded_md()
+                                                .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                                .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                                .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                                .child("+"),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div().flex().items_center().justify_between()
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Offline mode"))
+                                .child(
+                                    div().id("toggle-offline-mode")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let previous = this.settings.offline;
+                                            this.settings.offline = !previous;
+                                            if let Err(error) = ferrum_launcher::save_settings(&this.settings) {
+                                                this.settings.offline = previous;
+                                                this.settings_notice = Some(format!("Could not save settings: {error:#}"));
+                                            } else {
+                                                this.settings_notice = Some("Offline mode preference saved.".to_owned());
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                        .text_sm()
+                                        .child(if self.settings.offline { "On" } else { "Off" }),
+                                ),
+                        )
+                        .child(
+                            div().flex().items_center().justify_between()
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Bubblewrap game sandbox"))
+                                .child(
+                                    div().id("toggle-game-sandbox")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let previous = this.settings.sandbox;
+                                            this.settings.sandbox = !previous;
+                                            if let Err(error) = ferrum_launcher::save_settings(&this.settings) {
+                                                this.settings.sandbox = previous;
+                                                this.settings_notice = Some(format!("Could not save settings: {error:#}"));
+                                            } else {
+                                                this.settings_notice = Some("Sandbox preference saved.".to_owned());
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                        .text_sm()
+                                        .child(if self.settings.sandbox { "On" } else { "Off" }),
+                                ),
+                        )
+                        .when(self.settings_notice.is_some(), |content| {
+                            content.child(
+                                div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm()
+                                    .child(self.settings_notice.clone().unwrap_or_default()),
+                            )
+                        }),
                 ),
         }
     }
