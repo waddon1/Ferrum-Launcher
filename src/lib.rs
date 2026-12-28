@@ -60,3 +60,8 @@ pub fn installed_modules() -> Result<Vec<InstalledModuleSummary>> {
 pub fn installed_module_discovery() -> Result<module_system::registry::DiscoveryReport> {
     module_system::manager::installed_modules(&data_root())
 }
+
+/// Fetch the validated official catalogue from the official game-module feeds.
+pub async fn official_module_catalogue() -> Result<module_system::catalogue::RepositoryCatalogue> {
+    module_system::catalogue::fetch_official_catalogue().await
+}
