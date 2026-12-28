@@ -707,44 +707,48 @@ impl AuroraShell {
                         .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Add a game module to bring its install, update and launch workflows into Ferrum.")),
                         .child(
                             div()
-                                .id("preview-permission-review")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.permission_review_is_update = false;
-                                    this.show_permission_review = true;
-                                    cx.notify();
-                                }))
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
                                 .mt_2()
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(COLOR_ACCENT_PRIMARY))
-                                .border_1()
-                                .border_color(rgb(COLOR_ACCENT_HOVER))
-                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
-                                .text_color(rgb(COLOR_TEXT_BRIGHT))
-                                .text_sm()
-                                .child("Preview install permissions"),
-.child(
-                            div()
-                                .id("preview-update-permissions")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.permission_review_is_update = true;
-                                    this.show_permission_review = true;
-                                    cx.notify();
-                                }))
-                                .mt_2()
-                                .ml_2()
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(COLOR_BUTTON_SECONDARY))
-                                .border_1()
-                                .border_color(rgb(COLOR_BUTTON_BORDER))
-                                .hover(|style| style.bg(rgb(0x343d49)))
-                                .text_color(rgb(COLOR_TEXT_SECONDARY))
-                                .text_sm()
-                                .child("Preview update permissions"),
-                        ),
+                                .child(
+                                    div()
+                                        .id("preview-permission-review")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.permission_review_is_update = false;
+                                            this.show_permission_review = true;
+                                            cx.notify();
+                                        }))
+                                        .px_4()
+                                        .py_2()
+                                        .rounded_md()
+                                        .bg(rgb(COLOR_ACCENT_PRIMARY))
+                                        .border_1()
+                                        .border_color(rgb(COLOR_ACCENT_HOVER))
+                                        .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                        .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                        .text_sm()
+                                        .child("Preview install permissions"),
+                                )
+                                .child(
+                                    div()
+                                        .id("preview-update-permissions")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.permission_review_is_update = true;
+                                            this.show_permission_review = true;
+                                            cx.notify();
+                                        }))
+                                        .px_4()
+                                        .py_2()
+                                        .rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1()
+                                        .border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .hover(|style| style.bg(rgb(0x343d49)))
+                                        .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                        .text_sm()
+                                        .child("Preview update permissions"),
+                                ),
                         ),
                 )
                 .child(
