@@ -495,6 +495,8 @@ impl AuroraShell {
             .flex()
             .items_center()
             .justify_center()
+            // Consume backdrop clicks so they cannot activate controls behind the modal.
+            .on_click(cx.listener(|_, _, _, _| {}))
             .on_key_down(cx.listener(|this, event, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => this.close_dialog(window, cx),
