@@ -8,7 +8,6 @@ const MAX_CATALOGUE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Official catalogue published by the standalone Ferrum Modules repository.
 pub const OFFICIAL_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Official-Ferrum-Modules/Mass-Effect-Module/repository.json";
-pub const OFFICIAL_MINECRAFT_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Official-Ferrum-Modules/Minecraft-Module/repository.json";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -133,34 +132,15 @@ impl RepositoryCatalogue {
 
 /// Fetch and verify the identity of the configured official module catalogue.
 pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
-    // The official modules repository currently publishes game catalogues on
-    // separate branches. Merge both validated feeds so Discover does not hide
-    // Minecraft simply because the Mass Effect feed was fetched first.
-    let minecraft = fetch_catalogue(OFFICIAL_MINECRAFT_CATALOGUE_URL).await?;
-    let mass_effect = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
-    merge_official_catalogues(minecraft, mass_effect)
-}
-
-fn merge_official_catalogues(
-    mut primary: RepositoryCatalogue,
-    additional: RepositoryCatalogue,
-) -> Result<RepositoryCatalogue> {
-    const OFFICIAL_REPOSITORY_ID: &str = "io.github.waddon1.ferrum-modules";
-    if primary.repository_id != OFFICIAL_REPOSITORY_ID
-        || additional.repository_id != OFFICIAL_REPOSITORY_ID
-    {
+    // The Mass Effect module branch is the authoritative combined catalogue:
+    // it currently contains both Minecraft and Mass Effect entries. The
+    // historical Minecraft branch is stale and contains an older duplicate
+    // Minecraft module record, so it must not be merged into this feed.
+    let catalogue = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
+    if catalogue.repository_id != "io.github.waddon1.ferrum-modules" {
         bail!("official module catalogue returned an unexpected repository identity");
     }
-    primary.validate()?;
-    additional.validate()?;
-    for module in additional.modules {
-        if primary.modules.iter().any(|existing| existing.id == module.id) {
-            bail!("official module catalogues contain duplicate module ID '{}'", module.id);
-        }
-        primary.modules.push(module);
-    }
-    primary.validate()?;
-    Ok(primary)
+    Ok(catalogue)
 }
 
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
@@ -232,36 +212,6 @@ mod tests {
             }]
         }]
     }"#;
-
-    #[test]
-    fn merges_official_game_catalogues_without_losing_modules() {
-        let first_json = VALID.replace(
-            "io.github.example.modules",
-            "io.github.waddon1.ferrum-modules",
-        );
-        let second_json = first_json
-            .replace("io.github.example.minecraft", "io.github.example.mass-effect")
-            .replace("Minecraft", "Mass Effect");
-        let first = RepositoryCatalogue::parse(first_json.as_bytes()).unwrap();
-        let second = RepositoryCatalogue::parse(second_json.as_bytes()).unwrap();
-
-        let merged = merge_official_catalogues(first, second).unwrap();
-
-        assert_eq!(merged.modules.len(), 2);
-        assert!(merged.modules.iter().any(|module| module.id == "io.github.example.minecraft"));
-        assert!(merged.modules.iter().any(|module| module.id == "io.github.example.mass-effect"));
-    }
-
-    #[test]
-    fn rejects_duplicate_ids_across_official_catalogue_feeds() {
-        let official_json = VALID.replace(
-            "io.github.example.modules",
-            "io.github.waddon1.ferrum-modules",
-        );
-        let first = RepositoryCatalogue::parse(official_json.as_bytes()).unwrap();
-        let second = RepositoryCatalogue::parse(official_json.as_bytes()).unwrap();
-        assert!(merge_official_catalogues(first, second).is_err());
-    }
 
     #[test]
     fn parses_valid_catalogue() {
