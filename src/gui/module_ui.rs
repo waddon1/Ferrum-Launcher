@@ -1357,4 +1357,26 @@ mod tests {
         let node = &contribution.screens[0].nodes[0];
         assert!(matches!(node, UiNode::Action { action, .. } if action.method == "example.refresh"));
     }
+
+    #[test]
+    fn mutating_module_actions_use_primary_hierarchy() {
+        for method in [
+            "minecraft.instance.install",
+            "minecraft.instance.launch",
+            "mass_effect.lmp.install.execute",
+            "mass_effect.lmp.update.delta.apply",
+            "mass_effect.lmp.package.import",
+            "mass_effect.milanhost.update.apply",
+        ] {
+            assert!(is_primary_module_action(method), "{method} should be primary");
+        }
+        for method in [
+            "mass_effect.install.discover_steam",
+            "mass_effect.lmp.update.delta.check",
+            "mass_effect.update.inspect",
+            "minecraft.modrinth.search",
+        ] {
+            assert!(!is_primary_module_action(method), "{method} should remain secondary");
+        }
+    }
 }
