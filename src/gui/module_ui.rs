@@ -266,6 +266,17 @@ fn format_status_value(raw: &str) -> String {
         };
         return format!("Opened {name} · Minecraft {minecraft} · {loader} · {count} mods · {lock}.");
     }
+    if let Some(installations) = value.get("installations").and_then(serde_json::Value::as_array) {
+        let count = installations.len();
+        let noun = if value.get("steam_app_id").is_some() {
+            if count == 1 { "Steam game installation" } else { "Steam game installations" }
+        } else if count == 1 {
+            "LMP installation"
+        } else {
+            "LMP installations"
+        };
+        return format!("Found {count} {noun}.");
+    }
     for (field, noun) in [("results", "results"), ("versions", "compatible versions"), ("mods", "mods")] {
         if let Some(items) = value.get(field).and_then(serde_json::Value::as_array) {
             let noun = if items.len() == 1 {
@@ -1241,6 +1252,22 @@ mod tests {
         assert_eq!(format_status_value(r#"{"user_code":"ABCD-EFGH","verification_uri":"https://www.microsoft.com/link"}"#), "Open https://www.microsoft.com/link and enter code ABCD-EFGH. Leave Ferrum open while sign-in completes.");
         assert_eq!(format_status_value(r#"{"auth_request_uri":"https://login.live.com/oauth20_authorize.srf?client_id=example","qr_url":"https://login.live.com/oauth20_authorize.srf?client_id=example"}"#), "Scan the QR code or open the Microsoft sign-in link, then paste the authorization code or redirect address here.");
         assert_eq!(format_status_value(r#"{"message":"Xbox Live rejected the sign-in."}"#), "Xbox Live rejected the sign-in.");
+    }
+
+    #[test]
+    fn mass_effect_discovery_results_are_summarized() {
+        assert_eq!(
+            format_status_value(r#"{"steam_app_id":1328670,"installations":[{},{}]}"#),
+            "Found 2 Steam game installations."
+        );
+        assert_eq!(
+            format_status_value(r#"{"installations":[{}]}"#),
+            "Found 1 LMP installation."
+        );
+        assert_eq!(
+            format_status_value(r#"{"installations":[]}"#),
+            "Found 0 LMP installations."
+        );
     }
 
     #[test]
