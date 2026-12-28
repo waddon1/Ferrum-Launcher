@@ -1,0 +1,35 @@
+name: GPUI prototype
+
+on:
+  pull_request:
+    paths:
+      - "prototypes/gpui/**"
+      - ".github/workflows/gpui-prototype.yml"
+  push:
+    branches:
+      - "prototype/gpui-aurora-shell"
+    paths:
+      - "prototypes/gpui/**"
+      - ".github/workflows/gpui-prototype.yml"
+  workflow_dispatch:
+
+jobs:
+  linux-check:
+    name: Linux GPUI compile check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GPUI system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfontconfig1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+      - name: Check GPUI prototype
+        run: cargo check --manifest-path prototypes/gpui/Cargo.toml
