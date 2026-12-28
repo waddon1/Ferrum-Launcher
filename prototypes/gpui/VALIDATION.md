@@ -9,6 +9,8 @@
 - [ ] Bazzite under XWayland.
 - [ ] Verify HiDPI scaling, resize behavior, keyboard focus and scrolling.
 - [ ] Resize through narrow and wide window sizes; confirm game cards and workspace panels wrap without horizontal clipping.
+- [ ] Toggle the sidebar repeatedly during its transition; confirm the spring reverses smoothly without snapping.
+- [ ] Enable reduced motion and confirm the sidebar reaches its target without animated movement.
 - [ ] Confirm the actual GPUI rendering backend on Linux; GPU acceleration alone does not prove Vulkan is used.
 - [ ] Enforce Ferrum's Vulkan-only Linux requirement before production adoption; reject an OpenGL backend rather than silently falling back to it.
 - [ ] Measure software-rendering behavior separately, without treating it as proof of Vulkan compliance.
