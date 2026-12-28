@@ -36,12 +36,12 @@ impl Destination {
     }
 }
 
-struct FerrumShell {
+struct AuroraShell {
     active: Destination,
     notice: &'static str,
 }
 
-impl Default for FerrumShell {
+impl Default for AuroraShell {
     fn default() -> Self {
         Self {
             active: Destination::Library,
@@ -50,7 +50,7 @@ impl Default for FerrumShell {
     }
 }
 
-impl FerrumShell {
+impl AuroraShell {
     fn nav_item(
         &self,
         label: &'static str,
@@ -171,7 +171,7 @@ impl FerrumShell {
                     .py_2()
                     .text_xs()
                     .text_color(rgb(0x65707d))
-                    .child("FERRUM CORE  ·  UI PREVIEW"),
+                    .child("AURORA 2.0  ·  PREVIEW"),
             )
     }
 
@@ -665,7 +665,7 @@ impl FerrumShell {
     }
 }
 
-impl Render for FerrumShell {
+impl Render for AuroraShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
@@ -680,7 +680,7 @@ impl Render for FerrumShell {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_, cx| {
-            cx.new(|_| FerrumShell::default())
+            cx.new(|_| AuroraShell::default())
         })
         .detach_and_log_err(cx);
     });
