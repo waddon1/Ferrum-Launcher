@@ -75,3 +75,8 @@ pub fn load_settings() -> settings::Settings {
 pub fn save_settings(settings: &settings::Settings) -> Result<()> {
     settings.save_checked()
 }
+
+/// Query installed Minecraft instances through the permission-checked module client.
+pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::ListInstancesResponse>> {
+    module_system::minecraft_client::list_instances(&data_root()).await
+}
