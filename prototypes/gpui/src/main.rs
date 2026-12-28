@@ -710,7 +710,6 @@ impl AuroraShell {
                                     cx.notify();
                                 }))
                                 .mt_2()
-                                .self_flex_start()
                                 .px_4()
                                 .py_2()
                                 .rounded_md()
