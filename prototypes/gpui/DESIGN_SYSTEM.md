@@ -66,8 +66,8 @@ Short title, concise explanation, focused controls, clear primary action and Can
 ### Empty state
 Explain why the surface is empty and provide the next useful action. Avoid decorative illustrations that displace the action.
 
-### Module permission prompt
-Use one focused, just-in-time dialog when a module first requests a capability. State the module name, the specific capability, why it is needed, and the scope of access in plain language. Provide **Allow** and **Deny** actions; do not make users work through a separate permission-settings wizard for ordinary module capabilities. Remember the decision per module and capability, show existing grants in module settings, and allow revocation. A denial must disable only the feature that needs the capability and explain how to enable it later. Never silently broaden an existing grant: a request for a wider path, new device, or more powerful capability requires a new prompt. The module host—not the dialog alone—must enforce grants through a capability broker, scoped handles or equivalent checks. Keep operating-system and sandbox permissions distinct: a Ferrum approval cannot override Flatpak restrictions or replace an OS portal prompt where one is required.
+### Module install/update permission review
+Before installing or updating a module, show one permission review dialog containing the complete set of capabilities declared by that module for normal operation. For each capability, explain what it does, why the module needs it, and its scope (for example, access to the selected game directory, network access to named service endpoints, or launching the game process). The user makes one decision for the whole set: **Accept and install/update** or **Decline**. If declined, cancel the install/update; do not partially install the module or silently grant a reduced set. Do not interrupt the workflow with a sequence of individual capability prompts. On updates, review the permissions declared by the version being installed, and clearly highlight any additions or broader scopes compared with the installed version. The permission list must come from the module's validated manifest and be available before installation starts; unknown or undeclared capabilities are denied by default. The module host—not the dialog alone—must enforce grants through a capability broker, scoped handles or equivalent checks. Keep operating-system and sandbox permissions distinct: a Ferrum approval cannot override Flatpak restrictions or replace an OS portal prompt where one is required.
 
 ## Page contracts
 
@@ -95,6 +95,6 @@ Use one focused, just-in-time dialog when a module first requests a capability. 
 4. Connect the existing module host, account services, installation registry and task/activity model through stable Rust interfaces.
 5. Test real Minecraft and Mass Effect workflows end to end before replacing the production egui shell.
 6. Compare startup time, idle CPU, memory use and interaction latency against the current UI.
-7. Verify module capability grants are enforced by the host, scoped to the approved resource, persistent across restarts, revocable, and unable to bypass Flatpak or OS-level restrictions.
+7. Verify the complete permission set is shown before install/update, decline cancels the operation cleanly, undeclared capabilities are denied, and the host enforces every accepted grant without bypassing Flatpak or OS-level restrictions.
 
 Until these gates pass, Aurora 2.0 remains an isolated prototype and the existing production UI remains the supported interface.
