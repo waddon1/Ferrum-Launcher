@@ -24,6 +24,8 @@
 - [ ] Windows build and window/input behavior.
 
 ## Module permission review
+- [ ] Discover page can open the in-shell permission review preview and both choices update the status line correctly.
+- [ ] The preview is clearly marked as a UI preview and never claims to install a module.
 - [ ] Every module install and update presents one complete permission-review dialog before any side effect.
 - [ ] Accept proceeds with the exact reviewed version and permission set; Decline cancels without partial installation or mutation.
 - [ ] The review appears on every update, including unchanged permission sets, and highlights added or broadened permissions.
