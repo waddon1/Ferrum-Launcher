@@ -1,5 +1,5 @@
 use gpui::{
-    div, prelude::*, px, rgb, App, AnimationExt as _, Context, IntoElement, Render,
+    div, prelude::*, px, rgb, rgba, App, AnimationExt as _, Context, IntoElement, Render,
     SpringAnimation, SpringConfig, Window, WindowOptions,
 };
 
@@ -464,9 +464,10 @@ impl AuroraShell {
 
     fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .w_full()
+            .w(px(620.))
             .rounded_lg()
             .bg(rgb(0x191f28))
+            .shadow_lg()
             .border_1()
             .border_color(rgb(COLOR_ACCENT_BORDER))
             .p_5()
@@ -1044,7 +1045,6 @@ impl AuroraShell {
                     ),
             )
             .child(self.page_content(cx))
-            .when(self.show_permission_review, |panel| panel.child(self.permission_review(cx)))
             .child(
                 div()
                     .flex()
@@ -1066,11 +1066,36 @@ impl Render for AuroraShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .relative()
             .flex()
             .bg(rgb(COLOR_CANVAS))
             .text_color(rgb(COLOR_TEXT_DEFAULT))
             .child(self.sidebar(cx))
             .child(self.main_panel(cx))
+            .when(self.show_permission_review, |root| {
+                root.child(
+                    div()
+                        .id("permission-review-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .bg(rgba(0x05080dc8))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_key_down(cx.listener(|this, event, _, cx| {
+                            if event.keystroke.key.as_str() == "escape" {
+                                this.show_permission_review = false;
+                                this.notice = if this.permission_review_is_update {
+                                    "Update review closed. No changes were made."
+                                } else {
+                                    "Permission review closed. No permissions were granted."
+                                };
+                                cx.notify();
+                            }
+                        }))
+                        .child(self.permission_review(cx)),
+                )
+            })
     }
 }
 
