@@ -6,5 +6,6 @@ publish = false
 
 # Keep GPUI and its platform crate on the exact same upstream revision.
 [dependencies]
+ferrum-launcher = { package = "ferrum-launcher", path = "../.." }
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false, features = ["font-kit", "wayland", "x11"] }
