@@ -104,7 +104,7 @@ impl AuroraShell {
     fn nav_item(
         &self,
         label: &'static str,
-        short_label: &'static str,
+        icon: &'static str,
         destination: Destination,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -163,10 +163,12 @@ impl AuroraShell {
                     .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_NAV) })
                     .child(
                         div()
-                            .w(px(7.))
-                            .h(px(7.))
-                            .rounded_full()
-                            .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
+                            .w(px(24.))
+                            .flex()
+                            .justify_center()
+                            .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_MUTED) })
+                            .text_lg()
+                            .child(icon),
                     )
                     .child(
                         div()
@@ -195,8 +197,8 @@ impl AuroraShell {
                             )
                             .child(
                                 div()
-                                    .w(px(24.0))
-                                    .opacity(if self.sidebar_collapsed { 1.0 } else { 0.0 })
+                                    .w(px(0.0))
+                                    .opacity(0.0)
                                     .with_spring(
                                         format!("nav-compact-opacity-{label}"),
                                         SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
@@ -204,7 +206,7 @@ impl AuroraShell {
                                             .with_epsilon(0.01),
                                         |element, opacity| element.opacity(opacity),
                                     )
-                                    .child(short_label),
+                                    .child(icon),
                             ),
                     ),
             )
@@ -306,8 +308,8 @@ impl AuroraShell {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.nav_item("Library", "L", Destination::Library, cx))
-                    .child(self.nav_item("Discover", "D", Destination::Discover, cx))
+                    .child(self.nav_item("Library", "▦", Destination::Library, cx))
+                    .child(self.nav_item("Discover", "⌕", Destination::Discover, cx))
                     .child(self.nav_item("Downloads", "↓", Destination::Downloads, cx)),
             )
             .child(
@@ -322,11 +324,11 @@ impl AuroraShell {
                             .text_color(rgb(COLOR_TEXT_LABEL_DIM))
                             .child(if self.sidebar_collapsed { "" } else { "YOUR MODULES" }),
                     )
-                    .child(self.nav_item("Minecraft", "MC", Destination::Minecraft, cx))
-                    .child(self.nav_item("Mass Effect", "ME", Destination::MassEffect, cx)),
+                    .child(self.nav_item("Minecraft", "◇", Destination::Minecraft, cx))
+                    .child(self.nav_item("Mass Effect", "✦", Destination::MassEffect, cx)),
             )
             .child(div().flex_1())
-            .child(self.nav_item("Settings", "S", Destination::Settings, cx))
+            .child(self.nav_item("Settings", "⚙", Destination::Settings, cx))
             .child(
                 div()
                     .px_3()
@@ -370,6 +372,7 @@ impl AuroraShell {
             .bg(if selected { rgb(COLOR_SURFACE_SELECTED) } else { rgb(COLOR_SURFACE) })
             .border_1()
             .border_color(if selected { rgb(COLOR_ACCENT_BORDER) } else { rgb(COLOR_BORDER) })
+            .hover(|style| style.bg(rgb(0x252d38)).border_color(rgb(0x596675)))
             .child(
                 div()
                     .h(px(142.))
