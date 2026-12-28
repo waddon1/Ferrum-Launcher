@@ -94,6 +94,9 @@ struct AuroraShell {
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
     minecraft_loading: bool,
     minecraft_status: Option<String>,
+    mass_effect_screens: Vec<String>,
+    mass_effect_loading: bool,
+    mass_effect_status: Option<String>,
 }
 
 impl AuroraShell {
@@ -132,11 +135,50 @@ impl AuroraShell {
             minecraft_instances: Vec::new(),
             minecraft_loading: false,
             minecraft_status: None,
+            mass_effect_screens: Vec::new(),
+            mass_effect_loading: false,
+            mass_effect_status: None,
         }
     }
 }
 
 impl AuroraShell {
+    fn refresh_mass_effect_module(&mut self, cx: &mut Context<Self>) {
+        if self.mass_effect_loading {
+            return;
+        }
+        self.mass_effect_loading = true;
+        self.mass_effect_status = Some("Connecting to the installed Mass Effect module…".to_owned());
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::mass_effect_ui_contribution().await;
+            let _ = this.update(cx, |this, cx| {
+                this.mass_effect_loading = false;
+                match result {
+                    Ok(value) => {
+                        this.mass_effect_screens = value.get("screens")
+                            .and_then(serde_json::Value::as_array)
+                            .map(|screens| screens.iter()
+                                .filter_map(|screen| screen.get("title").and_then(serde_json::Value::as_str))
+                                .map(str::to_owned)
+                                .collect())
+                            .unwrap_or_default();
+                        this.mass_effect_status = Some(format!(
+                            "Module protocol connected. {} workspace screens reported.",
+                            this.mass_effect_screens.len()
+                        ));
+                    }
+                    Err(error) => {
+                        this.mass_effect_screens.clear();
+                        this.mass_effect_status = Some(format!("Mass Effect module unavailable: {error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn refresh_minecraft_instances(&mut self, cx: &mut Context<Self>) {
         if self.minecraft_loading {
             return;
@@ -252,6 +294,7 @@ impl AuroraShell {
                 match destination {
                     Destination::Discover => this.refresh_catalogue(cx),
                     Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                    Destination::MassEffect => this.refresh_mass_effect_module(cx),
                     _ => cx.notify(),
                 }
             }))
@@ -278,6 +321,7 @@ impl AuroraShell {
                     match target {
                         Destination::Discover => this.refresh_catalogue(cx),
                         Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                        Destination::MassEffect => this.refresh_mass_effect_module(cx),
                         _ => cx.notify(),
                     }
                 }
@@ -1111,6 +1155,39 @@ impl AuroraShell {
                 .flex()
                 .flex_col()
                 .gap_5()
+                .child(
+                    div()
+                        .rounded_lg()
+                        .bg(rgb(COLOR_SURFACE_SUBTLE))
+                        .border_1()
+                        .border_color(rgb(COLOR_BORDER_SUBTLE))
+                        .p_4()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Module connection"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(self.mass_effect_status.clone().unwrap_or_else(|| "Open this workspace to connect to the installed Mass Effect module.".to_owned())))
+                        .child(
+                            div()
+                                .id("refresh-mass-effect-module")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.refresh_mass_effect_module(cx);
+                                }))
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                .border_1()
+                                .border_color(rgb(COLOR_BUTTON_BORDER))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                .text_sm()
+                                .child(if self.mass_effect_loading { "Connecting…" } else { "Reconnect module" }),
+                        )
+                        .children(self.mass_effect_screens.iter().map(|screen| {
+                            div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(screen.clone())
+                        })),
+                )
                 .child(
                     div()
                         .rounded_lg()
