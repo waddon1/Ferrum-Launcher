@@ -1,4 +1,4 @@
-# GPUI prototype validation
+# Aurora 2.0 validation
 
 ## Automated
 - [ ] `cargo check --manifest-path prototypes/gpui/Cargo.toml` on Linux.
@@ -8,7 +8,9 @@
 - [ ] Bazzite with native Wayland session.
 - [ ] Bazzite under XWayland.
 - [ ] Verify HiDPI scaling, resize behavior, keyboard focus and scrolling.
-- [ ] Verify Vulkan-capable GPU and software-rendering fallback behavior.
+- [ ] Confirm the actual GPUI rendering backend on Linux; GPU acceleration alone does not prove Vulkan is used.
+- [ ] Enforce Ferrum's Vulkan-only Linux requirement before production adoption; reject an OpenGL backend rather than silently falling back to it.
+- [ ] Measure software-rendering behavior separately, without treating it as proof of Vulkan compliance.
 - [ ] Check memory use, idle CPU use, startup time and animation smoothness.
 
 ## Packaging and platform coverage
