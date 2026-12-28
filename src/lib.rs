@@ -83,11 +83,18 @@ pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::Li
 
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
-pub async fn mass_effect_ui_contribution() -> Result<serde_json::Value> {
-    module_system::module_client::request_value(
+pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
+    let value = module_system::module_client::request_value(
         &data_root(),
         "io.github.waddon1.mass-effect",
         "module.ui.describe",
         serde_json::json!({}),
-    ).await
+    ).await?;
+    Ok(value.get("screens")
+        .and_then(serde_json::Value::as_array)
+        .map(|screens| screens.iter()
+            .filter_map(|screen| screen.get("title").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .collect())
+        .unwrap_or_default())
 }
