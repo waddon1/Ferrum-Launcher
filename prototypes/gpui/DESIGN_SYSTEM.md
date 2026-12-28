@@ -37,6 +37,7 @@ Use red sparingly. It identifies the primary action, selected navigation and mea
 - Provide a compact navigation mode for smaller windows; retain distinct short labels so destinations remain identifiable when the sidebar is collapsed.
 - Animate sidebar width with a restrained, target-driven GPUI spring. Keep the spring ID stable so rapid toggles retarget smoothly, and respect GPUI's reduced-motion setting.
 - Give navigation and action surfaces restrained hover feedback; keep the selected destination visibly distinct from hover.
+- Use a consistent, compact icon vocabulary for primary destinations; keep icons visible in collapsed navigation.
 - Keep sidebar destinations keyboard reachable, with arrow-key movement and Home/End navigation.
 - Use a consistent content gutter and align page titles, descriptions and primary actions.
 - Prefer flexible widths and scrolling over fixed-width content rows. Cards must remain usable in narrow windows and at high DPI.
