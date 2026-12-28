@@ -8,6 +8,7 @@ const MAX_CATALOGUE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Official catalogue published by the standalone Ferrum Modules repository.
 pub const OFFICIAL_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Official-Ferrum-Modules/Mass-Effect-Module/repository.json";
+pub const OFFICIAL_MINECRAFT_CATALOGUE_URL: &str = "https://raw.githubusercontent.com/waddon1/Official-Ferrum-Modules/Minecraft-Module/repository.json";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -132,11 +133,34 @@ impl RepositoryCatalogue {
 
 /// Fetch and verify the identity of the configured official module catalogue.
 pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
-    let catalogue = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
-    if catalogue.repository_id != "io.github.waddon1.ferrum-modules" {
+    // The official modules repository currently publishes game catalogues on
+    // separate branches. Merge both validated feeds so Discover does not hide
+    // Minecraft simply because the Mass Effect feed was fetched first.
+    let minecraft = fetch_catalogue(OFFICIAL_MINECRAFT_CATALOGUE_URL).await?;
+    let mass_effect = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
+    merge_official_catalogues(minecraft, mass_effect)
+}
+
+fn merge_official_catalogues(
+    mut primary: RepositoryCatalogue,
+    additional: RepositoryCatalogue,
+) -> Result<RepositoryCatalogue> {
+    const OFFICIAL_REPOSITORY_ID: &str = "io.github.waddon1.ferrum-modules";
+    if primary.repository_id != OFFICIAL_REPOSITORY_ID
+        || additional.repository_id != OFFICIAL_REPOSITORY_ID
+    {
         bail!("official module catalogue returned an unexpected repository identity");
     }
-    Ok(catalogue)
+    primary.validate()?;
+    additional.validate()?;
+    for module in additional.modules {
+        if primary.modules.iter().any(|existing| existing.id == module.id) {
+            bail!("official module catalogues contain duplicate module ID '{}'", module.id);
+        }
+        primary.modules.push(module);
+    }
+    primary.validate()?;
+    Ok(primary)
 }
 
 /// Fetch a catalogue over HTTPS with a strict response-size limit.
