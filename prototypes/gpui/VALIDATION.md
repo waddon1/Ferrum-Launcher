@@ -43,7 +43,8 @@
 - [ ] Install/update permission review is built from the exact validated target manifest before download or filesystem mutation.
 - [ ] Accepted installs and updates use the existing Core installer, permission store and host enforcement.
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
-- [ ] Minecraft actions use the existing Minecraft module client and Theseus RPC.
+- [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
+- [ ] Minecraft launch, install, update, and instance mutation actions use the existing module client and Theseus RPC.
 - [ ] Mass Effect actions use the Mass Effect module RPC and installation registry.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
 
