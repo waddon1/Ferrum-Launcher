@@ -18,6 +18,10 @@ jobs:
     name: Linux GPUI compile check
     runs-on: ubuntu-24.04
     steps:
+      # GitHub serves this repository with SHA-256 object IDs. Configure the
+      # runner before checkout initializes its local repository.
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: prototype/gpui-aurora-shell
