@@ -10,7 +10,7 @@ On Linux, install the GPUI native build dependencies for your distribution, then
 cargo run --manifest-path prototypes/gpui/Cargo.toml
 ```
 
-The prototype uses the community-maintained GPUI CE package pair so the app can be built as a standalone crate. GPUI CE tracks the upstream GPUI design and APIs but is a separate pre-1.0 distribution; dependency versions must be kept paired.
+The prototype uses the upstream Zed GPUI repository, with both GPUI and its platform crate pinned to the same exact commit. This avoids mixing mismatched crate releases while the framework is still pre-1.0.
 
 ## Prototype goals
 
