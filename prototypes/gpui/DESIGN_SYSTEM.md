@@ -94,7 +94,7 @@ Before installing or updating a module, show one permission review dialog contai
 1. Prove the Linux renderer uses Vulkan. GPU acceleration by itself is not sufficient evidence; an OpenGL fallback does not satisfy Ferrum's Linux requirement.
 2. Test Bazzite native Wayland, XWayland, HiDPI, keyboard navigation, resizing and multi-monitor behavior.
 3. Validate Flatpak and AppImage packaging, permissions and runtime dependencies.
-4. Connect the existing module host, account services, installation registry and task/activity model through stable Rust interfaces.
+4. Connect the existing module host, account services, installation registry and task/activity model through stable Rust interfaces. The first shared Core facade now exposes validated installed-module discovery to GPUI; the remaining services still need explicit adapters.
 5. Test real Minecraft and Mass Effect workflows end to end before replacing the production egui shell.
 6. Compare startup time, idle CPU, memory use and interaction latency against the current UI.
 7. Verify the complete permission set is shown before install/update, decline cancels the operation cleanly, undeclared capabilities are denied, and the host enforces every accepted grant without bypassing Flatpak or OS-level restrictions.
