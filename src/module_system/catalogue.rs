@@ -234,6 +234,36 @@ mod tests {
     }"#;
 
     #[test]
+    fn merges_official_game_catalogues_without_losing_modules() {
+        let first_json = VALID.replace(
+            "io.github.example.modules",
+            "io.github.waddon1.ferrum-modules",
+        );
+        let second_json = first_json
+            .replace("io.github.example.minecraft", "io.github.example.mass-effect")
+            .replace("Minecraft", "Mass Effect");
+        let first = RepositoryCatalogue::parse(first_json.as_bytes()).unwrap();
+        let second = RepositoryCatalogue::parse(second_json.as_bytes()).unwrap();
+
+        let merged = merge_official_catalogues(first, second).unwrap();
+
+        assert_eq!(merged.modules.len(), 2);
+        assert!(merged.modules.iter().any(|module| module.id == "io.github.example.minecraft"));
+        assert!(merged.modules.iter().any(|module| module.id == "io.github.example.mass-effect"));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_across_official_catalogue_feeds() {
+        let official_json = VALID.replace(
+            "io.github.example.modules",
+            "io.github.waddon1.ferrum-modules",
+        );
+        let first = RepositoryCatalogue::parse(official_json.as_bytes()).unwrap();
+        let second = RepositoryCatalogue::parse(official_json.as_bytes()).unwrap();
+        assert!(merge_official_catalogues(first, second).is_err());
+    }
+
+    #[test]
     fn parses_valid_catalogue() {
         let catalogue = RepositoryCatalogue::parse(VALID.as_bytes()).unwrap();
         assert_eq!(catalogue.modules.len(), 1);
