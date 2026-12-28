@@ -258,6 +258,38 @@ impl FerrumShell {
             )
     }
 
+    fn hero_action(
+        &self,
+        label: &'static str,
+        destination: Destination,
+        primary: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(label)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.active = destination;
+                this.notice = match destination {
+                    Destination::Library => "Showing your installed game modules.",
+                    Destination::Discover => "Browse supported games and modding services.",
+                    Destination::Downloads => "Your installation and update activity.",
+                    Destination::Minecraft => "Minecraft module selected.",
+                    Destination::MassEffect => "Mass Effect module selected.",
+                    Destination::Settings => "Ferrum preferences.",
+                };
+                cx.notify();
+            }))
+            .px_4()
+            .py_2()
+            .rounded_md()
+            .bg(if primary { rgb(0xc83f4c) } else { rgb(0x252c36) })
+            .border_1()
+            .border_color(if primary { rgb(0xe45b67) } else { rgb(0x3a4552) })
+            .text_color(rgb(0xf5f6f8))
+            .text_sm()
+            .child(label)
+    }
+
     fn main_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex_1()
