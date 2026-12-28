@@ -65,3 +65,13 @@ pub fn installed_module_discovery() -> Result<module_system::registry::Discovery
 pub async fn official_module_catalogue() -> Result<module_system::catalogue::RepositoryCatalogue> {
     module_system::catalogue::fetch_official_catalogue().await
 }
+
+/// Load the same persisted application settings used by the production frontend.
+pub fn load_settings() -> settings::Settings {
+    settings::Settings::load()
+}
+
+/// Persist application settings and return any filesystem or serialization error.
+pub fn save_settings(settings: &settings::Settings) -> Result<()> {
+    settings.save_checked()
+}
