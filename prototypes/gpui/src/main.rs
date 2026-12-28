@@ -462,6 +462,45 @@ impl AuroraShell {
             .child(label)
     }
 
+    // Shared modal shell: all Aurora dialogs use the same backdrop, focus
+    // tracking, Escape handling and close-state behavior. Dialog-specific
+    // content stays in its own builder.
+    fn dialog_overlay(
+        &self,
+        dialog_id: &'static str,
+        content: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(dialog_id)
+            .track_focus(&cx.focus_handle())
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x05080dc8))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_key_down(cx.listener(|this, event, _, cx| {
+                if event.keystroke.key.as_str() == "escape" {
+                    this.close_dialog(cx);
+                }
+            }))
+            .child(content)
+    }
+
+    fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        if !self.show_permission_review {
+            return;
+        }
+        self.show_permission_review = false;
+        self.notice = if self.permission_review_is_update {
+            "Update review closed. No changes were made."
+        } else {
+            "Permission review closed. No permissions were granted."
+        };
+        cx.notify();
+    }
+
     fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .w(px(620.))
@@ -1075,29 +1114,11 @@ impl Render for AuroraShell {
             .child(self.sidebar(cx))
             .child(self.main_panel(cx))
             .when(self.show_permission_review, |root| {
-                root.child(
-                    div()
-                        .id("permission-review-backdrop")
-                        .track_focus(&cx.focus_handle())
-                        .absolute()
-                        .inset_0()
-                        .bg(rgba(0x05080dc8))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .on_key_down(cx.listener(|this, event, _, cx| {
-                            if event.keystroke.key.as_str() == "escape" {
-                                this.show_permission_review = false;
-                                this.notice = if this.permission_review_is_update {
-                                    "Update review closed. No changes were made."
-                                } else {
-                                    "Permission review closed. No permissions were granted."
-                                };
-                                cx.notify();
-                            }
-                        }))
-                        .child(self.permission_review(cx)),
-                )
+                root.child(self.dialog_overlay(
+                    "aurora-dialog-backdrop",
+                    self.permission_review(cx),
+                    cx,
+                ))
             })
     }
 }
