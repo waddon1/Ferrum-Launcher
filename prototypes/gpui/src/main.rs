@@ -75,6 +75,7 @@ struct AuroraShell {
     sidebar_collapsed: bool,
     focused_nav: usize,
     show_permission_review: bool,
+    permission_review_is_update: bool,
 }
 
 impl Default for AuroraShell {
@@ -85,6 +86,7 @@ impl Default for AuroraShell {
             sidebar_collapsed: false,
             focused_nav: 0,
             show_permission_review: false,
+            permission_review_is_update: false,
         }
     }
 }
@@ -482,8 +484,8 @@ impl AuroraShell {
                             .flex_col()
                             .gap_1()
                             .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PERMISSION REVIEW"))
-                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child("Minecraft module"))
-                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Review the access this module needs before installation.")),
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(if self.permission_review_is_update { "Minecraft module update" } else { "Minecraft module" }))
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(if self.permission_review_is_update { "Review the permissions requested by the version being installed." } else { "Review the access this module needs before installation." })),
                     )
                     .child(
                         div()
@@ -493,7 +495,7 @@ impl AuroraShell {
                             .bg(rgb(0x30252c))
                             .text_color(rgb(COLOR_ACCENT_TEXT))
                             .text_xs()
-                            .child("INSTALL · PREVIEW"),
+                            .child(if self.permission_review_is_update { "UPDATE · PREVIEW" } else { "INSTALL · PREVIEW" }),
                     ),
             )
             .child(
@@ -503,7 +505,8 @@ impl AuroraShell {
                     .gap_3()
                     .child(self.permission_row("▣", "Game directory access", "Read and write files inside the game directory you select.", "SELECTED FOLDER"))
                     .child(self.permission_row("◎", "Network access", "Connect to Modrinth to retrieve metadata and installation files.", "MODRINTH SERVICES"))
-                    .child(self.permission_row("▶", "Launch game process", "Start Minecraft through the configured game runtime.", "CONFIGURED RUNTIME")),
+                    .child(self.permission_row("▶", "Launch game process", "Start Minecraft through the configured game runtime.", "CONFIGURED RUNTIME"))
+                    .when(self.permission_review_is_update, |rows| rows.child(self.permission_row("＋", "Expanded file access", "This preview demonstrates a newly requested permission; compare it with the installed version before approving.", "NEW · REVIEW"))),
             )
             .child(
                 div()
@@ -520,7 +523,7 @@ impl AuroraShell {
                                     .id("decline-module-permissions")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.show_permission_review = false;
-                                        this.notice = "Installation cancelled. No module permissions were granted.";
+                                        this.notice = if this.permission_review_is_update { "Update cancelled. The installed module and its permissions were left unchanged." } else { "Installation cancelled. No module permissions were granted." };
                                         cx.notify();
                                     }))
                                     .px_3()
@@ -539,7 +542,7 @@ impl AuroraShell {
                                     .id("accept-module-permissions")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.show_permission_review = false;
-                                        this.notice = "Permissions accepted in the UI preview. No installation was performed.";
+                                        this.notice = if this.permission_review_is_update { "Update permissions accepted in the UI preview. No update was performed." } else { "Permissions accepted in the UI preview. No installation was performed." };
                                         cx.notify();
                                     }))
                                     .px_3()
@@ -706,6 +709,7 @@ impl AuroraShell {
                             div()
                                 .id("preview-permission-review")
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.permission_review_is_update = false;
                                     this.show_permission_review = true;
                                     cx.notify();
                                 }))
@@ -720,6 +724,27 @@ impl AuroraShell {
                                 .text_color(rgb(COLOR_TEXT_BRIGHT))
                                 .text_sm()
                                 .child("Preview install permissions"),
+.child(
+                            div()
+                                .id("preview-update-permissions")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.permission_review_is_update = true;
+                                    this.show_permission_review = true;
+                                    cx.notify();
+                                }))
+                                .mt_2()
+                                .ml_2()
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                .border_1()
+                                .border_color(rgb(COLOR_BUTTON_BORDER))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                .text_sm()
+                                .child("Preview update permissions"),
+                        ),
                         ),
                 )
                 .child(
