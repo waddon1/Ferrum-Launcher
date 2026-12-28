@@ -249,7 +249,11 @@ impl AuroraShell {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.focused_nav = destination_index;
                 this.navigate_to(destination);
-                cx.notify();
+                match destination {
+                    Destination::Discover => this.refresh_catalogue(cx),
+                    Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                    _ => cx.notify(),
+                }
             }))
             .on_key_down(cx.listener(move |this, event, _, cx| {
                 let next = match event.keystroke.key.as_str() {
