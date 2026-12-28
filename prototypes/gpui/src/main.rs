@@ -152,18 +152,12 @@ impl AuroraShell {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::mass_effect_ui_contribution().await;
+            let result = ferrum_launcher::mass_effect_ui_screens().await;
             let _ = this.update(cx, |this, cx| {
                 this.mass_effect_loading = false;
                 match result {
-                    Ok(value) => {
-                        this.mass_effect_screens = value.get("screens")
-                            .and_then(serde_json::Value::as_array)
-                            .map(|screens| screens.iter()
-                                .filter_map(|screen| screen.get("title").and_then(serde_json::Value::as_str))
-                                .map(str::to_owned)
-                                .collect())
-                            .unwrap_or_default();
+                    Ok(screens) => {
+                        this.mass_effect_screens = screens;
                         this.mass_effect_status = Some(format!(
                             "Module protocol connected. {} workspace screens reported.",
                             this.mass_effect_screens.len()
