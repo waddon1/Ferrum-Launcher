@@ -1,6 +1,6 @@
 use gpui::{
     div, prelude::*, px, rgb, rgba, App, AnimationExt as _, Context, IntoElement, Render,
-    SpringAnimation, SpringConfig, Window, WindowOptions,
+    FocusHandle, SpringAnimation, SpringConfig, Window, WindowOptions,
 };
 
 // Aurora 2.0 palette: keep visual tokens centralized for consistent iteration.
@@ -76,10 +76,14 @@ struct AuroraShell {
     focused_nav: usize,
     show_permission_review: bool,
     permission_review_is_update: bool,
+    dialog_focus: FocusHandle,
+    install_trigger_focus: FocusHandle,
+    update_trigger_focus: FocusHandle,
+    dialog_return_focus: Option<FocusHandle>,
 }
 
-impl Default for AuroraShell {
-    fn default() -> Self {
+impl AuroraShell {
+    fn new(cx: &mut Context<Self>) -> Self {
         Self {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
@@ -87,6 +91,10 @@ impl Default for AuroraShell {
             focused_nav: 0,
             show_permission_review: false,
             permission_review_is_update: false,
+            dialog_focus: cx.focus_handle(),
+            install_trigger_focus: cx.focus_handle(),
+            update_trigger_focus: cx.focus_handle(),
+            dialog_return_focus: None,
         }
     }
 }
@@ -473,22 +481,22 @@ impl AuroraShell {
     ) -> impl IntoElement {
         div()
             .id(dialog_id)
-            .track_focus(&cx.focus_handle())
+            .track_focus(&self.dialog_focus)
             .absolute()
             .inset_0()
             .bg(rgba(0x05080dc8))
             .flex()
             .items_center()
             .justify_center()
-            .on_key_down(cx.listener(|this, event, _, cx| {
+            .on_key_down(cx.listener(|this, event, window, cx| {
                 if event.keystroke.key.as_str() == "escape" {
-                    this.close_dialog(cx);
+                    this.close_dialog(window, cx);
                 }
             }))
             .child(content)
     }
 
-    fn close_dialog(&mut self, cx: &mut Context<Self>) {
+    fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.show_permission_review {
             return;
         }
@@ -498,6 +506,9 @@ impl AuroraShell {
         } else {
             "Permission review closed. No permissions were granted."
         };
+        if let Some(return_focus) = self.dialog_return_focus.take() {
+            window.focus(&return_focus, cx);
+        }
         cx.notify();
     }
 
@@ -561,9 +572,12 @@ impl AuroraShell {
                             .child(
                                 div()
                                     .id("decline-module-permissions")
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(|this, _, window, cx| {
                                         this.show_permission_review = false;
                                         this.notice = if this.permission_review_is_update { "Update cancelled. The installed module and its permissions were left unchanged." } else { "Installation cancelled. No module permissions were granted." };
+                                        if let Some(return_focus) = this.dialog_return_focus.take() {
+                                            window.focus(&return_focus, cx);
+                                        }
                                         cx.notify();
                                     }))
                                     .px_3()
@@ -580,9 +594,12 @@ impl AuroraShell {
                             .child(
                                 div()
                                     .id("accept-module-permissions")
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(|this, _, window, cx| {
                                         this.show_permission_review = false;
                                         this.notice = if this.permission_review_is_update { "Update permissions accepted in the UI preview. No update was performed." } else { "Permissions accepted in the UI preview. No installation was performed." };
+                                        if let Some(return_focus) = this.dialog_return_focus.take() {
+                                            window.focus(&return_focus, cx);
+                                        }
                                         cx.notify();
                                     }))
                                     .px_3()
@@ -754,10 +771,12 @@ impl AuroraShell {
                                 .child(
                                     div()
                                         .id("preview-permission-review")
+                                        .track_focus(&self.install_trigger_focus)
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.permission_review_is_update = false;
+                                            this.dialog_return_focus = Some(this.install_trigger_focus.clone());
                                             this.show_permission_review = true;
-                                            window.focus(&cx.focus_handle(), cx);
+                                            window.focus(&this.dialog_focus, cx);
                                             cx.notify();
                                         }))
                                         .px_4()
@@ -774,10 +793,12 @@ impl AuroraShell {
                                 .child(
                                     div()
                                         .id("preview-update-permissions")
+                                        .track_focus(&self.update_trigger_focus)
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.permission_review_is_update = true;
+                                            this.dialog_return_focus = Some(this.update_trigger_focus.clone());
                                             this.show_permission_review = true;
-                                            window.focus(&cx.focus_handle(), cx);
+                                            window.focus(&this.dialog_focus, cx);
                                             cx.notify();
                                         }))
                                         .px_4()
@@ -1126,7 +1147,7 @@ impl Render for AuroraShell {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_, cx| {
-            cx.new(|_| AuroraShell::default())
+            cx.new(|cx| AuroraShell::new(cx))
         })
         .detach_and_log_err(cx);
     });
