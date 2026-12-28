@@ -1027,7 +1027,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("DISCOVER")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Browse recommended Modrinth packs, compare game versions and loaders, then install a pack into your library."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Catalogue content will appear when the Modrinth service is connected."))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse Modrinth packs"))),
+                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Modrinth discovery will be enabled when the Minecraft module is connected."))),
                                 )
                                 .child(
                                     div()
@@ -1046,7 +1046,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("LIBRARY")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Your installed modpacks will appear here with launch, settings, update and delete actions."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No instance data is connected in this prototype."))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("View instances"))),
+                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Instance actions are provided by the connected Minecraft module."))),
                                 ),
                         ),
                 ),
@@ -1100,7 +1100,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("CORE")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Legendary Edition Multiplayer files. Detect an existing installation or choose a game directory."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY)).text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Install / update LMP"))
+                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("LMP installation controls are unavailable until the Mass Effect module RPC is connected."))
                                         .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child("Manual archive installation available in a future integration.")),
                                 )
                                 .child(
@@ -1120,7 +1120,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("HOST")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Independent host component. Check and apply its updates separately from the LMP files."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check MilanHost")),
+                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("MilanHost status will be provided by the Mass Effect module.")),
                                 )
                                 .child(
                                     div()
@@ -1139,7 +1139,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("LAUNCHER")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Track and update the launcher component independently when the installed LMP version requires it."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check launcher")),
+                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Launcher status will be provided by the Mass Effect module.")),
                                 ),
                         ),
                 ),
