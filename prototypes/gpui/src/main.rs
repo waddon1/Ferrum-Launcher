@@ -878,7 +878,7 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("ACTIVITY"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installation progress and update history will be collected here.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installation progress and update history will be collected here."))),
                 )
                 .child(
                     div()
@@ -892,7 +892,7 @@ impl AuroraShell {
                         .items_center()
                         .gap_2()
                         .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No active tasks"))
-                        .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its progress will appear here.")),
+                        .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its progress will appear here."))),
                 ),
             Destination::Minecraft => div()
                 .flex()
@@ -910,7 +910,7 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MINECRAFT MODULE"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Modrinth modpacks and instances"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Install modpacks, manage instances, review updates and launch Minecraft from a focused workspace.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Install modpacks, manage instances, review updates and launch Minecraft from a focused workspace."))),
                 )
                 .child(
                     div()
@@ -1016,7 +1016,7 @@ impl AuroraShell {
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Legendary Edition Multiplayer files. Detect an existing installation or choose a game directory."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
                                         .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY)).text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Install / update LMP"))
-                                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child("Manual archive installation available in a future integration.")),
+                                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child("Manual archive installation available in a future integration."))),
                                 )
                                 .child(
                                     div()
@@ -1035,7 +1035,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("HOST")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Independent host component. Check and apply its updates separately from the LMP files."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check MilanHost")),
+                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check MilanHost"))),
                                 )
                                 .child(
                                     div()
@@ -1054,7 +1054,7 @@ impl AuroraShell {
                                             .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("LAUNCHER")))
                                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Track and update the launcher component independently when the installed LMP version requires it."))
                                         .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check launcher")),
+                                        .child(div().px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER)).text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Check launcher"))),
                                 ),
                         ),
                 ),
@@ -1074,7 +1074,7 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PREFERENCES"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Ferrum settings"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Application-wide preferences, module configuration and storage locations.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Application-wide preferences, module configuration and storage locations."))),
                 )
                 .child(
                     div()
@@ -1089,7 +1089,7 @@ impl AuroraShell {
                         .child(div().text_color(rgb(0xf1f3f5)).text_lg().child("Application"))
                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Appearance  ·  Dark"))
                         .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Updates  ·  Check manually"))
-                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Diagnostics  ·  Local logs only")),
+                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Diagnostics  ·  Local logs only"))),
                 ),
         }
     }
