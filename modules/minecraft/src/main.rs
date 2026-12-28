@@ -1143,9 +1143,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         },
                         {
                             "id": "account",
-                            "title": "Account & Skins",
+                            "title": "Account",
                             "nodes": [
-                                { "type": "group", "id": "microsoft-account-group", "label": "Microsoft account", "children": [
+                                { "type": "dialog", "id": "microsoft-account-group", "label": "Microsoft account", "children": [
                                 { "type": "text", "id": "account-intro", "text": "Sign in with your Microsoft account to manage your Minecraft: Java Edition profile and skin." },
                                 { "type": "action", "id": "account-status", "label": "Refresh account status", "action": { "method": "minecraft.account.status", "params": {} } },
                                 { "type": "action", "id": "microsoft-sign-in", "label": "Start Microsoft sign-in", "action": { "method": "minecraft.account.begin_login", "params": {} } },
@@ -1157,7 +1157,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 { "type": "status", "id": "account-complete-result", "key": "microsoft-sign-in-complete" },
                                 { "type": "status", "id": "account-sign-out-result", "key": "microsoft-sign-out" },
                                                                 ] },
-{ "type": "group", "id": "skin-management-group", "label": "Minecraft skin", "children": [
+{ "type": "dialog", "id": "skin-management-group", "label": "Minecraft skin", "children": [
                                     { "type": "action", "id": "skin-profile", "label": "View current skin and profile", "action": { "method": "minecraft.skin.profile", "params": {} } },
                                     { "type": "text_input", "id": "skin-library-url", "label": "Skin image URL", "placeholder": "https://example.com/skin.png" },
                                     { "type": "text_input", "id": "skin-library-url-name", "label": "Name for imported skin", "placeholder": "My skin" },
@@ -1192,7 +1192,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "id": "settings",
                             "title": "Minecraft Settings",
                             "nodes": [
-                                { "type": "group", "id": "curseforge-api-group", "label": "CurseForge API access", "children": [
+                                { "type": "dialog", "id": "curseforge-api-group", "label": "CurseForge API access", "children": [
                                 { "type": "text", "id": "minecraft-settings-intro", "text": "Minecraft-specific account and service settings are managed by this module. Credentials are stored in your operating system's secure credential store." },
                                 { "type": "text", "id": "curseforge-settings-heading", "text": "CurseForge API access" },
                                 { "type": "text_input", "id": "curseforge-api-key", "label": "CurseForge API key", "placeholder": "Paste your CurseForge API key" },
@@ -1209,7 +1209,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             "title": "Instances",
                             "nodes": [
                                 { "type": "text", "id": "instances-intro", "text": "Manage your Minecraft installations, modpacks, game versions and loaders from this module." },
-                                { "type": "group", "id": "create-instance-group", "label": "Install Minecraft instance", "children": [
+                                { "type": "dialog", "id": "create-instance-group", "label": "Install Minecraft instance", "children": [
                                     { "type": "text", "id": "create-instance-note", "text": "Installs a vanilla or modded Minecraft instance. Choose a loader and discover compatible versions before installation." },
                                     { "type": "text_input", "id": "new-instance-name", "label": "Instance name", "placeholder": "My Minecraft instance" },
                                     { "type": "text_input", "id": "new-instance-version", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
@@ -1219,21 +1219,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "find-loader-versions", "label": "Find compatible loader versions", "action": { "method": "minecraft.loaders.available_versions", "params": { "minecraft_version": { "$input": "new-instance-version" }, "loader": { "$input": "new-instance-loader" } } } },
                                     { "type": "action", "id": "create-instance", "label": "Install instance", "action": { "method": "minecraft.instances.create", "params": { "name": { "$input": "new-instance-name" }, "minecraft_version": { "$input": "new-instance-version" }, "version_id": { "$input": "new-instance-version-id" }, "loader": { "$input": "new-instance-loader" }, "loader_version": { "$input": "new-instance-loader-version" } } } }
                                 ] },
-                                { "type": "group", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
+                                { "type": "dialog", "id": "install-modrinth-pack-group", "label": "Install Modrinth modpack (.mrpack)", "children": [
                                     { "type": "text", "id": "install-modrinth-pack-note", "text": "Install a Modrinth .mrpack archive into a new instance, including its declared Fabric, Quilt, Forge or NeoForge loader." },
                                     { "type": "text_input", "id": "modrinth-pack-path", "label": "Modpack archive path", "placeholder": "/path/to/modpack.mrpack" },
                                     { "type": "text_input", "id": "modrinth-pack-instance-name", "label": "New instance name", "placeholder": "My Modrinth Pack" },
                                     { "type": "action", "id": "install-modrinth-pack", "label": "Install Modrinth modpack", "action": { "method": "minecraft.modpacks.install", "params": { "archive_path": { "$input": "modrinth-pack-path" }, "instance_name": { "$input": "modrinth-pack-instance-name" } } } }
                                 ] },
                                 { "type": "action", "id": "refresh-instances", "label": "Refresh instance list", "action": { "method": "minecraft.instances.list", "params": {} } },
-                                { "type": "group", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
+                                { "type": "dialog", "id": "manage-instance-group", "label": "Manage an existing instance", "children": [
                                     { "type": "text_input", "id": "manage-instance-id", "label": "Instance name / ID", "placeholder": "Enter the exact instance folder name" },
                                     { "type": "text_input", "id": "manage-instance-new-name", "label": "New instance name", "placeholder": "New name or duplicate destination" },
                                     { "type": "action", "id": "rename-instance", "label": "Rename instance", "action": { "method": "minecraft.instances.rename", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
                                     { "type": "action", "id": "duplicate-instance", "label": "Duplicate instance", "action": { "method": "minecraft.instances.duplicate", "params": { "instance_id": { "$input": "manage-instance-id" }, "new_name": { "$input": "manage-instance-new-name" } } } },
                                     { "type": "action", "id": "get-instance-settings", "label": "Load instance settings", "action": { "method": "minecraft.instances.settings.get", "params": { "instance_id": { "$input": "manage-instance-id" } } } }
                                 ] },
-                                { "type": "group", "id": "instance-archive-group", "label": "Import and export", "children": [
+                                { "type": "dialog", "id": "instance-archive-group", "label": "Import and export", "children": [
                                     { "type": "text_input", "id": "instance-archive-path", "label": "Archive file path", "placeholder": "/path/to/instance.zip" },
                                     { "type": "text_input", "id": "import-instance-name", "label": "Imported instance name", "placeholder": "Name for imported instance" },
                                     { "type": "action", "id": "export-instance", "label": "Export selected instance", "action": { "method": "minecraft.instances.export", "params": { "instance_id": { "$input": "manage-instance-id" }, "archive_path": { "$input": "instance-archive-path" } } } },
@@ -1264,10 +1264,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         },
                         {
                             "id": "studio-workspace",
-                            "title": "Project workspace",
+                            "title": "Projects",
                             "nodes": [
                                 { "type": "text", "id": "workspace-intro", "text": "Create a Packwiz project or open an existing project directory. Project actions use the selected project path." },
-                                { "type": "group", "id": "studio-create-project-group", "label": "Create a project", "children": [
+                                { "type": "dialog", "id": "studio-create-project-group", "label": "Create a project", "children": [
                                     { "type": "folder_picker", "id": "studio-new-project-path", "label": "New project directory", "placeholder": "Choose where the Packwiz project will be created" },
                                     { "type": "text_input", "id": "studio-new-project-name", "label": "Project name", "placeholder": "My modpack" },
                                     { "type": "text_input", "id": "studio-new-project-minecraft", "label": "Minecraft version", "placeholder": "e.g. 1.21.4" },
@@ -1277,12 +1277,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     { "type": "action", "id": "studio-create-project", "label": "Create Packwiz project", "action": { "method": "minecraft.studio.project.create", "params": { "project_path": { "$input": "studio-new-project-path" }, "name": { "$input": "studio-new-project-name" }, "minecraft_version": { "$input": "studio-new-project-minecraft" }, "loader": { "$input": "studio-new-project-loader" }, "loader_version": { "$input": "studio-new-project-loader-version" }, "author": { "$input": "studio-new-project-author" } } } },
                                     { "type": "status", "id": "studio-create-project-result", "key": "studio-create-project" }
                                 ] },
-                                { "type": "group", "id": "studio-open-project-group", "label": "Open an existing project", "children": [
+                                { "type": "dialog", "id": "studio-open-project-group", "label": "Open an existing project", "children": [
                                     { "type": "folder_picker", "id": "studio-open-project-path", "label": "Packwiz project directory", "placeholder": "Select a directory containing pack.toml" },
                                     { "type": "action", "id": "studio-open-project", "label": "Open project", "action": { "method": "minecraft.studio.project.open", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
                                     { "type": "status", "id": "active-project", "key": "studio-open-project" }
                                 ] },
-                                { "type": "group", "id": "studio-project-maintenance-group", "label": "Project checks and maintenance", "children": [
+                                { "type": "dialog", "id": "studio-project-maintenance-group", "label": "Project checks and maintenance", "children": [
                                     { "type": "action", "id": "studio-validate-project", "label": "Validate project", "action": { "method": "minecraft.studio.project.validate", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
                                     { "type": "action", "id": "studio-refresh-project", "label": "Refresh Packwiz index", "action": { "method": "minecraft.studio.project.refresh", "params": { "project_path": { "$input": "studio-open-project-path" } } } },
                                     { "type": "status", "id": "project-validation", "key": "studio-validate-project" },
@@ -1292,7 +1292,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         },
                         {
                             "id": "studio-inventory",
-                            "title": "Mod inventory",
+                            "title": "Mods",
                             "nodes": [
                                 { "type": "text", "id": "inventory-intro", "text": "Review the mods indexed by the selected Packwiz project." },
                                 { "type": "group", "id": "studio-inventory-controls-group", "label": "Project mod inventory", "children": [

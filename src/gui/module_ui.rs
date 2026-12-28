@@ -266,6 +266,17 @@ fn format_status_value(raw: &str) -> String {
         };
         return format!("Opened {name} · Minecraft {minecraft} · {loader} · {count} mods · {lock}.");
     }
+    if let Some(installations) = value.get("installations").and_then(serde_json::Value::as_array) {
+        let count = installations.len();
+        let noun = if value.get("steam_app_id").is_some() {
+            if count == 1 { "Steam game installation" } else { "Steam game installations" }
+        } else if count == 1 {
+            "LMP installation"
+        } else {
+            "LMP installations"
+        };
+        return format!("Found {count} {noun}.");
+    }
     for (field, noun) in [("results", "results"), ("versions", "compatible versions"), ("mods", "mods")] {
         if let Some(items) = value.get(field).and_then(serde_json::Value::as_array) {
             let noun = if items.len() == 1 {
@@ -418,6 +429,22 @@ fn status_input_value(
     Some((raw.clone(), text))
 }
 
+/// Use the shared primary treatment for operations that commit a change.
+/// Read-only checks and navigation remain secondary across every module.
+fn is_primary_module_action(method: &str) -> bool {
+    matches!(
+        method.rsplit('.').next(),
+        Some("apply")
+            | Some("execute")
+            | Some("install")
+            | Some("launch")
+            | Some("import")
+            | Some("create")
+            | Some("remove")
+            | Some("delete")
+    )
+}
+
 fn render_nodes(
     ui: &mut egui::Ui,
     nodes: &[UiNode],
@@ -449,7 +476,11 @@ fn render_nodes(
                     label.clone()
                 };
                 ui.horizontal(|ui| {
-                    let button = ui.add_enabled(!busy, secondary_button(&button_label));
+                    let button = if is_primary_module_action(&action.method) {
+                        ui.add_enabled(!busy, primary_button(&button_label))
+                    } else {
+                        ui.add_enabled(!busy, secondary_button(&button_label))
+                    };
                     if running {
                         ui.add(egui::Spinner::new());
                     }
@@ -689,7 +720,7 @@ fn render_nodes(
                 if !result_signature.is_empty() && result_signature != previous_signature {
                     open = true;
                 }
-                if ui.add(secondary_button(label)).clicked() {
+                if ui.add(secondary_button(label).min_size(egui::vec2(132.0, 36.0))).clicked() {
                     open = true;
                 }
                 if dialog_has_signed_in_result(children, status_values) {
@@ -1224,6 +1255,22 @@ mod tests {
     }
 
     #[test]
+    fn mass_effect_discovery_results_are_summarized() {
+        assert_eq!(
+            format_status_value(r#"{"steam_app_id":1328670,"installations":[{},{}]}"#),
+            "Found 2 Steam game installations."
+        );
+        assert_eq!(
+            format_status_value(r#"{"installations":[{}]}"#),
+            "Found 1 LMP installation."
+        );
+        assert_eq!(
+            format_status_value(r#"{"installations":[]}"#),
+            "Found 0 LMP installations."
+        );
+    }
+
+    #[test]
     fn module_statuses_summarize_fme_projects_and_search_results() {
         let inspected = r#"{"engine":"fme","pack":{"name":"Example Pack"},"minecraft":{"version":"1.21.4","loader":"fabric"},"mod_count":12,"lock_valid":true,"lock_present":true,"mods":[]}"#;
         assert_eq!(format_status_value(inspected), "Opened Example Pack · Minecraft 1.21.4 · fabric · 12 mods · verified lockfile.");
@@ -1336,5 +1383,27 @@ mod tests {
         // action contract at the data layer instead of simulating user input.
         let node = &contribution.screens[0].nodes[0];
         assert!(matches!(node, UiNode::Action { action, .. } if action.method == "example.refresh"));
+    }
+
+    #[test]
+    fn mutating_module_actions_use_primary_hierarchy() {
+        for method in [
+            "minecraft.instance.install",
+            "minecraft.instance.launch",
+            "mass_effect.lmp.install.execute",
+            "mass_effect.lmp.update.delta.apply",
+            "mass_effect.lmp.package.import",
+            "mass_effect.milanhost.update.apply",
+        ] {
+            assert!(is_primary_module_action(method), "{method} should be primary");
+        }
+        for method in [
+            "mass_effect.install.discover_steam",
+            "mass_effect.lmp.update.delta.check",
+            "mass_effect.update.inspect",
+            "minecraft.modrinth.search",
+        ] {
+            assert!(!is_primary_module_action(method), "{method} should remain secondary");
+        }
     }
 }
