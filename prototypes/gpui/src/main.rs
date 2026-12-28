@@ -83,10 +83,16 @@ struct AuroraShell {
     install_trigger_focus: FocusHandle,
     update_trigger_focus: FocusHandle,
     dialog_return_focus: Option<FocusHandle>,
+    module_count_label: String,
+    module_inventory_error: Option<String>,
 }
 
 impl AuroraShell {
     fn new(cx: &mut Context<Self>) -> Self {
+        let (module_count_label, module_inventory_error) = match ferrum_launcher::installed_modules() {
+            Ok(modules) => (format!("{} modules installed", modules.len()), None),
+            Err(error) => ("Module inventory unavailable".to_owned(), Some(format!("{error:#}"))),
+        };
         Self {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
@@ -101,11 +107,26 @@ impl AuroraShell {
             install_trigger_focus: cx.focus_handle(),
             update_trigger_focus: cx.focus_handle(),
             dialog_return_focus: None,
+            module_count_label,
+            module_inventory_error,
         }
     }
 }
 
 impl AuroraShell {
+    fn refresh_module_inventory(&mut self) {
+        match ferrum_launcher::installed_modules() {
+            Ok(modules) => {
+                self.module_count_label = format!("{} modules installed", modules.len());
+                self.module_inventory_error = None;
+            }
+            Err(error) => {
+                self.module_count_label = "Module inventory unavailable".to_owned();
+                self.module_inventory_error = Some(format!("{error:#}"));
+            }
+        }
+    }
+
     fn navigate_to(&mut self, destination: Destination) {
         self.active = destination;
         self.notice = match destination {
@@ -1155,7 +1176,23 @@ impl AuroraShell {
                                     .border_color(rgb(COLOR_BORDER))
                                     .text_color(rgb(0x9ca7b4))
                                     .text_sm()
-                                    .child("2 modules installed"),
+                                    .child(self.module_count_label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id("refresh-module-inventory")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.refresh_module_inventory();
+                                        cx.notify();
+                                    }))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .hover(|style| style.bg(rgb(0x343d49)))
+                                    .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                    .text_sm()
+                                    .child("Refresh"),
                             )
                             .child(
                                 div()
