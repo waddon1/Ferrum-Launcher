@@ -74,6 +74,7 @@ struct AuroraShell {
     active: Destination,
     notice: &'static str,
     sidebar_collapsed: bool,
+    focused_nav: usize,
 }
 
 impl Default for AuroraShell {
@@ -82,11 +83,24 @@ impl Default for AuroraShell {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
             sidebar_collapsed: false,
+            focused_nav: 0,
         }
     }
 }
 
 impl AuroraShell {
+    fn navigate_to(&mut self, destination: Destination) {
+        self.active = destination;
+        self.notice = match destination {
+            Destination::Library => "Showing your installed game modules.",
+            Destination::Discover => "Browse supported games and modding services.",
+            Destination::Downloads => "Your installation and update activity.",
+            Destination::Minecraft => "Minecraft module selected.",
+            Destination::MassEffect => "Mass Effect module selected.",
+            Destination::Settings => "Ferrum preferences.",
+        };
+    }
+
     fn nav_item(
         &self,
         label: &'static str,
@@ -95,20 +109,45 @@ impl AuroraShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.active == destination;
+        let destination_index = match destination {
+            Destination::Library => 0,
+            Destination::Discover => 1,
+            Destination::Downloads => 2,
+            Destination::Minecraft => 3,
+            Destination::MassEffect => 4,
+            Destination::Settings => 5,
+        };
 
         div()
             .id(label)
+            .track_focus(&cx.focus_handle())
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.active = destination;
-                this.notice = match destination {
-                    Destination::Library => "Showing your installed game modules.",
-                    Destination::Discover => "Browse supported games and modding services.",
-                    Destination::Downloads => "Your installation and update activity.",
-                    Destination::Minecraft => "Minecraft module selected.",
-                    Destination::MassEffect => "Mass Effect module selected.",
-                    Destination::Settings => "Ferrum preferences.",
-                };
+                this.focused_nav = destination_index;
+                this.navigate_to(destination);
                 cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event, _, cx| {
+                let next = match event.keystroke.key.as_str() {
+                    "up" => Some((destination_index + 5) % 6),
+                    "down" => Some((destination_index + 1) % 6),
+                    "home" => Some(0),
+                    "end" => Some(5),
+                    "enter" | "space" => Some(destination_index),
+                    _ => None,
+                };
+                if let Some(index) = next {
+                    let target = match index {
+                        0 => Destination::Library,
+                        1 => Destination::Discover,
+                        2 => Destination::Downloads,
+                        3 => Destination::Minecraft,
+                        4 => Destination::MassEffect,
+                        _ => Destination::Settings,
+                    };
+                    this.focused_nav = index;
+                    this.navigate_to(target);
+                    cx.notify();
+                }
             }))
             .child(
                 div()
@@ -123,8 +162,8 @@ impl AuroraShell {
                     .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_NAV) })
                     .child(
                         div()
-                            .w(if self.sidebar_collapsed { px(0.) } else { px(7.) })
-                            .h(if self.sidebar_collapsed { px(0.) } else { px(7.) })
+                            .w(px(7.))
+                            .h(px(7.))
                             .rounded_full()
                             .bg(if selected { rgb(0xf0525f) } else { rgb(COLOR_NAV_MARKER) }),
                     )
