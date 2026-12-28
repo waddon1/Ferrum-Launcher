@@ -159,6 +159,7 @@ impl AuroraShell {
                     .py_2()
                     .rounded_md()
                     .bg(if selected { rgb(0x29212a) } else { rgb(COLOR_NAV_IDLE) })
+                    .hover(|style| style.bg(rgb(0x252b35)))
                     .text_color(if selected { rgb(COLOR_ACCENT_SELECTED) } else { rgb(COLOR_TEXT_NAV) })
                     .child(
                         div()
@@ -449,6 +450,7 @@ impl AuroraShell {
             .bg(if primary { rgb(COLOR_ACCENT_PRIMARY) } else { rgb(COLOR_BUTTON_SECONDARY) })
             .border_1()
             .border_color(if primary { rgb(COLOR_ACCENT_HOVER) } else { rgb(COLOR_BUTTON_BORDER) })
+            .hover(|style| style.bg(rgb(if primary { 0xe45b67 } else { 0x343d49 })))
             .text_color(rgb(COLOR_TEXT_BRIGHT))
             .text_sm()
             .child(label)
@@ -795,6 +797,7 @@ impl AuroraShell {
                                     .py_2()
                                     .rounded_md()
                                     .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .hover(|style| style.bg(rgb(0x343d49)))
                                     .border_1()
                                     .border_color(rgb(COLOR_BUTTON_BORDER))
                                     .text_color(rgb(COLOR_TEXT_SECONDARY))
