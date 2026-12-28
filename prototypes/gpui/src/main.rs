@@ -715,9 +715,10 @@ impl AuroraShell {
                                 .child(
                                     div()
                                         .id("preview-permission-review")
-                                        .on_click(cx.listener(|this, _, _, cx| {
+                                        .on_click(cx.listener(|this, _, window, cx| {
                                             this.permission_review_is_update = false;
                                             this.show_permission_review = true;
+                                            window.focus(&cx.focus_handle(), cx);
                                             cx.notify();
                                         }))
                                         .px_4()
@@ -734,9 +735,10 @@ impl AuroraShell {
                                 .child(
                                     div()
                                         .id("preview-update-permissions")
-                                        .on_click(cx.listener(|this, _, _, cx| {
+                                        .on_click(cx.listener(|this, _, window, cx| {
                                             this.permission_review_is_update = true;
                                             this.show_permission_review = true;
+                                            window.focus(&cx.focus_handle(), cx);
                                             cx.notify();
                                         }))
                                         .px_4()
