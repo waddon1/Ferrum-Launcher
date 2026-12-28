@@ -1076,6 +1076,7 @@ impl Render for AuroraShell {
                 root.child(
                     div()
                         .id("permission-review-backdrop")
+                        .track_focus(&cx.focus_handle())
                         .absolute()
                         .inset_0()
                         .bg(rgba(0x05080dc8))
