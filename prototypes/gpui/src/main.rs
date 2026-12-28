@@ -91,6 +91,9 @@ struct AuroraShell {
     catalogue_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
+    minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
+    minecraft_loading: bool,
+    minecraft_status: Option<String>,
 }
 
 impl AuroraShell {
@@ -126,11 +129,49 @@ impl AuroraShell {
             catalogue_error: None,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
+            minecraft_instances: Vec::new(),
+            minecraft_loading: false,
+            minecraft_status: None,
         }
     }
 }
 
 impl AuroraShell {
+    fn refresh_minecraft_instances(&mut self, cx: &mut Context<Self>) {
+        if self.minecraft_loading {
+            return;
+        }
+        self.minecraft_loading = true;
+        self.minecraft_status = Some("Reading instances through the Minecraft module…".to_owned());
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::minecraft_instances().await;
+            let _ = this.update(cx, |this, cx| {
+                this.minecraft_loading = false;
+                match result {
+                    Ok(Some(response)) => {
+                        this.minecraft_instances = response.instances;
+                        this.minecraft_status = if this.minecraft_instances.is_empty() {
+                            Some("The Minecraft module is connected, but no instances are installed.".to_owned())
+                        } else {
+                            None
+                        };
+                    }
+                    Ok(None) => {
+                        this.minecraft_instances.clear();
+                        this.minecraft_status = Some("Minecraft module is not installed or its read permission has not been approved.".to_owned());
+                    }
+                    Err(error) => {
+                        this.minecraft_instances.clear();
+                        this.minecraft_status = Some(format!("Could not read Minecraft instances: {error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn refresh_catalogue(&mut self, cx: &mut Context<Self>) {
         if self.catalogue_loading {
             return;
@@ -999,60 +1040,64 @@ impl AuroraShell {
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MINECRAFT MODULE"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Modrinth modpacks and instances"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Install modpacks, manage instances, review updates and launch Minecraft from a focused workspace.")),
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Instance inventory is queried through the installed Minecraft module and its host-approved permissions."))
+                        .child(
+                            div()
+                                .id("refresh-minecraft-instances")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.refresh_minecraft_instances(cx);
+                                }))
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(COLOR_ACCENT_PRIMARY))
+                                .border_1()
+                                .border_color(rgb(COLOR_ACCENT_HOVER))
+                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                .text_sm()
+                                .child(if self.minecraft_loading { "Loading instances…" } else { "Refresh instances" }),
+                        ),
                 )
+                .when(self.minecraft_status.is_some(), |content| {
+                    content.child(
+                        div()
+                            .rounded_md()
+                            .bg(rgb(COLOR_SURFACE_SUBTLE))
+                            .border_1()
+                            .border_color(rgb(COLOR_BORDER_SUBTLE))
+                            .p_4()
+                            .text_color(rgb(COLOR_TEXT_SECONDARY))
+                            .text_sm()
+                            .child(self.minecraft_status.clone().unwrap_or_default()),
+                    )
+                })
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(div().flex().items_center().justify_between()
-                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Modrinth library"))
-                            .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("INSTALLATION ACTIONS · PREVIEW")))
-                        .child(
+                        .flex_wrap()
+                        .gap_4()
+                        .children(self.minecraft_instances.iter().map(|instance| {
+                            let loader = instance.loader_version.as_ref()
+                                .map(|version| format!("{} {version}", instance.loader))
+                                .unwrap_or_else(|| instance.loader.clone());
+                            let pack = instance.pack_name.as_deref().unwrap_or("Custom instance");
+                            let pack_version = instance.pack_version.as_deref().unwrap_or("");
+                            let details = format!("Minecraft {} · {} · {} {}", instance.minecraft_version, loader, pack, pack_version);
                             div()
+                                .w(px(340.))
+                                .rounded_lg()
+                                .bg(rgb(COLOR_SURFACE))
+                                .border_1()
+                                .border_color(rgb(COLOR_BORDER))
+                                .p_5()
                                 .flex()
-                                .flex_wrap()
-                                .gap_4()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(260.))
-                                        .rounded_lg()
-                                        .bg(rgb(COLOR_SURFACE))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BORDER))
-                                        .p_5()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_3()
-                                        .child(div().flex().items_center().justify_between()
-                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Featured modpacks"))
-                                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("DISCOVER")))
-                                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Browse recommended Modrinth packs, compare game versions and loaders, then install a pack into your library."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Catalogue content will appear when the Modrinth service is connected."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Modrinth discovery will be enabled when the Minecraft module is connected."))),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(260.))
-                                        .rounded_lg()
-                                        .bg(rgb(COLOR_SURFACE))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BORDER))
-                                        .p_5()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_3()
-                                        .child(div().flex().items_center().justify_between()
-                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Installed instances"))
-                                            .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("LIBRARY")))
-                                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Your installed modpacks will appear here with launch, settings, update and delete actions."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No instance data is connected in this prototype."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Instance actions are provided by the connected Minecraft module."))),
-                                ),
-                        ),
+                                .flex_col()
+                                .gap_2()
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance.name.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(details))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Instance {}", instance.id)))
+                        })),
                 ),
             Destination::MassEffect => div()
                 .flex()
