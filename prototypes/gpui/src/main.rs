@@ -74,6 +74,7 @@ struct AuroraShell {
     notice: &'static str,
     sidebar_collapsed: bool,
     focused_nav: usize,
+    show_permission_review: bool,
 }
 
 impl Default for AuroraShell {
@@ -83,6 +84,7 @@ impl Default for AuroraShell {
             notice: "Your installed game modules are ready.",
             sidebar_collapsed: false,
             focused_nav: 0,
+            show_permission_review: false,
         }
     }
 }
@@ -458,6 +460,153 @@ impl AuroraShell {
             .child(label)
     }
 
+    fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w_full()
+            .rounded_lg()
+            .bg(rgb(0x191f28))
+            .border_1()
+            .border_color(rgb(COLOR_ACCENT_BORDER))
+            .p_5()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PERMISSION REVIEW"))
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child("Minecraft module"))
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Review the access this module needs before installation.")),
+                    )
+                    .child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(0x30252c))
+                            .text_color(rgb(COLOR_ACCENT_TEXT))
+                            .text_xs()
+                            .child("INSTALL · PREVIEW"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(self.permission_row("▣", "Game directory access", "Read and write files inside the game directory you select.", "SELECTED FOLDER"))
+                    .child(self.permission_row("◎", "Network access", "Connect to Modrinth to retrieve metadata and installation files.", "MODRINTH SERVICES"))
+                    .child(self.permission_row("▶", "Launch game process", "Start Minecraft through the configured game runtime.", "CONFIGURED RUNTIME")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No installation begins until you accept."))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("decline-module-permissions")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_permission_review = false;
+                                        this.notice = "Installation cancelled. No module permissions were granted.";
+                                        cx.notify();
+                                    }))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .border_1()
+                                    .border_color(rgb(COLOR_BUTTON_BORDER))
+                                    .hover(|style| style.bg(rgb(0x343d49)))
+                                    .text_color(rgb(COLOR_TEXT_SECONDARY))
+                                    .text_sm()
+                                    .child("Decline"),
+                            )
+                            .child(
+                                div()
+                                    .id("accept-module-permissions")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_permission_review = false;
+                                        this.notice = "Permissions accepted in the UI preview. No installation was performed.";
+                                        cx.notify();
+                                    }))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(rgb(COLOR_ACCENT_PRIMARY))
+                                    .border_1()
+                                    .border_color(rgb(COLOR_ACCENT_HOVER))
+                                    .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                    .text_sm()
+                                    .child("Accept and install"),
+                            ),
+                    ),
+            )
+    }
+
+    fn permission_row(
+        &self,
+        icon: &'static str,
+        title: &'static str,
+        description: &'static str,
+        scope: &'static str,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .p_3()
+            .rounded_md()
+            .bg(rgb(COLOR_SURFACE))
+            .border_1()
+            .border_color(rgb(COLOR_BORDER_SUBTLE))
+            .child(
+                div()
+                    .w(px(34.))
+                    .h(px(34.))
+                    .rounded_md()
+                    .bg(rgb(0x29232b))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(rgb(COLOR_ACCENT_TEXT))
+                    .text_lg()
+                    .child(icon),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child(title))
+                    .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(description)),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgb(0x202832))
+                    .text_color(rgb(COLOR_TEXT_LABEL))
+                    .text_xs()
+                    .child(scope),
+            )
+    }
+
     fn page_content(&self, cx: &mut Context<Self>) -> impl IntoElement {
         match self.active {
             Destination::Library => div()
@@ -553,6 +702,26 @@ impl AuroraShell {
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MODULE CATALOGUE"))
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Discover games and tools"))
                         .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Add a game module to bring its install, update and launch workflows into Ferrum.")),
+                        .child(
+                            div()
+                                .id("preview-permission-review")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show_permission_review = true;
+                                    cx.notify();
+                                }))
+                                .mt_2()
+                                .self_flex_start()
+                                .px_4()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(COLOR_ACCENT_PRIMARY))
+                                .border_1()
+                                .border_color(rgb(COLOR_ACCENT_HOVER))
+                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT))
+                                .text_sm()
+                                .child("Preview install permissions"),
+                        ),
                 )
                 .child(
                     div()
@@ -847,6 +1016,7 @@ impl AuroraShell {
                     ),
             )
             .child(self.page_content(cx))
+            .when(self.show_permission_review, |panel| panel.child(self.permission_review(cx)))
             .child(
                 div()
                     .flex()
