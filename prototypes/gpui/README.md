@@ -1,6 +1,6 @@
-# Ferrum GPUI prototype
+# Aurora 2.0 — Ferrum's GPUI interface
 
-This is an isolated GPUI shell prototype. It does not replace the production egui interface or change Ferrum's module protocol, installation engines, account handling, or data storage.
+Aurora 2.0 is Ferrum's next-generation native desktop interface, built as an isolated GPUI prototype. It does not replace the production egui interface or change Ferrum's module protocol, installation engines, account handling, or data storage.
 
 ## Run
 
