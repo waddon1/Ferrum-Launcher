@@ -275,7 +275,11 @@ impl AuroraShell {
                     };
                     this.focused_nav = index;
                     this.navigate_to(target);
-                    cx.notify();
+                    match target {
+                        Destination::Discover => this.refresh_catalogue(cx),
+                        Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                        _ => cx.notify(),
+                    }
                 }
             }))
             .child(
