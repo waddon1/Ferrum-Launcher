@@ -45,7 +45,8 @@
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
 - [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
 - [ ] Minecraft launch, install, update, and instance mutation actions use the existing module client and Theseus RPC.
-- [ ] Mass Effect actions use the Mass Effect module RPC and installation registry.
+- [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
+- [ ] Mass Effect detection, LMP installation, independent MilanHost/LMP Launcher updates and installation-registry status use the module RPC.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
 
 ## Integration gate
