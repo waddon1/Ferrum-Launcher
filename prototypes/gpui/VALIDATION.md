@@ -23,5 +23,13 @@
 - [ ] AppImage packaging.
 - [ ] Windows build and window/input behavior.
 
+## Module permission review
+- [ ] Every module install and update presents one complete permission-review dialog before any side effect.
+- [ ] Accept proceeds with the exact reviewed version and permission set; Decline cancels without partial installation or mutation.
+- [ ] The review appears on every update, including unchanged permission sets, and highlights added or broadened permissions.
+- [ ] Invalid, unknown or undeclared capabilities fail closed.
+- [ ] Runtime filesystem, network, process and secret access is enforced by the module host, not trusted to the UI.
+- [ ] Ferrum approval does not bypass Flatpak or operating-system permissions.
+
 ## Integration gate
 Do not replace the production egui shell until the prototype has passed the desktop checks and the existing module host, account, installation and update flows have been connected and regression-tested.
