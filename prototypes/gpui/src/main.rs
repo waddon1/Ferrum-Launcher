@@ -231,7 +231,8 @@ impl AuroraShell {
                 };
                 cx.notify();
             }))
-            .w(px(350.))
+            .flex_1()
+            .min_w(px(260.))
             .flex()
             .flex_col()
             .gap_3()
@@ -382,6 +383,7 @@ impl AuroraShell {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_4()
                         .child(self.game_card(
                             "Minecraft",
@@ -423,6 +425,7 @@ impl AuroraShell {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_4()
                         .child(self.game_card(
                             "Minecraft",
@@ -496,10 +499,12 @@ impl AuroraShell {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_4()
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(240.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
@@ -514,6 +519,7 @@ impl AuroraShell {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(240.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
@@ -547,10 +553,12 @@ impl AuroraShell {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_4()
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(240.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
@@ -565,6 +573,7 @@ impl AuroraShell {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(240.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
@@ -579,6 +588,7 @@ impl AuroraShell {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(240.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
