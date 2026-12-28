@@ -506,6 +506,6 @@ fn main() {
         cx.open_window(WindowOptions::default(), |_, cx| {
             cx.new(|_| FerrumShell::default())
         })
-        .expect("failed to open Ferrum GPUI prototype window");
+        .detach_and_log_err(cx);
     });
 }
