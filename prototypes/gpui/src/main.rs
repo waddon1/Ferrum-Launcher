@@ -1,5 +1,6 @@
 use gpui::{
-    div, prelude::*, px, rgb, App, Context, IntoElement, Render, Window, WindowOptions,
+    div, prelude::*, px, rgb, App, AnimationExt as _, Context, IntoElement, Render,
+    SpringAnimation, SpringConfig, Window, WindowOptions,
 };
 
 // Aurora 2.0 palette: keep visual tokens centralized for consistent iteration.
@@ -143,6 +144,13 @@ impl AuroraShell {
             .bg(rgb(COLOR_SIDEBAR))
             .border_r_1()
             .border_color(rgb(COLOR_SIDEBAR_BORDER))
+            .with_spring(
+                "aurora-sidebar-width",
+                SpringAnimation::new(SpringConfig::new(260.0, 30.0, 1.0))
+                    .to(px(if self.sidebar_collapsed { 76.0 } else { 238.0 }))
+                    .with_epsilon(0.25),
+                |sidebar, width| sidebar.w(width),
+            )
             .child(
                 div()
                     .flex()
