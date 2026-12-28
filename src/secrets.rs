@@ -19,8 +19,7 @@ const NONCE_LEN: usize = 12;
 
 fn initialize_credential_store() -> Result<()> {
     static INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
-    INITIALIZED
-        .get_or_init(|| {
+    match INITIALIZED.get_or_init(|| {
             #[cfg(target_os = "linux")]
             let store = dbus_secret_service_keyring_store::Store::new()
                 .map_err(|error| format!("initializing the D-Bus Secret Service credential store: {error}"))?;
@@ -29,9 +28,10 @@ fn initialize_credential_store() -> Result<()> {
                 .map_err(|error| format!("initializing the Windows credential store: {error}"))?;
             keyring_core::set_default_store(store);
             Ok(())
-        })
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!(error.clone()))
+        }) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(anyhow::anyhow!(error.clone())),
+    }
 }
 
 fn entry_for(service: &str, user: &str) -> Result<Entry> {
@@ -62,7 +62,7 @@ fn account_key(create: bool) -> Result<[u8; KEY_LEN]> {
                 .context("saving the account-encryption key to the operating-system credential store")?;
             Ok(key)
         }
-        Err(keyring::Error::NoEntry) => bail!("the account-encryption key is missing from the operating-system credential store; sign in again"),
+        Err(KeyringError::NoEntry) => bail!("the account-encryption key is missing from the operating-system credential store; sign in again"),
         Err(error) => Err(error).context("reading the account-encryption key from the operating-system credential store"),
     }
 }
