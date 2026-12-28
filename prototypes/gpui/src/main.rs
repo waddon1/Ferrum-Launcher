@@ -185,6 +185,8 @@ impl FerrumShell {
         destination: Destination,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let selected = self.active == destination;
+
         div()
             .id(name)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -202,9 +204,9 @@ impl FerrumShell {
             .gap_3()
             .p_3()
             .rounded_lg()
-            .bg(rgb(0x1a2029))
+            .bg(if selected { rgb(0x20232d) } else { rgb(0x1a2029) })
             .border_1()
-            .border_color(rgb(0x303946))
+            .border_color(if selected { rgb(0xc94c59) } else { rgb(0x303946) })
             .child(
                 div()
                     .h(px(142.))
