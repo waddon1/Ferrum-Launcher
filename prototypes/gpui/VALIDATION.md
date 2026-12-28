@@ -10,6 +10,8 @@
 - [ ] Verify HiDPI scaling, resize behavior, keyboard focus and scrolling.
 - [ ] Resize through narrow and wide window sizes; confirm game cards and workspace panels wrap without horizontal clipping.
 - [ ] Toggle the sidebar repeatedly during its transition; confirm the spring reverses smoothly without snapping.
+- [ ] Confirm navigation labels fade into compact identifiers while the sidebar width changes.
+- [ ] Confirm the FERRUM wordmark and tagline fade and contract cleanly without clipping.
 - [ ] Enable reduced motion and confirm the sidebar reaches its target without animated movement.
 - [ ] Confirm the actual GPUI rendering backend on Linux; GPU acceleration alone does not prove Vulkan is used.
 - [ ] Enforce Ferrum's Vulkan-only Linux requirement before production adoption; reject an OpenGL backend rather than silently falling back to it.
