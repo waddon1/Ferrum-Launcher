@@ -1,0 +1,9 @@
+[package]
+name = "ferrum-gpui-prototype"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = { package = "gpui-ce", version = "0.2" }
+gpui_platform = { package = "gpui_ce_platform", version = "0.1", features = ["wayland", "x11"] }
