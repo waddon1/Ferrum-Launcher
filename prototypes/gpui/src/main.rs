@@ -212,12 +212,52 @@ impl AuroraShell {
                             .flex()
                             .flex_col()
                             .gap_0()
-                            .child(div().text_color(rgb(0xf2f3f5)).text_lg().child(if self.sidebar_collapsed { "F" } else { "FERRUM" }))
                             .child(
                                 div()
-                                    .text_color(rgb(COLOR_TEXT_LABEL))
-                                    .text_xs()
-                                    .child(if self.sidebar_collapsed { "" } else { "GAME PLATFORM" }),
+                                    .w(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
+                                    .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .with_spring(
+                                        "aurora-wordmark-width",
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
+                                            .with_epsilon(0.25),
+                                        |element, width| element.w(width),
+                                    )
+                                    .with_spring(
+                                        "aurora-wordmark-opacity",
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                            .with_epsilon(0.01),
+                                        |element, opacity| element.opacity(opacity),
+                                    )
+                                    .overflow_hidden()
+                                    .child(div().text_color(rgb(0xf2f3f5)).text_lg().child("FERRUM")),
+                            )
+                            .child(
+                                div()
+                                    .w(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
+                                    .opacity(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                    .with_spring(
+                                        "aurora-tagline-width",
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(px(if self.sidebar_collapsed { 0.0 } else { 92.0 }))
+                                            .with_epsilon(0.25),
+                                        |element, width| element.w(width),
+                                    )
+                                    .with_spring(
+                                        "aurora-tagline-opacity",
+                                        SpringAnimation::new(SpringConfig::new(300.0, 34.0, 1.0))
+                                            .to(if self.sidebar_collapsed { 0.0 } else { 1.0 })
+                                            .with_epsilon(0.01),
+                                        |element, opacity| element.opacity(opacity),
+                                    )
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .text_color(rgb(COLOR_TEXT_LABEL))
+                                            .text_xs()
+                                            .child("GAME PLATFORM"),
+                                    ),
                             ),
                     ),
             )
