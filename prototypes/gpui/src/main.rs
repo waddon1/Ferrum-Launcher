@@ -554,7 +554,7 @@ impl AuroraShell {
                                     .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
                                     .text_color(rgb(COLOR_TEXT_BRIGHT))
                                     .text_sm()
-                                    .child("Accept and install"),
+                                    .child(if self.permission_review_is_update { "Accept and update" } else { "Accept and install" }),
                             ),
                     ),
             )
