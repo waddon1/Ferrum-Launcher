@@ -7,7 +7,7 @@ on:
       - ".github/workflows/gpui-prototype.yml"
   push:
     branches:
-      - "prototype/gpui-aurora-shell"
+      - "prototype/aurora-2-clean"
     paths:
       - "prototypes/gpui/**"
       - ".github/workflows/gpui-prototype.yml"
@@ -23,8 +23,6 @@ jobs:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
-        with:
-          ref: prototype/gpui-aurora-shell
       - uses: dtolnay/rust-toolchain@stable
       - name: Install GPUI system dependencies
         run: |
