@@ -73,3 +73,12 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Focus indicators remain visible on both actions.
 
 - [ ] Clicking the dimmed backdrop does not activate or dismiss underlying page controls.
+
+## Game workspace hierarchy
+- [ ] Minecraft presents Modrinth discovery separately from the installed-instance library.
+- [ ] Minecraft copy distinguishes pack installation from actions on existing instances.
+- [ ] No background individual-mod update checks are implied by the workspace.
+- [ ] Mass Effect presents LMP, MilanHost and LMP Launcher as independently versioned components.
+- [ ] Each Mass Effect component has its own status/version and update action; one component's update does not imply the others are updated.
+- [ ] Prototype-only status is clearly distinguished from live installation detection or module-host state.
+- [ ] Workspace cards remain readable at narrow widths and high DPI.
