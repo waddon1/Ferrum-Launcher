@@ -197,7 +197,7 @@ fn save_tokens(tokens: &Tokens) -> Result<()> {
 
 pub fn logout() -> Result<()> {
     match credential()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {}
+        Ok(()) | Err(KeyringError::NoEntry) => {}
         Err(error) => return Err(error).context("removing Nexus tokens from the OS credential store"),
     }
     crate::secrets::delete_nexus_api_key()?;
