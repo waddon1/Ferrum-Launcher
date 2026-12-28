@@ -305,7 +305,7 @@ impl FerrumShell {
                                     .border_color(rgb(0x303946))
                                     .text_color(rgb(0x9ca7b4))
                                     .text_sm()
-                                    .child("Search your library"),
+                                    .child("2 modules installed"),
                             )
                             .child(
                                 div()
@@ -317,7 +317,7 @@ impl FerrumShell {
                                     .items_center()
                                     .justify_center()
                                     .text_color(rgb(0xf2f4f7))
-                                    .child("J"),
+                                    .child("F"),
                             ),
                     ),
             )
@@ -360,26 +360,8 @@ impl FerrumShell {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(
-                                        div()
-                                            .px_4()
-                                            .py_2()
-                                            .rounded_md()
-                                            .bg(rgb(0xc94350))
-                                            .text_color(rgb(0xffffff))
-                                            .text_sm()
-                                            .child("Explore modules"),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_4()
-                                            .py_2()
-                                            .rounded_md()
-                                            .bg(rgb(0x2b333e))
-                                            .text_color(rgb(0xe1e5eb))
-                                            .text_sm()
-                                            .child("View activity"),
-                                    ),
+                                    .child(self.hero_action("Explore modules", Destination::Discover, true, cx))
+                                    .child(self.hero_action("View activity", Destination::Downloads, false, cx)),
                             ),
                     )
                     .child(
