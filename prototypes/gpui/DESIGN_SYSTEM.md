@@ -34,6 +34,7 @@ Use red sparingly. It identifies the primary action, selected navigation and mea
 ## Layout and spacing
 
 - Keep the global sidebar persistent and visually separate from page content.
+- Provide a compact navigation mode for smaller windows; retain distinct short labels so destinations remain identifiable when the sidebar is collapsed.
 - Use a consistent content gutter and align page titles, descriptions and primary actions.
 - Prefer flexible widths and scrolling over fixed-width content rows. Cards must remain usable in narrow windows and at high DPI.
 - Group related controls into panels; do not turn every setting into a separate page.
