@@ -1,4 +1,4 @@
-name: Regenerate Cargo.lock for credential backend repair
+name: Regenerate Cargo.lock after credential store migration
 
 on:
   push:
