@@ -2038,23 +2038,123 @@ impl App {
                                     progress_action_id.clone(),
                                     "Microsoft sign-in started. Approve the request on your device; Ferrum is waiting for confirmation…".into(),
                                 ));
-                                let completed = handle.block_on(crate::module_system::module_client::request_value(
-                                    &root,
-                                    &selected_contribution.module_id,
-                                    "minecraft.account.complete_login",
-                                    serde_json::json!({}),
-                                )).map_err(|error| format!("{error:#}"))?;
-                                let account_status = handle.block_on(crate::module_system::module_client::request_value(
-                                    &root,
-                                    &selected_contribution.module_id,
-                                    "minecraft.account.status",
-                                    serde_json::json!({}),
-                                )).map_err(|error| format!("{error:#}"))?;
-                                let mut completed = completed;
-                                if let Some(object) = completed.as_object_mut() {
-                                    object.insert("account_status".into(), account_status);
+                                if started.get("polling")
+                                    .and_then(serde_json::Value::as_bool) == Some(true)
+                                {
+                                    // Newer modules complete device-code sign-in in a background
+                                    // task. Poll account.status rather than calling the removed RPC.
+                                    let expires_in = started
+                                        .get("expires_in")
+                                        .and_then(serde_json::Value::as_u64)
+                                        .unwrap_or(900)
+                                        .clamp(30, 1800);
+                                    let deadline = std::time::Instant::now()
+                                        + std::time::Duration::from_secs(expires_in);
+                                    loop {
+                                        let account_status = handle.block_on(
+                                            crate::module_system::module_client::request_value(
+                                                &root,
+                                                &selected_contribution.module_id,
+                                                "minecraft.account.status",
+                                                serde_json::json!({}),
+                                            )
+                                        ).map_err(|error| format!("{error:#}"))?;
+
+                                        match account_status.get("login_state")
+                                            .and_then(serde_json::Value::as_str)
+                                        {
+                                            Some("complete") => {
+                                                return Ok(serde_json::json!({
+                                                    "signed_in": true,
+                                                    "account_status": account_status
+                                                }));
+                                            }
+                                            Some("failed") => {
+                                                let message = account_status.get("message")
+                                                    .and_then(serde_json::Value::as_str)
+                                                    .unwrap_or("Microsoft sign-in failed.");
+                                                return Err(message.to_owned());
+                                            }
+                                            _ if account_status.get("signed_in")
+                                                .and_then(serde_json::Value::as_bool) == Some(true) =>
+                                            {
+                                                return Ok(serde_json::json!({
+                                                    "signed_in": true,
+                                                    "account_status": account_status
+                                                }));
+                                            }
+                                            _ => {}
+                                        }
+
+                                        if std::time::Instant::now() >= deadline {
+                                            return Err("Microsoft sign-in timed out. Start sign-in again.".into());
+                                        }
+                                        std::thread::sleep(std::time::Duration::from_secs(1));
+                                    }
+                                } else {
+                                    // Older modules expose a one-shot completion RPC. Poll it
+                                    // at Microsoft's requested interval instead of checking only
+                                    // once before the user has had time to approve the request.
+                                    let expires_in = started
+                                        .get("expires_in")
+                                        .and_then(serde_json::Value::as_u64)
+                                        .unwrap_or(900)
+                                        .clamp(30, 1800);
+                                    let deadline = std::time::Instant::now()
+                                        + std::time::Duration::from_secs(expires_in);
+                                    let mut interval = started
+                                        .get("interval")
+                                        .and_then(serde_json::Value::as_u64)
+                                        .unwrap_or(5)
+                                        .clamp(5, 300);
+                                    loop {
+                                        if std::time::Instant::now() >= deadline {
+                                            return Err("Microsoft sign-in timed out. Start sign-in again.".into());
+                                        }
+                                        std::thread::sleep(std::time::Duration::from_secs(interval));
+                                        let mut completed = handle.block_on(
+                                            crate::module_system::module_client::request_value(
+                                                &root,
+                                                &selected_contribution.module_id,
+                                                "minecraft.account.complete_login",
+                                                serde_json::json!({}),
+                                            )
+                                        ).map_err(|error| format!("{error:#}"))?;
+
+                                        if completed.get("pending")
+                                            .and_then(serde_json::Value::as_bool) == Some(true)
+                                        {
+                                            if completed.get("message")
+                                                .and_then(serde_json::Value::as_str)
+                                                .is_some_and(|message| message.contains("slower polling"))
+                                            {
+                                                interval = interval.saturating_add(5).min(300);
+                                            }
+                                            continue;
+                                        }
+                                        if completed.get("signed_in")
+                                            .and_then(serde_json::Value::as_bool) != Some(true)
+                                        {
+                                            let message = completed.get("message")
+                                                .and_then(serde_json::Value::as_str)
+                                                .unwrap_or("Microsoft sign-in did not complete.");
+                                            return Err(message.to_owned());
+                                        }
+
+                                        let account_status = handle.block_on(
+                                            crate::module_system::module_client::request_value(
+                                                &root,
+                                                &selected_contribution.module_id,
+                                                "minecraft.account.status",
+                                                serde_json::json!({}),
+                                            )
+                                        ).map_err(|error| format!("{error:#}"))?;
+                                        if let Some(object) = completed.as_object_mut() {
+                                            object.insert("account_status".into(), account_status);
+                                        }
+                                        return Ok(completed);
+                                    }
                                 }
-                                Ok(completed)
                             })()
                         }
                         Err(error) => Err(error),
