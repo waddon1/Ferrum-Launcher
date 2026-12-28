@@ -1,7 +1,7 @@
 name: Security audit
 on:
   push:
-    branches: [Windows, Linux]
+    branches: [Windows, Linux, Linux-Vulkan]
   pull_request:
     branches: [Windows, Linux]
   schedule:
@@ -19,6 +19,8 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
       - name: Install cargo-audit
