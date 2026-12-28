@@ -104,7 +104,45 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// Persist settings and report failures to native frontends.
+    pub fn save_checked(&self) -> anyhow::Result<()> {
+        let path = Self::path();
+        let root = util::root();
+        std::fs::create_dir_all(&root)?;
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(".tmp");
+        let tmp = std::path::PathBuf::from(tmp);
+        let data = serde_json::to_vec_pretty(self)?;
+        std::fs::write(&tmp, data)?;
+        #[cfg(not(target_os = "windows"))]
+        {
+            std::fs::rename(&tmp, &path)?;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let backup = path.with_extension("json.bak");
+            let had_old = path.exists();
+            if had_old {
+                std::fs::rename(&path, &backup)?;
+            }
+            if let Err(error) = std::fs::rename(&tmp, &path) {
+                if had_old {
+                    let _ = std::fs::rename(&backup, &path);
+                }
+                let _ = std::fs::remove_file(&tmp);
+                return Err(error.into());
+            }
+            if had_old {
+                let _ = std::fs::remove_file(backup);
+            }
+        }
+        Ok(())
+    }
+
     pub fn save(&self) {
+        let _ = self.save_checked();
+    }
+
         let path = Self::path();
         if std::fs::create_dir_all(util::root()).is_err() {
             return;
