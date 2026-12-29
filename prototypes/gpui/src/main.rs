@@ -1132,10 +1132,18 @@ impl AuroraShell {
                                     } else {
                                         format!("Review install v{version_name}")
                                     };
+                                    let trigger_focus = if installed_version.is_some() {
+                                        self.update_trigger_focus.clone()
+                                    } else {
+                                        self.install_trigger_focus.clone()
+                                    };
+                                    let return_focus = trigger_focus.clone();
                                     div()
                                         .id(format!("review-module-{}-{}", module.id, version_name))
+                                        .track_focus(&trigger_focus)
                                         .when(!is_current, |button| {
                                             button.on_click(cx.listener(move |this, _, _, cx| {
+                                                this.dialog_return_focus = Some(return_focus.clone());
                                                 this.begin_module_install(release_url.clone(), cx);
                                             }))
                                         })
