@@ -4,6 +4,7 @@ use crate::events::{self, Event};
 use crate::instance::{Instance, LaunchSettings};
 use crate::launch;
 use crate::mods::{self, ModEntry, ModHit};
+use crate::modrinth;
 use crate::settings::{Accent, Settings};
 use crate::updater::{self, ReleaseInfo};
 use eframe::egui::{
