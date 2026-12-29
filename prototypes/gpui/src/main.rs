@@ -261,7 +261,7 @@ impl AuroraShell {
                     Ok(review) => {
                         this.permission_review_is_update = review.previous_version.is_some();
                         this.pending_install_review = Some(review);
-                        this.dialog_return_focus = None;
+                        // Preserve the exact Discover control that opened this review.
                         this.dialog_focus_on_accept = false;
                         this.show_permission_review = true;
                         this.notice = "Review the module's requested permissions before continuing.";
