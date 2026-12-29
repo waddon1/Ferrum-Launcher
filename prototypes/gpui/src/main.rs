@@ -100,7 +100,7 @@ struct AuroraShell {
     download_history_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
-    minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
+    minecraft_instances: Vec<serde_json::Value>,
     minecraft_loading: bool,
     minecraft_launching: Option<String>,
     minecraft_status: Option<String>,
@@ -211,7 +211,7 @@ impl AuroraShell {
                 this.minecraft_loading = false;
                 match result {
                     Ok(Some(response)) => {
-                        this.minecraft_instances = response.instances;
+                        this.minecraft_instances = response.get("instances").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
                         this.minecraft_status = if this.minecraft_instances.is_empty() {
                             Some("No Minecraft instances are installed yet.".to_owned())
                         } else {
@@ -1433,14 +1433,19 @@ impl AuroraShell {
                         .flex_wrap()
                         .gap_4()
                         .children(self.minecraft_instances.iter().map(|instance| {
-                            let loader = instance.loader_version.as_ref()
-                                .map(|version| format!("{} {version}", instance.loader))
-                                .unwrap_or_else(|| instance.loader.clone());
-                            let pack_name = instance.pack_name.as_deref().unwrap_or("Minecraft");
-                            let pack_version = instance.pack_version.as_deref().unwrap_or("—");
-                            let details = format!("Minecraft {} · {} · Pack {}", instance.minecraft_version, loader, pack_version);
-                            let instance_id = instance.id.clone();
-                            let is_launching = self.minecraft_launching.as_deref() == Some(instance.id.as_str());
+                            let instance_name = instance.get("name").and_then(serde_json::Value::as_str).unwrap_or("Unnamed instance").to_owned();
+                            let instance_id = instance.get("directory_name").and_then(serde_json::Value::as_str)
+                                .or_else(|| instance.get("name").and_then(serde_json::Value::as_str))
+                                .unwrap_or("")
+                                .to_owned();
+                            let minecraft_version = instance.get("minecraft_version").and_then(serde_json::Value::as_str).unwrap_or("Version not reported");
+                            let loader = instance.get("loader").and_then(serde_json::Value::as_str).unwrap_or("Vanilla");
+                            let loader_version = instance.get("loader_version").and_then(serde_json::Value::as_str).unwrap_or("");
+                            let pack_name = instance.get("pack_name").and_then(serde_json::Value::as_str).unwrap_or("Minecraft");
+                            let pack_version = instance.get("pack_version").and_then(serde_json::Value::as_str).unwrap_or("—");
+                            let loader_label = if loader_version.is_empty() { loader.to_owned() } else { format!("{loader} {loader_version}") };
+                            let details = format!("Minecraft {minecraft_version} · {loader_label} · Pack {pack_version}");
+                            let is_launching = self.minecraft_launching.as_deref() == Some(instance_id.as_str());
                             div()
                                 .w(px(340.))
                                 .rounded_lg()
@@ -1451,13 +1456,13 @@ impl AuroraShell {
                                 .flex()
                                 .flex_col()
                                 .gap_3()
-                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance.name.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance_name))
                                 .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(pack_name.to_owned()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(details))
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Instance {}", instance.id)))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Instance {instance_id}")))
                                 .child(
                                     div()
-                                        .id(format!("launch-minecraft-{}", instance.id))
+                                        .id(format!("launch-minecraft-{instance_id}"))
                                         .on_click(cx.listener(move |this, _, _, cx| this.launch_minecraft_instance(instance_id.clone(), cx)))
                                         .px_4().py_2().rounded_md()
                                         .bg(rgb(COLOR_ACCENT_PRIMARY))
@@ -1467,43 +1472,6 @@ impl AuroraShell {
                                         .child(if is_launching { "Launching…" } else { "Play" })
                                 )
                         })))),
-                ),
-            Destination::MassEffect => div()
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(
-                    div()
-                        .rounded_lg()
-                        .bg(rgb(COLOR_SURFACE_SUBTLE))
-                        .border_1()
-                        .border_color(rgb(COLOR_BORDER_SUBTLE))
-                        .p_4()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Module connection"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(self.mass_effect_status.clone().unwrap_or_else(|| "Open this workspace to connect to the installed Mass Effect module.".to_owned())))
-                        .child(
-                            div()
-                                .id("refresh-mass-effect-module")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.refresh_mass_effect_module(cx);
-                                }))
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(COLOR_BUTTON_SECONDARY))
-                                .border_1()
-                                .border_color(rgb(COLOR_BUTTON_BORDER))
-                                .hover(|style| style.bg(rgb(0x343d49)))
-                                .text_color(rgb(COLOR_TEXT_SECONDARY))
-                                .text_sm()
-                                .child(if self.mass_effect_loading { "Connecting…" } else { "Reconnect module" }),
-                        )
-                        .children(self.mass_effect_screens.iter().map(|screen| {
-                            div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(screen.clone())
-                        })),
                 )
                 .child(
                     div()
