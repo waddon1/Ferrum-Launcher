@@ -25,7 +25,7 @@ use crate::module_system::{
         StudioExportPackwizArchiveRequest, StudioExportPackwizArchiveResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
-        ListInstancesResponse, LaunchInstanceRequest, RemoveInstanceResponse, RenameInstanceRequest,
+        ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
     },
     permissions::PermissionStore,
