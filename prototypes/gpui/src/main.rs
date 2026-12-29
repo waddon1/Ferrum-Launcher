@@ -1423,22 +1423,28 @@ impl AuroraShell {
                 } else {
                     0.0
                 };
-                let progress_label = if self.install_progress_total > 0 {
-                    format!(
-                        "Downloaded {:.1} MiB of {:.1} MiB",
-                        self.install_progress_done as f64 / 1_048_576.0,
-                        self.install_progress_total as f64 / 1_048_576.0,
-                    )
+                let progress_label = if self.active_task_progress_is_bytes {
+                    if self.install_progress_total > 0 {
+                        format!(
+                            "Downloaded {:.1} MiB of {:.1} MiB",
+                            self.install_progress_done as f64 / 1_048_576.0,
+                            self.install_progress_total as f64 / 1_048_576.0,
+                        )
+                    } else {
+                        format!("Downloaded {:.1} MiB", self.install_progress_done as f64 / 1_048_576.0)
+                    }
+                } else if self.install_progress_total > 0 {
+                    format!("Completed {} of {} files", self.install_progress_done, self.install_progress_total)
                 } else {
-                    format!("Downloaded {:.1} MiB", self.install_progress_done as f64 / 1_048_576.0)
+                    "Preparing installation…".to_owned()
                 };
-                let phase_label = if self.install_progress_total > 0
-                    && self.install_progress_done >= self.install_progress_total
-                {
-                    "Package downloaded · verifying and extracting"
-                } else {
-                    "Downloading and verifying module package"
-                };
+                let phase_label = self.active_task_phase.clone().unwrap_or_else(|| {
+                    if self.install_progress_total > 0 && self.install_progress_done >= self.install_progress_total {
+                        "Package downloaded · verifying and extracting".to_owned()
+                    } else {
+                        "Downloading package".to_owned()
+                    }
+                });
                 div()
                     .flex()
                     .flex_col()
@@ -1455,7 +1461,7 @@ impl AuroraShell {
                             .gap_2()
                             .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("ACTIVITY"))
                             .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
-                            .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Live package transfer progress for module installations.")),
+                            .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Live progress for module installs, Minecraft modpacks and content updates.")),
                     )
                     .when(self.active_task.is_some(), |content| {
                         content.child(
@@ -1467,7 +1473,7 @@ impl AuroraShell {
                                     .child(div().h(px(7.)).w(px(280. * progress_fraction)).rounded_full().bg(rgb(COLOR_ACCENT_PRIMARY))))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(progress_label))
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Verification and extraction continue after the package transfer completes."))
-                                .when(self.install_progress_total == 0 || self.install_progress_done < self.install_progress_total, |card| {
+                                .when(self.install_cancel.is_some(), |card| {
                                     card.child(
                                         div()
                                             .id("cancel-module-download")
@@ -1496,12 +1502,13 @@ impl AuroraShell {
                             .children(self.download_history.iter().take(20).map(|task| {
                                 let outcome_label = match task.outcome.as_str() {
                                     "installed" => "Installed",
+                                    "updated" => "Updated",
                                     "cancelled" => "Cancelled",
                                     "failed" => "Failed",
                                     _ => "Unknown",
                                 };
                                 let outcome_color = match task.outcome.as_str() {
-                                    "installed" => COLOR_SUCCESS,
+                                    "installed" | "updated" => COLOR_SUCCESS,
                                     "cancelled" => COLOR_TEXT_SECONDARY,
                                     _ => COLOR_ACCENT_TEXT,
                                 };
@@ -1529,7 +1536,7 @@ impl AuroraShell {
                             .items_center()
                             .gap_2()
                             .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No recent tasks"))
-                            .child(div().text_color(rgb(0x8792a0)).text_sm().child("Module installation activity will appear here.")),
+                            .child(div().text_color(rgb(0x8792a0)).text_sm().child("Module and Minecraft install/update activity will appear here.")),
                     )
                 })
             },
