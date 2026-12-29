@@ -103,23 +103,28 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
     .await
 }
 
-/// Launch an installed instance through the native Minecraft module.
-pub async fn launch_instance(
-    data_root: &Path,
-    request: LaunchInstanceRequest,
-) -> Result<Option<Value>> {
+/// List instances from the native Minecraft engine (not the legacy Theseus runtime).
+pub async fn list_native_instances(data_root: &Path) -> Result<Option<Value>> {
     request_module(
         data_root,
-        method::LAUNCH_INSTANCE,
-        serde_json::to_value(request)?,
+        "minecraft.instances.native.list",
+        serde_json::json!({}),
+        &[ModulePermission::ReadModuleData],
+    ).await
+}
+
+/// Launch an instance through the native Minecraft engine.
+pub async fn launch_native_instance(data_root: &Path, instance_name: &str) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        "minecraft.instances.native.launch",
+        serde_json::json!({ "instance_name": instance_name }),
         &[
             ModulePermission::ReadModuleData,
-            ModulePermission::UseStoredCredentials,
             ModulePermission::NetworkAccess,
-            ModulePermission::LaunchGameProcess,
+            ModulePermission::UseStoredCredentials,
         ],
-    )
-    .await
+    ).await
 }
 
 /// Create instance metadata through the module after explicit write approval.
