@@ -1647,7 +1647,14 @@ impl AuroraShell {
 }
 
 impl Render for AuroraShell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.show_permission_review
+            && !self.decline_focus.is_focused(window)
+            && !self.accept_focus.is_focused(window)
+        {
+            window.focus(&self.decline_focus, cx);
+        }
+
         div()
             .size_full()
             .relative()
