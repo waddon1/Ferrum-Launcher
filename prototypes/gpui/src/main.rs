@@ -273,8 +273,28 @@ impl AuroraShell {
             item.as_ref(),
             selected_version.as_deref(),
         );
+        let task_outcome = minecraft_task_outcome(&action.method).map(str::to_owned);
+        let task_record = task_outcome.map(|outcome| {
+            let target = item.as_ref()
+                .and_then(|value| ["title", "name", "slug", "display_name"].iter()
+                    .find_map(|field| value.get(*field).and_then(serde_json::Value::as_str)))
+                .or_else(|| ["project_slug", "project_id", "instance_name"].iter()
+                    .find_map(|field| action.params.get(*field).and_then(serde_json::Value::as_str)))
+                .unwrap_or("Minecraft content");
+            let verb = if outcome == "updated" { "Update" } else { "Install" };
+            (format!("{verb} {target}"), outcome)
+        });
         self.minecraft_action_running = Some(action_id.clone());
-        self.minecraft_status = Some(format!("Running {}…", action.method));
+        self.minecraft_status = Some(task_record.as_ref()
+            .map(|(title, _)| format!("{title}…"))
+            .unwrap_or_else(|| format!("Running {}…", action.method)));
+        if let Some((title, _)) = &task_record {
+            self.active_task = Some(title.clone());
+            self.active_task_phase = None;
+            self.active_task_progress_is_bytes = true;
+            self.install_progress_done = 0;
+            self.install_progress_total = 0;
+        }
         let inputs = self.minecraft_inputs.clone();
         cx.notify();
 
@@ -301,6 +321,25 @@ impl AuroraShell {
                             let progress = progress_rx.borrow_and_update().clone();
                             let _ = this.update(cx, |this, cx| {
                                 this.minecraft_status = Some(summarize_minecraft_progress(&progress));
+                                if task_record.is_some() {
+                                    this.active_task_phase = progress.get("stage")
+                                        .and_then(serde_json::Value::as_str)
+                                        .map(str::to_owned);
+                                    if let (Some(done), Some(total)) = (
+                                        progress.get("bytes_received").and_then(serde_json::Value::as_u64),
+                                        progress.get("bytes_total").and_then(serde_json::Value::as_u64),
+                                    ) {
+                                        this.active_task_progress_is_bytes = true;
+                                        this.install_progress_done = done;
+                                        this.install_progress_total = total;
+                                    } else {
+                                        this.active_task_progress_is_bytes = false;
+                                        this.install_progress_done = progress.get("completed_files")
+                                            .and_then(serde_json::Value::as_u64).unwrap_or(0);
+                                        this.install_progress_total = progress.get("total_files")
+                                            .and_then(serde_json::Value::as_u64).unwrap_or(0);
+                                    }
+                                }
                                 cx.notify();
                             });
                         }
@@ -328,9 +367,27 @@ impl AuroraShell {
                         for (key, value) in refreshed_values {
                             this.minecraft_results.insert(key, value);
                         }
-                        this.minecraft_status = Some(summarize_minecraft_result(&value));
+                        let detail = summarize_minecraft_result(&value);
+                        if let Some((title, outcome)) = task_record.as_ref() {
+                            this.record_task_result(title, outcome, &detail);
+                            this.active_task = None;
+                            this.active_task_phase = None;
+                            this.install_progress_done = 0;
+                            this.install_progress_total = 0;
+                        }
+                        this.minecraft_status = Some(detail);
                     }
-                    Err(error) => this.minecraft_status = Some(format!("Minecraft operation failed: {error:#}")),
+                    Err(error) => {
+                        let detail = format!("{error:#}");
+                        if let Some((title, _)) = task_record.as_ref() {
+                            this.record_task_result(title, "failed", &detail);
+                            this.active_task = None;
+                            this.active_task_phase = None;
+                            this.install_progress_done = 0;
+                            this.install_progress_total = 0;
+                        }
+                        this.minecraft_status = Some(format!("Minecraft operation failed: {detail}"));
+                    }
                 }
                 cx.notify();
             });
@@ -2222,6 +2279,20 @@ fn json_value_display(value: &serde_json::Value) -> String {
 
 fn json_field_display(value: &serde_json::Value, field: &str) -> String {
     json_value_at_path(value, field).map(json_value_display).unwrap_or_else(|| "—".to_owned())
+}
+
+fn minecraft_task_outcome(method: &str) -> Option<&'static str> {
+    match method {
+        "minecraft.instances.install.modrinth"
+        | "minecraft.instances.install.curseforge"
+        | "minecraft.instances.install.mrpack"
+        | "minecraft.instances.install.curseforge_archive"
+        | "minecraft.instances.install.vanilla"
+        | "minecraft.instances.native.content.install" => Some("installed"),
+        "minecraft.instances.native.modpack.update.apply"
+        | "minecraft.instances.native.content.update" => Some("updated"),
+        _ => None,
+    }
 }
 
 fn summarize_minecraft_progress(value: &serde_json::Value) -> String {
