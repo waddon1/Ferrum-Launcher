@@ -1274,7 +1274,7 @@ impl AuroraShell {
                             .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No recent tasks"))
                             .child(div().text_color(rgb(0x8792a0)).text_sm().child("Module installation activity will appear here.")),
                     )
-                }),
+                })
             },
             Destination::Minecraft => div()
                 .flex()
