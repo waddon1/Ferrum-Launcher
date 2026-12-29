@@ -76,6 +76,75 @@ mod version_order_tests {
     }
 }
 
+/// One completed module operation persisted for Aurora's Downloads workspace.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, Eq, PartialEq)]
+pub struct DownloadTaskRecord {
+    pub title: String,
+    /// One of "installed", "failed" or "cancelled".
+    pub outcome: String,
+    pub detail: String,
+    pub completed_at_unix: u64,
+}
+
+/// Read the newest-first persistent module task history (up to 100 records).
+pub fn download_task_history() -> Result<Vec<DownloadTaskRecord>> {
+    let path = data_root().join("downloads").join("tasks.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|error| anyhow::anyhow!("reading download task history {}: {error}", path.display()))?;
+    let mut records: Vec<DownloadTaskRecord> = serde_json::from_slice(&bytes)
+        .map_err(|error| anyhow::anyhow!("parsing download task history {}: {error}", path.display()))?;
+    records.truncate(100);
+    Ok(records)
+}
+
+/// Persist one completed, failed or cancelled module task and return the updated history.
+pub fn record_download_task(title: &str, outcome: &str, detail: &str) -> Result<Vec<DownloadTaskRecord>> {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    if !matches!(outcome, "installed" | "failed" | "cancelled") {
+        anyhow::bail!("unsupported download task outcome");
+    }
+    static WRITE_ID: AtomicU64 = AtomicU64::new(1);
+    let root = data_root().join("downloads");
+    std::fs::create_dir_all(&root)
+        .map_err(|error| anyhow::anyhow!("creating download history directory: {error}"))?;
+    let mut records = download_task_history()?;
+    let completed_at_unix = SystemTime::now().duration_since(UNIX_EPOCH)
+        .unwrap_or_default().as_secs();
+    records.insert(0, DownloadTaskRecord {
+        title: title.chars().take(180).collect(),
+        outcome: outcome.to_owned(),
+        detail: detail.chars().take(600).collect(),
+        completed_at_unix,
+    });
+    records.truncate(100);
+
+    let destination = root.join("tasks.json");
+    let temporary = root.join(format!(
+        ".tasks-{}-{}.tmp",
+        std::process::id(),
+        WRITE_ID.fetch_add(1, Ordering::Relaxed),
+    ));
+    let bytes = serde_json::to_vec_pretty(&records)?;
+    let write_result = (|| -> Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, &destination)?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    write_result?;
+    Ok(records)
+}
+
 /// A stable, renderer-neutral snapshot of one validated installed module.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstalledModuleSummary {
