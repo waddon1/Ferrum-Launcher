@@ -24,10 +24,10 @@
 - [ ] Windows build and window/input behavior.
 
 ## Module permission review
-- [ ] Discover page can open the in-shell permission review preview and both choices update the status line correctly.
-- [ ] The preview is clearly marked as a UI preview and never claims to install a module.
-- [ ] Every module install and update presents one complete permission-review dialog before any side effect.
-- [ ] Accept proceeds with the exact reviewed version and permission set; Decline cancels without partial installation or mutation.
+- [x] Discover opens a manifest-backed in-shell permission review for a selected published release.
+- [x] The dialog displays the exact module/version and manifest-declared permission reasons.
+- [x] Every Discover module install/update path presents the complete manifest-backed permission review before installation.
+- [x] Accept invokes Core's exact-reviewed-release installer; Decline cancels without installing or granting permissions.
 - [ ] The review appears on every update, including unchanged permission sets, and highlights added or broadened permissions.
 - [ ] Invalid, unknown or undeclared capabilities fail closed.
 - [ ] Runtime filesystem, network, process and secret access is enforced by the module host, not trusted to the UI.
@@ -39,9 +39,9 @@
 - [x] Refresh reloads the actual installed-module inventory and surfaces discovery errors.
 - [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
 - [x] Discover fetches the authoritative combined official module catalogue through Core and renders validated module metadata and non-yanked published version labels.
-- [ ] Discover provides release detail inspection and permission review for a selected exact release.
-- [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.\n- [x] Core re-fetches release metadata and the manifest after consent and refuses changes; the installer independently verifies the manifest against the reviewed copy.\n- [x] Core persists the complete declared permission set for the installed version and removes the newly installed version if grant persistence fails.\n- [ ] GPUI Discover presents the Core-provided review and calls the reviewed install API only after explicit acceptance.
-- [ ] Accepted installs and updates use the existing Core installer, permission store and host enforcement.
+- [x] Discover selects a specific non-yanked release and opens its manifest-backed permission review.
+- [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.\n- [x] Core re-fetches release metadata and the manifest after consent and refuses changes; the installer independently verifies the manifest against the reviewed copy.\n- [x] Core persists the complete declared permission set for the installed version and removes the newly installed version if grant persistence fails.\n- [x] GPUI Discover renders the Core-provided review and calls the reviewed install API only after explicit acceptance.
+- [x] Accepted installs and updates use Core's reviewed installer and persist the complete manifest-declared permission set.
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
 - [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
 - [ ] Minecraft launch, install, update, and instance mutation actions use the existing module client and Theseus RPC.
@@ -62,7 +62,7 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Verify the backdrop dims the sidebar and page content without allowing clicks through.
 - [ ] Open the update review and verify the newly requested permission remains highlighted.
 - [ ] Press Escape and verify the modal closes without granting permissions or starting an operation.
-- [ ] Verify Decline leaves the installed module unchanged; verify the preview accept action does not claim to perform a real install or update.
+- [ ] Verify Decline leaves the installed module unchanged; verify accepted installation writes the selected release and reviewed grants.
 - [ ] Verify the modal remains usable at narrow window sizes and with keyboard navigation.
 
 ## Shared dialog behavior
@@ -78,7 +78,7 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] At a narrow window width, the permission modal remains within the viewport with visible outer margins.
 - [ ] At narrow widths, permission descriptions and scope labels remain readable without horizontal clipping.
 - [ ] Footer text and actions wrap cleanly when they cannot fit on one row.
-- [ ] At standard desktop widths, the modal remains capped at its intended 620 px maximum width.
+- [ ] At standard desktop widths, the modal remains capped at its intended 680 px maximum width.
 
 ## Permission dialog keyboard loop
 - [ ] Opening either permission preview places keyboard focus on Decline.
