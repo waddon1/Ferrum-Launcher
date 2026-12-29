@@ -3,7 +3,6 @@
 use crate::events::{self, Event};
 use crate::instance::{Instance, LaunchSettings};
 use crate::launch;
-use crate::modrinth::{self, Featured, Hit, PackVersion, UpdateInfo};
 use crate::mods::{self, ModEntry, ModHit};
 use crate::settings::{Accent, Settings};
 use crate::updater::{self, ReleaseInfo};
@@ -53,14 +52,7 @@ pub struct App {
     library_filter: String,
     active_module: Option<String>,
     active_module_screen: Option<String>,
-    featured: Vec<Featured>,
-    featured_loading: bool,
-    featured_sel: HashMap<String, usize>,
     icons: IconCache,
-    updates: HashMap<String, UpdateInfo>,
-    pending_update: Option<UpdateInfo>,
-    checking: bool,
-    check_failed: usize,
     instances: Vec<Instance>,
     confirm_delete: Option<String>,
     editing: Option<EditState>,
@@ -74,11 +66,6 @@ pub struct App {
     nexus_connecting: bool,
     nexus_files_loading: bool,
     nexus_lmp_files: Vec<serde_json::Value>,
-    query: String,
-    hits: Vec<Hit>,
-    searched: bool,
-    source: String,
-    name: String,
     busy: bool,
     picking: bool,
     playing: bool,
@@ -176,25 +163,11 @@ fn pretty_loader(l: &str) -> &str {
     }
 }
 
-fn version_label(v: &PackVersion) -> String {
-    let loaders: Vec<&str> = v.loaders.iter().map(|l| pretty_loader(l)).collect();
-    format!(
-        "{}  -  Minecraft {}  -  {}",
-        v.number,
-        v.mc.join(", "),
-        loaders.join("/")
-    )
-}
-
-fn instance_name(title: &str, v: &PackVersion) -> String {
-    format!("{} {}", title, v.mc.first().cloned().unwrap_or_default())
-}
-
 /// A short message for the UI; the full technical error goes to the log.
 fn friendly(detail: &str) -> String {
     events::say(format!("ERROR: {detail}"));
     if detail.contains("error sending request") || detail.contains("dns error") {
-        "Couldn't reach Modrinth. Check your connection and try again.".to_string()
+        "Couldn't reach the mod provider. Check your connection and try again.".to_string()
     } else {
         detail.to_string()
     }
@@ -233,14 +206,7 @@ impl App {
             library_filter: String::new(),
             active_module: None,
             active_module_screen: None,
-            featured: vec![],
-            featured_loading: false,
-            featured_sel: HashMap::new(),
             icons: IconCache::new(handle),
-            updates: HashMap::new(),
-            pending_update: None,
-            checking: false,
-            check_failed: 0,
             instances: vec![],
             confirm_delete: None,
             editing: None,
@@ -254,11 +220,6 @@ impl App {
             nexus_connecting: false,
             nexus_files_loading: false,
             nexus_lmp_files: Vec::new(),
-            query: String::new(),
-            hits: vec![],
-            searched: false,
-            source: String::new(),
-            name: String::new(),
             busy: false,
             picking: false,
             playing: false,
@@ -378,13 +339,6 @@ impl App {
                     });
                     self.device_qr = qr_texture;
                     self.device = Some((uri, code));
-                }
-                Event::Featured(list) => {
-                    self.featured_loading = false;
-                    self.featured = list;
-                    if self.featured.is_empty() {
-                        self.status = "Couldn't load the featured modpacks.".into();
-                    }
                 }
                 Event::Icon { url, image } => self.icons.finish(ctx, url, image),
                 Event::Updates(list, failed) => {
@@ -1052,47 +1006,6 @@ impl App {
         });
     }
 
-    fn check_updates(&mut self) {
-        if self.checking {
-            return;
-        }
-        self.checking = true;
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let (list, failed) = h.block_on(modrinth::check_all());
-            events::emit(Event::Updates(list, failed));
-        });
-    }
-
-    fn start_update(&mut self, name: String) {
-        if self.busy || self.playing {
-            return;
-        }
-        self.busy = true;
-        self.status = format!("Updating {name}...");
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let r = h
-                .block_on(modrinth::update(&name))
-                .map_err(|e| format!("{e:#}"));
-            events::emit(Event::TaskDone(r));
-        });
-    }
-
-    fn load_featured(&mut self, force_refresh: bool) {
-        if self.featured_loading {
-            return;
-        }
-        self.featured_loading = true;
-        let h = self.handle.clone();
-        std::thread::spawn(move || {
-            let list = h.block_on(modrinth::load_featured(force_refresh));
-            events::emit(Event::Featured(list));
-        });
-    }
-
-
-
     fn begin_native_mrpack_import(&mut self, path: String) {
         if self.busy {
             return;
@@ -1154,24 +1067,6 @@ impl App {
              }))
              .map(|_| format!("Imported '{name}' with the native Minecraft engine."));
             events::emit(Event::TaskDone(result));
-        });
-    }
-
-    fn start_search(&mut self) {
-        let q = self.query.trim().to_string();
-        if self.busy || q.is_empty() {
-            return;
-        }
-        self.busy = true;
-        self.status = "Searching...".into();
-        let h = self.handle.clone();
-        std::thread::spawn(move || match h.block_on(modrinth::search_hits(&q, 20)) {
-            Ok(hits) => {
-                let n = hits.len();
-                events::emit(Event::Hits(hits));
-                events::emit(Event::TaskDone(Ok(format!("{n} modpacks found"))));
-            }
-            Err(e) => events::emit(Event::TaskDone(Err(format!("{e:#}")))),
         });
     }
 
