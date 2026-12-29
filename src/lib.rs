@@ -170,7 +170,7 @@ pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: boo
     }
 
     let root = data_root();
-    let destination = module_system::installer::install_module(&review.release, &root).await?;
+    let destination = module_system::installer::install_module_reviewed(&review.release, &review.manifest, &root).await?;
     let grant_result = (|| -> Result<()> {
         let mut store = PermissionStore::load(&root)?;
         let approved: Vec<_> = review.permissions.iter().map(|item| item.permission).collect();
