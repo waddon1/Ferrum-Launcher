@@ -1649,6 +1649,14 @@ impl Render for AuroraShell {
 }
 
 fn main() {
+    // Ferrum's Linux target is Vulkan-only. GPUI's Linux WGPU renderer reads
+    // WGPU_BACKEND during GPU initialization; set it before creating the
+    // application so it cannot silently select the OpenGL backend.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        std::env::set_var("WGPU_BACKEND", "vulkan");
+    }
+
     gpui_platform::application().run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_, cx| {
             cx.new(|cx| AuroraShell::new(cx))
