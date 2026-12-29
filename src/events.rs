@@ -1,6 +1,5 @@
 //! Output sink shared by the CLI and the GUI. With no sink installed (CLI) everything prints.
 
-use crate::modrinth::{Featured, Hit, UpdateInfo};
 use crate::mods::{ModEntry, ModHit, ModProject};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -17,7 +16,6 @@ pub enum Event {
         uri: String,
         code: String,
     },
-    Hits(Vec<Hit>),
     ModsListed {
         instance: String,
         mods: Vec<ModEntry>,
@@ -56,9 +54,6 @@ pub enum Event {
         url: String,
         image: Option<(usize, usize, Vec<u8>)>,
     },
-    Featured(Vec<Featured>),
-    /// (updates found, number of instances whose check failed)
-    Updates(Vec<UpdateInfo>, usize),
     TaskDone(Result<String, String>),
     /// Available game and loader versions for the custom-instance dialog.
     InstanceChoices {
