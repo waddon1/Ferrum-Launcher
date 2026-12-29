@@ -100,7 +100,7 @@ struct AuroraShell {
     download_history_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
-    minecraft_instances: Vec<ferrum_launcher::module_system::minecraft_client::TheseusModpackInstance>,
+    minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
     minecraft_loading: bool,
     minecraft_launching: Option<String>,
     minecraft_status: Option<String>,
@@ -202,25 +202,25 @@ impl AuroraShell {
             return;
         }
         self.minecraft_loading = true;
-        self.minecraft_status = Some("Reading installed Modrinth modpacks through Theseus…".to_owned());
+        self.minecraft_status = Some("Reading installed instances from the native Minecraft module…".to_owned());
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::theseus_modpack_instances().await;
+            let result = ferrum_launcher::minecraft_instances().await;
             let _ = this.update(cx, |this, cx| {
                 this.minecraft_loading = false;
                 match result {
-                    Ok(Some(instances)) => {
-                        this.minecraft_instances = instances;
+                    Ok(Some(response)) => {
+                        this.minecraft_instances = response.instances;
                         this.minecraft_status = if this.minecraft_instances.is_empty() {
-                            Some("Theseus is connected, but no Modrinth-linked modpack instances are installed.".to_owned())
+                            Some("No Minecraft instances are installed yet.".to_owned())
                         } else {
                             None
                         };
                     }
                     Ok(None) => {
                         this.minecraft_instances.clear();
-                        this.minecraft_status = Some("Minecraft module is not installed or its required read permission has not been approved.".to_owned());
+                        this.minecraft_status = Some("Minecraft module is not installed or its read permission has not been approved.".to_owned());
                     }
                     Err(error) => {
                         this.minecraft_instances.clear();
@@ -237,22 +237,22 @@ impl AuroraShell {
             return;
         }
         self.minecraft_launching = Some(instance_id.clone());
-        self.minecraft_status = Some(format!("Sending launch request for {instance_id} to Theseus…"));
+        self.minecraft_status = Some(format!("Starting Minecraft instance {instance_id}…"));
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::launch_theseus_instance(&instance_id).await;
+            let result = ferrum_launcher::launch_minecraft_instance(&instance_id).await;
             let _ = this.update(cx, |this, cx| {
                 this.minecraft_launching = None;
                 match result {
                     Ok(Some(_)) => {
-                        this.minecraft_status = Some("Theseus accepted the launch request.".to_owned());
+                        this.minecraft_status = Some("Minecraft module accepted the launch request.".to_owned());
                     }
                     Ok(None) => {
-                        this.minecraft_status = Some("Launch unavailable: approve the Minecraft module's required account, network and data permissions, then retry.".to_owned());
+                        this.minecraft_status = Some("Launch unavailable: install the Minecraft module and approve its declared launch permissions.".to_owned());
                     }
                     Err(error) => {
-                        this.minecraft_status = Some(format!("Could not launch the modpack: {error:#}"));
+                        this.minecraft_status = Some(format!("Could not launch the instance: {error:#}"));
                     }
                 }
                 cx.notify();
@@ -1436,7 +1436,9 @@ impl AuroraShell {
                             let loader = instance.loader_version.as_ref()
                                 .map(|version| format!("{} {version}", instance.loader))
                                 .unwrap_or_else(|| instance.loader.clone());
-                            let details = format!("Minecraft {} · {} · {} {}", instance.minecraft_version, loader, instance.pack_name, instance.pack_version);
+                            let pack_name = instance.pack_name.as_deref().unwrap_or("Minecraft");
+                            let pack_version = instance.pack_version.as_deref().unwrap_or("—");
+                            let details = format!("Minecraft {} · {} · Pack {}", instance.minecraft_version, loader, pack_version);
                             let instance_id = instance.id.clone();
                             let is_launching = self.minecraft_launching.as_deref() == Some(instance.id.as_str());
                             div()
@@ -1450,29 +1452,9 @@ impl AuroraShell {
                                 .flex_col()
                                 .gap_3()
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance.name.clone()))
-                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(instance.pack_name.clone()))
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(pack_name.to_owned()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(details))
-                                .when(instance.update_version.is_some(), |card| {
-                                    card.child(
-                                        div()
-                                            .rounded_md()
-                                            .bg(rgb(0x282b25))
-                                            .px_3()
-                                            .py_2()
-                                            .text_color(rgb(0xe6b45c))
-                                            .text_xs()
-                                            .child(format!("Modpack update available · {}", instance.update_version.as_deref().unwrap_or_default())),
-                                    )
-                                })
-                                .when(instance.update_check_failed, |card| {
-                                    card.child(
-                                        div()
-                                            .text_color(rgb(COLOR_TEXT_QUIET))
-                                            .text_xs()
-                                            .child("Update status could not be checked. Your installed pack is unchanged."),
-                                    )
-                                })
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Theseus instance {}", instance.id)))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Instance {}", instance.id)))
                                 .child(
                                     div()
                                         .id(format!("launch-minecraft-{}", instance.id))
@@ -1484,7 +1466,7 @@ impl AuroraShell {
                                         .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
                                         .child(if is_launching { "Launching…" } else { "Play" })
                                 )
-                        })),
+                        })))),
                 ),
             Destination::MassEffect => div()
                 .flex()
