@@ -36,6 +36,46 @@ pub fn data_root() -> PathBuf {
     util::root()
 }
 
+fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    fn parts(version: &str) -> Vec<u64> {
+        version.split(['-', '+']).next().unwrap_or(version)
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+
+    let left_parts = parts(left);
+    let right_parts = parts(right);
+    for index in 0..left_parts.len().max(right_parts.len()) {
+        let ordering = left_parts.get(index).copied().unwrap_or(0)
+            .cmp(&right_parts.get(index).copied().unwrap_or(0));
+        if ordering != std::cmp::Ordering::Equal {
+            return ordering;
+        }
+    }
+
+    match (left.split_once('-'), right.split_once('-')) {
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some((_, left_pre)), Some((_, right_pre))) => left_pre.cmp(right_pre),
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+}
+
+#[cfg(test)]
+mod version_order_tests {
+    use super::compare_module_versions;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn module_versions_use_numeric_semver_ordering() {
+        assert_eq!(compare_module_versions("0.1.10", "0.1.9"), Ordering::Greater);
+        assert_eq!(compare_module_versions("1.0.0", "1.0.0-beta.2"), Ordering::Greater);
+        assert_eq!(compare_module_versions("1.0.0-beta.2", "1.0.0-beta.1"), Ordering::Greater);
+        assert_eq!(compare_module_versions("1.0.0+build.2", "1.0.0+build.1"), Ordering::Equal);
+    }
+}
+
 /// A stable, renderer-neutral snapshot of one validated installed module.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstalledModuleSummary {
@@ -126,7 +166,7 @@ pub async fn prepare_module_install_review(release_metadata_url: &str) -> Result
     let installed = module_system::manager::installed_modules(&data_root())?;
     let previous = installed.modules.iter()
         .filter(|module| module.manifest.id == manifest.id)
-        .max_by(|a, b| a.manifest.version.cmp(&b.manifest.version));
+        .max_by(|a, b| compare_module_versions(&a.manifest.version, &b.manifest.version));
     let previous_version = previous.map(|module| module.manifest.version.clone());
     let previously_declared: BTreeSet<ModulePermission> = previous
         .map(|module| module.manifest.permissions.iter().map(|item| item.permission).collect())
