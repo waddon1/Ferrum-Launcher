@@ -48,10 +48,16 @@
 - [x] Downloads receives live package-transfer byte progress and installation completion/error state.
 - [x] Downloads supports per-install cancellation through the streamed package transfer.
 - [x] Downloads persists completed, failed and cancelled task history locally (newest 100 records) and reloads it at startup.
-- [x] Minecraft workspace lists instances through the native Minecraft module's permission-checked list RPC.
-- [x] Minecraft pack cards show native pack/version/loader metadata and expose a Play action through the native launch RPC.
-- [ ] Verify launch behavior against an installed, authenticated native Minecraft module on Bazzite.
-- [ ] Modrinth modpack discovery/install, explicit update review and instance mutation actions use native module RPCs.
+- [x] GPUI loads the native Minecraft module's validated declarative UI contribution through Ferrum Core.
+- [x] GPUI renders module-supplied Featured, Browse, Instances, Manage Content and Settings screens.
+- [x] Modrinth and CurseForge search results expose provider versions and native install actions.
+- [x] Local MRPack and CurseForge ZIP inputs can use the desktop archive picker and native install RPCs.
+- [x] Native instance actions are rendered from the module contribution: list, Play, Stop, inspect, rename, duplicate, delete and launch settings.
+- [x] Explicit modpack update check/apply and per-instance mod/resource-pack/shader-pack actions are dispatched through the native module client.
+- [x] GPUI dispatch validates actions against the contributed UI and preserves module-host permission checks.
+- [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak.
+- [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
+- [ ] Verify GPUI keyboard text input with IME, clipboard paste and cursor movement; current prototype input control is a basic keyboard-driven field.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
 - [ ] Mass Effect detection, LMP installation, independent MilanHost/LMP Launcher updates and installation-registry status use the module RPC.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
