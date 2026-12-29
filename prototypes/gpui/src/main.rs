@@ -213,34 +213,35 @@ impl AuroraShell {
         }).detach();
     }
 
-    fn refresh_minecraft_instances(&mut self, cx: &mut Context<Self>) {
-        if self.minecraft_loading {
-            return;
-        }
-        self.minecraft_loading = true;
-        self.minecraft_status = Some("Reading installed instances from the native Minecraft module…".to_owned());
+    fn refresh_minecraft_module_ui(&mut self, cx: &mut Context<Self>) {
+        if self.minecraft_ui_loading { return; }
+        self.minecraft_ui_loading = true;
+        self.minecraft_ui_error = None;
+        self.minecraft_status = Some("Loading native Minecraft workflows…".to_owned());
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::minecraft_instances().await;
+            let result = ferrum_launcher::minecraft_ui_contribution().await;
             let _ = this.update(cx, |this, cx| {
-                this.minecraft_loading = false;
+                this.minecraft_ui_loading = false;
                 match result {
-                    Ok(Some(response)) => {
-                        this.minecraft_instances = response.get("instances").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
-                        this.minecraft_status = if this.minecraft_instances.is_empty() {
-                            Some("No Minecraft instances are installed yet.".to_owned())
-                        } else {
-                            None
-                        };
+                    Ok(Some(contribution)) => {
+                        if !contribution.screens.iter().any(|screen| screen.id == this.minecraft_screen) {
+                            this.minecraft_screen = contribution.screens.first()
+                                .map(|screen| screen.id.clone())
+                                .unwrap_or_else(|| "featured".to_owned());
+                        }
+                        this.minecraft_contribution = Some(contribution);
+                        this.minecraft_results.clear();
+                        this.minecraft_status = None;
                     }
                     Ok(None) => {
-                        this.minecraft_instances.clear();
-                        this.minecraft_status = Some("Minecraft module is not installed or its read permission has not been approved.".to_owned());
+                        this.minecraft_contribution = None;
+                        this.minecraft_ui_error = Some("Install and enable the native Minecraft module, then approve its declared permissions.".to_owned());
                     }
                     Err(error) => {
-                        this.minecraft_instances.clear();
-                        this.minecraft_status = Some(format!("Could not read Minecraft instances: {error:#}"));
+                        this.minecraft_contribution = None;
+                        this.minecraft_ui_error = Some(format!("Could not load native Minecraft workflows: {error:#}"));
                     }
                 }
                 cx.notify();
@@ -248,28 +249,57 @@ impl AuroraShell {
         }).detach();
     }
 
-    fn launch_minecraft_instance(&mut self, instance_id: String, cx: &mut Context<Self>) {
-        if self.minecraft_launching.is_some() {
+    fn invoke_minecraft_action(
+        &mut self,
+        action_id: String,
+        mut action: ferrum_launcher::module_system::protocol::UiAction,
+        item: Option<serde_json::Value>,
+        selected_version: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.minecraft_action_running.is_some() { return; }
+        let Some(contribution) = self.minecraft_contribution.clone() else {
+            self.minecraft_status = Some("The native Minecraft module interface is unavailable.".to_owned());
+            cx.notify();
             return;
-        }
-        self.minecraft_launching = Some(instance_id.clone());
-        self.minecraft_status = Some(format!("Starting Minecraft instance {instance_id}…"));
+        };
+        substitute_minecraft_action_tokens(
+            &mut action.params,
+            &self.minecraft_inputs,
+            item.as_ref(),
+            selected_version.as_deref(),
+        );
+        self.minecraft_action_running = Some(action_id.clone());
+        self.minecraft_status = Some(format!("Running {}…", action.method));
+        let inputs = self.minecraft_inputs.clone();
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::launch_minecraft_instance(&instance_id).await;
+            let result = ferrum_launcher::dispatch_minecraft_ui_action(&contribution, &action).await;
+            let mut refreshed_values = Vec::new();
+            if let Ok(value) = &result {
+                if let Some(refreshes) = value.get("ui_refresh").and_then(serde_json::Value::as_array) {
+                    for key in refreshes.iter().filter_map(serde_json::Value::as_str) {
+                        if let Some(mut refresh_action) = find_minecraft_refresh_action(&contribution.screens, key) {
+                            substitute_minecraft_action_tokens(&mut refresh_action.params, &inputs, None, None);
+                            if let Ok(refreshed) = ferrum_launcher::dispatch_minecraft_ui_action(&contribution, &refresh_action).await {
+                                refreshed_values.push((key.to_owned(), refreshed));
+                            }
+                        }
+                    }
+                }
+            }
             let _ = this.update(cx, |this, cx| {
-                this.minecraft_launching = None;
+                this.minecraft_action_running = None;
                 match result {
-                    Ok(Some(_)) => {
-                        this.minecraft_status = Some("Minecraft module accepted the launch request.".to_owned());
+                    Ok(value) => {
+                        this.minecraft_results.insert(action_id.clone(), value.clone());
+                        for (key, value) in refreshed_values {
+                            this.minecraft_results.insert(key, value);
+                        }
+                        this.minecraft_status = Some(summarize_minecraft_result(&value));
                     }
-                    Ok(None) => {
-                        this.minecraft_status = Some("Launch unavailable: install the Minecraft module and approve its declared launch permissions.".to_owned());
-                    }
-                    Err(error) => {
-                        this.minecraft_status = Some(format!("Could not launch the instance: {error:#}"));
-                    }
+                    Err(error) => this.minecraft_status = Some(format!("Minecraft operation failed: {error:#}")),
                 }
                 cx.notify();
             });
@@ -499,7 +529,7 @@ impl AuroraShell {
                 this.navigate_to(destination);
                 match destination {
                     Destination::Discover => this.refresh_catalogue(cx),
-                    Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                    Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                     Destination::MassEffect => this.refresh_mass_effect_module(cx),
                     _ => cx.notify(),
                 }
