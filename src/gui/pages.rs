@@ -21,10 +21,14 @@ fn game_artwork_url(module_id: &str, title: &str) -> Option<&'static str> {
 impl App {
     fn render_native_minecraft_screen(&mut self, ui: &mut egui::Ui, screen: &str) {
         let module_id = crate::module_system::minecraft_client::MINECRAFT_MODULE_ID.to_owned();
+        let screen_changed = self.active_module.as_deref() != Some(module_id.as_str())
+            || self.active_module_screen.as_deref() != Some(screen);
         self.active_module = Some(module_id.clone());
-        self.active_module_screen = Some(screen.to_owned());
-        let screen_id = egui::Id::new(("module-ui-screen", &module_id));
-        ui.ctx().data_mut(|data| data.insert_temp(screen_id, screen.to_owned()));
+        if screen_changed {
+            self.active_module_screen = Some(screen.to_owned());
+            let screen_id = egui::Id::new(("module-ui-screen", &module_id));
+            ui.ctx().data_mut(|data| data.insert_temp(screen_id, screen.to_owned()));
+        }
         if self.module_ui_registry.get(&module_id).is_none() && !self.module_ui_loading {
             self.refresh_module_ui();
         }
@@ -43,6 +47,11 @@ impl App {
 
     /// Modrinth, CurseForge and local archive installation use the native engine.
     pub(super) fn browse_tab(&mut self, ui: &mut egui::Ui) {
+        page_header(ui, "Browse modpacks", "Search Modrinth and CurseForge, or import a local archive", |ui| {
+            if ui.add_enabled(!self.busy && !self.picking, egui::Button::new("Import MRPack / CurseForge ZIP…")).clicked() {
+                self.pick_file();
+            }
+        });
         self.render_native_minecraft_screen(ui, "browse");
     }
 
