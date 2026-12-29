@@ -25,7 +25,7 @@ use crate::module_system::{
         StudioExportPackwizArchiveRequest, StudioExportPackwizArchiveResponse,
         UpdateStudioProjectMetadataRequest,
         InstanceIdRequest, InstanceLaunchSettings, InstanceSettingsResponse,
-        ListInstancesResponse, RemoveInstanceResponse, RenameInstanceRequest,
+        ListInstancesResponse, LaunchInstanceRequest, RemoveInstanceResponse, RenameInstanceRequest,
         RenameInstanceResponse, UpdateInstanceSettingsRequest, method,
     },
     permissions::PermissionStore,
@@ -99,6 +99,25 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
         method::LIST_INSTANCES,
         serde_json::json!({}),
         &[ModulePermission::ReadModuleData],
+    )
+    .await
+}
+
+/// Launch an installed instance through the native Minecraft module.
+pub async fn launch_instance(
+    data_root: &Path,
+    request: LaunchInstanceRequest,
+) -> Result<Option<Value>> {
+    request_module(
+        data_root,
+        method::LAUNCH_INSTANCE,
+        serde_json::to_value(request)?,
+        &[
+            ModulePermission::ReadModuleData,
+            ModulePermission::UseStoredCredentials,
+            ModulePermission::NetworkAccess,
+            ModulePermission::LaunchGameProcess,
+        ],
     )
     .await
 }
