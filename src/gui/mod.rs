@@ -341,23 +341,6 @@ impl App {
                     self.device = Some((uri, code));
                 }
                 Event::Icon { url, image } => self.icons.finish(ctx, url, image),
-                Event::Updates(list, failed) => {
-                    self.checking = false;
-                    self.check_failed = failed;
-                    self.refresh();
-                    self.updates = list.into_iter().map(|u| (u.instance.clone(), u)).collect();
-                    let n = self.updates.len();
-                    if n > 0 {
-                        self.status = format!(
-                            "{n} modpack update{} available (Library tab).",
-                            if n == 1 { "" } else { "s" }
-                        );
-                    }
-                }
-                Event::Hits(h) => {
-                    self.hits = h;
-                    self.searched = true;
-                }
                 Event::JavaTest(msg) => self.java_test = Some(msg),
                 Event::NexusStatus(result) => {
                     match result {
