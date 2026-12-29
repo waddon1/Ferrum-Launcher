@@ -414,6 +414,34 @@ impl AuroraShell {
         }).detach();
     }
 
+    fn choose_minecraft_path(&mut self, input_id: String, choose_folder: bool, cx: &mut Context<Self>) {
+        if self.minecraft_action_running.is_some() { return; }
+        self.minecraft_status = Some(if choose_folder {
+            "Opening the folder chooser…".to_owned()
+        } else {
+            "Opening the file chooser…".to_owned()
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = if choose_folder {
+                ferrum_launcher::pick_minecraft_folder().await
+            } else {
+                ferrum_launcher::pick_minecraft_file().await
+            };
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(Some(path)) => {
+                        this.minecraft_inputs.insert(input_id.clone(), path);
+                        this.minecraft_status = None;
+                    }
+                    Ok(None) => this.minecraft_status = Some("Selection cancelled.".to_owned()),
+                    Err(error) => this.minecraft_status = Some(format!("Could not open chooser: {error:#}")),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn refresh_catalogue(&mut self, cx: &mut Context<Self>) {
         if self.catalogue_loading {
             return;
@@ -1865,12 +1893,37 @@ impl AuroraShell {
                     shell.child(input)
                 }
             }
-            UiNode::FolderPicker { id, label, placeholder } | UiNode::FilePicker { id, label, placeholder } => {
+            UiNode::FolderPicker { id, label, placeholder } => {
                 let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
+                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx);
+                let picker_id = id.clone();
                 shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
-                    .child(self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx))
+                    .child(div().flex().items_center().gap_2().child(input)
+                        .child(div().id(format!("minecraft-folder-browse-{id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.choose_minecraft_path(picker_id.clone(), true, cx);
+                            }))
+                            .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                            .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                            .hover(|style| style.bg(rgb(0x343d49)))
+                            .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse…")))
             }
-            UiNode::Select { id, label, options, default, options_from, options_field, .. } => {
+            UiNode::FilePicker { id, label, placeholder } => {
+                let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
+                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx);
+                let picker_id = id.clone();
+                shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
+                    .child(div().flex().items_center().gap_2().child(input)
+                        .child(div().id(format!("minecraft-file-browse-{id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.choose_minecraft_path(picker_id.clone(), false, cx);
+                            }))
+                            .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                            .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                            .hover(|style| style.bg(rgb(0x343d49)))
+                            .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse…")))
+            }
+            UiNode::Select { id, label, options, default, options_from, options_field, value_from, value_path } => {
                 let mut resolved = options.clone();
                 if let (Some(source), Some(field)) = (options_from, options_field) {
                     if let Some(values) = self.minecraft_results.get(source)
@@ -1878,7 +1931,13 @@ impl AuroraShell {
                         resolved = values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect();
                     }
                 }
+                let selected_from_result = value_from.as_ref()
+                    .and_then(|source| self.minecraft_results.get(source))
+                    .and_then(|raw| value_path.as_deref().and_then(|path| raw.pointer(path)).or(Some(raw)))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
                 let selected = self.minecraft_inputs.get(id).cloned()
+                    .or(selected_from_result)
                     .or_else(|| default.clone()).or_else(|| resolved.first().cloned()).unwrap_or_default();
                 let control_id = id.clone();
                 shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
