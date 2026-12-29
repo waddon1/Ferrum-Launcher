@@ -190,6 +190,22 @@ pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::Li
     module_system::minecraft_client::list_instances(&data_root()).await
 }
 
+/// Launch a native Minecraft module instance through its permission-checked RPC.
+pub async fn launch_minecraft_instance(instance_id: &str) -> Result<Option<serde_json::Value>> {
+    use module_system::minecraft::LaunchInstanceRequest;
+    module_system::minecraft_client::launch_instance(
+        &data_root(),
+        LaunchInstanceRequest {
+            instance_id: instance_id.to_owned(),
+            offline: false,
+            username: None,
+            memory_mb: None,
+            java_path: None,
+            sandbox: false,
+        },
+    ).await
+}
+
 /// A release and its exact validated manifest, prepared before any package download.
 #[derive(Clone, Debug)]
 pub struct ModuleInstallReview {
