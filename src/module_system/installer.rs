@@ -61,8 +61,11 @@ async fn install_module_inner(
         bail!("SHA-256 verification failed for module package");
     }
 
-    let manifest_bytes = crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024)
-        .await.context("downloading module manifest")?;
+    let manifest_bytes = if reviewed_manifest.is_some() {
+        crate::util::get_bytes_capped_fresh(&release.manifest_url, 1024 * 1024).await
+    } else {
+        crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024).await
+    }.context("downloading module manifest")?;
     let manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
     manifest.validate().map_err(anyhow::Error::msg)?;
