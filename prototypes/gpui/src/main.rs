@@ -89,6 +89,9 @@ struct AuroraShell {
     catalogue_modules: Vec<ferrum_launcher::module_system::catalogue::CatalogueModule>,
     catalogue_loading: bool,
     catalogue_error: Option<String>,
+    pending_install_review: Option<ferrum_launcher::ModuleInstallReview>,
+    review_loading: bool,
+    install_running: bool,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
@@ -130,6 +133,9 @@ impl AuroraShell {
             catalogue_modules: Vec::new(),
             catalogue_loading: false,
             catalogue_error: None,
+            pending_install_review: None,
+            review_loading: false,
+            install_running: false,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
@@ -233,6 +239,84 @@ impl AuroraShell {
                 cx.notify();
             });
         }).detach();
+    }
+
+
+    fn begin_module_install(&mut self, release_metadata_url: String, cx: &mut Context<Self>) {
+        if self.review_loading || self.install_running {
+            return;
+        }
+        self.review_loading = true;
+        self.catalogue_error = None;
+        self.notice = "Preparing the release and its permission review.";
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::prepare_module_install_review(&release_metadata_url).await;
+            let _ = this.update(cx, |this, cx| {
+                this.review_loading = false;
+                match result {
+                    Ok(review) => {
+                        this.permission_review_is_update = review.previous_version.is_some();
+                        this.pending_install_review = Some(review);
+                        this.dialog_return_focus = None;
+                        this.dialog_focus_on_accept = false;
+                        this.show_permission_review = true;
+                        this.notice = "Review the module's requested permissions before continuing.";
+                    }
+                    Err(error) => {
+                        this.catalogue_error = Some(format!("Could not prepare installation review: {error:#}"));
+                        this.notice = "Module installation review failed.";
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn accept_module_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(review) = self.pending_install_review.clone() else {
+            return;
+        };
+        if self.install_running {
+            return;
+        }
+        self.install_running = true;
+        self.show_permission_review = false;
+        self.notice = "Installing the reviewed module release.";
+        if let Some(return_focus) = self.dialog_return_focus.take() {
+            window.focus(&return_focus, cx);
+        }
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::install_reviewed_module(&review, true).await;
+            let _ = this.update(cx, |this, cx| {
+                this.install_running = false;
+                match result {
+                    Ok(_) => {
+                        this.pending_install_review = None;
+                        this.refresh_module_inventory();
+                        this.notice = "Module installed and its reviewed permissions were saved.";
+                    }
+                    Err(error) => {
+                        this.catalogue_error = Some(format!("Installation failed: {error:#}"));
+                        this.notice = "Module installation failed.";
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn decline_module_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_permission_review = false;
+        self.pending_install_review = None;
+        self.notice = "Installation declined. No module was installed and no permissions were granted.";
+        if let Some(return_focus) = self.dialog_return_focus.take() {
+            window.focus(&return_focus, cx);
+        }
+        cx.notify();
     }
 
     fn refresh_module_inventory(&mut self) {
@@ -657,9 +741,21 @@ impl AuroraShell {
     }
 
     fn permission_review(&self, cx: &mut Context<Self>) -> impl IntoElement + 'static {
+        let module_name = self.pending_install_review.as_ref()
+            .map(|review| review.manifest.name.clone())
+            .unwrap_or_else(|| "Module".to_owned());
+        let module_version = self.pending_install_review.as_ref()
+            .map(|review| review.manifest.version.clone())
+            .unwrap_or_default();
+        let previous_version = self.pending_install_review.as_ref()
+            .and_then(|review| review.previous_version.clone());
+        let permissions = self.pending_install_review.as_ref()
+            .map(|review| review.permissions.clone())
+            .unwrap_or_default();
+
         div()
             .w_full()
-            .max_w(px(620.))
+            .max_w(px(680.))
             .rounded_lg()
             .bg(rgb(0x191f28))
             .shadow_lg()
@@ -680,8 +776,11 @@ impl AuroraShell {
                             .flex_col()
                             .gap_1()
                             .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("PERMISSION REVIEW"))
-                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(if self.permission_review_is_update { "Minecraft module update" } else { "Minecraft module" }))
-                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(if self.permission_review_is_update { "Review the permissions requested by the version being installed." } else { "Review the access this module needs before installation." })),
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(format!("{module_name} · {module_version}")))
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(
+                                previous_version.map(|version| format!("Updating from version {version}. Review every capability requested by the new release."))
+                                    .unwrap_or_else(|| "New installation. Review every capability requested by this release.".to_owned())
+                            )),
                     )
                     .child(
                         div()
@@ -691,77 +790,67 @@ impl AuroraShell {
                             .bg(rgb(0x30252c))
                             .text_color(rgb(COLOR_ACCENT_TEXT))
                             .text_xs()
-                            .child(if self.permission_review_is_update { "UPDATE · PREVIEW" } else { "INSTALL · PREVIEW" }),
+                            .child(if self.permission_review_is_update { "UPDATE" } else { "INSTALL" }),
                     ),
             )
             .child(
                 div()
+                    .max_h(px(360.))
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .child(self.permission_row("▣", "Game directory access", "Read and write files inside the game directory you select.", "SELECTED FOLDER"))
-                    .child(self.permission_row("◎", "Network access", "Connect to Modrinth to retrieve metadata and installation files.", "MODRINTH SERVICES"))
-                    .child(self.permission_row("▶", "Launch game process", "Start Minecraft through the configured game runtime.", "CONFIGURED RUNTIME"))
-                    .when(self.permission_review_is_update, |rows| rows.child(self.permission_row("＋", "Expanded file access", "This preview demonstrates a newly requested permission; compare it with the installed version before approving.", "NEW · REVIEW"))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No installation begins until you accept."))
-                    .child(
+                    .gap_2()
+                    .children(permissions.into_iter().map(|item| {
+                        let (icon, title) = match item.permission {
+                            ferrum_launcher::module_system::manifest::ModulePermission::ReadGameDirectory => ("⌕", "Read game directory"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::WriteGameDirectory => ("▣", "Write game directory"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::ReadModuleData => ("◉", "Read module data"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::WriteModuleData => ("▤", "Write module data"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::NetworkAccess => ("⌁", "Network access"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::UseStoredCredentials => ("▣", "Use stored credentials"),
+                            ferrum_launcher::module_system::manifest::ModulePermission::LaunchGameProcess => ("▶", "Launch game process"),
+                        };
                         div()
                             .flex()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("decline-module-permissions")
-                                    .track_focus(&self.decline_focus)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.show_permission_review = false;
-                                        this.notice = if this.permission_review_is_update { "Update cancelled. The installed module and its permissions were left unchanged." } else { "Installation cancelled. No module permissions were granted." };
-                                        if let Some(return_focus) = this.dialog_return_focus.take() {
-                                            window.focus(&return_focus, cx);
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .px_3()
-                                    .py_2()
-                                    .rounded_md()
-                                    .bg(rgb(COLOR_BUTTON_SECONDARY))
-                                    .border_1()
-                                    .border_color(rgb(COLOR_BUTTON_BORDER))
-                                    .hover(|style| style.bg(rgb(0x343d49)))
-                                    .text_color(rgb(COLOR_TEXT_SECONDARY))
-                                    .text_sm()
-                                    .child("Decline"),
-                            )
-                            .child(
-                                div()
-                                    .id("accept-module-permissions")
-                                    .track_focus(&self.accept_focus)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.show_permission_review = false;
-                                        this.notice = if this.permission_review_is_update { "Update permissions accepted in the UI preview. No update was performed." } else { "Permissions accepted in the UI preview. No installation was performed." };
-                                        if let Some(return_focus) = this.dialog_return_focus.take() {
-                                            window.focus(&return_focus, cx);
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .px_3()
-                                    .py_2()
-                                    .rounded_md()
-                                    .bg(rgb(COLOR_ACCENT_PRIMARY))
-                                    .border_1()
-                                    .border_color(rgb(COLOR_ACCENT_HOVER))
-                                    .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
-                                    .text_color(rgb(COLOR_TEXT_BRIGHT))
-                                    .text_sm()
-                                    .child(if self.permission_review_is_update { "Accept and update" } else { "Accept and install" }),
-                            ),
+                            .items_center()
+                            .gap_3()
+                            .p_3()
+                            .rounded_md()
+                            .bg(rgb(COLOR_SURFACE))
+                            .border_1()
+                            .border_color(if item.newly_requested { rgb(COLOR_ACCENT_BORDER) } else { rgb(COLOR_BORDER_SUBTLE) })
+                            .child(div().w(px(34.)).h(px(34.)).rounded_md().bg(rgb(0x29232b)).flex().items_center().justify_center().text_color(rgb(COLOR_ACCENT_TEXT)).text_lg().child(icon))
+                            .child(div().flex_1().flex().flex_col().gap_1()
+                                .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child(title))
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(item.reason)))
+                            .child(div().px_2().py_1().rounded_sm()
+                                .bg(rgb(if item.newly_requested { 0x3b252c } else { 0x202832 }))
+                                .text_color(rgb(if item.newly_requested { COLOR_ACCENT_TEXT } else { COLOR_TEXT_LABEL }))
+                                .text_xs()
+                                .child(if item.newly_requested { "NEW" } else { "DECLARED" }))
+                    })),
+            )
+            .child(
+                div().flex().items_center().justify_between().gap_3()
+                    .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Declining cancels installation. No package is installed and no permissions are granted."))
+                    .child(div().flex().gap_2()
+                        .child(
+                            div().id("decline-module-permissions").track_focus(&self.decline_focus)
+                                .on_click(cx.listener(|this, _, window, cx| this.decline_module_install(window, cx)))
+                                .px_3().py_2().rounded_md()
+                                .bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Decline"),
+                        )
+                        .child(
+                            div().id("accept-module-permissions").track_focus(&self.accept_focus)
+                                .on_click(cx.listener(|this, _, window, cx| this.accept_module_install(window, cx)))
+                                .px_3().py_2().rounded_md()
+                                .bg(rgb(COLOR_ACCENT_PRIMARY)).border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                .child(if self.install_running { "Installing…" } else if self.permission_review_is_update { "Accept and update" } else { "Accept and install" }),
+                        ),
                     ),
             )
     }
@@ -952,6 +1041,11 @@ impl AuroraShell {
                                 .child(if self.catalogue_loading { "Loading catalogue…" } else { "Refresh official catalogue" }),
                         ),
                 )
+                .when(self.review_loading, |content| {
+                    content.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_3()
+                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                        .child("Fetching release metadata and validating the permission manifest before download…"))
+                })
                 .when(self.catalogue_error.is_some(), |content| {
                     content.child(
                         div()
@@ -984,6 +1078,9 @@ impl AuroraShell {
                         .flex_wrap()
                         .gap_4()
                         .children(self.catalogue_modules.iter().map(|module| {
+                            let installed_version = self.installed_modules.iter()
+                                .find(|installed| installed.id == module.id)
+                                .map(|installed| installed.version.clone());
                             let versions = module.versions.iter()
                                 .filter(|version| !version.yanked)
                                 .map(|version| version.version.as_str())
@@ -1007,7 +1104,33 @@ impl AuroraShell {
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(module.id.clone()))
+                                .when(installed_version.is_some(), |card| {
+                                    card.child(div().text_color(rgb(COLOR_SUCCESS)).text_xs()
+                                        .child(format!("Installed · v{}", installed_version.clone().unwrap_or_default())))
+                                })
                                 .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child(version_label))
+                                .children(module.versions.iter().filter(|version| !version.yanked).map(|version| {
+                                    let release_url = version.release_metadata.clone();
+                                    let version_name = version.version.clone();
+                                    let button_label = if installed_version.as_deref() == Some(version_name.as_str()) {
+                                        format!("Review v{version_name} (installed)")
+                                    } else if installed_version.is_some() {
+                                        format!("Review update to v{version_name}")
+                                    } else {
+                                        format!("Review install v{version_name}")
+                                    };
+                                    div()
+                                        .id(format!("review-module-{}-{}", module.id, version_name))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.begin_module_install(release_url.clone(), cx);
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .hover(|style| style.bg(rgb(0x343d49)))
+                                        .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm()
+                                        .child(button_label)
+                                }))
                         })),
                 ),
             Destination::Downloads => div()
