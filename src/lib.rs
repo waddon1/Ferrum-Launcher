@@ -76,11 +76,11 @@ mod version_order_tests {
     }
 }
 
-/// One completed module operation persisted for Aurora's Downloads workspace.
+/// One completed module or game operation persisted for Aurora's Downloads workspace.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, Eq, PartialEq)]
 pub struct DownloadTaskRecord {
     pub title: String,
-    /// One of "installed", "failed" or "cancelled".
+    /// One of "installed", "updated", "failed" or "cancelled".
     pub outcome: String,
     pub detail: String,
     pub completed_at_unix: u64,
@@ -106,7 +106,7 @@ pub fn record_download_task(title: &str, outcome: &str, detail: &str) -> Result<
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    if !matches!(outcome, "installed" | "failed" | "cancelled") {
+    if !matches!(outcome, "installed" | "updated" | "failed" | "cancelled") {
         anyhow::bail!("unsupported download task outcome");
     }
     static WRITE_ID: AtomicU64 = AtomicU64::new(1);
