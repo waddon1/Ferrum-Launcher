@@ -95,6 +95,7 @@ struct AuroraShell {
     active_task: Option<String>,
     install_progress_done: u64,
     install_progress_total: u64,
+    last_task: Option<(String, String)>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
@@ -142,6 +143,7 @@ impl AuroraShell {
             active_task: None,
             install_progress_done: 0,
             install_progress_total: 0,
+            last_task: None,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
@@ -316,17 +318,20 @@ impl AuroraShell {
                     result = &mut install => {
                         let _ = this.update(cx, |this, cx| {
                             this.install_running = false;
-                            this.active_task = None;
+                            let task_title = this.active_task.take().unwrap_or_else(|| "Module installation".to_owned());
                             match result {
                                 Ok(_) => {
                                     this.install_progress_done = this.install_progress_total;
+                                    this.last_task = Some((task_title, "Installed successfully".to_owned()));
                                     this.pending_install_review = None;
                                     this.refresh_module_inventory();
                                     this.notice = "Module installed and its reviewed permissions were saved.";
                                 }
                                 Err(error) => {
+                                    let message = format!("{error:#}");
+                                    this.last_task = Some((task_title, format!("Failed · {message}")));
                                     this.pending_install_review = None;
-                                    this.catalogue_error = Some(format!("Installation failed: {error:#}"));
+                                    this.catalogue_error = Some(format!("Installation failed: {message}"));
                                     this.notice = "Module installation failed.";
                                 }
                             }
@@ -1243,7 +1248,18 @@ impl AuroraShell {
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Verification and extraction continue after the package transfer completes.")),
                         )
                     })
-                .when(self.active_task.is_none(), |content| {
+                .when(self.active_task.is_none() && self.last_task.is_some(), |content| {
+                    content.child(
+                        div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                            .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_2()
+                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MOST RECENT TASK"))
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg()
+                                .child(self.last_task.as_ref().map(|task| task.0.clone()).unwrap_or_default()))
+                            .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                .child(self.last_task.as_ref().map(|task| task.1.clone()).unwrap_or_default())),
+                    )
+                })
+                .when(self.active_task.is_none() && self.last_task.is_none(), |content| {
                     content.child(
                         div()
                             .rounded_lg()
@@ -1255,8 +1271,8 @@ impl AuroraShell {
                             .flex_col()
                             .items_center()
                             .gap_2()
-                            .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No active tasks"))
-                            .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its activity will appear here.")),
+                            .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No recent tasks"))
+                            .child(div().text_color(rgb(0x8792a0)).text_sm().child("Module installation activity will appear here.")),
                     )
                 }),
             },
