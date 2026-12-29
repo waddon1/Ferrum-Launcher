@@ -306,6 +306,26 @@ impl AuroraShell {
         }).detach();
     }
 
+    fn choose_minecraft_archive(&mut self, input_id: String, cx: &mut Context<Self>) {
+        if self.minecraft_action_running.is_some() { return; }
+        self.minecraft_status = Some("Opening the archive chooser…".to_owned());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::pick_minecraft_archive().await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(Some(path)) => {
+                        this.minecraft_inputs.insert(input_id.clone(), path);
+                        this.minecraft_status = None;
+                    }
+                    Ok(None) => this.minecraft_status = Some("Archive selection cancelled.".to_owned()),
+                    Err(error) => this.minecraft_status = Some(format!("Could not open archive chooser: {error:#}")),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn refresh_catalogue(&mut self, cx: &mut Context<Self>) {
         if self.catalogue_loading {
             return;
