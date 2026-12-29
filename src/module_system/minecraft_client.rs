@@ -103,7 +103,7 @@ pub async fn list_instances(data_root: &Path) -> Result<Option<ListInstancesResp
     .await
 }
 
-/// List instances from the native Minecraft engine (not the legacy Theseus runtime).
+/// List instances from the native Minecraft engine.
 pub async fn list_native_instances(data_root: &Path) -> Result<Option<Value>> {
     request_module(
         data_root,
