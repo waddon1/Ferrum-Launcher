@@ -1902,7 +1902,8 @@ impl AuroraShell {
         secret: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let input_id = id.to_owned();
+        let click_input_id = id.to_owned();
+        let key_input_id = id.to_owned();
         let current = value.to_owned();
         let shown = if current.is_empty() {
             placeholder.unwrap_or("Enter a value").to_owned()
@@ -1914,15 +1915,15 @@ impl AuroraShell {
         div().id(format!("minecraft-input-{id}"))
             .track_focus(&self.minecraft_input_focus)
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.minecraft_focused_input = Some(input_id.clone());
+                this.minecraft_focused_input = Some(click_input_id.clone());
                 window.focus(&this.minecraft_input_focus, cx);
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if this.minecraft_focused_input.as_deref() != Some(input_id.as_str()) { return; }
+                if this.minecraft_focused_input.as_deref() != Some(key_input_id.as_str()) { return; }
                 let key = event.keystroke.key.as_str();
                 let modifiers = &event.keystroke.modifiers;
-                let input = this.minecraft_inputs.entry(input_id.clone()).or_default();
+                let input = this.minecraft_inputs.entry(key_input_id.clone()).or_default();
                 if key == "backspace" {
                     input.pop();
                 } else if key == "delete" {
