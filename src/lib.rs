@@ -371,6 +371,36 @@ where
     ).await
 }
 
+/// Open a validated HTTP(S) link in the operating system's default browser.
+pub fn open_external_url(target: &str) -> Result<()> {
+    use anyhow::{Context, bail};
+    let url = url::Url::parse(target).context("invalid external URL")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        bail!("only absolute HTTP and HTTPS URLs can be opened");
+    }
+    let target = url.as_str();
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", "", target]);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(target);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(target);
+        command
+    };
+    command.spawn().context("could not start the system browser")?;
+    Ok(())
+}
+
 /// Open the desktop file chooser for supported native Minecraft modpack archives.
 pub async fn pick_minecraft_archive() -> Result<Option<String>> {
     let picked = rfd::AsyncFileDialog::new()
