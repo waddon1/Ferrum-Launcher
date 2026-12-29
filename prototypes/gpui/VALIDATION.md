@@ -40,9 +40,13 @@
 - [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
 - [x] Discover fetches the authoritative combined official module catalogue through Core and renders validated module metadata and non-yanked published version labels.
 - [x] Discover selects a specific non-yanked release and opens its manifest-backed permission review.
-- [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.\n- [x] Core re-fetches release metadata and the manifest after consent with intermediary HTTP caches bypassed and refuses changes; the installer independently fetches and verifies the manifest against the reviewed copy.\n- [x] Core persists the complete declared permission set for the installed version and removes the newly installed version if grant persistence fails.\n- [x] GPUI Discover renders the Core-provided review and calls the reviewed install API only after explicit acceptance.
+- [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.
+- [x] Core re-fetches release metadata and the manifest after consent with intermediary HTTP caches bypassed and refuses changes; the installer independently fetches and verifies the manifest against the reviewed copy.
+- [x] Core persists the complete declared permission set for the installed version and removes the newly installed version if grant persistence fails.
+- [x] GPUI Discover renders the Core-provided review and calls the reviewed install API only after explicit acceptance.
 - [x] Accepted installs and updates use Core's reviewed installer and persist the complete manifest-declared permission set.
-- [x] Downloads receives live package-transfer byte progress and installation completion/error state.\n- [ ] Downloads supports cancellation and persistent task history.
+- [x] Downloads receives live package-transfer byte progress and installation completion/error state.
+- [ ] Downloads supports cancellation and persistent task history.
 - [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
 - [ ] Minecraft launch, install, update, and instance mutation actions use the existing module client and Theseus RPC.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
