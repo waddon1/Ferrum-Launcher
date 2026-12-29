@@ -1259,6 +1259,7 @@ impl AuroraShell {
                             .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its activity will appear here.")),
                     )
                 }),
+            },
             Destination::Minecraft => div()
                 .flex()
                 .flex_col()
