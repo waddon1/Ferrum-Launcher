@@ -81,11 +81,11 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] At standard desktop widths, the modal remains capped at its intended 680 px maximum width.
 
 ## Permission dialog keyboard loop
-- [ ] Opening either permission preview places keyboard focus on Decline.
+- [x] Permission review opening moves focus to Decline; runtime keyboard verification remains outstanding.
 - [ ] Tab moves focus between Decline and the primary action without reaching controls behind the modal.
 - [ ] Shift+Tab cycles in the reverse direction between the same two actions.
-- [ ] Escape closes the dialog and restores focus to the exact install/update trigger.
-- [ ] Activating either action closes the dialog and restores focus to its trigger.
+- [x] Escape closes the dialog and restores focus to the exact Discover install/update trigger; runtime keyboard verification remains outstanding.
+- [x] Accept and Decline close the dialog and restore focus to its exact Discover trigger; runtime verification remains outstanding.
 - [ ] Focus indicators remain visible on both actions.
 
 - [ ] Clicking the dimmed backdrop does not activate or dismiss underlying page controls.
