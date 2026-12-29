@@ -1452,6 +1452,26 @@ impl AuroraShell {
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance.name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(instance.pack_name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(details))
+                                .when(instance.update_version.is_some(), |card| {
+                                    card.child(
+                                        div()
+                                            .rounded_md()
+                                            .bg(rgb(0x282b25))
+                                            .px_3()
+                                            .py_2()
+                                            .text_color(rgb(0xe6b45c))
+                                            .text_xs()
+                                            .child(format!("Modpack update available · {}", instance.update_version.as_deref().unwrap_or_default())),
+                                    )
+                                })
+                                .when(instance.update_check_failed, |card| {
+                                    card.child(
+                                        div()
+                                            .text_color(rgb(COLOR_TEXT_QUIET))
+                                            .text_xs()
+                                            .child("Update status could not be checked. Your installed pack is unchanged."),
+                                    )
+                                })
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Theseus instance {}", instance.id)))
                                 .child(
                                     div()
