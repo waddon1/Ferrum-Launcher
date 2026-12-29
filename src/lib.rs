@@ -189,6 +189,23 @@ pub async fn prepare_module_install_review(release_metadata_url: &str) -> Result
 /// Install only the exact release whose complete manifest was shown to the user.
 /// A false acceptance value has no side effects.
 pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: bool) -> Result<PathBuf> {
+    install_reviewed_module_inner(review, accepted, None).await
+}
+
+/// Install an explicitly accepted reviewed release and report archive download progress.
+pub async fn install_reviewed_module_with_progress(
+    review: &ModuleInstallReview,
+    accepted: bool,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> Result<PathBuf> {
+    install_reviewed_module_inner(review, accepted, Some(progress)).await
+}
+
+async fn install_reviewed_module_inner(
+    review: &ModuleInstallReview,
+    accepted: bool,
+    progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
+) -> Result<PathBuf> {
     use anyhow::{Context, bail};
     use module_system::manifest::ModuleManifest;
     use module_system::permissions::PermissionStore;
@@ -210,7 +227,16 @@ pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: boo
     }
 
     let root = data_root();
-    let destination = module_system::installer::install_module_reviewed(&review.release, &review.manifest, &root).await?;
+    let destination = if let Some(progress) = progress {
+        module_system::installer::install_module_reviewed_with_progress(
+            &review.release,
+            &review.manifest,
+            &root,
+            progress,
+        ).await?
+    } else {
+        module_system::installer::install_module_reviewed(&review.release, &review.manifest, &root).await?
+    };
     let grant_result = (|| -> Result<()> {
         let mut store = PermissionStore::load(&root)?;
         let approved: Vec<_> = review.manifest.permissions.iter().map(|item| item.permission).collect();
