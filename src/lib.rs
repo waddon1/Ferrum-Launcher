@@ -340,16 +340,6 @@ async fn install_reviewed_module_inner(
     Ok(destination)
 }
 
-/// List Modrinth/server-linked Theseus modpack instances through the Minecraft module.
-pub async fn theseus_modpack_instances() -> Result<Option<Vec<module_system::minecraft_client::TheseusModpackInstance>>> {
-    module_system::minecraft_client::list_theseus_modpacks(&data_root()).await
-}
-
-/// Launch one Theseus-managed modpack instance through the Minecraft module.
-pub async fn launch_theseus_instance(instance_id: &str) -> Result<Option<serde_json::Value>> {
-    module_system::minecraft_client::launch_theseus_instance(&data_root(), instance_id).await
-}
-
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
 pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
