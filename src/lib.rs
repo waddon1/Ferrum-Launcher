@@ -189,7 +189,7 @@ pub async fn prepare_module_install_review(release_metadata_url: &str) -> Result
 /// Install only the exact release whose complete manifest was shown to the user.
 /// A false acceptance value has no side effects.
 pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: bool) -> Result<PathBuf> {
-    install_reviewed_module_inner(review, accepted, None).await
+    install_reviewed_module_inner(review, accepted, None, None).await
 }
 
 /// Install an explicitly accepted reviewed release and report archive download progress.
@@ -198,13 +198,24 @@ pub async fn install_reviewed_module_with_progress(
     accepted: bool,
     progress: &(dyn Fn(u64, u64) + Send + Sync),
 ) -> Result<PathBuf> {
-    install_reviewed_module_inner(review, accepted, Some(progress)).await
+    install_reviewed_module_inner(review, accepted, Some(progress), None).await
+}
+
+/// Install an explicitly accepted release with progress and per-task cancellation.
+pub async fn install_reviewed_module_with_progress_and_cancel(
+    review: &ModuleInstallReview,
+    accepted: bool,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<PathBuf> {
+    install_reviewed_module_inner(review, accepted, Some(progress), Some(cancelled)).await
 }
 
 async fn install_reviewed_module_inner(
     review: &ModuleInstallReview,
     accepted: bool,
     progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<PathBuf> {
     use anyhow::{Context, bail};
     use module_system::manifest::ModuleManifest;
@@ -212,6 +223,9 @@ async fn install_reviewed_module_inner(
 
     if !accepted {
         bail!("module installation was declined");
+    }
+    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        bail!("module installation cancelled");
     }
     let current_release = module_system::release::fetch_release_fresh(&review.release_metadata_url).await?;
     if current_release != review.release {
@@ -226,16 +240,18 @@ async fn install_reviewed_module_inner(
         bail!("module manifest changed after permission review; review it again");
     }
 
+    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        bail!("module installation cancelled");
+    }
     let root = data_root();
-    let destination = if let Some(progress) = progress {
-        module_system::installer::install_module_reviewed_with_progress(
-            &review.release,
-            &review.manifest,
-            &root,
-            progress,
-        ).await?
-    } else {
-        module_system::installer::install_module_reviewed(&review.release, &review.manifest, &root).await?
+    let destination = match (progress, cancelled) {
+        (Some(progress), Some(cancelled)) => module_system::installer::install_module_reviewed_with_progress_and_cancel(
+            &review.release, &review.manifest, &root, progress, cancelled,
+        ).await?,
+        (Some(progress), None) => module_system::installer::install_module_reviewed_with_progress(
+            &review.release, &review.manifest, &root, progress,
+        ).await?,
+        _ => module_system::installer::install_module_reviewed(&review.release, &review.manifest, &root).await?,
     };
     let grant_result = (|| -> Result<()> {
         let mut store = PermissionStore::load(&root)?;
