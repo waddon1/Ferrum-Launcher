@@ -92,6 +92,7 @@ struct AuroraShell {
     pending_install_review: Option<ferrum_launcher::ModuleInstallReview>,
     review_loading: bool,
     install_running: bool,
+    active_task: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
@@ -136,6 +137,7 @@ impl AuroraShell {
             pending_install_review: None,
             review_loading: false,
             install_running: false,
+            active_task: None,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
@@ -282,6 +284,7 @@ impl AuroraShell {
             return;
         }
         self.install_running = true;
+        self.active_task = Some(format!("{} · v{}", review.manifest.name, review.manifest.version));
         self.show_permission_review = false;
         self.notice = "Installing the reviewed module release.";
         if let Some(return_focus) = self.dialog_return_focus.take() {
@@ -293,6 +296,7 @@ impl AuroraShell {
             let result = ferrum_launcher::install_reviewed_module(&review, true).await;
             let _ = this.update(cx, |this, cx| {
                 this.install_running = false;
+                this.active_task = None;
                 match result {
                     Ok(_) => {
                         this.pending_install_review = None;
@@ -300,6 +304,7 @@ impl AuroraShell {
                         this.notice = "Module installed and its reviewed permissions were saved.";
                     }
                     Err(error) => {
+                        this.pending_install_review = None;
                         this.catalogue_error = Some(format!("Installation failed: {error:#}"));
                         this.notice = "Module installation failed.";
                     }
@@ -1151,20 +1156,31 @@ impl AuroraShell {
                         .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
                         .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installation progress and update history will be collected here.")),
                 )
-                .child(
-                    div()
-                        .rounded_lg()
-                        .bg(rgb(COLOR_SURFACE_SUBTLE))
-                        .border_1()
-                        .border_color(rgb(COLOR_BORDER_SUBTLE))
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_2()
-                        .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No active tasks"))
-                        .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its progress will appear here.")),
-                ),
+                .when(self.active_task.is_some(), |content| {
+                    content.child(
+                        div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                            .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_2()
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(self.active_task.clone().unwrap_or_default()))
+                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child("Installing reviewed release"))
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child("The installer is running. Detailed byte-level progress and cancellation are not yet exposed by the Core installer API.")),
+                    )
+                })
+                .when(self.active_task.is_none(), |content| {
+                    content.child(
+                        div()
+                            .rounded_lg()
+                            .bg(rgb(COLOR_SURFACE_SUBTLE))
+                            .border_1()
+                            .border_color(rgb(COLOR_BORDER_SUBTLE))
+                            .p_6()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_color(rgb(COLOR_TEXT_DEFAULT)).text_lg().child("No active tasks"))
+                            .child(div().text_color(rgb(0x8792a0)).text_sm().child("When a module starts an installation or update, its activity will appear here.")),
+                    )
+                }),
             Destination::Minecraft => div()
                 .flex()
                 .flex_col()
