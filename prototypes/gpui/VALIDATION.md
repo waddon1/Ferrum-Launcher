@@ -13,8 +13,8 @@
 - [ ] Confirm navigation labels fade into compact identifiers while the sidebar width changes.
 - [ ] Confirm the FERRUM wordmark and tagline fade and contract cleanly without clipping.
 - [ ] Enable reduced motion and confirm the sidebar reaches its target without animated movement.
-- [ ] Confirm the actual GPUI rendering backend on Linux; GPU acceleration alone does not prove Vulkan is used.
-- [ ] Enforce Ferrum's Vulkan-only Linux requirement before production adoption; reject an OpenGL backend rather than silently falling back to it.
+- [ ] Runtime-confirm the actual GPUI adapter/backend on Bazzite Wayland and XWayland; the compile-time environment selection is not runtime proof.
+- [x] Force GPUI's Linux WGPU renderer to use Vulkan before application initialization; no OpenGL fallback is permitted.
 - [ ] Measure software-rendering behavior separately, without treating it as proof of Vulkan compliance.
 - [ ] Check memory use, idle CPU use, startup time and animation smoothness.
 
