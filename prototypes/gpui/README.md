@@ -14,7 +14,7 @@ On Linux, install the GPUI native build dependencies for your distribution, then
 cargo run --manifest-path prototypes/gpui/Cargo.toml
 ```
 
-The prototype uses the upstream Zed GPUI repository, with both GPUI and its platform crate pinned to the same exact commit. This avoids mixing mismatched crate releases while the framework is still pre-1.0.
+The prototype uses the upstream Zed GPUI repository, with both GPUI and its platform crate pinned to the same exact commit. This avoids mixing mismatched crate releases while the framework is still pre-1.0. On Linux, Aurora sets `WGPU_BACKEND=vulkan` before GPUI initializes its renderer, so the prototype does not silently fall back to OpenGL; systems without a usable Vulkan adapter should fail rather than violate Ferrum's Vulkan-only Linux requirement.
 
 ## Prototype goals
 
