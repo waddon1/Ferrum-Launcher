@@ -267,6 +267,7 @@ impl AuroraShell {
             cx.notify();
             return;
         };
+        let selected_version = selected_version.filter(|version| !version.trim().is_empty());
         substitute_minecraft_action_tokens(
             &mut action.params,
             &self.minecraft_inputs,
@@ -1803,7 +1804,23 @@ impl AuroraShell {
         let shell = div().w_full().flex().flex_col().gap_2();
         match node {
             UiNode::Text { text, .. } => shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(text.clone())),
-            UiNode::Link { label, url, .. } => shell.child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child(format!("{label} · {url}"))),
+            UiNode::Link { id, label, url } => {
+                let link_id = id.clone();
+                let target = url.clone();
+                let label_text = label.clone();
+                shell.child(div().id(format!("minecraft-link-{id}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match ferrum_launcher::open_external_url(&target) {
+                            Ok(()) => this.minecraft_status = Some(format!("Opened {label_text} in your browser.")),
+                            Err(error) => this.minecraft_status = Some(format!("Could not open {label_text}: {error:#}")),
+                        }
+                        cx.notify();
+                    }))
+                    .px_2().py_1().rounded_sm()
+                    .hover(|style| style.bg(rgb(COLOR_BUTTON_SECONDARY)))
+                    .text_color(rgb(COLOR_ACCENT_TEXT)).text_sm()
+                    .child(format!("↗ {label} · {url}")))
+            },
             UiNode::Action { id, label, action } => {
                 let action_id = id.clone();
                 let action = action.clone();
