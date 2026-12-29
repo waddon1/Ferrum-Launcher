@@ -26,7 +26,7 @@ static STAGING_ID: AtomicU64 = AtomicU64::new(1);
 /// not publisher identity.
 /// Install a module using the normal freshly fetched manifest.
 pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result<PathBuf> {
-    install_module_inner(release, None, None, data_root).await
+    install_module_inner(release, None, None, None, data_root).await
 }
 
 /// Install only if the freshly fetched manifest is byte-for-byte equivalent to
@@ -36,7 +36,7 @@ pub async fn install_module_reviewed(
     reviewed_manifest: &ModuleManifest,
     data_root: &Path,
 ) -> Result<PathBuf> {
-    install_module_inner(release, Some(reviewed_manifest), None, data_root).await
+    install_module_inner(release, Some(reviewed_manifest), None, None, data_root).await
 }
 
 /// Install a reviewed release and report archive download bytes as they arrive.
@@ -46,13 +46,25 @@ pub async fn install_module_reviewed_with_progress(
     data_root: &Path,
     progress: &(dyn Fn(u64, u64) + Send + Sync),
 ) -> Result<PathBuf> {
-    install_module_inner(release, Some(reviewed_manifest), Some(progress), data_root).await
+    install_module_inner(release, Some(reviewed_manifest), Some(progress), None, data_root).await
+}
+
+/// Install a reviewed release with byte progress and cancellation scoped to this task.
+pub async fn install_module_reviewed_with_progress_and_cancel(
+    release: &ModuleRelease,
+    reviewed_manifest: &ModuleManifest,
+    data_root: &Path,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<PathBuf> {
+    install_module_inner(release, Some(reviewed_manifest), Some(progress), Some(cancelled), data_root).await
 }
 
 async fn install_module_inner(
     release: &ModuleRelease,
     reviewed_manifest: Option<&ModuleManifest>,
     progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
     data_root: &Path,
 ) -> Result<PathBuf> {
     release.validate()?;
@@ -61,11 +73,18 @@ async fn install_module_inner(
         .context("no package is available for this operating system and architecture")?
         .clone();
 
-    let archive = if let Some(progress) = progress {
-        crate::util::get_bytes_capped_with_progress(&asset.archive_url, MAX_ARCHIVE_BYTES, progress).await
-    } else {
-        crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES).await
+    let archive = match (progress, cancelled) {
+        (Some(progress), Some(cancelled)) => crate::util::get_bytes_capped_with_progress_and_cancel(
+            &asset.archive_url, MAX_ARCHIVE_BYTES, progress, cancelled,
+        ).await,
+        (Some(progress), None) => crate::util::get_bytes_capped_with_progress(
+            &asset.archive_url, MAX_ARCHIVE_BYTES, progress,
+        ).await,
+        _ => crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES).await,
     }.with_context(|| format!("downloading module package for {}", release.module_id))?;
+    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        bail!("module installation cancelled");
+    }
     let digest = Sha256::digest(&archive)
         .iter()
         .map(|byte| format!("{byte:02x}"))
