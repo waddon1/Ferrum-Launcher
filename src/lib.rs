@@ -354,6 +354,23 @@ pub async fn dispatch_minecraft_ui_action(
     module_system::module_client::dispatch_ui_action(&data_root(), contribution, action).await
 }
 
+/// Dispatch a native Minecraft action and forward operation-stage progress.
+pub async fn dispatch_minecraft_ui_action_with_progress<F>(
+    contribution: &module_system::protocol::UiContribution,
+    action: &module_system::protocol::UiAction,
+    on_progress: F,
+) -> Result<serde_json::Value>
+where
+    F: FnMut(serde_json::Value),
+{
+    module_system::module_client::dispatch_ui_action_with_progress(
+        &data_root(),
+        contribution,
+        action,
+        on_progress,
+    ).await
+}
+
 /// Open the desktop file chooser for supported native Minecraft modpack archives.
 pub async fn pick_minecraft_archive() -> Result<Option<String>> {
     let picked = rfd::AsyncFileDialog::new()
