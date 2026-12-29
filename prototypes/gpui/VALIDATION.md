@@ -47,15 +47,18 @@
 - [x] Accepted installs and updates use Core's reviewed installer and persist the complete manifest-declared permission set.
 - [x] Downloads receives live package-transfer byte progress and installation completion/error state.
 - [x] Downloads supports per-install cancellation through the streamed package transfer.
-- [x] Downloads persists completed, failed and cancelled task history locally (newest 100 records) and reloads it at startup.
+- [x] Downloads persists installed, updated, failed and cancelled task history locally (newest 100 records) and reloads it at startup.
 - [x] GPUI loads the native Minecraft module's validated declarative UI contribution through Ferrum Core.
 - [x] GPUI renders module-supplied Featured, Browse, Instances, Manage Content and Settings screens.
 - [x] Modrinth and CurseForge search results expose provider versions and native install actions.
 - [x] Local MRPack and CurseForge ZIP inputs can use the desktop archive picker and native install RPCs.
+- [x] Native module file and folder picker controls open the system chooser and store the selected path.
+- [x] Provider project links open in the system browser after HTTP(S) URL validation.
 - [x] Native instance actions are rendered from the module contribution: list, Play, Stop, inspect, rename, duplicate, delete and launch settings.
 - [x] Explicit modpack update check/apply and per-instance mod/resource-pack/shader-pack actions are dispatched through the native module client.
 - [x] GPUI dispatch validates actions against the contributed UI and preserves module-host permission checks.
 - [x] Native module installer progress notifications are forwarded by Core and displayed as stage, byte and file-count progress in GPUI.
+- [ ] Merge/release companion module PR #56, then verify the native module binary emits progress frames during actual Modrinth/CurseForge installs.
 - [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak; confirm live progress from the module binary.
 - [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
 - [ ] Verify GPUI keyboard text input with IME, clipboard paste and cursor movement; current prototype input control is a basic keyboard-driven field.
