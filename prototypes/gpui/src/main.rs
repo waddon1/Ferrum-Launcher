@@ -93,6 +93,8 @@ struct AuroraShell {
     review_loading: bool,
     install_running: bool,
     active_task: Option<String>,
+    install_progress_done: u64,
+    install_progress_total: u64,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
@@ -138,6 +140,8 @@ impl AuroraShell {
             review_loading: false,
             install_running: false,
             active_task: None,
+            install_progress_done: 0,
+            install_progress_total: 0,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
@@ -285,6 +289,8 @@ impl AuroraShell {
         }
         self.install_running = true;
         self.active_task = Some(format!("{} · v{}", review.manifest.name, review.manifest.version));
+        self.install_progress_done = 0;
+        self.install_progress_total = 0;
         self.show_permission_review = false;
         self.notice = "Installing the reviewed module release.";
         if let Some(return_focus) = self.dialog_return_focus.take() {
@@ -292,25 +298,54 @@ impl AuroraShell {
         }
         cx.notify();
 
+        let (progress_tx, mut progress_rx) = tokio::sync::watch::channel((0_u64, 0_u64));
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::install_reviewed_module(&review, true).await;
-            let _ = this.update(cx, |this, cx| {
-                this.install_running = false;
-                this.active_task = None;
-                match result {
-                    Ok(_) => {
-                        this.pending_install_review = None;
-                        this.refresh_module_inventory();
-                        this.notice = "Module installed and its reviewed permissions were saved.";
+            let install = async move {
+                let report_progress = move |done, total| {
+                    progress_tx.send_replace((done, total));
+                };
+                ferrum_launcher::install_reviewed_module_with_progress(
+                    &review,
+                    true,
+                    &report_progress,
+                ).await
+            };
+            tokio::pin!(install);
+            loop {
+                tokio::select! {
+                    result = &mut install => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.install_running = false;
+                            this.active_task = None;
+                            match result {
+                                Ok(_) => {
+                                    this.install_progress_done = this.install_progress_total;
+                                    this.pending_install_review = None;
+                                    this.refresh_module_inventory();
+                                    this.notice = "Module installed and its reviewed permissions were saved.";
+                                }
+                                Err(error) => {
+                                    this.pending_install_review = None;
+                                    this.catalogue_error = Some(format!("Installation failed: {error:#}"));
+                                    this.notice = "Module installation failed.";
+                                }
+                            }
+                            cx.notify();
+                        });
+                        break;
                     }
-                    Err(error) => {
-                        this.pending_install_review = None;
-                        this.catalogue_error = Some(format!("Installation failed: {error:#}"));
-                        this.notice = "Module installation failed.";
+                    changed = progress_rx.changed() => {
+                        if changed.is_ok() {
+                            let (done, total) = *progress_rx.borrow_and_update();
+                            let _ = this.update(cx, |this, cx| {
+                                this.install_progress_done = done;
+                                this.install_progress_total = total;
+                                cx.notify();
+                            });
+                        }
                     }
                 }
-                cx.notify();
-            });
+            }
         }).detach();
     }
 
@@ -1156,33 +1191,58 @@ impl AuroraShell {
                                 }))
                         })),
                 ),
-            Destination::Downloads => div()
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(
-                    div()
-                        .rounded_lg()
-                        .bg(rgb(COLOR_SURFACE_HERO))
-                        .border_1()
-                        .border_color(rgb(0x34303a))
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("ACTIVITY"))
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installation progress and update history will be collected here.")),
-                )
-                .when(self.active_task.is_some(), |content| {
-                    content.child(
-                        div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
-                            .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_2()
-                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(self.active_task.clone().unwrap_or_default()))
-                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child("Installing reviewed release"))
-                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child("The installer is running. Detailed byte-level progress and cancellation are not yet exposed by the Core installer API.")),
+            Destination::Downloads => {
+                let progress_fraction = if self.install_progress_total > 0 {
+                    (self.install_progress_done as f32 / self.install_progress_total as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let progress_label = if self.install_progress_total > 0 {
+                    format!(
+                        "Downloaded {:.1} MiB of {:.1} MiB",
+                        self.install_progress_done as f64 / 1_048_576.0,
+                        self.install_progress_total as f64 / 1_048_576.0,
                     )
-                })
+                } else {
+                    format!("Downloaded {:.1} MiB", self.install_progress_done as f64 / 1_048_576.0)
+                };
+                let phase_label = if self.install_progress_total > 0
+                    && self.install_progress_done >= self.install_progress_total
+                {
+                    "Package downloaded · verifying and extracting"
+                } else {
+                    "Downloading and verifying module package"
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_5()
+                    .child(
+                        div()
+                            .rounded_lg()
+                            .bg(rgb(COLOR_SURFACE_HERO))
+                            .border_1()
+                            .border_color(rgb(0x34303a))
+                            .p_6()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("ACTIVITY"))
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Downloads and updates"))
+                            .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Live package transfer progress for module installations.")),
+                    )
+                    .when(self.active_task.is_some(), |content| {
+                        content.child(
+                            div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                                .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_3()
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(self.active_task.clone().unwrap_or_default()))
+                                .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child(phase_label))
+                                .child(div().w_full().h(px(7.)).rounded_full().bg(rgb(COLOR_BORDER_SUBTLE))
+                                    .child(div().h(px(7.)).w(px(280. * progress_fraction)).rounded_full().bg(rgb(COLOR_ACCENT_PRIMARY))))
+                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(progress_label))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Verification and extraction continue after the package transfer completes.")),
+                        )
+                    })
                 .when(self.active_task.is_none(), |content| {
                     content.child(
                         div()
