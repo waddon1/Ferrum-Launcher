@@ -1394,8 +1394,8 @@ impl AuroraShell {
                         .flex_col()
                         .gap_2()
                         .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MINECRAFT MODULE"))
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Modrinth modpacks and instances"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Instance inventory is queried through the installed Minecraft module and its host-approved permissions."))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Minecraft instances"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installed instances are listed and launched through the native Minecraft module. Modrinth discovery and installation are separate workflows."))
                         .child(
                             div()
                                 .id("refresh-minecraft-instances")
@@ -1471,7 +1471,7 @@ impl AuroraShell {
                                         .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
                                         .child(if is_launching { "Launching…" } else { "Play" })
                                 )
-                        })))),
+                        }))),
                 )
                 .child(
                     div()
