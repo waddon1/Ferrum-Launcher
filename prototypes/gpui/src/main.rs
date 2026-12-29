@@ -2030,16 +2030,17 @@ impl AuroraShell {
                             row = row.child(div().flex().flex_wrap().gap_1()
                                 .children(versions.iter().enumerate().filter_map(|(v_index, version)| {
                                     let value = version.as_str()?.to_owned();
+                                    let click_value = value.clone();
                                     let key = selection_key.clone();
                                     let active = value == selected_version;
                                     Some(div().id(format!("minecraft-version-{index}-{v_index}"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.minecraft_selected_versions.insert(key.clone(), value.clone());
+                                            this.minecraft_selected_versions.insert(key.clone(), click_value.clone());
                                             cx.notify();
                                         }))
                                         .px_2().py_1().rounded_sm()
                                         .bg(rgb(if active { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
-                                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(value.clone()))
+                                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(value))
                                 }))
                             );
                         }
@@ -2112,12 +2113,13 @@ impl AuroraShell {
         let click_input_id = id.to_owned();
         let key_input_id = id.to_owned();
         let current = value.to_owned();
-        let shown = if current.is_empty() {
+        let is_empty = current.is_empty();
+        let shown = if is_empty {
             placeholder.unwrap_or("Enter a value").to_owned()
         } else if secret {
             "•".repeat(current.chars().count())
         } else {
-            current
+            current.clone()
         };
         div().id(format!("minecraft-input-{id}"))
             .track_focus(&self.minecraft_input_focus)
@@ -2145,7 +2147,7 @@ impl AuroraShell {
             .w_full().min_h(px(38.)).px_3().py_2().rounded_md()
             .bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
             .border_color(rgb(if self.minecraft_focused_input.as_deref() == Some(id) { COLOR_ACCENT_BORDER } else { COLOR_BORDER }))
-            .text_color(rgb(if current.is_empty() { COLOR_TEXT_QUIET } else { COLOR_TEXT_DEFAULT }))
+            .text_color(rgb(if is_empty { COLOR_TEXT_QUIET } else { COLOR_TEXT_DEFAULT }))
             .text_sm().child(shown)
     }
 
