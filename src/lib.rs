@@ -185,25 +185,14 @@ pub fn save_settings(settings: &settings::Settings) -> Result<()> {
     settings.save_checked()
 }
 
-/// Query installed Minecraft instances through the permission-checked module client.
-pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::ListInstancesResponse>> {
-    module_system::minecraft_client::list_instances(&data_root()).await
+/// Query installed Minecraft instances through the native, permission-checked module RPC.
+pub async fn minecraft_instances() -> Result<Option<serde_json::Value>> {
+    module_system::minecraft_client::list_native_instances(&data_root()).await
 }
 
-/// Launch a native Minecraft module instance through its permission-checked RPC.
-pub async fn launch_minecraft_instance(instance_id: &str) -> Result<Option<serde_json::Value>> {
-    use module_system::minecraft::LaunchInstanceRequest;
-    module_system::minecraft_client::launch_instance(
-        &data_root(),
-        LaunchInstanceRequest {
-            instance_id: instance_id.to_owned(),
-            offline: false,
-            username: None,
-            memory_mb: None,
-            java_path: None,
-            sandbox: false,
-        },
-    ).await
+/// Launch a native Minecraft instance through its permission-checked module RPC.
+pub async fn launch_minecraft_instance(instance_name: &str) -> Result<Option<serde_json::Value>> {
+    module_system::minecraft_client::launch_native_instance(&data_root(), instance_name).await
 }
 
 /// A release and its exact validated manifest, prepared before any package download.
