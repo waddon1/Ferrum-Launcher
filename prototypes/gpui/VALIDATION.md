@@ -40,7 +40,7 @@
 - [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
 - [x] Discover fetches the authoritative combined official module catalogue through Core and renders validated module metadata and non-yanked published version labels.
 - [ ] Discover provides release detail inspection and permission review for a selected exact release.
-- [ ] Install/update permission review is built from the exact validated target manifest before download or filesystem mutation.
+- [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.\n- [x] Core re-fetches release metadata and the manifest after consent and refuses changes; the installer independently verifies the manifest against the reviewed copy.\n- [x] Core persists the complete declared permission set for the installed version and removes the newly installed version if grant persistence fails.\n- [ ] GPUI Discover presents the Core-provided review and calls the reviewed install API only after explicit acceptance.
 - [ ] Accepted installs and updates use the existing Core installer, permission store and host enforcement.
 - [ ] Downloads subscribes to real task progress, cancellation and completion/error events.
 - [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
