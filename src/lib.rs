@@ -354,6 +354,17 @@ pub async fn dispatch_minecraft_ui_action(
     module_system::module_client::dispatch_ui_action(&data_root(), contribution, action).await
 }
 
+/// Open the desktop file chooser for supported native Minecraft modpack archives.
+pub async fn pick_minecraft_archive() -> Result<Option<String>> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Choose a Minecraft modpack archive")
+        .add_filter("Modrinth modpack (.mrpack)", &["mrpack"])
+        .add_filter("CurseForge modpack (.zip)", &["zip"])
+        .pick_file()
+        .await;
+    Ok(picked.map(|file| file.path().display().to_string()))
+}
+
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
 pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
