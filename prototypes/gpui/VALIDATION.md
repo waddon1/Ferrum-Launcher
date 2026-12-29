@@ -55,7 +55,8 @@
 - [x] Native instance actions are rendered from the module contribution: list, Play, Stop, inspect, rename, duplicate, delete and launch settings.
 - [x] Explicit modpack update check/apply and per-instance mod/resource-pack/shader-pack actions are dispatched through the native module client.
 - [x] GPUI dispatch validates actions against the contributed UI and preserves module-host permission checks.
-- [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak.
+- [x] Native module installer progress notifications are forwarded by Core and displayed as stage, byte and file-count progress in GPUI.
+- [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak; confirm live progress from the module binary.
 - [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
 - [ ] Verify GPUI keyboard text input with IME, clipboard paste and cursor movement; current prototype input control is a basic keyboard-driven field.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
