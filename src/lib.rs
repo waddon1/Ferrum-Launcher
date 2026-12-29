@@ -81,6 +81,109 @@ pub async fn minecraft_instances() -> Result<Option<module_system::minecraft::Li
     module_system::minecraft_client::list_instances(&data_root()).await
 }
 
+/// A release and its exact validated manifest, prepared before any package download.
+#[derive(Clone, Debug)]
+pub struct ModuleInstallReview {
+    pub release_metadata_url: String,
+    pub release: module_system::release::ModuleRelease,
+    pub manifest: module_system::manifest::ModuleManifest,
+    pub previous_version: Option<String>,
+    pub permissions: Vec<ModulePermissionReviewItem>,
+}
+
+/// One manifest-declared capability shown in the install/update consent dialog.
+#[derive(Clone, Debug)]
+pub struct ModulePermissionReviewItem {
+    pub permission: module_system::manifest::ModulePermission,
+    pub reason: String,
+    pub newly_requested: bool,
+}
+
+/// Fetch release metadata and its manifest, validating identity, platform and Core
+/// compatibility before the UI asks the user to approve anything.
+pub async fn prepare_module_install_review(release_metadata_url: &str) -> Result<ModuleInstallReview> {
+    use anyhow::{Context, bail};
+    use module_system::manifest::ModulePermission;
+    use std::collections::BTreeSet;
+
+    let release = module_system::release::fetch_release(release_metadata_url).await?;
+    let manifest_bytes = util::get_bytes_capped(&release.manifest_url, 1024 * 1024)
+        .await.context("downloading module manifest for permission review")?;
+    let manifest: module_system::manifest::ModuleManifest = serde_json::from_slice(&manifest_bytes)
+        .context("module manifest is invalid JSON")?;
+    manifest.validate().map_err(anyhow::Error::msg)?;
+    manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
+    if manifest.id != release.module_id || manifest.version != release.version {
+        bail!("release metadata and manifest identity/version do not match");
+    }
+    let (os, architecture) = module_system::release::current_platform();
+    if release.asset_for(os, architecture).is_none()
+        || !manifest.targets.iter().any(|target| target.os == os && target.architecture == architecture)
+    {
+        bail!("module release does not support this platform");
+    }
+
+    let installed = module_system::manager::installed_modules(&data_root())?;
+    let previous = installed.modules.iter()
+        .filter(|module| module.manifest.id == manifest.id)
+        .max_by(|a, b| a.manifest.version.cmp(&b.manifest.version));
+    let previous_version = previous.map(|module| module.manifest.version.clone());
+    let previously_declared: BTreeSet<ModulePermission> = previous
+        .map(|module| module.manifest.permissions.iter().map(|item| item.permission).collect())
+        .unwrap_or_default();
+    let permissions = manifest.permissions.iter().map(|item| ModulePermissionReviewItem {
+        permission: item.permission,
+        reason: item.reason.clone(),
+        newly_requested: !previously_declared.contains(&item.permission),
+    }).collect();
+
+    Ok(ModuleInstallReview {
+        release_metadata_url: release_metadata_url.to_owned(),
+        release,
+        manifest,
+        previous_version,
+        permissions,
+    })
+}
+
+/// Install only the exact release whose complete manifest was shown to the user.
+/// A false acceptance value has no side effects.
+pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: bool) -> Result<PathBuf> {
+    use anyhow::{Context, bail};
+    use module_system::manifest::ModuleManifest;
+    use module_system::permissions::PermissionStore;
+
+    if !accepted {
+        bail!("module installation was declined");
+    }
+    let current_release = module_system::release::fetch_release(&review.release_metadata_url).await?;
+    if current_release != review.release {
+        bail!("module release metadata changed after permission review; review it again");
+    }
+    let manifest_bytes = util::get_bytes_capped(&review.release.manifest_url, 1024 * 1024)
+        .await.context("revalidating module manifest after permission review")?;
+    let current_manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
+        .context("module manifest is invalid JSON")?;
+    current_manifest.validate().map_err(anyhow::Error::msg)?;
+    if current_manifest != review.manifest {
+        bail!("module manifest changed after permission review; review it again");
+    }
+
+    let root = data_root();
+    let destination = module_system::installer::install_module(&review.release, &root).await?;
+    let grant_result = (|| -> Result<()> {
+        let mut store = PermissionStore::load(&root)?;
+        let approved: Vec<_> = review.permissions.iter().map(|item| item.permission).collect();
+        store.set_permissions(&review.manifest, &approved, &root)?;
+        Ok(())
+    })();
+    if let Err(error) = grant_result {
+        let _ = module_system::manager::remove_module_version(&root, &review.manifest.id, &review.manifest.version);
+        return Err(error).context("saving reviewed module permissions; staged installation was rolled back");
+    }
+    Ok(destination)
+}
+
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
 pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
