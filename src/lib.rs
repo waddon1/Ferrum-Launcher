@@ -340,6 +340,20 @@ async fn install_reviewed_module_inner(
     Ok(destination)
 }
 
+/// Retrieve the validated native Minecraft UI contribution for GPUI and other frontends.
+pub async fn minecraft_ui_contribution() -> Result<Option<module_system::protocol::UiContribution>> {
+    let (registry, _report) = module_system::module_client::discover_ui_contributions(&data_root()).await?;
+    Ok(registry.get(module_system::minecraft_client::MINECRAFT_MODULE_ID).cloned())
+}
+
+/// Dispatch an action declared by the native Minecraft module UI.
+pub async fn dispatch_minecraft_ui_action(
+    contribution: &module_system::protocol::UiContribution,
+    action: &module_system::protocol::UiAction,
+) -> Result<serde_json::Value> {
+    module_system::module_client::dispatch_ui_action(&data_root(), contribution, action).await
+}
+
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
 pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
