@@ -659,7 +659,7 @@ impl App {
                     match r {
                         Ok(Some(path)) => {
                             self.source = path.clone();
-                            self.begin_theseus_import(path);
+                            self.begin_native_mrpack_import(path);
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
@@ -671,22 +671,12 @@ impl App {
                     self.device = None;
                     match r {
                         Ok(m) => {
-                            let updated = m.starts_with("Updated");
-                            let instance_changed = m.starts_with("Renamed instance") || m.starts_with("Duplicated ");
-                            if instance_changed {
-                                self.refresh();
-                                self.updates.clear();
-                                self.check_updates();
-                            }
                             self.status.clone_from(&m);
                             self.push_log(m);
-                            if updated {
-                                self.check_updates();
-                            }
                         }
                         Err(e) => self.fail(&e),
                     }
-                    self.refresh();
+                    self.refresh_module_ui();
                 }
                 Event::LauncherUpdateCheck(result) => {
                     self.launcher_update_checking = false;
@@ -1097,6 +1087,38 @@ impl App {
     }
 
 
+
+    fn begin_native_mrpack_import(&mut self, path: String) {
+        if self.busy {
+            return;
+        }
+        if !path.to_ascii_lowercase().ends_with(".mrpack") {
+            self.fail("Only Modrinth .mrpack archives can be imported here.");
+            return;
+        }
+        self.busy = true;
+        let name = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("Imported Modpack")
+            .to_owned();
+        self.status = format!("Importing {name} with the native Minecraft installer…");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::install_native_mrpack(
+                    &crate::util::root(),
+                    &path,
+                    &name,
+                )
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|result| result.ok_or_else(|| {
+                 "The Minecraft module is unavailable or its installation permissions have not been approved.".to_owned()
+             }))
+             .map(|_| format!("Imported '{name}' with the native Minecraft engine."));
+            events::emit(Event::TaskDone(result));
+        });
+    }
 
     fn start_search(&mut self) {
         let q = self.query.trim().to_string();
