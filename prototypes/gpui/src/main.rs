@@ -503,6 +503,8 @@ impl AuroraShell {
         }
         self.install_running = true;
         self.active_task = Some(format!("{} · v{}", review.manifest.name, review.manifest.version));
+        self.active_task_phase = None;
+        self.active_task_progress_is_bytes = true;
         self.install_progress_done = 0;
         self.install_progress_total = 0;
         let cancel_token = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
