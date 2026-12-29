@@ -1471,7 +1471,7 @@ impl AuroraShell {
                                         .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
                                         .child(if is_launching { "Launching…" } else { "Play" })
                                 )
-                        }))),
+                        })),
                 )
                 .child(
                     div()
