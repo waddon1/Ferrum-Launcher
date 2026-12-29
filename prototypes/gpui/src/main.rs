@@ -96,7 +96,6 @@ struct AuroraShell {
     install_progress_done: u64,
     install_progress_total: u64,
     install_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    last_task: Option<(String, String)>,
     download_history: Vec<ferrum_launcher::DownloadTaskRecord>,
     download_history_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
@@ -151,7 +150,6 @@ impl AuroraShell {
             install_progress_done: 0,
             install_progress_total: 0,
             install_cancel: None,
-            last_task: None,
             download_history,
             download_history_error,
             settings: ferrum_launcher::load_settings(),
@@ -356,7 +354,6 @@ impl AuroraShell {
                             match result {
                                 Ok(_) => {
                                     this.install_progress_done = this.install_progress_total;
-                                    this.last_task = Some((task_title.clone(), "Installed successfully".to_owned()));
                                     this.record_task_result(&task_title, "installed", "Installed successfully");
                                     this.pending_install_review = None;
                                     this.refresh_module_inventory();
@@ -366,11 +363,9 @@ impl AuroraShell {
                                     let message = format!("{error:#}");
                                     this.pending_install_review = None;
                                     if message.to_ascii_lowercase().contains("cancelled") {
-                                        this.last_task = Some((task_title.clone(), "Cancelled by user".to_owned()));
                                         this.record_task_result(&task_title, "cancelled", "Cancelled by user");
                                         this.notice = "Module download cancelled. No new module version was installed.";
                                     } else {
-                                        this.last_task = Some((task_title.clone(), format!("Failed · {message}")));
                                         this.record_task_result(&task_title, "failed", &message);
                                         this.catalogue_error = Some(format!("Installation failed: {message}"));
                                         this.notice = "Module installation failed.";
