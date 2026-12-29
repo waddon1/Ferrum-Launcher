@@ -82,6 +82,12 @@ async fn install_module_inner(
         ).await,
         _ => crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES).await,
     }.with_context(|| format!("downloading module package for {}", release.module_id))?;
+    // Publish a definitive completed-transfer value even when the server omitted
+    // Content-Length, so the UI can hide Cancel before verification/extraction.
+    if let Some(progress) = progress {
+        let complete = archive.len() as u64;
+        progress(complete, complete);
+    }
     if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         bail!("module installation cancelled");
     }
