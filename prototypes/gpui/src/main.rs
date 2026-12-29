@@ -95,6 +95,8 @@ struct AuroraShell {
     review_loading: bool,
     install_running: bool,
     active_task: Option<String>,
+    active_task_phase: Option<String>,
+    active_task_progress_is_bytes: bool,
     install_progress_done: u64,
     install_progress_total: u64,
     install_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -157,6 +159,8 @@ impl AuroraShell {
             review_loading: false,
             install_running: false,
             active_task: None,
+            active_task_phase: None,
+            active_task_progress_is_bytes: true,
             install_progress_done: 0,
             install_progress_total: 0,
             install_cancel: None,
@@ -603,7 +607,7 @@ impl AuroraShell {
                     this.navigate_to(target);
                     match target {
                         Destination::Discover => this.refresh_catalogue(cx),
-                        Destination::Minecraft => this.refresh_minecraft_instances(cx),
+                        Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                         Destination::MassEffect => this.refresh_mass_effect_module(cx),
                         _ => cx.notify(),
                     }
