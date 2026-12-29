@@ -46,7 +46,8 @@
 - [x] GPUI Discover renders the Core-provided review and calls the reviewed install API only after explicit acceptance.
 - [x] Accepted installs and updates use Core's reviewed installer and persist the complete manifest-declared permission set.
 - [x] Downloads receives live package-transfer byte progress and installation completion/error state.
-- [ ] Downloads supports cancellation and persistent task history.
+- [x] Downloads supports per-install cancellation through the streamed package transfer.
+- [x] Downloads persists completed, failed and cancelled task history locally (newest 100 records) and reloads it at startup.
 - [x] Minecraft instance inventory uses the existing permission-checked module client; it refreshes when the workspace opens and on explicit refresh.
 - [ ] Minecraft launch, install, update, and instance mutation actions use the existing module client and Theseus RPC.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
