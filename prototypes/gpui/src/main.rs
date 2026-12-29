@@ -95,6 +95,7 @@ struct AuroraShell {
     active_task: Option<String>,
     install_progress_done: u64,
     install_progress_total: u64,
+    install_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     last_task: Option<(String, String)>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
@@ -143,6 +144,7 @@ impl AuroraShell {
             active_task: None,
             install_progress_done: 0,
             install_progress_total: 0,
+            install_cancel: None,
             last_task: None,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
@@ -282,6 +284,14 @@ impl AuroraShell {
         }).detach();
     }
 
+    fn cancel_module_install(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancelled) = &self.install_cancel {
+            cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.notice = "Cancelling the module download…";
+            cx.notify();
+        }
+    }
+
     fn accept_module_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(review) = self.pending_install_review.clone() else {
             return;
@@ -293,6 +303,8 @@ impl AuroraShell {
         self.active_task = Some(format!("{} · v{}", review.manifest.name, review.manifest.version));
         self.install_progress_done = 0;
         self.install_progress_total = 0;
+        let cancel_token = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.install_cancel = Some(cancel_token.clone());
         self.show_permission_review = false;
         self.notice = "Installing the reviewed module release.";
         if let Some(return_focus) = self.dialog_return_focus.take() {
@@ -306,10 +318,11 @@ impl AuroraShell {
                 let report_progress = move |done, total| {
                     progress_tx.send_replace((done, total));
                 };
-                ferrum_launcher::install_reviewed_module_with_progress(
+                ferrum_launcher::install_reviewed_module_with_progress_and_cancel(
                     &review,
                     true,
                     &report_progress,
+                    &cancel_token,
                 ).await
             };
             tokio::pin!(install);
@@ -318,6 +331,7 @@ impl AuroraShell {
                     result = &mut install => {
                         let _ = this.update(cx, |this, cx| {
                             this.install_running = false;
+                            this.install_cancel = None;
                             let task_title = this.active_task.take().unwrap_or_else(|| "Module installation".to_owned());
                             match result {
                                 Ok(_) => {
@@ -329,10 +343,15 @@ impl AuroraShell {
                                 }
                                 Err(error) => {
                                     let message = format!("{error:#}");
-                                    this.last_task = Some((task_title, format!("Failed · {message}")));
                                     this.pending_install_review = None;
-                                    this.catalogue_error = Some(format!("Installation failed: {message}"));
-                                    this.notice = "Module installation failed.";
+                                    if message.to_ascii_lowercase().contains("cancelled") {
+                                        this.last_task = Some((task_title, "Cancelled by user".to_owned()));
+                                        this.notice = "Module download cancelled. No new module version was installed.";
+                                    } else {
+                                        this.last_task = Some((task_title, format!("Failed · {message}")));
+                                        this.catalogue_error = Some(format!("Installation failed: {message}"));
+                                        this.notice = "Module installation failed.";
+                                    }
                                 }
                             }
                             cx.notify();
@@ -1245,7 +1264,19 @@ impl AuroraShell {
                                 .child(div().w_full().h(px(7.)).rounded_full().bg(rgb(COLOR_BORDER_SUBTLE))
                                     .child(div().h(px(7.)).w(px(280. * progress_fraction)).rounded_full().bg(rgb(COLOR_ACCENT_PRIMARY))))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(progress_label))
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Verification and extraction continue after the package transfer completes.")),
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Verification and extraction continue after the package transfer completes."))
+                                .when(self.install_progress_total == 0 || self.install_progress_done < self.install_progress_total, |card| {
+                                    card.child(
+                                        div()
+                                            .id("cancel-module-download")
+                                            .on_click(cx.listener(|this, _, _, cx| this.cancel_module_install(cx)))
+                                            .px_3().py_2().rounded_md()
+                                            .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                            .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                            .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm()
+                                            .child("Cancel download")
+                                    )
+                                }),
                         )
                     })
                 .when(self.active_task.is_none() && self.last_task.is_some(), |content| {
