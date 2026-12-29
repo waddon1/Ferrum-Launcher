@@ -118,6 +118,9 @@ impl ModuleManifest {
             return Err("every declared permission must include a reason".into());
         }
         let declared: std::collections::BTreeSet<_> = self.permissions.iter().map(|grant| grant.permission).collect();
+        if declared.len() != self.permissions.len() {
+            return Err("module manifest contains duplicate permission declarations".into());
+        }
         let mut methods = std::collections::BTreeSet::new();
         for operation in &self.rpc_permissions {
             if !valid_rpc_method(&operation.method) || operation.method == "module.describe" {
@@ -311,6 +314,13 @@ mod tests {
     fn rejects_missing_permission_reason() {
         let mut manifest = fixture();
         manifest.permissions[0].reason.clear();
+        assert!(manifest.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_permission_declarations() {
+        let mut manifest = fixture();
+        manifest.permissions.push(manifest.permissions[0].clone());
         assert!(manifest.validate().is_err());
     }
 
