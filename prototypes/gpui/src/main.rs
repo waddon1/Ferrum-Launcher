@@ -289,10 +289,14 @@ impl AuroraShell {
         self.minecraft_status = Some(task_record.as_ref()
             .map(|(title, _)| format!("{title}…"))
             .unwrap_or_else(|| format!("Running {}…", action.method)));
-        if let Some((title, _)) = &task_record {
+        if let Some((title, outcome)) = &task_record {
             self.active_task = Some(title.clone());
-            self.active_task_phase = None;
-            self.active_task_progress_is_bytes = true;
+            self.active_task_phase = Some(if outcome == "updated" {
+                "Applying user-approved update…".to_owned()
+            } else {
+                "Preparing native installation…".to_owned()
+            });
+            self.active_task_progress_is_bytes = outcome != "updated";
             self.install_progress_done = 0;
             self.install_progress_total = 0;
         }
@@ -1466,6 +1470,8 @@ impl AuroraShell {
                     }
                 } else if self.install_progress_total > 0 {
                     format!("Completed {} of {} files", self.install_progress_done, self.install_progress_total)
+                } else if self.active_task_phase.as_deref().is_some_and(|phase| phase.to_ascii_lowercase().contains("update")) {
+                    "Applying update…".to_owned()
                 } else {
                     "Preparing installation…".to_owned()
                 };
