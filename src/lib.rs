@@ -146,8 +146,8 @@ pub async fn prepare_module_install_review(release_metadata_url: &str) -> Result
     use module_system::manifest::ModulePermission;
     use std::collections::BTreeSet;
 
-    let release = module_system::release::fetch_release(release_metadata_url).await?;
-    let manifest_bytes = util::get_bytes_capped(&release.manifest_url, 1024 * 1024)
+    let release = module_system::release::fetch_release_fresh(release_metadata_url).await?;
+    let manifest_bytes = util::get_bytes_capped_fresh(&release.manifest_url, 1024 * 1024)
         .await.context("downloading module manifest for permission review")?;
     let manifest: module_system::manifest::ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
@@ -196,11 +196,11 @@ pub async fn install_reviewed_module(review: &ModuleInstallReview, accepted: boo
     if !accepted {
         bail!("module installation was declined");
     }
-    let current_release = module_system::release::fetch_release(&review.release_metadata_url).await?;
+    let current_release = module_system::release::fetch_release_fresh(&review.release_metadata_url).await?;
     if current_release != review.release {
         bail!("module release metadata changed after permission review; review it again");
     }
-    let manifest_bytes = util::get_bytes_capped(&review.release.manifest_url, 1024 * 1024)
+    let manifest_bytes = util::get_bytes_capped_fresh(&review.release.manifest_url, 1024 * 1024)
         .await.context("revalidating module manifest after permission review")?;
     let current_manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
