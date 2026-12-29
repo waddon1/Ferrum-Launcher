@@ -120,6 +120,10 @@ impl AuroraShell {
         } else {
             module_count_label
         };
+        let (download_history, download_history_error) = match ferrum_launcher::download_task_history() {
+            Ok(records) => (records, None),
+            Err(error) => (Vec::new(), Some(format!("{error:#}"))),
+        };
         Self {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
@@ -148,8 +152,8 @@ impl AuroraShell {
             install_progress_total: 0,
             install_cancel: None,
             last_task: None,
-            download_history: ferrum_launcher::download_task_history().unwrap_or_default(),
-            download_history_error: None,
+            download_history,
+            download_history_error,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
