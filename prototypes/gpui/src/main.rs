@@ -1542,8 +1542,8 @@ impl AuroraShell {
                     )
                 })
             },
-            Destination::Minecraft => self.minecraft_workspace(cx),
-            Destination::MassEffect => self.mass_effect_workspace(cx),
+            Destination::Minecraft => div().child(self.minecraft_workspace(cx)),
+            Destination::MassEffect => div().child(self.mass_effect_workspace(cx)),
             Destination::Settings => div()
                 .flex()
                 .flex_col()
@@ -1901,7 +1901,7 @@ impl AuroraShell {
             }
             UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, row_actions, subtitle_field, badge_fields, versions_field, default_version_field, refresh_action, .. } => {
                 let response = self.minecraft_results.get(key).cloned().unwrap_or(serde_json::Value::Null);
-                let items = json_value_at_path(&response, collection).and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+                let items = json_value_at_path(&response, collection).and_then(serde_json::Value::as_array).map(|values| values.to_vec()).unwrap_or_default();
                 let mut list = div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
                     .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3().flex().flex_col().gap_3();
                 if let Some(action) = refresh_action {
@@ -2032,7 +2032,7 @@ impl AuroraShell {
         value: &str,
         secret: bool,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> impl IntoElement {
         let click_input_id = id.to_owned();
         let key_input_id = id.to_owned();
         let current = value.to_owned();
