@@ -1425,189 +1425,8 @@ impl AuroraShell {
                     )
                 })
             },
-            Destination::Minecraft => div()
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(
-                    div()
-                        .rounded_lg()
-                        .bg(rgb(COLOR_SURFACE_HERO))
-                        .border_1()
-                        .border_color(rgb(0x34303a))
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MINECRAFT MODULE"))
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Minecraft instances"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Installed instances are listed and launched through the native Minecraft module. Modrinth discovery and installation are separate workflows."))
-                        .child(
-                            div()
-                                .id("refresh-minecraft-instances")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.refresh_minecraft_instances(cx);
-                                }))
-                                .px_4()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(COLOR_ACCENT_PRIMARY))
-                                .border_1()
-                                .border_color(rgb(COLOR_ACCENT_HOVER))
-                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
-                                .text_color(rgb(COLOR_TEXT_BRIGHT))
-                                .text_sm()
-                                .child(if self.minecraft_loading { "Loading instances…" } else { "Refresh instances" }),
-                        ),
-                )
-                .when(self.minecraft_status.is_some(), |content| {
-                    content.child(
-                        div()
-                            .rounded_md()
-                            .bg(rgb(COLOR_SURFACE_SUBTLE))
-                            .border_1()
-                            .border_color(rgb(COLOR_BORDER_SUBTLE))
-                            .p_4()
-                            .text_color(rgb(COLOR_TEXT_SECONDARY))
-                            .text_sm()
-                            .child(self.minecraft_status.clone().unwrap_or_default()),
-                    )
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_4()
-                        .children(self.minecraft_instances.iter().map(|instance| {
-                            let instance_name = instance.get("name").and_then(serde_json::Value::as_str).unwrap_or("Unnamed instance").to_owned();
-                            let instance_id = instance.get("directory_name").and_then(serde_json::Value::as_str)
-                                .or_else(|| instance.get("name").and_then(serde_json::Value::as_str))
-                                .unwrap_or("")
-                                .to_owned();
-                            let minecraft_version = instance.get("minecraft_version").and_then(serde_json::Value::as_str).unwrap_or("Version not reported");
-                            let loader = instance.get("loader").and_then(serde_json::Value::as_str).unwrap_or("Vanilla");
-                            let loader_version = instance.get("loader_version").and_then(serde_json::Value::as_str).unwrap_or("");
-                            let pack_name = instance.get("pack_name").and_then(serde_json::Value::as_str).unwrap_or("Minecraft");
-                            let pack_version = instance.get("pack_version").and_then(serde_json::Value::as_str).unwrap_or("—");
-                            let loader_label = if loader_version.is_empty() { loader.to_owned() } else { format!("{loader} {loader_version}") };
-                            let details = format!("Minecraft {minecraft_version} · {loader_label} · Pack {pack_version}");
-                            let is_launching = self.minecraft_launching.as_deref() == Some(instance_id.as_str());
-                            div()
-                                .w(px(340.))
-                                .rounded_lg()
-                                .bg(rgb(COLOR_SURFACE))
-                                .border_1()
-                                .border_color(rgb(COLOR_BORDER))
-                                .p_5()
-                                .flex()
-                                .flex_col()
-                                .gap_3()
-                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(instance_name))
-                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(pack_name.to_owned()))
-                                .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(details))
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Instance {instance_id}")))
-                                .child(
-                                    div()
-                                        .id(format!("launch-minecraft-{instance_id}"))
-                                        .on_click(cx.listener(move |this, _, _, cx| this.launch_minecraft_instance(instance_id.clone(), cx)))
-                                        .px_4().py_2().rounded_md()
-                                        .bg(rgb(COLOR_ACCENT_PRIMARY))
-                                        .border_1().border_color(rgb(COLOR_ACCENT_HOVER))
-                                        .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
-                                        .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
-                                        .child(if is_launching { "Launching…" } else { "Play" })
-                                )
-                        })),
-                )
-                .child(
-                    div()
-                        .rounded_lg()
-                        .bg(rgb(COLOR_SURFACE_HERO))
-                        .border_1()
-                        .border_color(rgb(0x34303a))
-                        .p_6()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MASS EFFECT LEGENDARY EDITION"))
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Legendary Edition Multiplayer"))
-                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Detect the game installation, manage LMP and update its supporting components independently."))
-                        .child(div().flex().items_center().gap_2().mt_2()
-                            .child(div().px_2().py_1().rounded_sm().bg(rgb(0x30252c)).text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("LINUX · PROTON"))
-                            .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("INSTALLATION STATUS NOT CONNECTED"))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Components"))
-                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Each component has its own version and update path. Updating one does not imply the others are current."))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_4()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(230.))
-                                        .rounded_lg()
-                                        .bg(rgb(COLOR_SURFACE))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BORDER))
-                                        .p_5()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_3()
-                                        .child(div().flex().items_center().justify_between()
-                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("LMP"))
-                                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("CORE")))
-                                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Legendary Edition Multiplayer files. Detect an existing installation or choose a game directory."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("LMP installation controls are unavailable until the Mass Effect module RPC is connected."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child("Manual archive installation available in a future integration.")),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(230.))
-                                        .rounded_lg()
-                                        .bg(rgb(COLOR_SURFACE))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BORDER))
-                                        .p_5()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_3()
-                                        .child(div().flex().items_center().justify_between()
-                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("MilanHost"))
-                                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("HOST")))
-                                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Independent host component. Check and apply its updates separately from the LMP files."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("MilanHost status will be provided by the Mass Effect module.")),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(230.))
-                                        .rounded_lg()
-                                        .bg(rgb(COLOR_SURFACE))
-                                        .border_1()
-                                        .border_color(rgb(COLOR_BORDER))
-                                        .p_5()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_3()
-                                        .child(div().flex().items_center().justify_between()
-                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("LMP Launcher"))
-                                            .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs().child("LAUNCHER")))
-                                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child("Track and update the launcher component independently when the installed LMP version requires it."))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Version · Not detected"))
-                                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("Launcher status will be provided by the Mass Effect module.")),
-                                ),
-                        ),
-                ),
+            Destination::Minecraft => self.minecraft_workspace(cx),
+            Destination::MassEffect => self.mass_effect_workspace(cx),
             Destination::Settings => div()
                 .flex()
                 .flex_col()
@@ -1741,6 +1560,385 @@ impl AuroraShell {
                         }),
                 ),
         }
+    }
+
+    fn minecraft_workspace(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let contribution = self.minecraft_contribution.as_ref();
+        let screen = contribution.and_then(|value| value.screens.iter().find(|screen| screen.id == self.minecraft_screen));
+        div().flex().flex_col().gap_5()
+            .child(
+                div().rounded_lg().bg(rgb(COLOR_SURFACE_HERO)).border_1()
+                    .border_color(rgb(0x34303a)).p_5().flex().flex_col().gap_3()
+                    .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("NATIVE RUST ENGINE"))
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Minecraft"))
+                    .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Modrinth and CurseForge share Ferrum's native installer, instance registry, update engine and launch pipeline."))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .children(contribution.into_iter().flat_map(|value| value.screens.iter()).map(|candidate| {
+                            let id = candidate.id.clone();
+                            let selected = self.minecraft_screen == candidate.id;
+                            div().id(format!("minecraft-screen-{id}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.minecraft_screen = id.clone();
+                                    this.minecraft_status = None;
+                                    cx.notify();
+                                }))
+                                .px_3().py_2().rounded_md()
+                                .bg(rgb(if selected { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
+                                .border_1().border_color(rgb(if selected { COLOR_ACCENT_BORDER } else { COLOR_BUTTON_BORDER }))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(if selected { COLOR_TEXT_BRIGHT } else { COLOR_TEXT_SECONDARY }))
+                                .text_sm().child(candidate.title.clone())
+                        }))
+                    )
+                    .child(div().flex().items_center().gap_2()
+                        .child(div().id("refresh-minecraft-native-ui")
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh_minecraft_module_ui(cx)))
+                            .px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
+                            .border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                            .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                            .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                            .child(if self.minecraft_ui_loading { "Connecting…" } else { "Refresh module" }))
+                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child("No external launcher runtime or daemon"))
+                    )
+            )
+            .when(self.minecraft_ui_loading, |panel| {
+                panel.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).child("Loading native Minecraft workflows…"))
+            })
+            .when(self.minecraft_ui_error.is_some(), |panel| {
+                panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_4()
+                    .text_color(rgb(COLOR_TEXT_SECONDARY))
+                    .child(self.minecraft_ui_error.clone().unwrap_or_default()))
+            })
+            .when(screen.is_some(), |panel| {
+                let screen = screen.unwrap();
+                panel.child(div().flex().flex_col().gap_4()
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
+                    .children(screen.nodes.iter().map(|node| self.render_minecraft_node(node, cx))))
+            })
+            .when(self.minecraft_status.is_some(), |panel| {
+                panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                    .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
+                    .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                    .child(self.minecraft_status.clone().unwrap_or_default()))
+            })
+    }
+
+    fn mass_effect_workspace(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex().flex_col().gap_5()
+            .child(div().rounded_lg().bg(rgb(COLOR_SURFACE_HERO)).border_1()
+                .border_color(rgb(0x34303a)).p_6().flex().flex_col().gap_2()
+                .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MASS EFFECT LEGENDARY EDITION"))
+                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Legendary Edition Multiplayer"))
+                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Detect the game installation, install LMP, and update LMP, MilanHost and LMP Launcher independently."))
+                .child(div().id("refresh-mass-effect-module")
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_mass_effect_module(cx)))
+                    .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                    .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                    .hover(|style| style.bg(rgb(0x343d49)))
+                    .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                    .child(if self.mass_effect_loading { "Connecting…" } else { "Reconnect module" }))
+            )
+            .when(self.mass_effect_status.is_some(), |panel| {
+                panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_4()
+                    .text_color(rgb(COLOR_TEXT_SECONDARY))
+                    .child(self.mass_effect_status.clone().unwrap_or_default()))
+            })
+            .children(self.mass_effect_screens.iter().map(|screen| {
+                div().rounded_md().bg(rgb(COLOR_SURFACE)).p_3()
+                    .text_color(rgb(COLOR_TEXT_SECONDARY)).child(screen.clone())
+            }))
+    }
+
+    fn render_minecraft_node(
+        &self,
+        node: &ferrum_launcher::module_system::protocol::UiNode,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use ferrum_launcher::module_system::protocol::UiNode;
+        let shell = div().w_full().flex().flex_col().gap_2();
+        match node {
+            UiNode::Text { text, .. } => shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(text.clone())),
+            UiNode::Link { label, url, .. } => shell.child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child(format!("{label} · {url}"))),
+            UiNode::Action { id, label, action } => {
+                let action_id = id.clone();
+                let action = action.clone();
+                let running = self.minecraft_action_running.as_deref() == Some(id.as_str());
+                let disabled = self.minecraft_action_running.is_some();
+                shell.child(div().id(format!("minecraft-action-{id}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.invoke_minecraft_action(action_id.clone(), action.clone(), None, None, cx);
+                    }))
+                    .px_4().py_2().rounded_md()
+                    .bg(rgb(if disabled { COLOR_BUTTON_SECONDARY } else { COLOR_ACCENT_PRIMARY }))
+                    .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                    .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                    .child(if running { format!("{label} · Working…") } else { label.clone() }))
+            }
+            UiNode::ModpackCard { id, title, description, downloads, followers, versions, version_labels, badges, default_version, action_label, action, .. } => {
+                let selected_key = format!("minecraft-card:{id}");
+                let selected = self.minecraft_selected_versions.get(&selected_key).cloned()
+                    .or_else(|| default_version.clone()).or_else(|| versions.first().cloned()).unwrap_or_default();
+                let label = versions.iter().position(|v| v == &selected)
+                    .and_then(|index| version_labels.get(index).cloned()).unwrap_or_else(|| selected.clone());
+                let mut card = div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                    .border_color(rgb(COLOR_BORDER)).p_4().flex().flex_col().gap_3()
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(title.clone()))
+                    .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(description.clone()));
+                let mut meta = Vec::new();
+                if let Some(value) = downloads { meta.push(format!("{value} downloads")); }
+                if let Some(value) = followers { meta.push(format!("{value} followers")); }
+                meta.extend(badges.iter().cloned());
+                if !meta.is_empty() { card = card.child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(meta.join(" · "))); }
+                if !versions.is_empty() {
+                    let id_for_version = id.clone();
+                    card = card.child(div().flex().flex_wrap().gap_2()
+                        .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("Version: {label}")))
+                        .children(versions.iter().enumerate().map(|(index, version)| {
+                            let chosen = version.clone();
+                            let key = id_for_version.clone();
+                            let selected = version == &selected;
+                            div().id(format!("minecraft-card-version-{key}-{index}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.minecraft_selected_versions.insert(format!("minecraft-card:{key}"), chosen.clone());
+                                    cx.notify();
+                                }))
+                                .px_2().py_1().rounded_sm()
+                                .bg(rgb(if selected { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs()
+                                .child(version_labels.get(index).cloned().unwrap_or_else(|| version.clone()))
+                        }))
+                    );
+                }
+                let action_id = id.clone();
+                let action = action.clone();
+                let selected_version = selected.clone();
+                card = card.child(div().id(format!("minecraft-card-install-{id}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.invoke_minecraft_action(format!("minecraft-card:{action_id}"), action.clone(), None, Some(selected_version.clone()), cx);
+                    }))
+                    .px_4().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
+                    .border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                    .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                    .child(action_label.clone().unwrap_or_else(|| "Install".to_owned())));
+                shell.child(card)
+            }
+            UiNode::TextInput { id, label, placeholder, secret, value_from, value_path } => {
+                let input_id = id.clone();
+                let value = self.minecraft_inputs.get(id).cloned().or_else(|| {
+                    let raw = self.minecraft_results.get(value_from.as_ref()?)?;
+                    let value = value_path.as_ref().and_then(|path| raw.pointer(path)).unwrap_or(raw);
+                    value.as_str().map(str::to_owned)
+                }).unwrap_or_default();
+                shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
+                    .child(self.minecraft_input_control(id, placeholder.as_deref(), &value, *secret, cx))
+            }
+            UiNode::FolderPicker { id, label, placeholder } | UiNode::FilePicker { id, label, placeholder } => {
+                let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
+                shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
+                    .child(self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx))
+            }
+            UiNode::Select { id, label, options, default, options_from, options_field, .. } => {
+                let mut resolved = options.clone();
+                if let (Some(source), Some(field)) = (options_from, options_field) {
+                    if let Some(values) = self.minecraft_results.get(source)
+                        .and_then(|raw| json_value_at_path(raw, field)).and_then(serde_json::Value::as_array) {
+                        resolved = values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect();
+                    }
+                }
+                let selected = self.minecraft_inputs.get(id).cloned()
+                    .or_else(|| default.clone()).or_else(|| resolved.first().cloned()).unwrap_or_default();
+                let control_id = id.clone();
+                shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs().child(selected.clone()))
+                        .children(resolved.iter().enumerate().map(|(index, option)| {
+                            let value = option.clone();
+                            let key = control_id.clone();
+                            let active = option == &selected;
+                            div().id(format!("minecraft-select-{key}-{index}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.minecraft_inputs.insert(key.clone(), value.clone());
+                                    cx.notify();
+                                }))
+                                .px_2().py_1().rounded_sm()
+                                .bg(rgb(if active { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(option.clone())
+                        }))
+                    )
+            }
+            UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, row_actions, subtitle_field, badge_fields, versions_field, default_version_field, refresh_action, .. } => {
+                let response = self.minecraft_results.get(key).cloned().unwrap_or(serde_json::Value::Null);
+                let items = json_value_at_path(&response, collection).and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+                let mut list = div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                    .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3().flex().flex_col().gap_3();
+                if let Some(action) = refresh_action {
+                    let action = action.clone();
+                    let refresh_id = format!("{id}:refresh");
+                    list = list.child(div().id(format!("minecraft-list-refresh-{id}"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.invoke_minecraft_action(refresh_id.clone(), action.clone(), None, None, cx);
+                        }))
+                        .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                        .hover(|style| style.bg(rgb(0x343d49)))
+                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Refresh"));
+                }
+                if items.is_empty() {
+                    list = list.child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_sm().child("No results yet. Run the corresponding action or refresh."));
+                } else {
+                    list = list.children(items.iter().enumerate().map(|(index, item)| {
+                        let row_key = item.get("slug").or_else(|| item.get("id"))
+                            .or_else(|| item.get("directory_name")).or_else(|| item.get("project_id"))
+                            .and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+                        let selection_key = format!("minecraft-list:{key}:{row_key}:{index}");
+                        let versions = versions_field.as_ref().and_then(|field| json_value_at_path(item, field))
+                            .and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+                        let default_version = default_version_field.as_ref().and_then(|field| json_value_at_path(item, field))
+                            .and_then(serde_json::Value::as_str).map(str::to_owned);
+                        let selected_version = self.minecraft_selected_versions.get(&selection_key).cloned()
+                            .or(default_version).or_else(|| versions.first().and_then(serde_json::Value::as_str).map(str::to_owned))
+                            .unwrap_or_default();
+                        let mut row = div().rounded_md().bg(rgb(COLOR_SURFACE)).p_3().flex().flex_col().gap_2()
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child(json_field_display(item, primary_field)));
+                        if let Some(field) = subtitle_field {
+                            row = row.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(json_field_display(item, field)));
+                        }
+                        for field in secondary_fields {
+                            if let Some(value) = item.get(field) {
+                                if !value.is_null() && value.as_str() != Some("") {
+                                    row = row.child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_xs()
+                                        .child(format!("{field}: {}", json_value_display(value))));
+                                }
+                            }
+                        }
+                        for field in badge_fields {
+                            if let Some(value) = item.get(field) {
+                                row = row.child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_xs()
+                                    .child(format!("{field}: {}", json_value_display(value))));
+                            }
+                        }
+                        if !versions.is_empty() {
+                            row = row.child(div().flex().flex_wrap().gap_1()
+                                .children(versions.iter().enumerate().filter_map(|(v_index, version)| {
+                                    let value = version.as_str()?.to_owned();
+                                    let key = selection_key.clone();
+                                    let active = value == selected_version;
+                                    Some(div().id(format!("minecraft-version-{index}-{v_index}"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.minecraft_selected_versions.insert(key.clone(), value.clone());
+                                            cx.notify();
+                                        }))
+                                        .px_2().py_1().rounded_sm()
+                                        .bg(rgb(if active { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
+                                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(value.clone()))
+                                }))
+                            );
+                        }
+                        if let Some(action) = row_action {
+                            let action = action.clone();
+                            let item = item.clone();
+                            let action_id = format!("minecraft-row:{key}:{index}");
+                            let selected = selected_version.clone();
+                            row = row.child(div().id(format!("minecraft-row-action-{key}-{index}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.invoke_minecraft_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
+                                }))
+                                .px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                .child(row_action_label.clone().unwrap_or_else(|| "Run".to_owned())));
+                        }
+                        for row_action in row_actions {
+                            let action = row_action.action.clone();
+                            let item = item.clone();
+                            let label = row_action.label.clone();
+                            let action_id = format!("minecraft-row:{key}:{index}:{label}");
+                            let selected = selected_version.clone();
+                            row = row.child(div().id(format!("minecraft-row-action-{key}-{index}-{label}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.invoke_minecraft_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
+                                }))
+                                .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                                .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_xs().child(label.clone()));
+                        }
+                        row
+                    }));
+                }
+                shell.child(list)
+            }
+            UiNode::Group { label, children, .. } => {
+                let mut group = div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                    .border_color(rgb(COLOR_BORDER)).p_4().flex().flex_col().gap_3();
+                if let Some(label) = label {
+                    group = group.child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(label.clone()));
+                }
+                shell.child(group.children(children.iter().map(|child| self.render_minecraft_node(child, cx))))
+            }
+            UiNode::Dialog { label, children, .. } => {
+                let group = div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                    .border_color(rgb(COLOR_ACCENT_BORDER)).p_4().flex().flex_col().gap_3()
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(label.clone()))
+                    .children(children.iter().map(|child| self.render_minecraft_node(child, cx)));
+                shell.child(group)
+            }
+            UiNode::Status { key, .. } => shell.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_3()
+                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                .child(self.minecraft_results.get(key).map(summarize_minecraft_result)
+                    .unwrap_or_else(|| "No operation has run yet.".to_owned()))),
+            UiNode::AvatarPreview { key, .. } => shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                .child(self.minecraft_results.get(key).map(summarize_minecraft_result)
+                    .unwrap_or_else(|| "No preview is loaded.".to_owned()))),
+        }
+    }
+
+    fn minecraft_input_control(
+        &self,
+        id: &str,
+        placeholder: Option<&str>,
+        value: &str,
+        secret: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let input_id = id.to_owned();
+        let current = value.to_owned();
+        let shown = if current.is_empty() {
+            placeholder.unwrap_or("Enter a value").to_owned()
+        } else if secret {
+            "•".repeat(current.chars().count())
+        } else {
+            current
+        };
+        div().id(format!("minecraft-input-{id}"))
+            .track_focus(&self.minecraft_input_focus)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.minecraft_focused_input = Some(input_id.clone());
+                window.focus(&this.minecraft_input_focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                if this.minecraft_focused_input.as_deref() != Some(input_id.as_str()) { return; }
+                let key = event.keystroke.key.as_str();
+                let modifiers = &event.keystroke.modifiers;
+                let input = this.minecraft_inputs.entry(input_id.clone()).or_default();
+                if key == "backspace" {
+                    input.pop();
+                } else if key == "delete" {
+                    input.clear();
+                } else if key == "space" && !modifiers.modified() {
+                    input.push(' ');
+                } else if !modifiers.control && !modifiers.alt && !modifiers.platform {
+                    if let Some(typed) = event.keystroke.key_char.as_ref() { input.push_str(typed); }
+                }
+                cx.notify();
+            }))
+            .w_full().min_h(px(38.)).px_3().py_2().rounded_md()
+            .bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+            .border_color(rgb(if self.minecraft_focused_input.as_deref() == Some(id) { COLOR_ACCENT_BORDER } else { COLOR_BORDER }))
+            .text_color(rgb(if current.is_empty() { COLOR_TEXT_QUIET } else { COLOR_TEXT_DEFAULT }))
+            .text_sm().child(shown)
     }
 
     fn main_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
