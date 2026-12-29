@@ -757,6 +757,7 @@ impl AuroraShell {
         let permissions = self.pending_install_review.as_ref()
             .map(|review| review.permissions.clone())
             .unwrap_or_default();
+        let no_permissions = permissions.is_empty();
 
         div()
             .w_full()
@@ -806,6 +807,11 @@ impl AuroraShell {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    .when(no_permissions, |list| {
+                        list.child(div().rounded_md().bg(rgb(COLOR_SURFACE)).p_4()
+                            .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                            .child("This release declares no additional module capabilities."))
+                    })
                     .children(permissions.into_iter().map(|item| {
                         let (icon, title) = match item.permission {
                             ferrum_launcher::module_system::manifest::ModulePermission::ReadGameDirectory => ("⌕", "Read game directory"),
@@ -1118,8 +1124,9 @@ impl AuroraShell {
                                 .children(module.versions.iter().filter(|version| !version.yanked).map(|version| {
                                     let release_url = version.release_metadata.clone();
                                     let version_name = version.version.clone();
-                                    let button_label = if installed_version.as_deref() == Some(version_name.as_str()) {
-                                        format!("Review v{version_name} (installed)")
+                                    let is_current = installed_version.as_deref() == Some(version_name.as_str());
+                                    let button_label = if is_current {
+                                        format!("Installed · v{version_name}")
                                     } else if installed_version.is_some() {
                                         format!("Review update to v{version_name}")
                                     } else {
@@ -1127,14 +1134,16 @@ impl AuroraShell {
                                     };
                                     div()
                                         .id(format!("review-module-{}-{}", module.id, version_name))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.begin_module_install(release_url.clone(), cx);
-                                        }))
+                                        .when(!is_current, |button| {
+                                            button.on_click(cx.listener(move |this, _, _, cx| {
+                                                this.begin_module_install(release_url.clone(), cx);
+                                            }))
+                                        })
                                         .px_3().py_2().rounded_md()
-                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .bg(rgb(if is_current { COLOR_SURFACE_SUBTLE } else { COLOR_BUTTON_SECONDARY }))
                                         .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
-                                        .hover(|style| style.bg(rgb(0x343d49)))
-                                        .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm()
+                                        .when(!is_current, |button| button.hover(|style| style.bg(rgb(0x343d49))))
+                                        .text_color(rgb(if is_current { COLOR_TEXT_QUIET } else { COLOR_TEXT_DEFAULT })).text_sm()
                                         .child(button_label)
                                 }))
                         })),
