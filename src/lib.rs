@@ -382,6 +382,24 @@ pub async fn pick_minecraft_archive() -> Result<Option<String>> {
     Ok(picked.map(|file| file.path().display().to_string()))
 }
 
+/// Open a folder chooser for native Minecraft directory settings.
+pub async fn pick_minecraft_folder() -> Result<Option<String>> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Choose a Minecraft folder")
+        .pick_folder()
+        .await;
+    Ok(picked.map(|folder| folder.path().display().to_string()))
+}
+
+/// Open a general file chooser for native Minecraft module workflows.
+pub async fn pick_minecraft_file() -> Result<Option<String>> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Choose a file")
+        .pick_file()
+        .await;
+    Ok(picked.map(|file| file.path().display().to_string()))
+}
+
 /// Ask the installed Mass Effect module for its declarative UI contribution.
 /// The host still validates the module manifest and authorizes the RPC method.
 pub async fn mass_effect_ui_screens() -> Result<Vec<String>> {
