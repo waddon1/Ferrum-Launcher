@@ -24,7 +24,26 @@ static STAGING_ID: AtomicU64 = AtomicU64::new(1);
 /// Existing versions are never overwritten. The release metadata must come from
 /// a catalogue the user has chosen to trust; SHA-256 verifies package integrity,
 /// not publisher identity.
+/// Install a module using the normal freshly fetched manifest.
 pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result<PathBuf> {
+    install_module_inner(release, None, data_root).await
+}
+
+/// Install only if the freshly fetched manifest is byte-for-byte equivalent to
+/// the manifest shown in the user's permission review.
+pub async fn install_module_reviewed(
+    release: &ModuleRelease,
+    reviewed_manifest: &ModuleManifest,
+    data_root: &Path,
+) -> Result<PathBuf> {
+    install_module_inner(release, Some(reviewed_manifest), data_root).await
+}
+
+async fn install_module_inner(
+    release: &ModuleRelease,
+    reviewed_manifest: Option<&ModuleManifest>,
+    data_root: &Path,
+) -> Result<PathBuf> {
     release.validate()?;
     let (os, architecture) = current_platform();
     let asset = release.asset_for(os, architecture)
@@ -47,6 +66,9 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
     let manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
     manifest.validate().map_err(anyhow::Error::msg)?;
+    if reviewed_manifest.is_some_and(|reviewed| reviewed != &manifest) {
+        bail!("module manifest changed after permission review; review it again");
+    }
     manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
     if manifest.id != release.module_id || manifest.version != release.version {
         bail!("release metadata and module manifest identity/version do not match");
