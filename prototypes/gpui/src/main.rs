@@ -276,13 +276,15 @@ impl AuroraShell {
 
         cx.spawn(async move |this, cx| {
             let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(serde_json::Value::Null);
+            let dispatch_contribution = contribution.clone();
+            let dispatch_action = action.clone();
             let dispatch = async move {
                 let on_progress = move |progress| {
                     progress_tx.send_replace(progress);
                 };
                 ferrum_launcher::dispatch_minecraft_ui_action_with_progress(
-                    &contribution,
-                    &action,
+                    &dispatch_contribution,
+                    &dispatch_action,
                     on_progress,
                 ).await
             };
