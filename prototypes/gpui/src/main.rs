@@ -810,7 +810,7 @@ impl AuroraShell {
                     .when(no_permissions, |list| {
                         list.child(div().rounded_md().bg(rgb(COLOR_SURFACE)).p_4()
                             .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                            .child("This release declares no additional module capabilities."))
+                            .child("This release does not request any host permissions."))
                     })
                     .children(permissions.into_iter().map(|item| {
                         let (icon, title) = match item.permission {
