@@ -275,7 +275,32 @@ impl AuroraShell {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::dispatch_minecraft_ui_action(&contribution, &action).await;
+            let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(serde_json::Value::Null);
+            let dispatch = async move {
+                let on_progress = move |progress| {
+                    progress_tx.send_replace(progress);
+                };
+                ferrum_launcher::dispatch_minecraft_ui_action_with_progress(
+                    &contribution,
+                    &action,
+                    on_progress,
+                ).await
+            };
+            tokio::pin!(dispatch);
+            let result = loop {
+                tokio::select! {
+                    result = &mut dispatch => break result,
+                    changed = progress_rx.changed() => {
+                        if changed.is_ok() {
+                            let progress = progress_rx.borrow_and_update().clone();
+                            let _ = this.update(cx, |this, cx| {
+                                this.minecraft_status = Some(summarize_minecraft_progress(&progress));
+                                cx.notify();
+                            });
+                        }
+                    }
+                }
+            };
             let mut refreshed_values = Vec::new();
             if let Ok(value) = &result {
                 if let Some(refreshes) = value.get("ui_refresh").and_then(serde_json::Value::as_array) {
@@ -2191,6 +2216,34 @@ fn json_value_display(value: &serde_json::Value) -> String {
 
 fn json_field_display(value: &serde_json::Value, field: &str) -> String {
     json_value_at_path(value, field).map(json_value_display).unwrap_or_else(|| "—".to_owned())
+}
+
+fn summarize_minecraft_progress(value: &serde_json::Value) -> String {
+    let stage = value.get("stage").and_then(serde_json::Value::as_str)
+        .unwrap_or("Working").to_owned();
+    let current_file = value.get("current_file").and_then(serde_json::Value::as_str);
+    let bytes_received = value.get("bytes_received").and_then(serde_json::Value::as_u64);
+    let bytes_total = value.get("bytes_total").and_then(serde_json::Value::as_u64);
+    if let (Some(done), Some(total)) = (bytes_received, bytes_total) {
+        let format_bytes = |bytes: u64| {
+            if bytes >= 1024 * 1024 {
+                format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+            } else if bytes >= 1024 {
+                format!("{:.0} KiB", bytes as f64 / 1024.0)
+            } else {
+                format!("{bytes} B")
+            }
+        };
+        let suffix = current_file.map(|file| format!(" · {file}")).unwrap_or_default();
+        return format!("{stage} · {} / {}{suffix}", format_bytes(done), format_bytes(total));
+    }
+    let completed = value.get("completed_files").and_then(serde_json::Value::as_u64);
+    let total = value.get("total_files").and_then(serde_json::Value::as_u64);
+    if let (Some(done), Some(total)) = (completed, total) {
+        let suffix = current_file.map(|file| format!(" · {file}")).unwrap_or_default();
+        return format!("{stage} · {done} / {total}{suffix}");
+    }
+    current_file.map(|file| format!("{stage} · {file}")).unwrap_or(stage)
 }
 
 fn summarize_minecraft_result(value: &serde_json::Value) -> String {
