@@ -97,6 +97,8 @@ struct AuroraShell {
     install_progress_total: u64,
     install_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     last_task: Option<(String, String)>,
+    download_history: Vec<ferrum_launcher::DownloadTaskRecord>,
+    download_history_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
     minecraft_instances: Vec<ferrum_launcher::module_system::minecraft::InstanceSummary>,
@@ -146,6 +148,8 @@ impl AuroraShell {
             install_progress_total: 0,
             install_cancel: None,
             last_task: None,
+            download_history: ferrum_launcher::download_task_history().unwrap_or_default(),
+            download_history_error: None,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
             minecraft_instances: Vec::new(),
@@ -284,6 +288,18 @@ impl AuroraShell {
         }).detach();
     }
 
+    fn record_task_result(&mut self, title: &str, outcome: &str, detail: &str) {
+        match ferrum_launcher::record_download_task(title, outcome, detail) {
+            Ok(records) => {
+                self.download_history = records;
+                self.download_history_error = None;
+            }
+            Err(error) => {
+                self.download_history_error = Some(format!("{error:#}"));
+            }
+        }
+    }
+
     fn cancel_module_install(&mut self, cx: &mut Context<Self>) {
         if let Some(cancelled) = &self.install_cancel {
             cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -336,7 +352,8 @@ impl AuroraShell {
                             match result {
                                 Ok(_) => {
                                     this.install_progress_done = this.install_progress_total;
-                                    this.last_task = Some((task_title, "Installed successfully".to_owned()));
+                                    this.last_task = Some((task_title.clone(), "Installed successfully".to_owned()));
+                                    this.record_task_result(&task_title, "installed", "Installed successfully");
                                     this.pending_install_review = None;
                                     this.refresh_module_inventory();
                                     this.notice = "Module installed and its reviewed permissions were saved.";
@@ -345,10 +362,12 @@ impl AuroraShell {
                                     let message = format!("{error:#}");
                                     this.pending_install_review = None;
                                     if message.to_ascii_lowercase().contains("cancelled") {
-                                        this.last_task = Some((task_title, "Cancelled by user".to_owned()));
+                                        this.last_task = Some((task_title.clone(), "Cancelled by user".to_owned()));
+                                        this.record_task_result(&task_title, "cancelled", "Cancelled by user");
                                         this.notice = "Module download cancelled. No new module version was installed.";
                                     } else {
-                                        this.last_task = Some((task_title, format!("Failed · {message}")));
+                                        this.last_task = Some((task_title.clone(), format!("Failed · {message}")));
+                                        this.record_task_result(&task_title, "failed", &message);
                                         this.catalogue_error = Some(format!("Installation failed: {message}"));
                                         this.notice = "Module installation failed.";
                                     }
@@ -1279,18 +1298,42 @@ impl AuroraShell {
                                 }),
                         )
                     })
-                .when(self.active_task.is_none() && self.last_task.is_some(), |content| {
+                .when(self.download_history_error.is_some(), |content| {
                     content.child(
-                        div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
-                            .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_2()
-                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MOST RECENT TASK"))
-                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg()
-                                .child(self.last_task.as_ref().map(|task| task.0.clone()).unwrap_or_default()))
-                            .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                                .child(self.last_task.as_ref().map(|task| task.1.clone()).unwrap_or_default())),
+                        div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                            .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
+                            .text_color(rgb(COLOR_ACCENT_TEXT)).text_sm()
+                            .child(format!("Could not save or load task history: {}", self.download_history_error.clone().unwrap_or_default())),
                     )
                 })
-                .when(self.active_task.is_none() && self.last_task.is_none(), |content| {
+                .when(!self.download_history.is_empty(), |content| {
+                    content.child(
+                        div().flex().flex_col().gap_3()
+                            .child(div().text_xs().text_color(rgb(COLOR_ACCENT_LABEL)).child("RECENT ACTIVITY"))
+                            .children(self.download_history.iter().take(20).map(|task| {
+                                let outcome_label = match task.outcome.as_str() {
+                                    "installed" => "Installed",
+                                    "cancelled" => "Cancelled",
+                                    "failed" => "Failed",
+                                    _ => "Unknown",
+                                };
+                                let outcome_color = match task.outcome.as_str() {
+                                    "installed" => COLOR_SUCCESS,
+                                    "cancelled" => COLOR_TEXT_SECONDARY,
+                                    _ => COLOR_ACCENT_TEXT,
+                                };
+                                div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                                    .border_color(rgb(COLOR_BORDER)).p_4().flex().flex_col().gap_2()
+                                    .child(
+                                        div().flex().items_center().justify_between()
+                                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_base().child(task.title.clone()))
+                                            .child(div().text_color(rgb(outcome_color)).text_xs().child(outcome_label)),
+                                    )
+                                    .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(task.detail.clone()))
+                            })),
+                    )
+                })
+                .when(self.download_history.is_empty() && self.active_task.is_none(), |content| {
                     content.child(
                         div()
                             .rounded_lg()
