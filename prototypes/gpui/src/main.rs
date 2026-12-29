@@ -2079,6 +2079,109 @@ impl Render for AuroraShell {
     }
 }
 
+fn substitute_minecraft_action_tokens(
+    value: &mut serde_json::Value,
+    inputs: &HashMap<String, String>,
+    item: Option<&serde_json::Value>,
+    selected_version: Option<&str>,
+) {
+    if let serde_json::Value::Object(object) = value {
+        if object.len() == 1 {
+            if let Some(key) = object.get("$input").and_then(serde_json::Value::as_str) {
+                *value = serde_json::Value::String(inputs.get(key).cloned().unwrap_or_default());
+                return;
+            }
+            if let Some(field) = object.get("$item").and_then(serde_json::Value::as_str) {
+                *value = item.and_then(|row| json_value_at_path(row, field)).cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                return;
+            }
+            if object.get("$selected_version").is_some() {
+                *value = selected_version.map(|version| serde_json::Value::String(version.to_owned()))
+                    .unwrap_or(serde_json::Value::Null);
+                return;
+            }
+        }
+        for child in object.values_mut() {
+            substitute_minecraft_action_tokens(child, inputs, item, selected_version);
+        }
+    } else if let serde_json::Value::Array(values) = value {
+        for child in values {
+            substitute_minecraft_action_tokens(child, inputs, item, selected_version);
+        }
+    }
+}
+
+fn find_minecraft_refresh_action(
+    screens: &[ferrum_launcher::module_system::protocol::UiScreen],
+    key: &str,
+) -> Option<ferrum_launcher::module_system::protocol::UiAction> {
+    use ferrum_launcher::module_system::protocol::UiNode;
+    fn search(nodes: &[UiNode], key: &str) -> Option<ferrum_launcher::module_system::protocol::UiAction> {
+        for node in nodes {
+            match node {
+                UiNode::DataList { key: list_key, refresh_action: Some(action), .. } if list_key == key => {
+                    return Some(action.clone());
+                }
+                UiNode::Group { children, .. } | UiNode::Dialog { children, .. } => {
+                    if let Some(action) = search(children, key) { return Some(action); }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    screens.iter().find_map(|screen| search(&screen.nodes, key))
+}
+
+fn json_value_at_path<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
+    if path.starts_with('/') {
+        return value.pointer(path);
+    }
+    path.split('.').filter(|part| !part.is_empty()).try_fold(value, |current, part| {
+        current.get(part).or_else(|| part.parse::<usize>().ok().and_then(|index| current.get(index)))
+    })
+}
+
+fn json_value_display(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Bool(value) => if *value { "Yes".to_owned() } else { "No".to_owned() },
+        serde_json::Value::Null => "—".to_owned(),
+        serde_json::Value::Array(values) => values.iter().map(json_value_display).collect::<Vec<_>>().join(", "),
+        serde_json::Value::Object(_) => serde_json::to_string(value).unwrap_or_else(|_| "Details unavailable".to_owned()),
+        _ => value.to_string(),
+    }
+}
+
+fn json_field_display(value: &serde_json::Value, field: &str) -> String {
+    json_value_at_path(value, field).map(json_value_display).unwrap_or_else(|| "—".to_owned())
+}
+
+fn summarize_minecraft_result(value: &serde_json::Value) -> String {
+    if let Some(message) = value.get("message").and_then(serde_json::Value::as_str) {
+        return message.to_owned();
+    }
+    if let Some(code) = value.get("user_code").and_then(serde_json::Value::as_str) {
+        let url = value.get("verification_uri").and_then(serde_json::Value::as_str).unwrap_or("the Microsoft sign-in page");
+        return format!("Open {url} and enter code {code}.");
+    }
+    if value.get("signed_in").and_then(serde_json::Value::as_bool) == Some(true) {
+        let username = value.get("username").and_then(serde_json::Value::as_str).unwrap_or("Minecraft account");
+        return format!("Signed in as {username}.");
+    }
+    for key in ["results", "instances", "updates", "items"] {
+        if let Some(items) = value.get(key).and_then(serde_json::Value::as_array) {
+            return format!("{} {key} returned.", items.len());
+        }
+    }
+    if let Some(status) = value.get("status").and_then(serde_json::Value::as_str) {
+        return status.replace('_', " ");
+    }
+    if value.is_null() { "The module returned no details.".to_owned() }
+    else { serde_json::to_string_pretty(value).unwrap_or_else(|_| "Operation completed.".to_owned()) }
+}
+
 fn main() {
     // Ferrum's Linux target is Vulkan-only. GPUI's Linux WGPU renderer reads
     // WGPU_BACKEND during GPU initialization; set it before creating the
