@@ -658,8 +658,13 @@ impl App {
                     self.picking = false;
                     match r {
                         Ok(Some(path)) => {
-                            self.source = path.clone();
-                            self.begin_native_mrpack_import(path);
+                            if path.to_ascii_lowercase().ends_with(".mrpack") {
+                                self.begin_native_mrpack_import(path);
+                            } else if path.to_ascii_lowercase().ends_with(".zip") {
+                                self.begin_native_curseforge_archive_import(path);
+                            } else {
+                                self.status = "Choose a Modrinth .mrpack or CurseForge modpack .zip archive.".into();
+                            }
                         }
                         Ok(None) => {}
                         Err(e) => self.status = format!("Couldn't open a file picker: {e}"),
@@ -1120,6 +1125,38 @@ impl App {
         });
     }
 
+    fn begin_native_curseforge_archive_import(&mut self, path: String) {
+        if self.busy {
+            return;
+        }
+        if !path.to_ascii_lowercase().ends_with(".zip") {
+            self.fail("Only CurseForge modpack .zip archives can be imported here.");
+            return;
+        }
+        self.busy = true;
+        let name = std::path::Path::new(&path)
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("Imported CurseForge Modpack")
+            .to_owned();
+        self.status = format!("Importing {name} with the native Minecraft installer…");
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = handle.block_on(
+                crate::module_system::minecraft_client::install_native_curseforge_archive(
+                    &crate::util::root(),
+                    &path,
+                    &name,
+                )
+            ).map_err(|error| format!("{error:#}"))
+             .and_then(|result| result.ok_or_else(|| {
+                 "The Minecraft module is unavailable or its CurseForge installation permissions have not been approved.".to_owned()
+             }))
+             .map(|_| format!("Imported '{name}' with the native Minecraft engine."));
+            events::emit(Event::TaskDone(result));
+        });
+    }
+
     fn start_search(&mut self) {
         let q = self.query.trim().to_string();
         if self.busy || q.is_empty() {
@@ -1299,8 +1336,9 @@ impl App {
             let started = std::time::Instant::now();
             let picked = h.block_on(async {
                 rfd::AsyncFileDialog::new()
-                    .set_title("Choose a Modrinth modpack")
+                    .set_title("Choose a Minecraft modpack archive")
                     .add_filter("Modrinth modpack (.mrpack)", &["mrpack"])
+                    .add_filter("CurseForge modpack (.zip)", &["zip"])
                     .pick_file()
                     .await
                     .map(|f| f.path().display().to_string())
@@ -1349,15 +1387,15 @@ impl eframe::App for App {
         let screen = ui.max_rect();
         self.pump(ctx);
 
-        // Drag & drop a .mrpack to install it.
+        // Drag and drop native Modrinth or CurseForge modpack archives.
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         for f in dropped {
             let p = f.path();
-            if p.extension().is_some_and(|e| e == "mrpack") {
-                self.source = p.display().to_string();
-                self.begin_native_mrpack_import(p.display().to_string());
-            } else {
-                self.status = "That isn't a .mrpack file.".into();
+            let path = p.display().to_string();
+            match p.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                Some("mrpack") => self.begin_native_mrpack_import(path),
+                Some("zip") => self.begin_native_curseforge_archive_import(path),
+                _ => self.status = "Drop a Modrinth .mrpack or CurseForge modpack .zip archive.".into(),
             }
         }
 
@@ -1624,7 +1662,7 @@ impl eframe::App for App {
             p.text(
                 screen.center(),
                 Align2::CENTER_CENTER,
-                "Drop a .mrpack file to install it",
+                "Drop a Modrinth .mrpack or CurseForge modpack .zip to import it",
                 FontId::proportional(28.0),
                 TEXT,
             );
