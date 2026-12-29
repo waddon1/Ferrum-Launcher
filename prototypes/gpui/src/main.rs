@@ -1745,14 +1745,28 @@ impl AuroraShell {
                 shell.child(card)
             }
             UiNode::TextInput { id, label, placeholder, secret, value_from, value_path } => {
-                let input_id = id.clone();
                 let value = self.minecraft_inputs.get(id).cloned().or_else(|| {
                     let raw = self.minecraft_results.get(value_from.as_ref()?)?;
                     let value = value_path.as_ref().and_then(|path| raw.pointer(path)).unwrap_or(raw);
                     value.as_str().map(str::to_owned)
                 }).unwrap_or_default();
-                shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
-                    .child(self.minecraft_input_control(id, placeholder.as_deref(), &value, *secret, cx))
+                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, *secret, cx);
+                let shell = shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()));
+                if id.contains("archive") {
+                    let picker_id = id.clone();
+                    shell.child(div().flex().items_center().gap_2()
+                        .child(input)
+                        .child(div().id(format!("minecraft-browse-{id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.choose_minecraft_archive(picker_id.clone(), cx);
+                            }))
+                            .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                            .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                            .hover(|style| style.bg(rgb(0x343d49)))
+                            .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse…")))
+                } else {
+                    shell.child(input)
+                }
             }
             UiNode::FolderPicker { id, label, placeholder } | UiNode::FilePicker { id, label, placeholder } => {
                 let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
