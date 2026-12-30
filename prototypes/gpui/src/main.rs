@@ -1811,7 +1811,6 @@ impl AuroraShell {
         match node {
             UiNode::Text { text, .. } => shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(text.clone())),
             UiNode::Link { id, label, url } => {
-                let link_id = id.clone();
                 let target = url.clone();
                 let label_text = label.clone();
                 shell.child(div().id(format!("minecraft-link-{id}"))
@@ -2455,4 +2454,53 @@ fn main() {
         })
         .detach_and_log_err(cx);
     });
+}
+
+#[cfg(test)]
+mod minecraft_ui_binding_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn substitutes_nested_inputs_item_fields_and_selected_version() {
+        let mut params = json!({
+            "project": {"slug": {"$item": "slug"}},
+            "version": {"$selected_version": true},
+            "directory": {"$input": "instance_dir"},
+            "nested": [{"$item": "file.id"}]
+        });
+        let inputs = HashMap::from([("instance_dir".to_owned(), "/games/test".to_owned())]);
+        let item = json!({"slug": "example-pack", "file": {"id": 1234}});
+        substitute_minecraft_action_tokens(&mut params, &inputs, Some(&item), Some("version-42"));
+        assert_eq!(params, json!({
+            "project": {"slug": "example-pack"},
+            "version": "version-42",
+            "directory": "/games/test",
+            "nested": [1234]
+        }));
+    }
+
+    #[test]
+    fn missing_action_inputs_do_not_invent_values() {
+        let mut params = json!({
+            "project": {"$item": "slug"},
+            "version": {"$selected_version": true},
+            "directory": {"$input": "missing"}
+        });
+        substitute_minecraft_action_tokens(&mut params, &HashMap::new(), None, None);
+        assert_eq!(params, json!({
+            "project": null,
+            "version": null,
+            "directory": ""
+        }));
+    }
+
+    #[test]
+    fn records_only_install_and_update_operations() {
+        assert_eq!(minecraft_task_outcome("minecraft.instances.install.modrinth"), Some("installed"));
+        assert_eq!(minecraft_task_outcome("minecraft.instances.install.curseforge"), Some("installed"));
+        assert_eq!(minecraft_task_outcome("minecraft.instances.native.modpack.update.apply"), Some("updated"));
+        assert_eq!(minecraft_task_outcome("minecraft.instances.native.content.update"), Some("updated"));
+        assert_eq!(minecraft_task_outcome("minecraft.instances.native.content.remove"), None);
+    }
 }
