@@ -1974,6 +1974,7 @@ impl AuroraShell {
                     .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("NATIVE RUST ENGINE"))
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Minecraft"))
                     .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Modrinth and CurseForge share Ferrum's native installer, instance registry, update engine and launch pipeline."))
+                    .child(module_artwork_element("io.github.waddon1.minecraft", 184.))
                     .child(div().flex().flex_wrap().gap_2()
                         .children(contribution.into_iter().flat_map(|value| value.screens.iter()).map(|candidate| {
                             let id = candidate.id.clone();
@@ -2035,6 +2036,7 @@ impl AuroraShell {
                 .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MASS EFFECT LEGENDARY EDITION"))
                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Legendary Edition Multiplayer"))
                 .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Detect the game installation, install LMP, and update LMP, MilanHost and LMP Launcher independently."))
+                .child(module_artwork_element("io.github.waddon1.mass-effect", 184.))
                 .child(div().flex().flex_wrap().gap_2()
                     .children(contribution.into_iter().flat_map(|value| value.screens.iter()).map(|candidate| {
                         let id = candidate.id.clone();
