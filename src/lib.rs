@@ -340,22 +340,30 @@ async fn install_reviewed_module_inner(
     Ok(destination)
 }
 
-/// Retrieve the validated native Minecraft UI contribution for GPUI and other frontends.
-pub async fn minecraft_ui_contribution() -> Result<Option<module_system::protocol::UiContribution>> {
-    let (registry, _report) = module_system::module_client::discover_ui_contributions(&data_root()).await?;
-    Ok(registry.get(module_system::minecraft_client::MINECRAFT_MODULE_ID).cloned())
+/// Retrieve a validated declarative UI contribution from any enabled installed module.
+pub async fn module_ui_contribution(
+    module_id: &str,
+) -> Result<Option<module_system::protocol::UiContribution>> {
+    let (registry, _report) =
+        module_system::module_client::discover_ui_contributions(&data_root()).await?;
+    Ok(registry.get(module_id).cloned())
 }
 
-/// Dispatch an action declared by the native Minecraft module UI.
-pub async fn dispatch_minecraft_ui_action(
+/// Retrieve the native Minecraft UI contribution for compatibility with existing frontends.
+pub async fn minecraft_ui_contribution() -> Result<Option<module_system::protocol::UiContribution>> {
+    module_ui_contribution(module_system::minecraft_client::MINECRAFT_MODULE_ID).await
+}
+
+/// Dispatch an action declared by any validated module UI contribution.
+pub async fn dispatch_module_ui_action(
     contribution: &module_system::protocol::UiContribution,
     action: &module_system::protocol::UiAction,
 ) -> Result<serde_json::Value> {
     module_system::module_client::dispatch_ui_action(&data_root(), contribution, action).await
 }
 
-/// Dispatch a native Minecraft action and forward operation-stage progress.
-pub async fn dispatch_minecraft_ui_action_with_progress<F>(
+/// Dispatch a declared module UI action and forward operation-stage progress.
+pub async fn dispatch_module_ui_action_with_progress<F>(
     contribution: &module_system::protocol::UiContribution,
     action: &module_system::protocol::UiAction,
     on_progress: F,
@@ -369,6 +377,26 @@ where
         action,
         on_progress,
     ).await
+}
+
+/// Compatibility wrapper for existing Minecraft callers.
+pub async fn dispatch_minecraft_ui_action(
+    contribution: &module_system::protocol::UiContribution,
+    action: &module_system::protocol::UiAction,
+) -> Result<serde_json::Value> {
+    dispatch_module_ui_action(contribution, action).await
+}
+
+/// Compatibility wrapper for existing Minecraft callers.
+pub async fn dispatch_minecraft_ui_action_with_progress<F>(
+    contribution: &module_system::protocol::UiContribution,
+    action: &module_system::protocol::UiAction,
+    on_progress: F,
+) -> Result<serde_json::Value>
+where
+    F: FnMut(serde_json::Value),
+{
+    dispatch_module_ui_action_with_progress(contribution, action, on_progress).await
 }
 
 /// Open a validated HTTP(S) link in the operating system's default browser.
