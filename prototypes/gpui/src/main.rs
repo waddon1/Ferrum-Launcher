@@ -301,15 +301,30 @@ impl AuroraShell {
         self.account_notice = Some("Contacting Microsoft to start secure device sign-in…".to_owned());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let code_entity = this.clone();
-            let code_cx = &mut *cx;
-            let result = ferrum_launcher::microsoft_sign_in_with_device_code(move |uri, code| {
-                let _ = code_entity.update(code_cx, |this, cx| {
-                    this.account_device_code = Some((uri, code));
-                    this.account_notice = Some("Enter the code on Microsoft's device sign-in page. Keep Ferrum open while sign-in completes.".to_owned());
-                    cx.notify();
-                });
-            }).await;
+            // The authentication callback must be Send, while GPUI's AsyncApp is
+            // deliberately !Send. Bridge the device code back to this GPUI task
+            // through a Tokio channel instead of capturing the UI context.
+            let (code_tx, mut code_rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+            let sign_in = ferrum_launcher::microsoft_sign_in_with_device_code(move |uri, code| {
+                let _ = code_tx.send((uri, code));
+            });
+            tokio::pin!(sign_in);
+
+            let result = loop {
+                tokio::select! {
+                    result = &mut sign_in => break result,
+                    code = code_rx.recv() => {
+                        if let Some((uri, code)) = code {
+                            let _ = this.update(cx, |this, cx| {
+                                this.account_device_code = Some((uri, code));
+                                this.account_notice = Some("Enter the code on Microsoft's device sign-in page. Keep Ferrum open while sign-in completes.".to_owned());
+                                cx.notify();
+                            });
+                        }
+                    }
+                }
+            };
+
             let _ = this.update(cx, |this, cx| {
                 this.account_signing_in = false;
                 match result {
