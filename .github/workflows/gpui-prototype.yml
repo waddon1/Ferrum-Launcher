@@ -43,3 +43,5 @@ jobs:
             libxcb-xfixes0-dev
       - name: Check GPUI prototype
         run: cargo check --manifest-path prototypes/gpui/Cargo.toml
+      - name: Test native Minecraft UI action bindings
+        run: cargo test --manifest-path prototypes/gpui/Cargo.toml minecraft_ui_binding_tests
