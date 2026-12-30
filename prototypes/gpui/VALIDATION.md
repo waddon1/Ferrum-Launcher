@@ -126,3 +126,12 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Each Mass Effect component has its own status/version and update action; one component's update does not imply the others are updated.
 - [ ] Prototype-only status is clearly distinguished from live installation detection or module-host state.
 - [ ] Workspace cards remain readable at narrow widths and high DPI.
+
+
+## Game artwork
+
+- [ ] Open Library and confirm Minecraft and Mass Effect cards request their official artwork through GPUI's native image loader.
+- [ ] Open Discover and confirm the same artwork appears on official module cards.
+- [ ] Launch Aurora without network access and confirm artwork failures show the fallback without blocking navigation or module actions.
+- [ ] Simulate an unavailable image URL and confirm the card remains correctly sized and readable.
+- [ ] Confirm artwork loading does not introduce a webview, telemetry, or background polling.
