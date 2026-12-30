@@ -80,6 +80,17 @@ fn module_artwork_element(module_id: &str, height: f32) -> impl IntoElement {
                     }),
             )
         })
+        .child(
+            div()
+                .w_full()
+                .text_xs()
+                .text_color(rgb(COLOR_TEXT_QUIET))
+                .child(match module_id {
+                    "io.github.waddon1.minecraft" => "Artwork © Mojang Studios / Microsoft",
+                    "io.github.waddon1.mass-effect" => "Artwork © Electronic Arts / BioWare",
+                    _ => "Official game artwork",
+                }),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
