@@ -132,6 +132,7 @@ Do not replace the production egui shell until the prototype has passed the desk
 
 - [ ] Open Library and confirm Minecraft and Mass Effect cards request their official artwork through GPUI's native image loader.
 - [ ] Open Discover and confirm the same artwork appears on official module cards.
+- [ ] Open Minecraft and Mass Effect workspaces and confirm the matching artwork appears in each module header.
 - [ ] Launch Aurora without network access and confirm artwork failures show the fallback without blocking navigation or module actions.
 - [ ] Simulate an unavailable image URL and confirm the card remains correctly sized and readable.
 - [ ] Confirm artwork loading does not introduce a webview, telemetry, or background polling.
