@@ -59,6 +59,10 @@
 - [x] Explicit modpack update check/apply and per-instance mod/resource-pack/shader-pack actions are dispatched through the native module client.
 - [x] GPUI dispatch validates actions against the contributed UI and preserves module-host permission checks.
 - [x] Native module installer progress notifications are forwarded by Core and displayed as stage, byte and file-count progress in GPUI.
+- [x] Core exposes a game-neutral validated module UI contribution and action-dispatch facade while retaining the Minecraft compatibility wrappers.
+- [x] Aurora loads the Mass Effect module's declarative UI contribution and renders its installation discovery, LMP installation and update screens.
+- [x] Mass Effect UI actions dispatch through Core's declared-action validation and permission-checked module host.
+- [ ] Verify Mass Effect Steam/Proton detection, fresh LMP installation, LMP delta update, independent MilanHost/LMP Launcher updates and launch on Bazzite.
 - [ ] Merge/release companion module PR #56, then verify the native module binary emits progress frames during actual Modrinth/CurseForge installs.
 - [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak; confirm live progress from the module binary.
 - [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
