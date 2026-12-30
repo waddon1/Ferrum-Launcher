@@ -102,6 +102,15 @@ pub async fn fetch_release(url: &str) -> Result<ModuleRelease> {
     ModuleRelease::parse(&bytes)
 }
 
+/// Fetch mutable release metadata while bypassing intermediary HTTP caches.
+/// Used when preparing and revalidating an explicit permission review.
+pub async fn fetch_release_fresh(url: &str) -> Result<ModuleRelease> {
+    validate_https_url(url, "module release metadata URL")?;
+    let bytes = crate::util::get_bytes_capped_fresh(url, MAX_RELEASE_METADATA_BYTES).await
+        .with_context(|| format!("failed to fetch fresh module release metadata from {url}"))?;
+    ModuleRelease::parse(&bytes)
+}
+
 pub fn current_platform() -> (OperatingSystem, Architecture) {
     let os = if cfg!(target_os = "windows") {
         OperatingSystem::Windows

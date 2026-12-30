@@ -24,16 +24,73 @@ static STAGING_ID: AtomicU64 = AtomicU64::new(1);
 /// Existing versions are never overwritten. The release metadata must come from
 /// a catalogue the user has chosen to trust; SHA-256 verifies package integrity,
 /// not publisher identity.
+/// Install a module using the normal freshly fetched manifest.
 pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result<PathBuf> {
+    install_module_inner(release, None, None, None, data_root).await
+}
+
+/// Install only if the freshly fetched manifest is byte-for-byte equivalent to
+/// the manifest shown in the user's permission review.
+pub async fn install_module_reviewed(
+    release: &ModuleRelease,
+    reviewed_manifest: &ModuleManifest,
+    data_root: &Path,
+) -> Result<PathBuf> {
+    install_module_inner(release, Some(reviewed_manifest), None, None, data_root).await
+}
+
+/// Install a reviewed release and report archive download bytes as they arrive.
+pub async fn install_module_reviewed_with_progress(
+    release: &ModuleRelease,
+    reviewed_manifest: &ModuleManifest,
+    data_root: &Path,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> Result<PathBuf> {
+    install_module_inner(release, Some(reviewed_manifest), Some(progress), None, data_root).await
+}
+
+/// Install a reviewed release with byte progress and cancellation scoped to this task.
+pub async fn install_module_reviewed_with_progress_and_cancel(
+    release: &ModuleRelease,
+    reviewed_manifest: &ModuleManifest,
+    data_root: &Path,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<PathBuf> {
+    install_module_inner(release, Some(reviewed_manifest), Some(progress), Some(cancelled), data_root).await
+}
+
+async fn install_module_inner(
+    release: &ModuleRelease,
+    reviewed_manifest: Option<&ModuleManifest>,
+    progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
+    data_root: &Path,
+) -> Result<PathBuf> {
     release.validate()?;
     let (os, architecture) = current_platform();
     let asset = release.asset_for(os, architecture)
         .context("no package is available for this operating system and architecture")?
         .clone();
 
-    let archive = crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES)
-        .await
-        .with_context(|| format!("downloading module package for {}", release.module_id))?;
+    let archive = match (progress, cancelled) {
+        (Some(progress), Some(cancelled)) => crate::util::get_bytes_capped_with_progress_and_cancel(
+            &asset.archive_url, MAX_ARCHIVE_BYTES, progress, cancelled,
+        ).await,
+        (Some(progress), None) => crate::util::get_bytes_capped_with_progress(
+            &asset.archive_url, MAX_ARCHIVE_BYTES, progress,
+        ).await,
+        _ => crate::util::get_bytes_capped(&asset.archive_url, MAX_ARCHIVE_BYTES).await,
+    }.with_context(|| format!("downloading module package for {}", release.module_id))?;
+    // Publish a definitive completed-transfer value even when the server omitted
+    // Content-Length, so the UI can hide Cancel before verification/extraction.
+    if let Some(progress) = progress {
+        let complete = archive.len() as u64;
+        progress(complete, complete);
+    }
+    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        bail!("module installation cancelled");
+    }
     let digest = Sha256::digest(&archive)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -42,11 +99,17 @@ pub async fn install_module(release: &ModuleRelease, data_root: &Path) -> Result
         bail!("SHA-256 verification failed for module package");
     }
 
-    let manifest_bytes = crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024)
-        .await.context("downloading module manifest")?;
+    let manifest_bytes = if reviewed_manifest.is_some() {
+        crate::util::get_bytes_capped_fresh(&release.manifest_url, 1024 * 1024).await
+    } else {
+        crate::util::get_bytes_capped(&release.manifest_url, 1024 * 1024).await
+    }.context("downloading module manifest")?;
     let manifest: ModuleManifest = serde_json::from_slice(&manifest_bytes)
         .context("module manifest is invalid JSON")?;
     manifest.validate().map_err(anyhow::Error::msg)?;
+    if reviewed_manifest.is_some_and(|reviewed| reviewed != &manifest) {
+        bail!("module manifest changed after permission review; review it again");
+    }
     manifest.ensure_core_compatible(env!("CARGO_PKG_VERSION")).map_err(anyhow::Error::msg)?;
     if manifest.id != release.module_id || manifest.version != release.version {
         bail!("release metadata and module manifest identity/version do not match");

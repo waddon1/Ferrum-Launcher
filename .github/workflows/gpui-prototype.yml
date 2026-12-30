@@ -1,0 +1,47 @@
+name: GPUI prototype
+
+on:
+  pull_request:
+    paths:
+      - "prototypes/gpui/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/gpui-prototype.yml"
+  push:
+    branches:
+      - "prototype/aurora-2-clean"
+    paths:
+      - "prototypes/gpui/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/gpui-prototype.yml"
+  workflow_dispatch:
+
+jobs:
+  linux-check:
+    name: Linux GPUI compile check
+    runs-on: ubuntu-24.04
+    steps:
+      # GitHub serves this repository with SHA-256 object IDs. Configure the
+      # runner before checkout initializes its local repository.
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GPUI system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfontconfig1-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+      - name: Check GPUI prototype
+        run: cargo check --manifest-path prototypes/gpui/Cargo.toml
+      - name: Test native Minecraft UI action bindings
+        run: cargo test --manifest-path prototypes/gpui/Cargo.toml minecraft_ui_binding_tests

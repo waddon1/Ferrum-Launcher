@@ -132,6 +132,10 @@ impl RepositoryCatalogue {
 
 /// Fetch and verify the identity of the configured official module catalogue.
 pub async fn fetch_official_catalogue() -> Result<RepositoryCatalogue> {
+    // The Mass Effect module branch is the authoritative combined catalogue:
+    // it currently contains both Minecraft and Mass Effect entries. The
+    // historical Minecraft branch is stale and contains an older duplicate
+    // Minecraft module record, so it must not be merged into this feed.
     let catalogue = fetch_catalogue(OFFICIAL_CATALOGUE_URL).await?;
     if catalogue.repository_id != "io.github.waddon1.ferrum-modules" {
         bail!("official module catalogue returned an unexpected repository identity");

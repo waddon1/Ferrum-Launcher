@@ -152,19 +152,44 @@ pub const MAX_DOWNLOAD: usize = 2 * 1024 * 1024 * 1024;
 /// Download into memory, refusing anything bigger than `max` bytes (checked while streaming, so a
 /// server that lies about, or omits, Content-Length cannot make us exhaust memory).
 pub async fn get_bytes_capped(url: &str, max: usize) -> Result<Vec<u8>> {
-    get_bytes_capped_with_cache_policy(url, max, false).await
+    get_bytes_capped_with_cache_policy(url, max, false, None, None).await
 }
 
 /// Fetch mutable repository metadata while bypassing intermediary HTTP caches.
 pub async fn get_bytes_capped_fresh(url: &str, max: usize) -> Result<Vec<u8>> {
-    get_bytes_capped_with_cache_policy(url, max, true).await
+    get_bytes_capped_with_cache_policy(url, max, true, None, None).await
+}
+
+/// Download a bounded response while reporting byte-level progress.
+pub async fn get_bytes_capped_with_progress(
+    url: &str,
+    max: usize,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> Result<Vec<u8>> {
+    get_bytes_capped_with_cache_policy(url, max, false, Some(progress), None).await
+}
+
+/// Download a bounded response with byte progress and a per-operation cancellation flag.
+pub async fn get_bytes_capped_with_progress_and_cancel(
+    url: &str,
+    max: usize,
+    progress: &(dyn Fn(u64, u64) + Send + Sync),
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<u8>> {
+    get_bytes_capped_with_cache_policy(url, max, false, Some(progress), Some(cancelled)).await
 }
 
 async fn get_bytes_capped_with_cache_policy(
     url: &str,
     max: usize,
     bypass_cache: bool,
+    progress: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<Vec<u8>> {
+    use std::sync::atomic::Ordering;
+    if cancelled.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        bail!("download cancelled");
+    }
     let mut request = http().get(url);
     if bypass_cache {
         request = request
@@ -180,16 +205,26 @@ async fn get_bytes_capped_with_cache_policy(
     if resp.content_length().is_some_and(|l| l > max as u64) {
         bail!("{url} is larger than the allowed {max} bytes");
     }
+    let expected = resp.content_length().unwrap_or(0);
+    if let Some(progress) = progress {
+        progress(0, expected);
+    }
     let mut buf = Vec::new();
     while let Some(chunk) = resp
         .chunk()
         .await
         .with_context(|| format!("reading {url}"))?
     {
+        if cancelled.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            bail!("download cancelled");
+        }
         if download_chunk_exceeds_limit(buf.len(), chunk.len(), max) {
             bail!("{url} is larger than the allowed {max} bytes");
         }
         buf.extend_from_slice(&chunk);
+        if let Some(progress) = progress {
+            progress(buf.len() as u64, expected);
+        }
     }
     Ok(buf)
 }
