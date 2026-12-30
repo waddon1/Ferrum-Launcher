@@ -1831,7 +1831,7 @@ impl AuroraShell {
                                     .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
                                     .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
                                     .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Open Microsoft sign-in page"))
-                            ))
+                            )
                         })
                         .when(self.confirm_account_sign_out, |panel| {
                             panel.child(div().flex().gap_2()
