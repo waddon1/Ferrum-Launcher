@@ -1987,10 +1987,10 @@ impl AuroraShell {
                     .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3().flex().flex_col().gap_3();
                 if let Some(action) = refresh_action {
                     let action = action.clone();
-                    let refresh_id = format!("{id}:refresh");
+                    let result_key = key.clone();
                     list = list.child(div().id(format!("minecraft-list-refresh-{id}"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.invoke_minecraft_action(refresh_id.clone(), action.clone(), None, None, cx);
+                            this.invoke_minecraft_action(result_key.clone(), action.clone(), None, None, cx);
                         }))
                         .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
                         .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
