@@ -116,6 +116,8 @@ struct AuroraShell {
     minecraft_focused_input: Option<String>,
     minecraft_status: Option<String>,
     mass_effect_screens: Vec<String>,
+    mass_effect_contribution: Option<ferrum_launcher::module_system::protocol::UiContribution>,
+    mass_effect_screen: String,
     mass_effect_loading: bool,
     mass_effect_status: Option<String>,
 }
@@ -180,6 +182,8 @@ impl AuroraShell {
             minecraft_focused_input: None,
             minecraft_status: None,
             mass_effect_screens: Vec::new(),
+            mass_effect_contribution: None,
+            mass_effect_screen: "installations".to_owned(),
             mass_effect_loading: false,
             mass_effect_status: None,
         }
@@ -196,18 +200,28 @@ impl AuroraShell {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let result = ferrum_launcher::mass_effect_ui_screens().await;
+            let result = ferrum_launcher::module_ui_contribution("io.github.waddon1.mass-effect").await;
             let _ = this.update(cx, |this, cx| {
                 this.mass_effect_loading = false;
                 match result {
-                    Ok(screens) => {
-                        this.mass_effect_screens = screens;
-                        this.mass_effect_status = Some(format!(
-                            "Module protocol connected. {} workspace screens reported.",
-                            this.mass_effect_screens.len()
-                        ));
+                    Ok(Some(contribution)) => {
+                        this.mass_effect_screens = contribution.screens.iter()
+                            .map(|screen| screen.title.clone()).collect();
+                        if !contribution.screens.iter().any(|screen| screen.id == this.mass_effect_screen) {
+                            this.mass_effect_screen = contribution.screens.first()
+                                .map(|screen| screen.id.clone())
+                                .unwrap_or_else(|| "installations".to_owned());
+                        }
+                        this.mass_effect_contribution = Some(contribution);
+                        this.mass_effect_status = Some("Mass Effect module UI connected. Workflows are loaded from the module.".to_owned());
+                    }
+                    Ok(None) => {
+                        this.mass_effect_contribution = None;
+                        this.mass_effect_screens.clear();
+                        this.mass_effect_status = Some("Enable the installed Mass Effect module and approve its declared UI permissions.".to_owned());
                     }
                     Err(error) => {
+                        this.mass_effect_contribution = None;
                         this.mass_effect_screens.clear();
                         this.mass_effect_status = Some(format!("Mass Effect module unavailable: {error:#}"));
                     }
@@ -262,8 +276,17 @@ impl AuroraShell {
         cx: &mut Context<Self>,
     ) {
         if self.minecraft_action_running.is_some() { return; }
-        let Some(contribution) = self.minecraft_contribution.clone() else {
-            self.minecraft_status = Some("The native Minecraft module interface is unavailable.".to_owned());
+        let contribution = if self.active == Destination::MassEffect {
+            self.mass_effect_contribution.clone()
+        } else {
+            self.minecraft_contribution.clone()
+        };
+        let Some(contribution) = contribution else {
+            self.minecraft_status = Some(if self.active == Destination::MassEffect {
+                "The Mass Effect module interface is unavailable.".to_owned()
+            } else {
+                "The native Minecraft module interface is unavailable.".to_owned()
+            });
             cx.notify();
             return;
         };
@@ -311,7 +334,7 @@ impl AuroraShell {
                 let on_progress = move |progress| {
                     progress_tx.send_replace(progress);
                 };
-                ferrum_launcher::dispatch_minecraft_ui_action_with_progress(
+                ferrum_launcher::dispatch_module_ui_action_with_progress(
                     &dispatch_contribution,
                     &dispatch_action,
                     on_progress,
@@ -1776,12 +1799,33 @@ impl AuroraShell {
     }
 
     fn mass_effect_workspace(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let contribution = self.mass_effect_contribution.as_ref();
+        let screen = contribution.and_then(|value| value.screens.iter()
+            .find(|screen| screen.id == self.mass_effect_screen));
         div().flex().flex_col().gap_5()
             .child(div().rounded_lg().bg(rgb(COLOR_SURFACE_HERO)).border_1()
-                .border_color(rgb(0x34303a)).p_6().flex().flex_col().gap_2()
+                .border_color(rgb(0x34303a)).p_6().flex().flex_col().gap_3()
                 .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MASS EFFECT LEGENDARY EDITION"))
                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Legendary Edition Multiplayer"))
                 .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Detect the game installation, install LMP, and update LMP, MilanHost and LMP Launcher independently."))
+                .child(div().flex().flex_wrap().gap_2()
+                    .children(contribution.into_iter().flat_map(|value| value.screens.iter()).map(|candidate| {
+                        let id = candidate.id.clone();
+                        let selected = self.mass_effect_screen == candidate.id;
+                        div().id(format!("mass-effect-screen-{id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.mass_effect_screen = id.clone();
+                                this.minecraft_status = None;
+                                cx.notify();
+                            }))
+                            .px_3().py_2().rounded_md()
+                            .bg(rgb(if selected { COLOR_SURFACE_SELECTED } else { COLOR_BUTTON_SECONDARY }))
+                            .border_1().border_color(rgb(if selected { COLOR_ACCENT_BORDER } else { COLOR_BUTTON_BORDER }))
+                            .hover(|style| style.bg(rgb(0x343d49)))
+                            .text_color(rgb(if selected { COLOR_TEXT_BRIGHT } else { COLOR_TEXT_SECONDARY }))
+                            .text_sm().child(candidate.title.clone())
+                    }))
+                )
                 .child(div().id("refresh-mass-effect-module")
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_mass_effect_module(cx)))
                     .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
@@ -1790,15 +1834,26 @@ impl AuroraShell {
                     .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
                     .child(if self.mass_effect_loading { "Connecting…" } else { "Reconnect module" }))
             )
+            .when(self.mass_effect_loading, |panel| {
+                panel.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).child("Loading Mass Effect workflows…"))
+            })
             .when(self.mass_effect_status.is_some(), |panel| {
                 panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_4()
                     .text_color(rgb(COLOR_TEXT_SECONDARY))
                     .child(self.mass_effect_status.clone().unwrap_or_default()))
             })
-            .children(self.mass_effect_screens.iter().map(|screen| {
-                div().rounded_md().bg(rgb(COLOR_SURFACE)).p_3()
-                    .text_color(rgb(COLOR_TEXT_SECONDARY)).child(screen.clone())
-            }))
+            .when(screen.is_some(), |panel| {
+                let screen = screen.unwrap();
+                panel.child(div().flex().flex_col().gap_4()
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
+                    .children(screen.nodes.iter().map(|node| self.render_minecraft_node(node, cx))))
+            })
+            .when(self.minecraft_status.is_some(), |panel| {
+                panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                    .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
+                    .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                    .child(self.minecraft_status.clone().unwrap_or_default()))
+            })
     }
 
     fn render_minecraft_node(
