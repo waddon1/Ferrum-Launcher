@@ -54,6 +54,7 @@
 - [x] Local MRPack and CurseForge ZIP inputs can use the desktop archive picker and native install RPCs.
 - [x] Native module file and folder picker controls open the system chooser and store the selected path.
 - [x] Provider project links open in the system browser after HTTP(S) URL validation.
+- [x] Native Minecraft UI binding tests cover nested input/item/version substitution, missing values and install/update task classification.
 - [x] Native instance actions are rendered from the module contribution: list, Play, Stop, inspect, rename, duplicate, delete and launch settings.
 - [x] Explicit modpack update check/apply and per-instance mod/resource-pack/shader-pack actions are dispatched through the native module client.
 - [x] GPUI dispatch validates actions against the contributed UI and preserves module-host permission checks.
