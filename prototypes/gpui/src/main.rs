@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use gpui::{
     div, prelude::*, px, rgb, rgba, App, AnimationExt as _, Context, IntoElement, Render,
-    FocusHandle, KeyDownEvent, SpringAnimation, SpringConfig, Window, WindowOptions,
+    FocusHandle, KeyDownEvent, SpringAnimation, SpringConfig, Window, WindowOptions, img,
 };
 
 // Aurora 2.0 palette: keep visual tokens centralized for consistent iteration.
@@ -36,6 +36,51 @@ const COLOR_SIDEBAR_BORDER: u32 = 0x272e38;
 const COLOR_AVATAR: u32 = 0x343b47;
 const COLOR_BUTTON_SECONDARY: u32 = 0x252c36;
 const COLOR_BUTTON_BORDER: u32 = 0x3a4552;
+
+/// Official game artwork used by Aurora's Library and Module Store cards.
+/// GPUI's native image loader handles HTTP(S), decoding, loading and failure fallback.
+fn module_artwork_url(module_id: &str) -> Option<&'static str> {
+    match module_id {
+        "io.github.waddon1.minecraft" => Some(
+            "https://www.minecraft.net/content/dam/minecraftnet/games/minecraft/key-art/PDP-Box-Art_Vanilla_Standard_1920x1080.jpg",
+        ),
+        "io.github.waddon1.mass-effect" => Some(
+            "https://cdn.akamai.steamstatic.com/steam/apps/1328670/header.jpg",
+        ),
+        _ => None,
+    }
+}
+
+fn module_artwork_element(module_id: &str, height: f32) -> impl IntoElement {
+    let artwork = module_artwork_url(module_id).map(str::to_owned);
+    div()
+        .w_full()
+        .h(px(height))
+        .rounded_md()
+        .overflow_hidden()
+        .bg(rgb(COLOR_SURFACE_SUBTLE))
+        .when_some(artwork, |container, url| {
+            container.child(
+                img(url)
+                    .w_full()
+                    .h_full()
+                    .with_loading(|| {
+                        div().size_full().bg(rgb(COLOR_SURFACE_SUBTLE)).into_any_element()
+                    })
+                    .with_fallback(|| {
+                        div()
+                            .size_full()
+                            .bg(rgb(COLOR_SURFACE_SUBTLE))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(COLOR_TEXT_MUTED))
+                            .child("Artwork unavailable")
+                            .into_any_element()
+                    }),
+            )
+        })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Destination {
@@ -1418,10 +1463,11 @@ impl AuroraShell {
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
                                 .border_color(rgb(COLOR_BORDER))
-                                .p_5()
+                                .p_4()
                                 .flex()
                                 .flex_col()
-                                .gap_2()
+                                .gap_3()
+                                .child(module_artwork_element(&module.id, 156.))
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, module.version)))
@@ -1518,10 +1564,11 @@ impl AuroraShell {
                                 .bg(rgb(COLOR_SURFACE))
                                 .border_1()
                                 .border_color(rgb(COLOR_BORDER))
-                                .p_5()
+                                .p_4()
                                 .flex()
                                 .flex_col()
-                                .gap_2()
+                                .gap_3()
+                                .child(module_artwork_element(&module.id, 156.))
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(module.id.clone()))
