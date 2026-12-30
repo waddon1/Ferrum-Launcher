@@ -349,6 +349,51 @@ pub async fn module_ui_contribution(
     Ok(registry.get(module_id).cloned())
 }
 
+/// Safe account details for account-management screens. Never exposes access or refresh tokens.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MicrosoftAccountStatus {
+    pub username: String,
+    pub uuid: String,
+    pub token_expires_at_unix: u64,
+}
+
+/// Read the locally stored Microsoft/Minecraft account without triggering a network refresh.
+pub fn microsoft_account_status() -> Result<Option<MicrosoftAccountStatus>> {
+    Ok(auth::load()?.map(|account| MicrosoftAccountStatus {
+        username: account.username,
+        uuid: account.uuid,
+        token_expires_at_unix: account.mc_expires_at,
+    }))
+}
+
+/// Start Microsoft device-code sign-in and report the code for native UI display.
+pub async fn microsoft_sign_in_with_device_code<F>(on_device_code: F) -> Result<MicrosoftAccountStatus>
+where
+    F: FnMut(String, String) + Send,
+{
+    let account = auth::login_with_device_code(on_device_code).await?;
+    Ok(MicrosoftAccountStatus {
+        username: account.username,
+        uuid: account.uuid,
+        token_expires_at_unix: account.mc_expires_at,
+    })
+}
+
+/// Return a refreshed Minecraft session, updating encrypted local token storage when needed.
+pub async fn microsoft_refresh_session() -> Result<MicrosoftAccountStatus> {
+    let account = auth::session().await?;
+    Ok(MicrosoftAccountStatus {
+        username: account.username,
+        uuid: account.uuid,
+        token_expires_at_unix: account.mc_expires_at,
+    })
+}
+
+/// Remove the locally stored Microsoft account and encrypted token file.
+pub fn microsoft_sign_out() -> Result<bool> {
+    auth::logout()
+}
+
 /// Retrieve the native Minecraft UI contribution for compatibility with existing frontends.
 pub async fn minecraft_ui_contribution() -> Result<Option<module_system::protocol::UiContribution>> {
     module_ui_contribution(module_system::minecraft_client::MINECRAFT_MODULE_ID).await
