@@ -381,8 +381,8 @@ pub fn open_external_url(target: &str) -> Result<()> {
     let target = url.as_str();
     #[cfg(target_os = "windows")]
     let mut command = {
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", "", target]);
+        let mut command = std::process::Command::new("explorer.exe");
+        command.arg(target);
         command
     };
     #[cfg(target_os = "macos")]
