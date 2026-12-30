@@ -143,6 +143,10 @@ impl AuroraShell {
             Ok(records) => (records, None),
             Err(error) => (Vec::new(), Some(format!("{error:#}"))),
         };
+        let (microsoft_account, account_notice) = match ferrum_launcher::microsoft_account_status() {
+            Ok(account) => (account, None),
+            Err(error) => (None, Some(format!("Could not read the saved Microsoft account: {error:#}"))),
+        };
         Self {
             active: Destination::Library,
             notice: "Your installed game modules are ready.",
@@ -176,11 +180,11 @@ impl AuroraShell {
             download_history_error,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
-            microsoft_account: ferrum_launcher::microsoft_account_status().ok().flatten(),
+            microsoft_account,
             account_loading: false,
             account_signing_in: false,
             account_device_code: None,
-            account_notice: None,
+            account_notice,
             confirm_account_sign_out: false,
             minecraft_contribution: None,
             minecraft_ui_loading: false,
