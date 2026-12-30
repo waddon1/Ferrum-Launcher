@@ -70,6 +70,12 @@
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
 - [ ] Mass Effect detection, LMP installation, independent MilanHost/LMP Launcher updates and installation-registry status use the module RPC.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
+- [x] Settings loads the saved Microsoft/Minecraft account identity through Core without exposing access or refresh tokens to the UI.
+- [x] Microsoft sign-in starts the OAuth device-code flow, displays Microsoft's verification URL and user code, and completes the Xbox Live/XSTS/Minecraft Services exchange through Core.
+- [x] Microsoft session refresh is exposed through Core and reports invalid/expired sessions without displaying or leaking credentials.
+- [x] Sign-out removes the encrypted local account token file after explicit confirmation.
+- [ ] Test Microsoft device-code sign-in, token refresh, encrypted credential persistence and sign-out on Bazzite with a real eligible Minecraft Java account.
+- [ ] Test Microsoft sign-in cancellation, expired device codes, network errors and missing Xbox/Minecraft entitlement responses.
 
 ## Integration gate
 Do not replace the production egui shell until the prototype has passed the desktop checks and every existing module host, account, installation, update, launch and settings flow has been connected and regression-tested.
