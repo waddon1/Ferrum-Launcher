@@ -55,31 +55,38 @@ fn module_artwork_element(module_id: &str, height: f32) -> impl IntoElement {
     let artwork = module_artwork_url(module_id).map(str::to_owned);
     div()
         .w_full()
-        .h(px(height))
-        .rounded_md()
-        .overflow_hidden()
-        .bg(rgb(COLOR_SURFACE_SUBTLE))
-        .when_some(artwork, |container, url| {
-            container.child(
-                img(url)
-                    .w_full()
-                    .h_full()
-                    .with_loading(|| {
-                        div().size_full().bg(rgb(COLOR_SURFACE_SUBTLE)).into_any_element()
-                    })
-                    .with_fallback(|| {
-                        div()
-                            .size_full()
-                            .bg(rgb(COLOR_SURFACE_SUBTLE))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(rgb(COLOR_TEXT_MUTED))
-                            .child("Artwork unavailable")
-                            .into_any_element()
-                    }),
-            )
-        })
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .w_full()
+                .h(px(height))
+                .rounded_md()
+                .overflow_hidden()
+                .bg(rgb(COLOR_SURFACE_SUBTLE))
+                .when_some(artwork, |container, url| {
+                    container.child(
+                        img(url)
+                            .w_full()
+                            .h_full()
+                            .with_loading(|| {
+                                div().size_full().bg(rgb(COLOR_SURFACE_SUBTLE)).into_any_element()
+                            })
+                            .with_fallback(|| {
+                                div()
+                                    .size_full()
+                                    .bg(rgb(COLOR_SURFACE_SUBTLE))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(rgb(COLOR_TEXT_MUTED))
+                                    .child("Artwork unavailable")
+                                    .into_any_element()
+                            }),
+                    )
+                }),
+        )
         .child(
             div()
                 .w_full()
