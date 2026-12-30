@@ -1705,6 +1705,85 @@ impl AuroraShell {
                         .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("These preferences are loaded from and saved through Ferrum Core.")),
                 )
                 .child(
+                    div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
+                        .border_color(rgb(COLOR_BORDER)).p_5().flex().flex_col().gap_4()
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("Microsoft account"))
+                        .when(self.microsoft_account.is_some(), |panel| {
+                            let username = self.microsoft_account.as_ref().map(|account| account.username.clone()).unwrap_or_default();
+                            panel.child(div().flex().items_center().justify_between()
+                                .child(div().flex().flex_col().gap_1()
+                                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_base().child(username))
+                                    .child(div().text_color(rgb(COLOR_SUCCESS)).text_xs().child("Connected · Minecraft Java Edition session"))))
+                                .child(div().flex().gap_2()
+                                    .child(div().id("refresh-microsoft-session")
+                                        .on_click(cx.listener(|this, _, _, cx| this.refresh_microsoft_account(cx)))
+                                        .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                        .child(if self.account_loading { "Checking…" } else { "Refresh session" }))
+                                    .child(div().id("sign-out-microsoft-account")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm_account_sign_out = true;
+                                            this.account_notice = Some("Sign out of this Microsoft account on this device?".to_owned());
+                                            cx.notify();
+                                        }))
+                                        .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .text_color(rgb(COLOR_ACCENT_TEXT)).text_sm().child("Sign out")))
+                        })
+                        .when(self.microsoft_account.is_none(), |panel| {
+                            panel.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                .child("No Microsoft account is connected. Sign in to play online and access your Minecraft profile."))
+                                .child(div().id("microsoft-sign-in")
+                                    .on_click(cx.listener(|this, _, _, cx| this.start_microsoft_sign_in(cx)))
+                                    .px_4().py_3().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
+                                    .border_1().border_color(rgb(COLOR_ACCENT_BORDER))
+                                    .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                    .child(if self.account_signing_in { "Waiting for Microsoft…" } else { "Sign in with Microsoft" }))
+                        })
+                        .when(self.account_device_code.is_some(), |panel| {
+                            let (uri, code) = self.account_device_code.clone().unwrap_or_default();
+                            panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                                .border_color(rgb(COLOR_BORDER_SUBTLE)).p_4().flex().flex_col().gap_3()
+                                .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Complete sign-in in your browser"))
+                                .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Open the Microsoft device sign-in page and enter this code:"))
+                                .child(div().text_color(rgb(COLOR_ACCENT_TEXT)).text_2xl().child(code))
+                                .child(div().id("open-microsoft-device-login")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        match ferrum_launcher::open_external_url(&uri) {
+                                            Ok(()) => this.account_notice = Some("Microsoft sign-in page opened in your browser.".to_owned()),
+                                            Err(error) => this.account_notice = Some(format!("Could not open Microsoft sign-in page: {error:#}")),
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Open Microsoft sign-in page"))
+                            ))
+                        })
+                        .when(self.confirm_account_sign_out, |panel| {
+                            panel.child(div().flex().gap_2()
+                                .child(div().id("confirm-microsoft-sign-out")
+                                    .on_click(cx.listener(|this, _, _, cx| this.sign_out_microsoft_account(cx)))
+                                    .px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Confirm sign out"))
+                                .child(div().id("cancel-microsoft-sign-out")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_account_sign_out = false;
+                                        this.account_notice = None;
+                                        cx.notify();
+                                    }))
+                                    .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
+                                    .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm().child("Cancel")))
+                        })
+                        .when(self.account_notice.is_some(), |panel| {
+                            panel.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                .child(self.account_notice.clone().unwrap_or_default()))
+                        })
+                )
+                .child(
                     div()
                         .rounded_lg()
                         .bg(rgb(COLOR_SURFACE))
