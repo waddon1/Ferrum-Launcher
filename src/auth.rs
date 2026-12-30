@@ -286,6 +286,14 @@ async fn account_from_ms(client_id: &str, access: &str, refresh: String) -> Resu
 }
 
 pub async fn login() -> Result<Account> {
+    login_with_device_code(|uri, code| events::device_code(&uri, &code)).await
+}
+
+/// Run Microsoft device-code sign-in and report the user-facing code as soon as it is available.
+pub async fn login_with_device_code<F>(mut on_device_code: F) -> Result<Account>
+where
+    F: FnMut(String, String) + Send,
+{
     let dc: DeviceCode = {
         let resp = util::http()
             .post(DEVICE_URL)
@@ -309,7 +317,7 @@ pub async fn login() -> Result<Account> {
         resp.json().await?
     };
 
-    events::device_code(&dc.verification_uri, &dc.user_code);
+    on_device_code(dc.verification_uri.clone(), dc.user_code.clone());
     events::say("Waiting for you to finish in the browser...");
 
     let deadline = now() + dc.expires_in;
