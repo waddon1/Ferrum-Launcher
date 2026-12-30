@@ -104,6 +104,12 @@ struct AuroraShell {
     download_history_error: Option<String>,
     settings: ferrum_launcher::settings::Settings,
     settings_notice: Option<String>,
+    microsoft_account: Option<ferrum_launcher::MicrosoftAccountStatus>,
+    account_loading: bool,
+    account_signing_in: bool,
+    account_device_code: Option<(String, String)>,
+    account_notice: Option<String>,
+    confirm_account_sign_out: bool,
     minecraft_contribution: Option<ferrum_launcher::module_system::protocol::UiContribution>,
     minecraft_ui_loading: bool,
     minecraft_ui_error: Option<String>,
@@ -170,6 +176,12 @@ impl AuroraShell {
             download_history_error,
             settings: ferrum_launcher::load_settings(),
             settings_notice: None,
+            microsoft_account: ferrum_launcher::microsoft_account_status().ok().flatten(),
+            account_loading: false,
+            account_signing_in: false,
+            account_device_code: None,
+            account_notice: None,
+            confirm_account_sign_out: false,
             minecraft_contribution: None,
             minecraft_ui_loading: false,
             minecraft_ui_error: None,
@@ -191,6 +203,76 @@ impl AuroraShell {
 }
 
 impl AuroraShell {
+    fn refresh_microsoft_account(&mut self, cx: &mut Context<Self>) {
+        if self.account_loading { return; }
+        self.account_loading = true;
+        self.account_notice = Some("Checking the saved Microsoft account and refreshing its Minecraft session…".to_owned());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::microsoft_refresh_session().await;
+            let _ = this.update(cx, |this, cx| {
+                this.account_loading = false;
+                match result {
+                    Ok(account) => {
+                        this.microsoft_account = Some(account);
+                        this.account_notice = Some("Microsoft account session is valid and refreshed.".to_owned());
+                    }
+                    Err(error) => {
+                        this.microsoft_account = ferrum_launcher::microsoft_account_status().ok().flatten();
+                        this.account_notice = Some(format!("Could not refresh the Microsoft session: {error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn start_microsoft_sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.account_signing_in { return; }
+        self.account_signing_in = true;
+        self.account_device_code = None;
+        self.account_notice = Some("Contacting Microsoft to start secure device sign-in…".to_owned());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = ferrum_launcher::microsoft_sign_in_with_device_code(move |uri, code| {
+                let _ = this.update(cx, |this, cx| {
+                    this.account_device_code = Some((uri, code));
+                    this.account_notice = Some("Enter the code on Microsoft's device sign-in page. Keep Ferrum open while sign-in completes.".to_owned());
+                    cx.notify();
+                });
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.account_signing_in = false;
+                match result {
+                    Ok(account) => {
+                        this.microsoft_account = Some(account.clone());
+                        this.account_device_code = None;
+                        this.account_notice = Some(format!("Signed in successfully as {}.", account.username));
+                    }
+                    Err(error) => {
+                        this.account_notice = Some(format!("Microsoft sign-in failed: {error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn sign_out_microsoft_account(&mut self, cx: &mut Context<Self>) {
+        match ferrum_launcher::microsoft_sign_out() {
+            Ok(_) => {
+                self.microsoft_account = None;
+                self.account_device_code = None;
+                self.confirm_account_sign_out = false;
+                self.account_notice = Some("Microsoft account signed out. Its locally stored Minecraft tokens were removed.".to_owned());
+            }
+            Err(error) => {
+                self.account_notice = Some(format!("Could not sign out: {error:#}"));
+            }
+        }
+        cx.notify();
+    }
+
     fn refresh_mass_effect_module(&mut self, cx: &mut Context<Self>) {
         if self.mass_effect_loading {
             return;
@@ -697,6 +779,7 @@ impl AuroraShell {
                     Destination::Discover => this.refresh_catalogue(cx),
                     Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                     Destination::MassEffect => this.refresh_mass_effect_module(cx),
+                    Destination::Settings => this.refresh_microsoft_account(cx),
                     _ => cx.notify(),
                 }
             }))
@@ -724,6 +807,7 @@ impl AuroraShell {
                         Destination::Discover => this.refresh_catalogue(cx),
                         Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                         Destination::MassEffect => this.refresh_mass_effect_module(cx),
+                        Destination::Settings => this.refresh_microsoft_account(cx),
                         _ => cx.notify(),
                     }
                 }
