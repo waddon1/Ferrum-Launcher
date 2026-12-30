@@ -97,7 +97,6 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] Every Aurora dialog is rendered through the shared `dialog_overlay` shell; no dialog creates a separate backdrop or Escape handler.
 - [ ] Opening a dialog moves focus to its tracked modal container, and closing restores focus to the exact invoking control (including Escape, Decline and Accept).
 - [ ] Tab and Shift+Tab remain within the active modal dialog; verify wrapping in both directions.
-- [ ] Tab and Shift+Tab remain within the active modal dialog.
 - [ ] Escape dismisses cancellable dialogs and does not interrupt a non-cancellable commit phase.
 - [ ] Backdrop interaction cannot activate controls behind the dialog.
 - [ ] Verify focus order and visible focus indicators with keyboard-only navigation.
@@ -131,6 +130,7 @@ Do not replace the production egui shell until the prototype has passed the desk
 ## Game artwork
 
 - [ ] Open Library and confirm Minecraft and Mass Effect cards request their official artwork through GPUI's native image loader.
+- [ ] Confirm artwork attribution is visible below each image and is not clipped at card or workspace boundaries.
 - [ ] Open Discover and confirm the same artwork appears on official module cards.
 - [ ] Open Minecraft and Mass Effect workspaces and confirm the matching artwork appears in each module header.
 - [ ] Launch Aurora without network access and confirm artwork failures show the fallback without blocking navigation or module actions.
