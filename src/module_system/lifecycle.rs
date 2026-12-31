@@ -158,6 +158,8 @@ mod tests {
         assert!(ModuleLifecycleStore::load(&root.0).unwrap().is_enabled("io.example.game").unwrap());
         store.set_active_version("io.example.game", "1.2.3").unwrap();
         assert_eq!(ModuleLifecycleStore::load(&root.0).unwrap().active_version("io.example.game").unwrap(), Some("1.2.3"));
+        store.clear_active_version("io.example.game").unwrap();
+        assert_eq!(ModuleLifecycleStore::load(&root.0).unwrap().active_version("io.example.game").unwrap(), None);
     }
 
     #[test]
