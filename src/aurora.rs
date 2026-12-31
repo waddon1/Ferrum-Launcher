@@ -1008,6 +1008,27 @@ impl AuroraShell {
         };
     }
 
+    fn visible_destinations(&self) -> Vec<Destination> {
+        let mut destinations = vec![
+            Destination::Library,
+            Destination::Discover,
+            Destination::ModuleManagement,
+            Destination::Downloads,
+        ];
+        if self.installed_modules.iter().any(|module| module.active && module.enabled
+            && module.id == "io.github.waddon1.minecraft")
+        {
+            destinations.push(Destination::Minecraft);
+        }
+        if self.installed_modules.iter().any(|module| module.active && module.enabled
+            && module.id == "io.github.waddon1.mass-effect")
+        {
+            destinations.push(Destination::MassEffect);
+        }
+        destinations.push(Destination::Settings);
+        destinations
+    }
+
     fn nav_item(
         &self,
         label: &'static str,
@@ -1016,15 +1037,10 @@ impl AuroraShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.active == destination;
-        let destination_index = match destination {
-            Destination::Library => 0,
-            Destination::Discover => 1,
-            Destination::ModuleManagement => 2,
-            Destination::Downloads => 3,
-            Destination::Minecraft => 4,
-            Destination::MassEffect => 5,
-            Destination::Settings => 6,
-        };
+        let destinations = self.visible_destinations();
+        let destination_index = destinations.iter().position(|item| *item == destination).unwrap_or(0);
+        let destination_count = destinations.len();
+        let key_destinations = destinations.clone();
 
         div()
             .id(label)
@@ -1043,22 +1059,16 @@ impl AuroraShell {
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 let next = match event.keystroke.key.as_str() {
-                    "up" => Some((destination_index + 6) % 7),
-                    "down" => Some((destination_index + 1) % 7),
+                    "up" => Some((destination_index + destination_count - 1) % destination_count),
+                    "down" => Some((destination_index + 1) % destination_count),
                     "home" => Some(0),
-                    "end" => Some(6),
+                    "end" => Some(destination_count - 1),
                     "enter" | "space" => Some(destination_index),
                     _ => None,
                 };
                 if let Some(index) = next {
-                    let target = match index {
-                        0 => Destination::Library,
-                        1 => Destination::Discover,
-                        2 => Destination::ModuleManagement,
-                        3 => Destination::Downloads,
-                        4 => Destination::Minecraft,
-                        5 => Destination::MassEffect,
-                        _ => Destination::Settings,
+                    let Some(target) = key_destinations.get(index).copied() else {
+                        return;
                     };
                     this.focused_nav = index;
                     this.navigate_to(target);
