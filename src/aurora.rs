@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, App, AnimationExt as _, Context, IntoElement, Render,
+    div, prelude::*, px, rgb, rgba, App, AnimationExt as _, ClipboardItem, Context, IntoElement, Render,
     FocusHandle, KeyDownEvent, SpringAnimation, SpringConfig, Window, WindowOptions, img,
 };
 
@@ -119,6 +119,55 @@ enum LibraryFilter {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct InputSelection {
+    anchor: usize,
+    cursor: usize,
+}
+
+impl InputSelection {
+    fn collapsed(offset: usize) -> Self {
+        Self { anchor: offset, cursor: offset }
+    }
+
+    fn range(self) -> std::ops::Range<usize> {
+        self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
+    }
+
+    fn is_empty(self) -> bool {
+        self.anchor == self.cursor
+    }
+}
+
+fn previous_char_boundary(value: &str, offset: usize) -> usize {
+    value.get(..offset)
+        .and_then(|prefix| prefix.char_indices().next_back())
+        .map(|(index, _)| index)
+        .unwrap_or(0)
+}
+
+fn next_char_boundary(value: &str, offset: usize) -> usize {
+    value.get(offset..)
+        .and_then(|suffix| suffix.char_indices().nth(1))
+        .map(|(index, _)| offset + index)
+        .unwrap_or(value.len())
+}
+
+fn replace_input_range(
+    value: &str,
+    range: std::ops::Range<usize>,
+    replacement: &str,
+) -> (String, InputSelection) {
+    let mut updated = String::with_capacity(
+        value.len().saturating_sub(range.end - range.start) + replacement.len(),
+    );
+    updated.push_str(&value[..range.start]);
+    updated.push_str(replacement);
+    updated.push_str(&value[range.end..]);
+    let cursor = range.start + replacement.len();
+    (updated, InputSelection::collapsed(cursor))
+}
+
 impl LibraryFilter {
     fn label(self) -> &'static str {
         match self {
@@ -217,6 +266,7 @@ struct AuroraShell {
     minecraft_screen: String,
     minecraft_results: HashMap<String, serde_json::Value>,
     minecraft_inputs: HashMap<String, String>,
+    minecraft_input_selection: HashMap<String, InputSelection>,
     minecraft_selected_versions: HashMap<String, String>,
     minecraft_action_running: Option<String>,
     minecraft_input_focus: FocusHandle,
@@ -297,6 +347,7 @@ impl AuroraShell {
             minecraft_screen: "featured".to_owned(),
             minecraft_results: HashMap::new(),
             minecraft_inputs: HashMap::new(),
+            minecraft_input_selection: HashMap::new(),
             minecraft_selected_versions: HashMap::new(),
             minecraft_action_running: None,
             minecraft_input_focus: cx.focus_handle(),
@@ -2798,43 +2849,193 @@ impl AuroraShell {
     ) -> impl IntoElement {
         let click_input_id = id.to_owned();
         let key_input_id = id.to_owned();
-        let current = value.to_owned();
-        let is_empty = current.is_empty();
-        let shown = if is_empty {
-            placeholder.unwrap_or("Enter a value").to_owned()
-        } else if secret {
-            "•".repeat(current.chars().count())
+        let initial_cursor = value.len();
+        let selection = self.minecraft_input_selection.get(id).copied()
+            .unwrap_or_else(|| InputSelection::collapsed(initial_cursor));
+        let selected = selection.range();
+        let is_empty = value.is_empty();
+
+        let (before, selected_text, after) = if secret {
+            let before_chars = value.get(..selected.start).unwrap_or("").chars().count();
+            let selected_chars = value.get(selected.clone()).unwrap_or("").chars().count();
+            let after_chars = value.get(selected.end..).unwrap_or("").chars().count();
+            (
+                "•".repeat(before_chars),
+                "•".repeat(selected_chars),
+                "•".repeat(after_chars),
+            )
         } else {
-            current.clone()
+            (
+                value.get(..selected.start).unwrap_or("").to_owned(),
+                value.get(selected.clone()).unwrap_or("").to_owned(),
+                value.get(selected.end..).unwrap_or("").to_owned(),
+            )
         };
-        div().id(format!("minecraft-input-{id}"))
+
+        let field = div()
+            .id(format!("minecraft-input-{id}"))
             .track_focus(&self.minecraft_input_focus)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.minecraft_focused_input = Some(click_input_id.clone());
+                let text = this.minecraft_inputs.get(&click_input_id).map(String::as_str).unwrap_or("");
+                this.minecraft_input_selection.entry(click_input_id.clone())
+                    .or_insert_with(|| InputSelection::collapsed(text.len()));
                 window.focus(&this.minecraft_input_focus, cx);
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if this.minecraft_focused_input.as_deref() != Some(key_input_id.as_str()) { return; }
-                let key = event.keystroke.key.as_str();
-                let modifiers = &event.keystroke.modifiers;
-                let input = this.minecraft_inputs.entry(key_input_id.clone()).or_default();
-                if key == "backspace" {
-                    input.pop();
-                } else if key == "delete" {
-                    input.clear();
-                } else if key == "space" && !modifiers.modified() {
-                    input.push(' ');
-                } else if !modifiers.control && !modifiers.alt && !modifiers.platform {
-                    if let Some(typed) = event.keystroke.key_char.as_ref() { input.push_str(typed); }
+                if this.minecraft_focused_input.as_deref() != Some(key_input_id.as_str()) {
+                    return;
                 }
+
+                let value = this.minecraft_inputs.get(&key_input_id).cloned().unwrap_or_default();
+                let mut selection = this.minecraft_input_selection.get(&key_input_id).copied()
+                    .unwrap_or_else(|| InputSelection::collapsed(value.len()));
+                let selected = selection.range();
+                let key = event.keystroke.key.to_ascii_lowercase();
+                let modifiers = &event.keystroke.modifiers;
+                let command = modifiers.control || modifiers.platform;
+                let mut updated_value: Option<String> = None;
+
+                if command && key == "a" {
+                    selection = InputSelection { anchor: 0, cursor: value.len() };
+                } else if command && key == "c" {
+                    if !selected.is_empty() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(value[selected].to_owned()));
+                    }
+                } else if command && key == "x" {
+                    if !selected.is_empty() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(value[selected.clone()].to_owned()));
+                        let (updated, next) = replace_input_range(&value, selected, "");
+                        updated_value = Some(updated);
+                        selection = next;
+                    }
+                } else if command && key == "v" {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        let text = text.replace(['\\r', '\\n'], " ");
+                        let (updated, next) = replace_input_range(&value, selected, &text);
+                        updated_value = Some(updated);
+                        selection = next;
+                    }
+                } else if key == "left" {
+                    if !modifiers.shift && !selection.is_empty() {
+                        selection = InputSelection::collapsed(selected.start);
+                    } else {
+                        let cursor = previous_char_boundary(&value, selection.cursor);
+                        if modifiers.shift {
+                            selection.cursor = cursor;
+                        } else {
+                            selection = InputSelection::collapsed(cursor);
+                        }
+                    }
+                } else if key == "right" {
+                    if !modifiers.shift && !selection.is_empty() {
+                        selection = InputSelection::collapsed(selected.end);
+                    } else {
+                        let cursor = next_char_boundary(&value, selection.cursor);
+                        if modifiers.shift {
+                            selection.cursor = cursor;
+                        } else {
+                            selection = InputSelection::collapsed(cursor);
+                        }
+                    }
+                } else if key == "home" {
+                    if modifiers.shift {
+                        selection.cursor = 0;
+                    } else {
+                        selection = InputSelection::collapsed(0);
+                    }
+                } else if key == "end" {
+                    if modifiers.shift {
+                        selection.cursor = value.len();
+                    } else {
+                        selection = InputSelection::collapsed(value.len());
+                    }
+                } else if key == "backspace" {
+                    let range = if selected.is_empty() {
+                        previous_char_boundary(&value, selection.cursor)..selection.cursor
+                    } else {
+                        selected
+                    };
+                    if !range.is_empty() {
+                        let (updated, next) = replace_input_range(&value, range, "");
+                        updated_value = Some(updated);
+                        selection = next;
+                    }
+                } else if key == "delete" {
+                    let range = if selected.is_empty() {
+                        selection.cursor..next_char_boundary(&value, selection.cursor)
+                    } else {
+                        selected
+                    };
+                    if !range.is_empty() {
+                        let (updated, next) = replace_input_range(&value, range, "");
+                        updated_value = Some(updated);
+                        selection = next;
+                    }
+                } else if !command && !modifiers.alt {
+                    let typed = if key == "space" {
+                        Some(" ".to_owned())
+                    } else {
+                        event.keystroke.key_char.as_ref().cloned()
+                    };
+                    if let Some(typed) = typed.filter(|typed| !typed.is_empty() && !typed.chars().any(char::is_control)) {
+                        let (updated, next) = replace_input_range(&value, selected, &typed);
+                        updated_value = Some(updated);
+                        selection = next;
+                    }
+                }
+
+                if let Some(updated) = updated_value {
+                    this.minecraft_inputs.insert(key_input_id.clone(), updated);
+                }
+                this.minecraft_input_selection.insert(key_input_id.clone(), selection);
                 cx.notify();
             }))
-            .w_full().min_h(px(38.)).px_3().py_2().rounded_md()
-            .bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
-            .border_color(rgb(if self.minecraft_focused_input.as_deref() == Some(id) { COLOR_ACCENT_BORDER } else { COLOR_BORDER }))
-            .text_color(rgb(if is_empty { COLOR_TEXT_QUIET } else { COLOR_TEXT_DEFAULT }))
-            .text_sm().child(shown)
+            .w_full()
+            .min_h(px(38.))
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(rgb(COLOR_SURFACE_SUBTLE))
+            .border_1()
+            .border_color(rgb(if self.minecraft_focused_input.as_deref() == Some(id) {
+                COLOR_ACCENT_BORDER
+            } else {
+                COLOR_BORDER
+            }))
+            .flex()
+            .items_center()
+            .text_sm();
+
+        if is_empty {
+            return field
+                .text_color(rgb(COLOR_TEXT_QUIET))
+                .child(placeholder.unwrap_or("Enter a value").to_owned());
+        }
+
+        let mut content = field.text_color(rgb(COLOR_TEXT_DEFAULT));
+        if !before.is_empty() {
+            content = content.child(before);
+        }
+        if selected.is_empty() {
+            if self.minecraft_focused_input.as_deref() == Some(id) {
+                content = content.child(
+                    div().w(px(1.)).h(px(16.)).bg(rgb(COLOR_ACCENT_TEXT))
+                );
+            }
+        } else {
+            content = content.child(
+                div().px_1().rounded_xs()
+                    .bg(rgb(COLOR_SURFACE_SELECTED))
+                    .text_color(rgb(COLOR_TEXT_BRIGHT))
+                    .child(selected_text)
+            );
+        }
+        if !after.is_empty() {
+            content = content.child(after);
+        }
+        content
     }
 
     fn main_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
