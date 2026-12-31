@@ -94,7 +94,8 @@ The native engine is still under development. In particular, complete MRPack and
 - `src/` — Ferrum Core application, generic module host and production Aurora 2.0 frontend.
 - `modules/minecraft/` — separate Minecraft module Cargo package, manifest and FME implementation.
 - `docs/` — architecture, protocol, extraction and migration documentation.
-- `prototypes/gpui/` — thin standalone runner used to validate the production Aurora frontend.
+- `src/aurora.rs` — production Aurora 2.0 GPUI frontend.
+- `docs/AURORA_DESIGN_SYSTEM.md` and `docs/AURORA_VALIDATION.md` — Aurora design and runtime acceptance criteria.
 - `packaging/flatpak/` — Flatpak manifest and release packaging.
 - `.github/workflows/` — independent Core and Minecraft module build/release workflows.
 
