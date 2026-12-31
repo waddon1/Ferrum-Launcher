@@ -505,14 +505,19 @@ impl AuroraShell {
             item.as_ref(),
             selected_version.as_deref(),
         );
-        let task_outcome = minecraft_task_outcome(&action.method).map(str::to_owned);
+        let task_outcome = module_task_outcome(&action.method).map(str::to_owned);
         let task_record = task_outcome.map(|outcome| {
+            let default_target = if self.active == Destination::MassEffect {
+                "Mass Effect component"
+            } else {
+                "Minecraft content"
+            };
             let target = item.as_ref()
                 .and_then(|value| ["title", "name", "slug", "display_name"].iter()
                     .find_map(|field| value.get(*field).and_then(serde_json::Value::as_str)))
-                .or_else(|| ["project_slug", "project_id", "instance_name"].iter()
+                .or_else(|| ["project_slug", "project_id", "instance_name", "component_id"].iter()
                     .find_map(|field| action.params.get(*field).and_then(serde_json::Value::as_str)))
-                .unwrap_or("Minecraft content");
+                .unwrap_or(default_target);
             let verb = if outcome == "updated" { "Update" } else { "Install" };
             (format!("{verb} {target}"), outcome)
         });
@@ -3049,16 +3054,24 @@ fn json_field_display(value: &serde_json::Value, field: &str) -> String {
     json_value_at_path(value, field).map(json_value_display).unwrap_or_else(|| "—".to_owned())
 }
 
-fn minecraft_task_outcome(method: &str) -> Option<&'static str> {
+fn module_task_outcome(method: &str) -> Option<&'static str> {
     match method {
         "minecraft.instances.install.modrinth"
         | "minecraft.instances.install.curseforge"
         | "minecraft.instances.install.mrpack"
         | "minecraft.instances.install.curseforge_archive"
         | "minecraft.instances.install.vanilla"
-        | "minecraft.instances.native.content.install" => Some("installed"),
+        | "minecraft.instances.native.content.install"
+        | "mass_effect.lmp.install.execute"
+        | "mass_effect.lmp.package.import"
+        | "mass_effect.me3tweaks.manager.install" => Some("installed"),
         "minecraft.instances.native.modpack.update.apply"
-        | "minecraft.instances.native.content.update" => Some("updated"),
+        | "minecraft.instances.native.content.update"
+        | "mass_effect.lmp.update.delta.apply"
+        | "mass_effect.lmp.update.full.apply"
+        | "mass_effect.update.classic.apply"
+        | "mass_effect.milanlauncher.update.apply"
+        | "mass_effect.milanhost.update.apply" => Some("updated"),
         _ => None,
     }
 }
