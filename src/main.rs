@@ -33,9 +33,9 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
-    name = "waddon1-launcher",
+    name = "ferrum-launcher",
     version,
-    about = "Ferrum Launcher — cross-platform Minecraft launcher and mod manager"
+    about = "Ferrum Launcher — modular game launcher and module host"
 )]
 struct Cli {
     /// Omit to open the graphical launcher
