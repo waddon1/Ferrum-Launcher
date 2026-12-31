@@ -3,6 +3,14 @@ name: Build Ferrum Core AppImage
 on:
   push:
     branches: [Linux-Vulkan, theseus-launcher-integration]
+  pull_request:
+    branches: [Linux-Vulkan]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "packaging/**"
+      - ".github/workflows/modular-launcher-appimage.yml"
   workflow_dispatch:
     inputs:
       publish_rolling_channel:
