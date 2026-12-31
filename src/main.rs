@@ -1,10 +1,11 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod args;
+#[path = "aurora.rs"]
+mod aurora;
 mod backup;
 mod auth;
 mod events;
-mod gui;
 mod instance;
 pub mod installation_registry;
 mod java;
@@ -179,10 +180,15 @@ enum Cmd {
 
 fn main() {
     let cli = Cli::parse();
-    let rt = tokio::runtime::Runtime::new().expect("failed to start async runtime");
     let result = match cli.cmd {
-        None => gui::run(rt).map_err(|e| anyhow::anyhow!("GUI failed to start: {e}")),
-        Some(cmd) => rt.block_on(run(cmd)),
+        None => {
+            aurora::run();
+            Ok(())
+        }
+        Some(cmd) => {
+            let rt = tokio::runtime::Runtime::new().expect("failed to start async runtime");
+            rt.block_on(run(cmd))
+        }
     };
     if let Err(e) = result {
         eprintln!("error: {e:#}");
