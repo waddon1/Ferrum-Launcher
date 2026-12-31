@@ -119,7 +119,7 @@ enum LibraryFilter {
     Other,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct InputSelection {
     anchor: usize,
     cursor: usize,
@@ -1506,7 +1506,7 @@ impl AuroraShell {
             )
     }
 
-    fn module_management_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn module_management_page(&self, cx: &mut Context<Self>) -> gpui::Div {
         let removal = self.pending_module_removal.clone();
         div()
             .flex()
