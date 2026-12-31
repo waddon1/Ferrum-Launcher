@@ -119,6 +119,29 @@ enum LibraryFilter {
     Other,
 }
 
+impl LibraryFilter {
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "All games",
+            Self::Minecraft => "Minecraft",
+            Self::MassEffect => "Mass Effect",
+            Self::Other => "Other modules",
+        }
+    }
+
+    fn matches(self, module_id: &str) -> bool {
+        let id = module_id.to_ascii_lowercase();
+        match self {
+            Self::All => true,
+            Self::Minecraft => id.contains("minecraft"),
+            Self::MassEffect => id.contains("mass-effect") || id.contains("masseffect"),
+            Self::Other => !id.contains("minecraft")
+                && !id.contains("mass-effect")
+                && !id.contains("masseffect"),
+        }
+    }
+}
+
 impl Destination {
     fn title(self) -> &'static str {
         match self {
@@ -1716,10 +1739,86 @@ impl AuroraShell {
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().text_color(rgb(0xf0f2f5)).text_xl().child("Installed modules"))
-                        .child(div().text_color(rgb(0x8792a0)).text_sm().child("Your games, ready when you are.")),
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(div().text_color(rgb(0xf0f2f5)).text_xl().child("Installed games"))
+                                .child(div().text_color(rgb(0x8792a0)).text_sm()
+                                    .child("Your installed game integrations and tools.")),
+                        )
+                        .child(
+                            div().flex().flex_col().items_end().gap_1()
+                                .child(
+                                    div().id("library-filter-toggle")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.library_filter_open = !this.library_filter_open;
+                                            cx.notify();
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY))
+                                        .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .hover(|style| style.bg(rgb(0x343d49)))
+                                        .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                        .child(format!("Filter · {}  ▾", self.library_filter.label()))
+                                )
+                                .when(self.library_filter_open, |menu| {
+                                    menu.child(
+                                        div().min_w(px(176.)).rounded_md()
+                                            .bg(rgb(COLOR_SURFACE)).border_1()
+                                            .border_color(rgb(COLOR_BORDER))
+                                            .p_1().flex().flex_col().gap_1()
+                                            .child(
+                                                div().id("library-filter-all")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.library_filter = LibraryFilter::All;
+                                                        this.library_filter_open = false;
+                                                        cx.notify();
+                                                    }))
+                                                    .px_3().py_2().rounded_sm()
+                                                    .bg(rgb(if self.library_filter == LibraryFilter::All { COLOR_SURFACE_SELECTED } else { COLOR_SURFACE }))
+                                                    .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child("All games")
+                                            )
+                                            .child(
+                                                div().id("library-filter-minecraft")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.library_filter = LibraryFilter::Minecraft;
+                                                        this.library_filter_open = false;
+                                                        cx.notify();
+                                                    }))
+                                                    .px_3().py_2().rounded_sm()
+                                                    .bg(rgb(if self.library_filter == LibraryFilter::Minecraft { COLOR_SURFACE_SELECTED } else { COLOR_SURFACE }))
+                                                    .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child("Minecraft")
+                                            )
+                                            .child(
+                                                div().id("library-filter-mass-effect")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.library_filter = LibraryFilter::MassEffect;
+                                                        this.library_filter_open = false;
+                                                        cx.notify();
+                                                    }))
+                                                    .px_3().py_2().rounded_sm()
+                                                    .bg(rgb(if self.library_filter == LibraryFilter::MassEffect { COLOR_SURFACE_SELECTED } else { COLOR_SURFACE }))
+                                                    .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child("Mass Effect")
+                                            )
+                                            .child(
+                                                div().id("library-filter-other")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.library_filter = LibraryFilter::Other;
+                                                        this.library_filter_open = false;
+                                                        cx.notify();
+                                                    }))
+                                                    .px_3().py_2().rounded_sm()
+                                                    .bg(rgb(if self.library_filter == LibraryFilter::Other { COLOR_SURFACE_SELECTED } else { COLOR_SURFACE }))
+                                                    .text_color(rgb(COLOR_TEXT_DEFAULT)).text_sm().child("Other modules")
+                                            )
+                                    )
+                                })
+                        )
                 )
                 .when(self.module_inventory_error.is_some(), |content| {
                     content.child(
@@ -1752,7 +1851,7 @@ impl AuroraShell {
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .children(self.installed_modules.iter().map(|module| {
+                        .children(self.installed_modules.iter().filter(|module| self.library_filter.matches(&module.id)).map(|module| {
                             let destination = match module.id.as_str() {
                                 "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
                                 "io.github.waddon1.mass-effect" => Some(Destination::MassEffect),
@@ -1787,6 +1886,18 @@ impl AuroraShell {
                             }
                             card
                         })),
+                )
+                .when(
+                    !self.installed_modules.is_empty()
+                        && !self.installed_modules.iter().any(|module| self.library_filter.matches(&module.id)),
+                    |content| {
+                        content.child(
+                            div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE))
+                                .border_1().border_color(rgb(COLOR_BORDER_SUBTLE))
+                                .p_5().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                .child(format!("No installed modules match the {} filter.", self.library_filter.label()))
+                        )
+                    }
                 ),
             Destination::ModuleManagement => self.module_management_page(cx),
             Destination::Discover => div()
