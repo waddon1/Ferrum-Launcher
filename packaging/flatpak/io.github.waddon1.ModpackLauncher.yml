@@ -33,6 +33,12 @@ modules:
     build-commands:
       - install -Dm0644 cargo/config .cargo/config.toml
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      # GPUI's git source references ../README.md from src/gpui.rs, but the
+      # Flatpak Cargo source generator omits that repository-level file.
+      # Restore the documentation input in the vendored source before rustc
+      # expands include_str!; this does not alter compiled application code.
+      - install -Dm0644 /dev/null "$CARGO_HOME/vendor/gpui/README.md"
+      - printf '%s\\n' '# GPUI' 'Vendored GPUI build-time documentation placeholder.' > "$CARGO_HOME/vendor/gpui/README.md"
       - cargo build --offline --locked --release
       - install -Dm0755 target/release/ferrum-launcher /app/bin/ferrum-launcher
       - install -Dm0644 packaging/waddon1-launcher.svg /app/share/icons/hicolor/scalable/apps/io.github.waddon1.FerrumLauncher.svg
