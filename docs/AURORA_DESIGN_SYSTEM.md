@@ -1,6 +1,6 @@
 # Aurora 2.0 design system
 
-Aurora 2.0 is Ferrum's native desktop design system. GPUI is the current prototype renderer; the design language and interaction rules must remain independent of the renderer so the production UI can adopt them without rewriting game modules.
+Aurora 2.0 is Ferrum's production native desktop interface, implemented with GPUI. The design language and interaction rules remain independent of the renderer so game modules can contribute workflows without depending on GPUI types.
 
 ## Product principles
 
@@ -52,7 +52,7 @@ Use red sparingly. It identifies the primary action, selected navigation and mea
 Icon or compact marker, label and selected state. Selected state uses a restrained red accent and a surface change; never rely on colour alone.
 
 ### Game/module card
-Artwork, game name, installed/available state, short description and one clear destination action. Artwork must use real game/module imagery with appropriate attribution; placeholders are acceptable only in the prototype.
+Artwork, game name, installed/available state, short description and one clear destination action. Artwork must use real game/module imagery with appropriate attribution; Do not use placeholder artwork in production cards.
 
 ### Primary and secondary actions
 One primary action per local task group. Secondary actions use quieter surfaces. Destructive actions use explicit wording and confirmation, never ambiguous labels such as "Remove" when the effect is deletion.
@@ -63,7 +63,7 @@ Show operation name, target game, current phase, progress when measurable, and a
 ### Dialog
 Short title, concise explanation, focused controls, clear primary action and Cancel. Preserve form values when validation fails.
 
-Aurora dialogs must be hosted by the shared `dialog_overlay` shell rather than implementing independent backdrops or keyboard handlers. The shared shell owns modal placement, dimmed backdrop, focus tracking and Escape dismissal; dialog builders own only their content and operation-specific state. Before production use, complete focus trapping, initial focus on the first meaningful control, and restoration to the exact invoking control on close. Escape must not dismiss a dialog while an irreversible operation is in a non-cancellable commit phase.
+Aurora dialogs must be hosted by the shared `dialog_overlay` shell rather than implementing independent backdrops or keyboard handlers. The shared shell owns modal placement, dimmed backdrop, focus tracking and Escape dismissal; dialog builders own only their content and operation-specific state. Complete and runtime-verify focus trapping, initial focus on the first meaningful control, and restoration to the exact invoking control on close. Escape must not dismiss a dialog while an irreversible operation is in a non-cancellable commit phase.
 
 ### Empty state
 Explain why the surface is empty and provide the next useful action. Avoid decorative illustrations that displace the action.
@@ -94,13 +94,13 @@ Before installing or updating a module, show one permission review dialog contai
 1. Prove the Linux renderer uses Vulkan. GPU acceleration by itself is not sufficient evidence; an OpenGL fallback does not satisfy Ferrum's Linux requirement.
 2. Test Bazzite native Wayland, XWayland, HiDPI, keyboard navigation, resizing and multi-monitor behavior.
 3. Validate Flatpak and AppImage packaging, permissions and runtime dependencies.
-4. Connect the existing module host, account services, installation registry and task/activity model through stable Rust interfaces. The shared Core facade exposes validated installed-module discovery, the authoritative official module catalogue, and checked application-settings persistence to GPUI. Discover displays catalogue entries and published versions; settings persist memory allocation, offline mode and sandbox preference. Installation and game-module RPCs still need explicit adapters.
-5. Test real Minecraft and Mass Effect workflows end to end before replacing the production egui shell.
+4. Keep module host, account services, installation registry and task/activity operations behind the shared Rust Core APIs; the UI must not duplicate backend logic or bypass module permission checks.
+5. Test real Minecraft and Mass Effect workflows end to end before publishing a production release.
 6. Compare startup time, idle CPU, memory use and interaction latency against the current UI.
 7. Verify the complete permission set is shown before install/update, decline cancels the operation cleanly, undeclared capabilities are denied, and the host enforces every accepted grant without bypassing Flatpak or OS-level restrictions.
 
-Until these gates pass, Aurora 2.0 remains an isolated prototype and the existing production UI remains the supported interface.
+Aurora 2.0 is the production shell. The remaining gates above are release acceptance criteria, not a reason to keep the EGUI frontend in parallel.
 
 ## Workspace hierarchy iteration
 
-The GPUI preview now gives Minecraft a distinct Modrinth discovery surface and installed-instance surface, each with its own heading, purpose and next action. The Mass Effect workspace groups LMP, MilanHost and LMP Launcher into independent component cards with separate version/status rows and update actions. These controls remain visual previews: they do not yet call the module host, inspect local installations, or execute updates. Do not present placeholder status as detected runtime state.
+The production Minecraft workspace gives Minecraft a distinct Modrinth discovery surface and installed-instance surface, each with its own heading, purpose and next action. The Mass Effect workspace groups LMP, MilanHost and LMP Launcher into independent component cards with separate version/status rows and update actions. The workspace loads screens and dispatches declared actions through the module host. Do not present a connected workspace or a successful UI handshake as proof that a game installation was detected or an update was applied; those states must come from explicit module RPC results.
