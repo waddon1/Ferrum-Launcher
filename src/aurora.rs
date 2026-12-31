@@ -3388,11 +3388,40 @@ mod minecraft_ui_binding_tests {
     }
 
     #[test]
-    fn records_only_install_and_update_operations() {
-        assert_eq!(minecraft_task_outcome("minecraft.instances.install.modrinth"), Some("installed"));
-        assert_eq!(minecraft_task_outcome("minecraft.instances.install.curseforge"), Some("installed"));
-        assert_eq!(minecraft_task_outcome("minecraft.instances.native.modpack.update.apply"), Some("updated"));
-        assert_eq!(minecraft_task_outcome("minecraft.instances.native.content.update"), Some("updated"));
-        assert_eq!(minecraft_task_outcome("minecraft.instances.native.content.remove"), None);
+    fn records_install_and_update_operations_for_all_game_modules() {
+        assert_eq!(module_task_outcome("minecraft.instances.install.modrinth"), Some("installed"));
+        assert_eq!(module_task_outcome("minecraft.instances.install.curseforge"), Some("installed"));
+        assert_eq!(module_task_outcome("minecraft.instances.native.modpack.update.apply"), Some("updated"));
+        assert_eq!(module_task_outcome("minecraft.instances.native.content.update"), Some("updated"));
+        assert_eq!(module_task_outcome("minecraft.instances.native.content.remove"), None);
+        assert_eq!(module_task_outcome("mass_effect.lmp.install.execute"), Some("installed"));
+        assert_eq!(module_task_outcome("mass_effect.lmp.update.delta.apply"), Some("updated"));
+        assert_eq!(module_task_outcome("mass_effect.lmp.update.full.apply"), Some("updated"));
+        assert_eq!(module_task_outcome("mass_effect.milanhost.update.apply"), Some("updated"));
+        assert_eq!(module_task_outcome("mass_effect.update.chain.check"), None);
+    }
+
+    #[test]
+    fn text_input_ranges_handle_unicode_boundaries() {
+        let value = "Aé🧀B";
+        assert_eq!(previous_char_boundary(value, value.len()), 7);
+        assert_eq!(next_char_boundary(value, 0), 1);
+        assert_eq!(next_char_boundary(value, 1), 3);
+        assert_eq!(next_char_boundary(value, 3), 7);
+        assert_eq!(next_char_boundary(value, 7), value.len());
+
+        let (updated, selection) = replace_input_range(value, 3..7, "MC");
+        assert_eq!(updated, "AéMCB");
+        assert_eq!(selection, InputSelection::collapsed(5));
+    }
+
+    #[test]
+    fn text_input_selection_and_replacement_preserve_unselected_text() {
+        let value = "C:/Games/Minecraft";
+        let selection = InputSelection { anchor: 3, cursor: 8 };
+        assert_eq!(&value[selection.range()], "Games");
+        let (updated, caret) = replace_input_range(value, selection.range(), "Aurum");
+        assert_eq!(updated, "C:/Aurum/Minecraft");
+        assert_eq!(caret, InputSelection::collapsed(8));
     }
 }
