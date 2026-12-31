@@ -70,7 +70,8 @@
 - [ ] Verify the installed Minecraft module package includes merged PR #56 and emits progress frames during actual Modrinth/CurseForge installs.
 - [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak; confirm live progress from the module binary.
 - [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
-- [ ] Verify text input with IME, clipboard paste, cursor movement, selection and Unicode editing; current module-contribution text input needs a complete native input handler.
+- [x] Module-contribution text fields support keyboard caret movement, Shift selection, select-all, copy/cut/paste, Unicode-safe insertion and deletion; unit tests cover UTF-8 boundaries and replacement.
+- [ ] Verify text input at runtime with IME composition, mouse caret positioning/selection, clipboard integration and Steam Deck keyboard on Bazzite.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
 - [ ] Mass Effect detection, LMP installation, independent MilanHost/LMP Launcher updates and installation-registry status use the module RPC.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
