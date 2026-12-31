@@ -72,6 +72,11 @@ jobs:
           print("Configured the Nexus registered-app slug for this Flatpak build.")
           PY
 
+      # The Ferrum checkout uses SHA-256 Git objects, but Flatpak Builder
+      # clones upstream dependencies such as GPUI, which use SHA-1 on GitHub.
+      # Restore SHA-1 for any nested source clones after our checkout is complete.
+      - name: Configure Git for upstream Flatpak sources
+        run: git config --global init.defaultObjectFormat sha1
       - name: Build Flatpak and local bundle
         run: |
           flatpak-builder --force-clean --disable-rofiles-fuse --default-branch=stable --repo=repo build-dir packaging/flatpak/io.github.waddon1.ModpackLauncher.yml
