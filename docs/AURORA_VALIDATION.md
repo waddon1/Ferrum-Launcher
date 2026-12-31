@@ -5,8 +5,8 @@
 - [x] EGUI is removed from the production binary and Core library.
 - [ ] `cargo check --locked --bin ferrum-launcher` on Linux.
 - [ ] `cargo test --locked --bin ferrum-launcher minecraft_ui_binding_tests` on Linux.
-- [ ] `cargo check --manifest-path prototypes/gpui/Cargo.toml` on Linux.
-- [ ] Keep GPUI and gpui_platform pinned to the same upstream revision.
+- [ ] `cargo build --locked --release --bin ferrum-launcher` on Linux.
+- [x] Keep GPUI and gpui_platform pinned to the same upstream revision.
 
 ## Desktop runtime
 - [ ] Bazzite with native Wayland session.
@@ -41,7 +41,7 @@
 - [x] GPUI links against the Ferrum Core library facade rather than duplicating module logic.
 - [x] Library inventory is loaded from the validated Core module registry on startup.
 - [x] Refresh reloads the actual installed-module inventory and surfaces discovery errors.
-- [ ] Core library facade compiles for the production Linux target and does not regress the existing binary.
+- [ ] Core library facade and production Aurora binary compile for the production Linux target without regressions.
 - [x] Discover fetches the authoritative combined official module catalogue through Core and renders validated module metadata and non-yanked published version labels.
 - [x] Discover selects a specific non-yanked release and opens its manifest-backed permission review.
 - [x] Core prepares a permission review from the exact validated target manifest before package download or installation filesystem mutation.
@@ -67,10 +67,10 @@
 - [x] Aurora loads the Mass Effect module's declarative UI contribution and renders its installation discovery, LMP installation and update screens.
 - [x] Mass Effect UI actions dispatch through Core's declared-action validation and permission-checked module host.
 - [ ] Verify Mass Effect Steam/Proton detection, fresh LMP installation, LMP delta update, independent MilanHost/LMP Launcher updates and launch on Bazzite.
-- [ ] Merge/release companion module PR #56, then verify the native module binary emits progress frames during actual Modrinth/CurseForge installs.
+- [ ] Verify the installed Minecraft module package includes merged PR #56 and emits progress frames during actual Modrinth/CurseForge installs.
 - [ ] Verify Modrinth and CurseForge search, sign-in, downloads, install, update transactions and launch against real provider accounts on Bazzite Flatpak; confirm live progress from the module binary.
 - [ ] Verify archive import, instance lifecycle and content management on Bazzite Flatpak.
-- [ ] Verify GPUI keyboard text input with IME, clipboard paste and cursor movement; current prototype input control is a basic keyboard-driven field.
+- [ ] Verify text input with IME, clipboard paste, cursor movement, selection and Unicode editing; current module-contribution text input needs a complete native input handler.
 - [x] Mass Effect workspace performs a permission-checked `module.ui.describe` handshake and displays reported screen titles.
 - [ ] Mass Effect detection, LMP installation, independent MilanHost/LMP Launcher updates and installation-registry status use the module RPC.
 - [x] Settings read and persist memory allocation, offline mode and sandbox preference through Ferrum Core; failed saves revert the in-memory value and surface an error.
@@ -82,7 +82,7 @@
 - [ ] Test Microsoft sign-in cancellation, expired device codes, network errors and missing Xbox/Minecraft entitlement responses.
 
 ## Integration gate
-Do not replace the production egui shell until the prototype has passed the desktop checks and every existing module host, account, installation, update, launch and settings flow has been connected and regression-tested.
+Aurora is now the production shell. Do not publish a release until automated builds pass and the remaining desktop and real-module workflows below have been tested. A CI pass is not a substitute for Bazzite runtime testing.
 
 ## Update permission preview
 - [ ] Update review identifies the target version and highlights newly requested or expanded permissions.
@@ -127,7 +127,7 @@ Do not replace the production egui shell until the prototype has passed the desk
 - [ ] No background individual-mod update checks are implied by the workspace.
 - [ ] Mass Effect presents LMP, MilanHost and LMP Launcher as independently versioned components.
 - [ ] Each Mass Effect component has its own status/version and update action; one component's update does not imply the others are updated.
-- [ ] Prototype-only status is clearly distinguished from live installation detection or module-host state.
+- [ ] Module workspace state is derived from live module RPC results; never show a connected screen as proof that a game installation was detected or updated.
 - [ ] Workspace cards remain readable at narrow widths and high DPI.
 
 
