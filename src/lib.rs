@@ -152,21 +152,55 @@ pub struct InstalledModuleSummary {
     pub version: String,
     pub description: String,
     pub enabled: bool,
+    pub active: bool,
 }
 
-/// Discover installed modules through the same validated registry used by Core.
+/// Discover validated installed module versions, marking the selected version for each ID.
+/// An explicit host selection wins; otherwise the newest installed semantic version is active.
 pub fn installed_modules() -> Result<Vec<InstalledModuleSummary>> {
+    use std::collections::BTreeMap;
+
     let root = data_root();
     let report = module_system::manager::installed_modules(&root)?;
-    let lifecycle = module_system::lifecycle::ModuleLifecycleStore::load(&root)?;
+    let mut lifecycle = module_system::lifecycle::ModuleLifecycleStore::load(&root)?;
+
+    let mut active_versions = BTreeMap::<String, String>::new();
+    for module in &report.modules {
+        let id = module.manifest.id.clone();
+        let version = module.manifest.version.clone();
+        let should_replace = active_versions.get(&id)
+            .is_none_or(|current| compare_module_versions(&version, current).is_gt());
+        if should_replace {
+            active_versions.insert(id, version);
+        }
+    }
+
+    // Repair stale pins left by manually removed or corrupted module versions.
+    let module_ids: Vec<String> = active_versions.keys().cloned().collect();
+    for module_id in module_ids {
+        if let Some(pinned) = lifecycle.active_version(&module_id)?.map(str::to_owned) {
+            if report.modules.iter().any(|module|
+                module.manifest.id == module_id && module.manifest.version == pinned
+            ) {
+                active_versions.insert(module_id, pinned);
+            } else {
+                lifecycle.clear_active_version(&module_id)?;
+            }
+        }
+    }
+
     report.modules.into_iter().map(|module| {
-        let enabled = lifecycle.is_enabled(&module.manifest.id)?;
+        let id = module.manifest.id;
+        let version = module.manifest.version;
+        let enabled = lifecycle.is_enabled(&id)?;
+        let active = active_versions.get(&id).is_some_and(|selected| selected == &version);
         Ok(InstalledModuleSummary {
-            id: module.manifest.id,
+            id,
             name: module.manifest.name,
-            version: module.manifest.version,
+            version,
             description: module.manifest.description,
             enabled,
+            active,
         })
     }).collect()
 }
@@ -174,6 +208,11 @@ pub fn installed_modules() -> Result<Vec<InstalledModuleSummary>> {
 /// Enable or disable one installed module without deleting its files or user data.
 pub fn set_installed_module_enabled(module_id: &str, enabled: bool) -> Result<()> {
     module_system::manager::set_module_enabled(&data_root(), module_id, enabled)
+}
+
+/// Select the exact installed module version that Core should load.
+pub fn set_installed_module_active_version(module_id: &str, version: &str) -> Result<()> {
+    module_system::manager::set_active_module_version(&data_root(), module_id, version)
 }
 
 /// Remove one exact module version after revoking its version-scoped permissions.
