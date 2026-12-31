@@ -5,15 +5,15 @@ Ferrum is a Rust desktop platform for game-specific launchers and mod-management
 - **Ferrum Core** is the game-neutral desktop application and module host. It owns the application shell, module catalogue and lifecycle, protocol, permission review/enforcement, generic module UI renderer and shared platform services.
 - **Game modules** provide game-specific screens, data, workflows and services. They are installed and versioned separately from Core.
 
-The first-party Minecraft module is the first module under active development. It includes the **Ferrum Modpack Engine (FME)**, a native modpack engine owned by the Minecraft module. Mass Effect Legendary Edition Multiplayer is planned as a later module; Fallout: New Vegas is also on the longer-term module roadmap.
+The first-party Minecraft module and Mass Effect Legendary Edition module are distributed separately from Core. The Minecraft module includes the **Ferrum Modpack Engine (FME)**, a native modpack engine owned by that module.
 
-**Architecture target:** Core is designed to run without a game module installed and should not own Minecraft-specific launch, account, instance or mod-management logic. **Migration is still in progress:** legacy Minecraft services, CLI commands and UI paths remain in the Core source as transitional implementations while equivalent module workflows are completed and validated. The module is not yet the sole owner of the Minecraft experience. FME is an internal Minecraft-module engine and CLI, not a separate Core module or user-facing Core destination.
+**Production UI:** The default desktop application now launches **Aurora 2.0**, a native GPUI frontend. The former EGUI frontend is no longer part of the production binary. Aurora uses the shared Ferrum Core Rust facade for module inventory, module installation and permission review, settings, account operations, and native module-provided game workspaces. Backend workflows still require runtime verification on Bazzite; compilation alone is not proof that real provider installs, game launches or Mass Effect maintenance work end to end.
 
 ## Project status
 
 | Component | Current version | Status |
 |---|---:|---|
-| Ferrum Core | 1.0.29 | Linux Vulkan branch; module-host foundation and desktop application |
+| Ferrum Core | 1.0.55 | Linux Vulkan; Aurora 2.0 is the production desktop frontend |
 | Minecraft module | 0.1.33 | Experimental development module; Linux x86_64 package |
 | FME CLI | Built with the Minecraft module | Native engine under active development; not yet a complete Packwiz-equivalent replacement |
 
@@ -23,7 +23,7 @@ The module and Core are built and released independently. A successful CI build 
 
 ### Linux
 
-The active Core release target is **Linux Vulkan**. The AppImage and Flatpak workflows are maintained on the `Linux-Vulkan` branch.
+The active Core release target is **Linux Vulkan**. The AppImage and Flatpak workflows are maintained on the `Linux-Vulkan` branch. Both package the same Aurora-based production executable.
 
 - [Ferrum Launcher releases](https://github.com/waddon1/Ferrum-Launcher/releases)
 - [Core AppImage workflow](https://github.com/waddon1/Ferrum-Launcher/actions/workflows/modular-launcher-appimage.yml)
@@ -55,7 +55,7 @@ See [Minecraft module development](modules/minecraft/README.md) for build instru
 
 ```text
 Ferrum Core
-  ├── Desktop shell and navigation
+  ├── Aurora 2.0 native desktop shell and navigation
   ├── Module catalogue, installation and lifecycle
   ├── Versioned module protocol and generic UI renderer
   ├── Permission review and enforcement
@@ -91,9 +91,11 @@ The native engine is still under development. In particular, complete MRPack and
 
 ## Repository layout
 
-- `src/` — Ferrum Core application and generic module-host implementation.
+- `src/` — Ferrum Core application, generic module host and production Aurora 2.0 frontend.
 - `modules/minecraft/` — separate Minecraft module Cargo package, manifest and FME implementation.
 - `docs/` — architecture, protocol, extraction and migration documentation.
+- `src/aurora.rs` — production Aurora 2.0 GPUI frontend.
+- `docs/AURORA_DESIGN_SYSTEM.md` and `docs/AURORA_VALIDATION.md` — Aurora design and runtime acceptance criteria.
 - `packaging/flatpak/` — Flatpak manifest and release packaging.
 - `.github/workflows/` — independent Core and Minecraft module build/release workflows.
 

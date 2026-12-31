@@ -1,0 +1,43 @@
+name: Aurora lockfile regeneration
+
+on:
+  push:
+    branches:
+      - feature/aurora-production-frontend
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The repository uses SHA-256 Git object IDs. Configure this before
+      # checkout initializes the runner's local repository.
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Check out Aurora branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: feature/aurora-production-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+      - name: Regenerate dependency lockfile
+        run: cargo generate-lockfile --verbose
+      - name: Verify locked dependency graph
+        run: cargo metadata --locked --format-version 1 > /tmp/cargo-metadata.json
+      - name: Commit regenerated lockfile
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock was already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "chore: regenerate Cargo.lock for Aurora frontend"
+          git push origin HEAD:feature/aurora-production-frontend

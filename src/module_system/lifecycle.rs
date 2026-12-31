@@ -67,6 +67,19 @@ impl ModuleLifecycleStore {
         Ok(())
     }
 
+    /// Clear an explicit active-version pin after that installed version is removed.
+    pub fn clear_active_version(&mut self, module_id: &str) -> Result<()> {
+        validate_id(module_id)?;
+        let previous = self.state.active_versions.remove(module_id);
+        if let Err(error) = self.persist() {
+            if let Some(value) = previous {
+                self.state.active_versions.insert(module_id.to_owned(), value);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn set_enabled(&mut self, module_id: &str, enabled: bool) -> Result<()> {
         validate_id(module_id)?;
         let previous = self.state.enabled.insert(module_id.to_owned(), enabled);
@@ -145,6 +158,8 @@ mod tests {
         assert!(ModuleLifecycleStore::load(&root.0).unwrap().is_enabled("io.example.game").unwrap());
         store.set_active_version("io.example.game", "1.2.3").unwrap();
         assert_eq!(ModuleLifecycleStore::load(&root.0).unwrap().active_version("io.example.game").unwrap(), Some("1.2.3"));
+        store.clear_active_version("io.example.game").unwrap();
+        assert_eq!(ModuleLifecycleStore::load(&root.0).unwrap().active_version("io.example.game").unwrap(), None);
     }
 
     #[test]
