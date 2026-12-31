@@ -991,6 +991,7 @@ impl AuroraShell {
                     this.navigate_to(target);
                     match target {
                         Destination::Discover => this.refresh_catalogue(cx),
+                        Destination::ModuleManagement => this.refresh_module_inventory(),
                         Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                         Destination::MassEffect => this.refresh_mass_effect_module(cx),
                         Destination::Settings => this.refresh_microsoft_account(cx),
@@ -1261,7 +1262,8 @@ impl AuroraShell {
                 this.active = destination;
                 this.notice = match destination {
                     Destination::Library => "Showing your installed game modules.",
-                    Destination::Discover => "Browse supported games and modding services.",
+                    Destination::Discover => "Browse official Ferrum modules and releases.",
+                    Destination::ModuleManagement => "Manage installed module versions and activation.",
                     Destination::Downloads => "Your installation and update activity.",
                     Destination::Minecraft => "Minecraft module selected.",
                     Destination::MassEffect => "Mass Effect module selected.",
