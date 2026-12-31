@@ -264,14 +264,14 @@ struct AuroraShell {
     minecraft_ui_loading: bool,
     minecraft_ui_error: Option<String>,
     minecraft_screen: String,
-    minecraft_results: HashMap<String, serde_json::Value>,
-    minecraft_inputs: HashMap<String, String>,
-    minecraft_input_selection: HashMap<String, InputSelection>,
-    minecraft_selected_versions: HashMap<String, String>,
-    minecraft_action_running: Option<String>,
-    minecraft_input_focus: FocusHandle,
-    minecraft_focused_input: Option<String>,
-    minecraft_status: Option<String>,
+    module_results: HashMap<String, serde_json::Value>,
+    module_inputs: HashMap<String, String>,
+    module_input_selection: HashMap<String, InputSelection>,
+    module_selected_versions: HashMap<String, String>,
+    module_action_running: Option<String>,
+    module_input_focus: FocusHandle,
+    module_focused_input: Option<String>,
+    module_status: Option<String>,
     mass_effect_screens: Vec<String>,
     mass_effect_contribution: Option<ferrum_launcher::module_system::protocol::UiContribution>,
     mass_effect_screen: String,
@@ -345,14 +345,14 @@ impl AuroraShell {
             minecraft_ui_loading: false,
             minecraft_ui_error: None,
             minecraft_screen: "featured".to_owned(),
-            minecraft_results: HashMap::new(),
-            minecraft_inputs: HashMap::new(),
-            minecraft_input_selection: HashMap::new(),
-            minecraft_selected_versions: HashMap::new(),
-            minecraft_action_running: None,
-            minecraft_input_focus: cx.focus_handle(),
-            minecraft_focused_input: None,
-            minecraft_status: None,
+            module_results: HashMap::new(),
+            module_inputs: HashMap::new(),
+            module_input_selection: HashMap::new(),
+            module_selected_versions: HashMap::new(),
+            module_action_running: None,
+            module_input_focus: cx.focus_handle(),
+            module_focused_input: None,
+            module_status: None,
             mass_effect_screens: Vec::new(),
             mass_effect_contribution: None,
             mass_effect_screen: "installations".to_owned(),
@@ -494,7 +494,7 @@ impl AuroraShell {
         if self.minecraft_ui_loading { return; }
         self.minecraft_ui_loading = true;
         self.minecraft_ui_error = None;
-        self.minecraft_status = Some("Loading native Minecraft workflows…".to_owned());
+        self.module_status = Some("Loading native Minecraft workflows…".to_owned());
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -509,8 +509,8 @@ impl AuroraShell {
                                 .unwrap_or_else(|| "featured".to_owned());
                         }
                         this.minecraft_contribution = Some(contribution);
-                        this.minecraft_results.clear();
-                        this.minecraft_status = None;
+                        this.module_results.clear();
+                        this.module_status = None;
                     }
                     Ok(None) => {
                         this.minecraft_contribution = None;
@@ -534,14 +534,14 @@ impl AuroraShell {
         selected_version: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if self.minecraft_action_running.is_some() { return; }
+        if self.module_action_running.is_some() { return; }
         let contribution = if self.active == Destination::MassEffect {
             self.mass_effect_contribution.clone()
         } else {
             self.minecraft_contribution.clone()
         };
         let Some(contribution) = contribution else {
-            self.minecraft_status = Some(if self.active == Destination::MassEffect {
+            self.module_status = Some(if self.active == Destination::MassEffect {
                 "The Mass Effect module interface is unavailable.".to_owned()
             } else {
                 "The native Minecraft module interface is unavailable.".to_owned()
@@ -552,7 +552,7 @@ impl AuroraShell {
         let selected_version = selected_version.filter(|version| !version.trim().is_empty());
         substitute_module_action_tokens(
             &mut action.params,
-            &self.minecraft_inputs,
+            &self.module_inputs,
             item.as_ref(),
             selected_version.as_deref(),
         );
@@ -572,8 +572,8 @@ impl AuroraShell {
             let verb = if outcome == "updated" { "Update" } else { "Install" };
             (format!("{verb} {target}"), outcome)
         });
-        self.minecraft_action_running = Some(action_id.clone());
-        self.minecraft_status = Some(task_record.as_ref()
+        self.module_action_running = Some(action_id.clone());
+        self.module_status = Some(task_record.as_ref()
             .map(|(title, _)| format!("{title}…"))
             .unwrap_or_else(|| format!("Running {}…", action.method)));
         if let Some((title, outcome)) = &task_record {
@@ -587,7 +587,7 @@ impl AuroraShell {
             self.install_progress_done = 0;
             self.install_progress_total = 0;
         }
-        let inputs = self.minecraft_inputs.clone();
+        let inputs = self.module_inputs.clone();
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -612,7 +612,7 @@ impl AuroraShell {
                         if changed.is_ok() {
                             let progress = progress_rx.borrow_and_update().clone();
                             let _ = this.update(cx, |this, cx| {
-                                this.minecraft_status = Some(summarize_minecraft_progress(&progress));
+                                this.module_status = Some(summarize_minecraft_progress(&progress));
                                 if task_record.is_some() {
                                     this.active_task_phase = progress.get("stage")
                                         .and_then(serde_json::Value::as_str)
@@ -652,12 +652,12 @@ impl AuroraShell {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.minecraft_action_running = None;
+                this.module_action_running = None;
                 match result {
                     Ok(value) => {
-                        this.minecraft_results.insert(action_id.clone(), value.clone());
+                        this.module_results.insert(action_id.clone(), value.clone());
                         for (key, value) in refreshed_values {
-                            this.minecraft_results.insert(key, value);
+                            this.module_results.insert(key, value);
                         }
                         let detail = summarize_minecraft_result(&value);
                         if let Some((title, outcome)) = task_record.as_ref() {
@@ -667,7 +667,7 @@ impl AuroraShell {
                             this.install_progress_done = 0;
                             this.install_progress_total = 0;
                         }
-                        this.minecraft_status = Some(detail);
+                        this.module_status = Some(detail);
                     }
                     Err(error) => {
                         let detail = format!("{error:#}");
@@ -678,7 +678,7 @@ impl AuroraShell {
                             this.install_progress_done = 0;
                             this.install_progress_total = 0;
                         }
-                        this.minecraft_status = Some(format!("Minecraft operation failed: {detail}"));
+                        this.module_status = Some(format!("Minecraft operation failed: {detail}"));
                     }
                 }
                 cx.notify();
@@ -687,19 +687,19 @@ impl AuroraShell {
     }
 
     fn choose_minecraft_archive(&mut self, input_id: String, cx: &mut Context<Self>) {
-        if self.minecraft_action_running.is_some() { return; }
-        self.minecraft_status = Some("Opening the archive chooser…".to_owned());
+        if self.module_action_running.is_some() { return; }
+        self.module_status = Some("Opening the archive chooser…".to_owned());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = ferrum_launcher::pick_minecraft_archive().await;
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(Some(path)) => {
-                        this.minecraft_inputs.insert(input_id.clone(), path);
-                        this.minecraft_status = None;
+                        this.module_inputs.insert(input_id.clone(), path);
+                        this.module_status = None;
                     }
-                    Ok(None) => this.minecraft_status = Some("Archive selection cancelled.".to_owned()),
-                    Err(error) => this.minecraft_status = Some(format!("Could not open archive chooser: {error:#}")),
+                    Ok(None) => this.module_status = Some("Archive selection cancelled.".to_owned()),
+                    Err(error) => this.module_status = Some(format!("Could not open archive chooser: {error:#}")),
                 }
                 cx.notify();
             });
@@ -707,8 +707,8 @@ impl AuroraShell {
     }
 
     fn choose_minecraft_path(&mut self, input_id: String, choose_folder: bool, cx: &mut Context<Self>) {
-        if self.minecraft_action_running.is_some() { return; }
-        self.minecraft_status = Some(if choose_folder {
+        if self.module_action_running.is_some() { return; }
+        self.module_status = Some(if choose_folder {
             "Opening the folder chooser…".to_owned()
         } else {
             "Opening the file chooser…".to_owned()
@@ -723,11 +723,11 @@ impl AuroraShell {
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(Some(path)) => {
-                        this.minecraft_inputs.insert(input_id.clone(), path);
-                        this.minecraft_status = None;
+                        this.module_inputs.insert(input_id.clone(), path);
+                        this.module_status = None;
                     }
-                    Ok(None) => this.minecraft_status = Some("Selection cancelled.".to_owned()),
-                    Err(error) => this.minecraft_status = Some(format!("Could not open chooser: {error:#}")),
+                    Ok(None) => this.module_status = Some("Selection cancelled.".to_owned()),
+                    Err(error) => this.module_status = Some(format!("Could not open chooser: {error:#}")),
                 }
                 cx.notify();
             });
@@ -2429,7 +2429,7 @@ impl AuroraShell {
                             div().id(format!("minecraft-screen-{id}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.minecraft_screen = id.clone();
-                                    this.minecraft_status = None;
+                                    this.module_status = None;
                                     cx.notify();
                                 }))
                                 .px_3().py_2().rounded_md()
@@ -2465,11 +2465,11 @@ impl AuroraShell {
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
                     .children(screen.nodes.iter().map(|node| self.render_module_node(node, cx))))
             })
-            .when(self.minecraft_status.is_some(), |panel| {
+            .when(self.module_status.is_some(), |panel| {
                 panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
                     .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
                     .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                    .child(self.minecraft_status.clone().unwrap_or_default()))
+                    .child(self.module_status.clone().unwrap_or_default()))
             })
     }
 
@@ -2492,7 +2492,7 @@ impl AuroraShell {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.mass_effect_screen = id.clone();
                                 this.mass_effect_status = None;
-                                this.minecraft_status = None;
+                                this.module_status = None;
                                 cx.notify();
                             }))
                             .px_3().py_2().rounded_md()
@@ -2525,11 +2525,11 @@ impl AuroraShell {
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
                     .children(screen.nodes.iter().map(|node| self.render_module_node(node, cx))))
             })
-            .when(self.minecraft_status.is_some(), |panel| {
+            .when(self.module_status.is_some(), |panel| {
                 panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
                     .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
                     .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                    .child(self.minecraft_status.clone().unwrap_or_default()))
+                    .child(self.module_status.clone().unwrap_or_default()))
             })
     }
 
@@ -2548,8 +2548,8 @@ impl AuroraShell {
                 shell.child(div().id(format!("minecraft-link-{id}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         match ferrum_launcher::open_external_url(&target) {
-                            Ok(()) => this.minecraft_status = Some(format!("Opened {label_text} in your browser.")),
-                            Err(error) => this.minecraft_status = Some(format!("Could not open {label_text}: {error:#}")),
+                            Ok(()) => this.module_status = Some(format!("Opened {label_text} in your browser.")),
+                            Err(error) => this.module_status = Some(format!("Could not open {label_text}: {error:#}")),
                         }
                         cx.notify();
                     }))
@@ -2561,8 +2561,8 @@ impl AuroraShell {
             UiNode::Action { id, label, action } => {
                 let action_id = id.clone();
                 let action = action.clone();
-                let running = self.minecraft_action_running.as_deref() == Some(id.as_str());
-                let disabled = self.minecraft_action_running.is_some();
+                let running = self.module_action_running.as_deref() == Some(id.as_str());
+                let disabled = self.module_action_running.is_some();
                 shell.child(div().id(format!("minecraft-action-{id}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.invoke_module_action(action_id.clone(), action.clone(), None, None, cx);
@@ -2576,7 +2576,7 @@ impl AuroraShell {
             }
             UiNode::ModpackCard { id, title, description, downloads, followers, versions, version_labels, badges, default_version, action_label, action, .. } => {
                 let selected_key = format!("minecraft-card:{id}");
-                let selected = self.minecraft_selected_versions.get(&selected_key).cloned()
+                let selected = self.module_selected_versions.get(&selected_key).cloned()
                     .or_else(|| default_version.clone()).or_else(|| versions.first().cloned()).unwrap_or_default();
                 let label = versions.iter().position(|v| v == &selected)
                     .and_then(|index| version_labels.get(index).cloned()).unwrap_or_else(|| selected.clone());
@@ -2599,7 +2599,7 @@ impl AuroraShell {
                             let selected = version == &selected;
                             div().id(format!("minecraft-card-version-{key}-{index}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.minecraft_selected_versions.insert(format!("minecraft-card:{key}"), chosen.clone());
+                                    this.module_selected_versions.insert(format!("minecraft-card:{key}"), chosen.clone());
                                     cx.notify();
                                 }))
                                 .px_2().py_1().rounded_sm()
@@ -2624,12 +2624,12 @@ impl AuroraShell {
                 shell.child(card)
             }
             UiNode::TextInput { id, label, placeholder, secret, value_from, value_path } => {
-                let value = self.minecraft_inputs.get(id).cloned().or_else(|| {
-                    let raw = self.minecraft_results.get(value_from.as_ref()?)?;
+                let value = self.module_inputs.get(id).cloned().or_else(|| {
+                    let raw = self.module_results.get(value_from.as_ref()?)?;
                     let value = value_path.as_ref().and_then(|path| raw.pointer(path)).unwrap_or(raw);
                     value.as_str().map(str::to_owned)
                 }).unwrap_or_default();
-                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, *secret, cx);
+                let input = self.module_input_control(id, placeholder.as_deref(), &value, *secret, cx);
                 let shell = shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()));
                 if id.contains("archive") {
                     let picker_id = id.clone();
@@ -2648,8 +2648,8 @@ impl AuroraShell {
                 }
             }
             UiNode::FolderPicker { id, label, placeholder } => {
-                let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
-                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx);
+                let value = self.module_inputs.get(id).cloned().unwrap_or_default();
+                let input = self.module_input_control(id, placeholder.as_deref(), &value, false, cx);
                 let picker_id = id.clone();
                 shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
                     .child(div().flex().items_center().gap_2().child(input)
@@ -2663,8 +2663,8 @@ impl AuroraShell {
                             .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Browse…")))
             }
             UiNode::FilePicker { id, label, placeholder } => {
-                let value = self.minecraft_inputs.get(id).cloned().unwrap_or_default();
-                let input = self.minecraft_input_control(id, placeholder.as_deref(), &value, false, cx);
+                let value = self.module_inputs.get(id).cloned().unwrap_or_default();
+                let input = self.module_input_control(id, placeholder.as_deref(), &value, false, cx);
                 let picker_id = id.clone();
                 shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child(label.clone()))
                     .child(div().flex().items_center().gap_2().child(input)
@@ -2680,17 +2680,17 @@ impl AuroraShell {
             UiNode::Select { id, label, options, default, options_from, options_field, value_from, value_path } => {
                 let mut resolved = options.clone();
                 if let (Some(source), Some(field)) = (options_from, options_field) {
-                    if let Some(values) = self.minecraft_results.get(source)
+                    if let Some(values) = self.module_results.get(source)
                         .and_then(|raw| json_value_at_path(raw, field)).and_then(serde_json::Value::as_array) {
                         resolved = values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect();
                     }
                 }
                 let selected_from_result = value_from.as_ref()
-                    .and_then(|source| self.minecraft_results.get(source))
+                    .and_then(|source| self.module_results.get(source))
                     .and_then(|raw| value_path.as_deref().and_then(|path| raw.pointer(path)).or(Some(raw)))
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
-                let selected = self.minecraft_inputs.get(id).cloned()
+                let selected = self.module_inputs.get(id).cloned()
                     .or(selected_from_result)
                     .or_else(|| default.clone()).or_else(|| resolved.first().cloned()).unwrap_or_default();
                 let control_id = id.clone();
@@ -2703,7 +2703,7 @@ impl AuroraShell {
                             let active = option == &selected;
                             div().id(format!("minecraft-select-{key}-{index}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.minecraft_inputs.insert(key.clone(), value.clone());
+                                    this.module_inputs.insert(key.clone(), value.clone());
                                     cx.notify();
                                 }))
                                 .px_2().py_1().rounded_sm()
@@ -2713,7 +2713,7 @@ impl AuroraShell {
                     )
             }
             UiNode::DataList { id, key, collection, primary_field, secondary_fields, row_action, row_action_label, row_actions, subtitle_field, badge_fields, versions_field, default_version_field, refresh_action, .. } => {
-                let response = self.minecraft_results.get(key).cloned().unwrap_or(serde_json::Value::Null);
+                let response = self.module_results.get(key).cloned().unwrap_or(serde_json::Value::Null);
                 let items = json_value_at_path(&response, collection).and_then(serde_json::Value::as_array).map(|values| values.to_vec()).unwrap_or_default();
                 let mut list = div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
                     .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3().flex().flex_col().gap_3();
@@ -2741,7 +2741,7 @@ impl AuroraShell {
                             .and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
                         let default_version = default_version_field.as_ref().and_then(|field| json_value_at_path(item, field))
                             .and_then(serde_json::Value::as_str).map(str::to_owned);
-                        let selected_version = self.minecraft_selected_versions.get(&selection_key).cloned()
+                        let selected_version = self.module_selected_versions.get(&selection_key).cloned()
                             .or(default_version).or_else(|| versions.first().and_then(serde_json::Value::as_str).map(str::to_owned))
                             .unwrap_or_default();
                         let mut row = div().rounded_md().bg(rgb(COLOR_SURFACE)).p_3().flex().flex_col().gap_2()
@@ -2772,7 +2772,7 @@ impl AuroraShell {
                                     let active = value == selected_version;
                                     Some(div().id(format!("minecraft-version-{index}-{v_index}"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.minecraft_selected_versions.insert(key.clone(), click_value.clone());
+                                            this.module_selected_versions.insert(key.clone(), click_value.clone());
                                             cx.notify();
                                         }))
                                         .px_2().py_1().rounded_sm()
@@ -2831,15 +2831,15 @@ impl AuroraShell {
             }
             UiNode::Status { key, .. } => shell.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_3()
                 .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                .child(self.minecraft_results.get(key).map(summarize_minecraft_result)
+                .child(self.module_results.get(key).map(summarize_minecraft_result)
                     .unwrap_or_else(|| "No operation has run yet.".to_owned()))),
             UiNode::AvatarPreview { key, .. } => shell.child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
-                .child(self.minecraft_results.get(key).map(summarize_minecraft_result)
+                .child(self.module_results.get(key).map(summarize_minecraft_result)
                     .unwrap_or_else(|| "No preview is loaded.".to_owned()))),
         }
     }
 
-    fn minecraft_input_control(
+    fn module_input_control(
         &self,
         id: &str,
         placeholder: Option<&str>,
@@ -2851,7 +2851,7 @@ impl AuroraShell {
         let key_input_id = id.to_owned();
         let initial_value = value.to_owned();
         let initial_cursor = value.len();
-        let selection = self.minecraft_input_selection.get(id).copied()
+        let selection = self.module_input_selection.get(id).copied()
             .unwrap_or_else(|| InputSelection::collapsed(initial_cursor));
         let selected = selection.range();
         let is_empty = value.is_empty();
@@ -2875,23 +2875,23 @@ impl AuroraShell {
 
         let field = div()
             .id(format!("minecraft-input-{id}"))
-            .track_focus(&self.minecraft_input_focus)
+            .track_focus(&self.module_input_focus)
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.minecraft_focused_input = Some(click_input_id.clone());
-                let text = this.minecraft_inputs.entry(click_input_id.clone())
+                this.module_focused_input = Some(click_input_id.clone());
+                let text = this.module_inputs.entry(click_input_id.clone())
                     .or_insert_with(|| initial_value.clone());
-                this.minecraft_input_selection.entry(click_input_id.clone())
+                this.module_input_selection.entry(click_input_id.clone())
                     .or_insert_with(|| InputSelection::collapsed(text.len()));
-                window.focus(&this.minecraft_input_focus, cx);
+                window.focus(&this.module_input_focus, cx);
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if this.minecraft_focused_input.as_deref() != Some(key_input_id.as_str()) {
+                if this.module_focused_input.as_deref() != Some(key_input_id.as_str()) {
                     return;
                 }
 
-                let value = this.minecraft_inputs.get(&key_input_id).cloned().unwrap_or_default();
-                let mut selection = this.minecraft_input_selection.get(&key_input_id).copied()
+                let value = this.module_inputs.get(&key_input_id).cloned().unwrap_or_default();
+                let mut selection = this.module_input_selection.get(&key_input_id).copied()
                     .unwrap_or_else(|| InputSelection::collapsed(value.len()));
                 let selected = selection.range();
                 let key = event.keystroke.key.as_str().to_ascii_lowercase();
@@ -2989,9 +2989,9 @@ impl AuroraShell {
                 }
 
                 if let Some(updated) = updated_value {
-                    this.minecraft_inputs.insert(key_input_id.clone(), updated);
+                    this.module_inputs.insert(key_input_id.clone(), updated);
                 }
-                this.minecraft_input_selection.insert(key_input_id.clone(), selection);
+                this.module_input_selection.insert(key_input_id.clone(), selection);
                 cx.notify();
             }))
             .w_full()
@@ -3001,7 +3001,7 @@ impl AuroraShell {
             .rounded_md()
             .bg(rgb(COLOR_SURFACE_SUBTLE))
             .border_1()
-            .border_color(rgb(if self.minecraft_focused_input.as_deref() == Some(id) {
+            .border_color(rgb(if self.module_focused_input.as_deref() == Some(id) {
                 COLOR_ACCENT_BORDER
             } else {
                 COLOR_BORDER
@@ -3021,7 +3021,7 @@ impl AuroraShell {
             content = content.child(before);
         }
         if selected.is_empty() {
-            if self.minecraft_focused_input.as_deref() == Some(id) {
+            if self.module_focused_input.as_deref() == Some(id) {
                 content = content.child(
                     div().w(px(1.)).h(px(16.)).bg(rgb(COLOR_ACCENT_TEXT))
                 );
