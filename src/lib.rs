@@ -8,7 +8,6 @@ mod args;
 mod auth;
 mod backup;
 mod events;
-mod gui;
 mod instance;
 pub mod installation_registry;
 mod java;
