@@ -1054,7 +1054,7 @@ impl AuroraShell {
                     .py_2()
                     .text_xs()
                     .text_color(rgb(COLOR_TEXT_QUIET))
-                    .child(if self.sidebar_collapsed { "AURORA 2.0" } else { "AURORA 2.0  ·  PREVIEW" }),
+                    .child(if self.sidebar_collapsed { "AURORA 2.0" } else { "AURORA 2.0" }),
             )
     }
 
