@@ -923,10 +923,11 @@ impl AuroraShell {
         let destination_index = match destination {
             Destination::Library => 0,
             Destination::Discover => 1,
-            Destination::Downloads => 2,
-            Destination::Minecraft => 3,
-            Destination::MassEffect => 4,
-            Destination::Settings => 5,
+            Destination::ModuleManagement => 2,
+            Destination::Downloads => 3,
+            Destination::Minecraft => 4,
+            Destination::MassEffect => 5,
+            Destination::Settings => 6,
         };
 
         div()
@@ -937,6 +938,7 @@ impl AuroraShell {
                 this.navigate_to(destination);
                 match destination {
                     Destination::Discover => this.refresh_catalogue(cx),
+                    Destination::ModuleManagement => this.refresh_module_inventory(),
                     Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
                     Destination::MassEffect => this.refresh_mass_effect_module(cx),
                     Destination::Settings => this.refresh_microsoft_account(cx),
@@ -945,10 +947,10 @@ impl AuroraShell {
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 let next = match event.keystroke.key.as_str() {
-                    "up" => Some((destination_index + 5) % 6),
-                    "down" => Some((destination_index + 1) % 6),
+                    "up" => Some((destination_index + 6) % 7),
+                    "down" => Some((destination_index + 1) % 7),
                     "home" => Some(0),
-                    "end" => Some(5),
+                    "end" => Some(6),
                     "enter" | "space" => Some(destination_index),
                     _ => None,
                 };
@@ -956,9 +958,10 @@ impl AuroraShell {
                     let target = match index {
                         0 => Destination::Library,
                         1 => Destination::Discover,
-                        2 => Destination::Downloads,
-                        3 => Destination::Minecraft,
-                        4 => Destination::MassEffect,
+                        2 => Destination::ModuleManagement,
+                        3 => Destination::Downloads,
+                        4 => Destination::Minecraft,
+                        5 => Destination::MassEffect,
                         _ => Destination::Settings,
                     };
                     this.focused_nav = index;
@@ -1104,7 +1107,8 @@ impl AuroraShell {
                     .flex_col()
                     .gap_2()
                     .child(self.nav_item("Library", "▦", Destination::Library, cx))
-                    .child(self.nav_item("Discover", "⌕", Destination::Discover, cx))
+                    .child(self.nav_item("Module Store", "⌕", Destination::Discover, cx))
+                    .child(self.nav_item("Manage Modules", "☷", Destination::ModuleManagement, cx))
                     .child(self.nav_item("Downloads", "↓", Destination::Downloads, cx)),
             )
             .child(
