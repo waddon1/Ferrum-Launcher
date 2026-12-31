@@ -1157,15 +1157,26 @@ impl AuroraShell {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .px_3()
-                            .text_xs()
-                            .text_color(rgb(COLOR_TEXT_LABEL_DIM))
-                            .child(if self.sidebar_collapsed { "" } else { "YOUR MODULES" }),
+                    .when(
+                        self.installed_modules.iter().any(|module| module.active && module.enabled
+                            && (module.id == "io.github.waddon1.minecraft"
+                                || module.id == "io.github.waddon1.mass-effect")),
+                        |group| group.child(
+                            div()
+                                .px_3()
+                                .text_xs()
+                                .text_color(rgb(COLOR_TEXT_LABEL_DIM))
+                                .child(if self.sidebar_collapsed { "" } else { "YOUR MODULES" }),
+                        ),
                     )
-                    .child(self.nav_item("Minecraft", "◇", Destination::Minecraft, cx))
-                    .child(self.nav_item("Mass Effect", "✦", Destination::MassEffect, cx)),
+                    .when(
+                        self.installed_modules.iter().any(|module| module.active && module.enabled && module.id == "io.github.waddon1.minecraft"),
+                        |group| group.child(self.nav_item("Minecraft", "◇", Destination::Minecraft, cx)),
+                    )
+                    .when(
+                        self.installed_modules.iter().any(|module| module.active && module.enabled && module.id == "io.github.waddon1.mass-effect"),
+                        |group| group.child(self.nav_item("Mass Effect", "✦", Destination::MassEffect, cx)),
+                    ),
             )
             .child(div().flex_1())
             .child(self.nav_item("Settings", "⚙", Destination::Settings, cx))
