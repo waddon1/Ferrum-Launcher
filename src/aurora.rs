@@ -1484,6 +1484,181 @@ impl AuroraShell {
             )
     }
 
+    fn module_management_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let removal = self.pending_module_removal.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(COLOR_SURFACE_HERO))
+                    .border_1()
+                    .border_color(rgb(COLOR_BORDER))
+                    .p_6()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(COLOR_ACCENT_TEXT)).child("MODULE MANAGEMENT"))
+                    .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_2xl().child("Manage installed modules"))
+                    .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm().child("Enable, disable, update or remove installed module versions. This is separate from browsing the Module Store."))
+                    .child(div().flex().gap_2()
+                        .child(
+                            div().id("refresh-managed-module-inventory")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.refresh_module_inventory();
+                                    this.module_management_notice = Some("Installed module inventory refreshed.".to_owned());
+                                    cx.notify();
+                                }))
+                                .px_3().py_2().rounded_md()
+                                .bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                .hover(|style| style.bg(rgb(0x343d49)))
+                                .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                .child("Refresh inventory")
+                        )
+                        .child(
+                            div().id("open-module-store-from-management")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.navigate_to(Destination::Discover);
+                                    this.refresh_catalogue(cx);
+                                }))
+                                .px_3().py_2().rounded_md()
+                                .bg(rgb(COLOR_ACCENT_PRIMARY)).border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                                .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                .child("Open Module Store")
+                        )
+                    )
+            )
+            .when(self.module_management_notice.is_some(), |content| {
+                content.child(
+                    div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
+                        .border_color(rgb(COLOR_BORDER_SUBTLE)).p_3()
+                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                        .child(self.module_management_notice.clone().unwrap_or_default())
+                )
+            })
+            .when(removal.is_some(), |content| {
+                let (module_id, module_name, version) = removal.clone().unwrap();
+                content.child(
+                    div().rounded_lg().bg(rgb(0x30252c)).border_1()
+                        .border_color(rgb(0x8a4652)).p_4().flex().flex_col().gap_2()
+                        .child(div().text_color(rgb(0xffb1b7)).text_lg().child("Remove this module version?"))
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                            .child(format!("{module_name} · {version} ({module_id})")))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                            .child("The selected module executable version and its version-scoped permissions will be removed. User data outside that version directory is not deleted. The module may stop working if no usable version remains."))
+                        .child(div().flex().gap_2()
+                            .child(
+                                div().id("cancel-module-removal")
+                                    .on_click(cx.listener(|this, _, _, cx| this.cancel_module_removal(cx)))
+                                    .px_3().py_2().rounded_md()
+                                    .bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                    .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                    .child("Keep module")
+                            )
+                            .child(
+                                div().id("confirm-module-removal")
+                                    .on_click(cx.listener(|this, _, _, cx| this.confirm_module_removal(cx)))
+                                    .px_3().py_2().rounded_md()
+                                    .bg(rgb(0x7a303c)).border_1().border_color(rgb(0xa34d5a))
+                                    .hover(|style| style.bg(rgb(0x8f3946)))
+                                    .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                    .child("Remove version")
+                            )
+                        )
+                )
+            })
+            .when(self.installed_modules.is_empty() && self.module_inventory_error.is_none(), |content| {
+                content.child(
+                    div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE))
+                        .border_1().border_color(rgb(COLOR_BORDER_SUBTLE)).p_6()
+                        .flex().flex_col().gap_2()
+                        .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child("No modules installed"))
+                        .child(div().text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                            .child("Install a game module from the Module Store to manage it here."))
+                )
+            })
+            .when(self.module_inventory_error.is_some(), |content| {
+                content.child(
+                    div().rounded_md().bg(rgb(0x30252c)).border_1()
+                        .border_color(rgb(0x70414a)).p_3()
+                        .text_color(rgb(0xffa0a6)).text_sm()
+                        .child(self.module_inventory_error.clone().unwrap_or_default())
+                )
+            })
+            .children(self.installed_modules.iter().map(|module| {
+                let module_id = module.id.clone();
+                let module_name = module.name.clone();
+                let version = module.version.clone();
+                let enabled = module.enabled;
+                let workspace = match module_id.as_str() {
+                    "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
+                    "io.github.waddon1.mass-effect" => Some(Destination::MassEffect),
+                    _ => None,
+                };
+                div()
+                    .rounded_lg()
+                    .bg(rgb(COLOR_SURFACE))
+                    .border_1().border_color(rgb(COLOR_BORDER))
+                    .p_4().flex().gap_4()
+                    .child(module_artwork_element(&module.id, 108.))
+                    .child(
+                        div().flex_1().flex().flex_col().gap_2()
+                            .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module_name.clone()))
+                            .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
+                            .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, version)))
+                            .child(div().flex().items_center().gap_2()
+                                .child(div().px_2().py_1().rounded_sm()
+                                    .bg(rgb(if enabled { 0x1d342c } else { 0x34272a }))
+                                    .text_color(rgb(if enabled { 0x81cda3 } else { 0xe5a0a5 }))
+                                    .text_xs().child(if enabled { "ENABLED" } else { "DISABLED" }))
+                                .child(
+                                    div().id(format!("toggle-module-{}-{}", module.id, module.version))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.set_module_enabled(module_id.clone(), !enabled, cx);
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(COLOR_BUTTON_SECONDARY)).border_1().border_color(rgb(COLOR_BUTTON_BORDER))
+                                        .hover(|style| style.bg(rgb(0x343d49)))
+                                        .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
+                                        .child(if enabled { "Disable" } else { "Enable" })
+                                )
+                                .when_some(workspace, |row, destination| {
+                                    row.child(
+                                        div().id(format!("open-workspace-{}", module.id))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.navigate_to(destination);
+                                                match destination {
+                                                    Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
+                                                    Destination::MassEffect => this.refresh_mass_effect_module(cx),
+                                                    _ => cx.notify(),
+                                                }
+                                            }))
+                                            .px_3().py_2().rounded_md()
+                                            .bg(rgb(COLOR_ACCENT_PRIMARY)).border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                                            .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                            .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                            .child("Open workspace")
+                                    )
+                                })
+                                .child(
+                                    div().id(format!("remove-module-{}-{}", module.id, module.version))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.request_module_removal(module.id.clone(), module.name.clone(), module.version.clone(), cx);
+                                        }))
+                                        .px_3().py_2().rounded_md()
+                                        .bg(rgb(0x34272a)).border_1().border_color(rgb(0x70414a))
+                                        .hover(|style| style.bg(rgb(0x422c31)))
+                                        .text_color(rgb(0xffa0a6)).text_sm()
+                                        .child("Remove version")
+                                )
+                            )
+                    )
+            }))
+    }
+
     fn page_content(&self, cx: &mut Context<Self>) -> impl IntoElement {
         match self.active {
             Destination::Library => div()
@@ -1605,6 +1780,7 @@ impl AuroraShell {
                             card
                         })),
                 ),
+            Destination::ModuleManagement => self.module_management_page(cx),
             Destination::Discover => div()
                 .flex()
                 .flex_col()
