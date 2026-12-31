@@ -1490,7 +1490,13 @@ impl AuroraShell {
                         .flex_wrap()
                         .gap_4()
                         .children(self.installed_modules.iter().map(|module| {
-                            div()
+                            let destination = match module.id.as_str() {
+                                "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
+                                "io.github.waddon1.mass-effect" => Some(Destination::MassEffect),
+                                _ => None,
+                            };
+                            let mut card = div()
+                                .id(format!("installed-module-card-{}", module.id))
                                 .w(px(320.))
                                 .rounded_lg()
                                 .bg(rgb(COLOR_SURFACE))
@@ -1503,7 +1509,20 @@ impl AuroraShell {
                                 .child(module_artwork_element(&module.id, 156.))
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, module.version)))
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, module.version)));
+                            if let Some(destination) = destination {
+                                card = card
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.navigate_to(destination);
+                                        match destination {
+                                            Destination::Minecraft => this.refresh_minecraft_module_ui(cx),
+                                            Destination::MassEffect => this.refresh_mass_effect_module(cx),
+                                            _ => cx.notify(),
+                                        }
+                                    }))
+                                    .hover(|style| style.bg(rgb(0x222a35)));
+                            }
+                            card
                         })),
                 ),
             Destination::Discover => div()
