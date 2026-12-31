@@ -5,7 +5,7 @@ on:
     branches: [Linux-Vulkan]
     paths:
       - "src/**"
-      - "prototypes/gpui/**"
+      - "docs/AURORA*.md"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/aurora-production.yml"
@@ -53,8 +53,8 @@ jobs:
         run: cargo test --locked --bin ferrum-launcher minecraft_ui_binding_tests
       - name: Test Ferrum Core library
         run: cargo test --locked --lib
-      - name: Compile the standalone Aurora integration runner
-        run: cargo check --manifest-path prototypes/gpui/Cargo.toml
+      - name: Build the optimized production launcher
+        run: cargo build --locked --release --bin ferrum-launcher
       - name: Emit generated lockfile for repository synchronization
         run: |
           echo "FERRUM_CARGO_LOCKFILE_BEGIN"
