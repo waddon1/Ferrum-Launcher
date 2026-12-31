@@ -236,7 +236,7 @@ impl AuroraShell {
             Err(error) => (Vec::new(), "Module inventory unavailable".to_owned(), Some(format!("{error:#}"))),
         };
         let module_count_label = if module_inventory_error.is_none() {
-            format!("{} modules installed", installed_modules.len())
+            format!("{} modules installed", installed_modules.iter().filter(|module| module.active).count())
         } else {
             module_count_label
         };
@@ -475,7 +475,7 @@ impl AuroraShell {
         }).detach();
     }
 
-    fn invoke_minecraft_action(
+    fn invoke_module_action(
         &mut self,
         action_id: String,
         mut action: ferrum_launcher::module_system::protocol::UiAction,
@@ -499,7 +499,7 @@ impl AuroraShell {
             return;
         };
         let selected_version = selected_version.filter(|version| !version.trim().is_empty());
-        substitute_minecraft_action_tokens(
+        substitute_module_action_tokens(
             &mut action.params,
             &self.minecraft_inputs,
             item.as_ref(),
@@ -586,9 +586,9 @@ impl AuroraShell {
             if let Ok(value) = &result {
                 if let Some(refreshes) = value.get("ui_refresh").and_then(serde_json::Value::as_array) {
                     for key in refreshes.iter().filter_map(serde_json::Value::as_str) {
-                        if let Some(mut refresh_action) = find_minecraft_refresh_action(&contribution.screens, key) {
-                            substitute_minecraft_action_tokens(&mut refresh_action.params, &inputs, None, None);
-                            if let Ok(refreshed) = ferrum_launcher::dispatch_minecraft_ui_action(&contribution, &refresh_action).await {
+                        if let Some(mut refresh_action) = find_module_refresh_action(&contribution.screens, key) {
+                            substitute_module_action_tokens(&mut refresh_action.params, &inputs, None, None);
+                            if let Ok(refreshed) = ferrum_launcher::dispatch_module_ui_action(&contribution, &refresh_action).await {
                                 refreshed_values.push((key.to_owned(), refreshed));
                             }
                         }
@@ -854,7 +854,7 @@ impl AuroraShell {
     fn refresh_module_inventory(&mut self) {
         match ferrum_launcher::installed_modules() {
             Ok(modules) => {
-                self.module_count_label = format!("{} modules installed", modules.len());
+                self.module_count_label = format!("{} modules installed", modules.iter().filter(|module| module.active).count());
                 self.installed_modules = modules;
                 self.module_inventory_error = None;
             }
@@ -2407,7 +2407,7 @@ impl AuroraShell {
                 let screen = screen.unwrap();
                 panel.child(div().flex().flex_col().gap_4()
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
-                    .children(screen.nodes.iter().map(|node| self.render_minecraft_node(node, cx))))
+                    .children(screen.nodes.iter().map(|node| self.render_module_node(node, cx))))
             })
             .when(self.minecraft_status.is_some(), |panel| {
                 panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
@@ -2435,6 +2435,7 @@ impl AuroraShell {
                         div().id(format!("mass-effect-screen-{id}"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.mass_effect_screen = id.clone();
+                                this.mass_effect_status = None;
                                 this.minecraft_status = None;
                                 cx.notify();
                             }))
@@ -2466,7 +2467,7 @@ impl AuroraShell {
                 let screen = screen.unwrap();
                 panel.child(div().flex().flex_col().gap_4()
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_xl().child(screen.title.clone()))
-                    .children(screen.nodes.iter().map(|node| self.render_minecraft_node(node, cx))))
+                    .children(screen.nodes.iter().map(|node| self.render_module_node(node, cx))))
             })
             .when(self.minecraft_status.is_some(), |panel| {
                 panel.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).border_1()
@@ -2476,7 +2477,7 @@ impl AuroraShell {
             })
     }
 
-    fn render_minecraft_node(
+    fn render_module_node(
         &self,
         node: &ferrum_launcher::module_system::protocol::UiNode,
         cx: &mut Context<Self>,
@@ -2508,7 +2509,7 @@ impl AuroraShell {
                 let disabled = self.minecraft_action_running.is_some();
                 shell.child(div().id(format!("minecraft-action-{id}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.invoke_minecraft_action(action_id.clone(), action.clone(), None, None, cx);
+                        this.invoke_module_action(action_id.clone(), action.clone(), None, None, cx);
                     }))
                     .px_4().py_2().rounded_md()
                     .bg(rgb(if disabled { COLOR_BUTTON_SECONDARY } else { COLOR_ACCENT_PRIMARY }))
@@ -2557,7 +2558,7 @@ impl AuroraShell {
                 let selected_version = selected.clone();
                 card = card.child(div().id(format!("minecraft-card-install-{id}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.invoke_minecraft_action(format!("minecraft-card:{action_id}"), action.clone(), None, Some(selected_version.clone()), cx);
+                        this.invoke_module_action(format!("minecraft-card:{action_id}"), action.clone(), None, Some(selected_version.clone()), cx);
                     }))
                     .px_4().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
                     .border_1().border_color(rgb(COLOR_ACCENT_HOVER))
@@ -2665,7 +2666,7 @@ impl AuroraShell {
                     let result_key = key.clone();
                     list = list.child(div().id(format!("minecraft-list-refresh-{id}"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.invoke_minecraft_action(result_key.clone(), action.clone(), None, None, cx);
+                            this.invoke_module_action(result_key.clone(), action.clone(), None, None, cx);
                         }))
                         .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
                         .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
@@ -2731,7 +2732,7 @@ impl AuroraShell {
                             let selected = selected_version.clone();
                             row = row.child(div().id(format!("minecraft-row-action-{key}-{index}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.invoke_minecraft_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
+                                    this.invoke_module_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
                                 }))
                                 .px_3().py_2().rounded_md().bg(rgb(COLOR_ACCENT_PRIMARY))
                                 .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
@@ -2745,7 +2746,7 @@ impl AuroraShell {
                             let selected = selected_version.clone();
                             row = row.child(div().id(format!("minecraft-row-action-{key}-{index}-{label}"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.invoke_minecraft_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
+                                    this.invoke_module_action(action_id.clone(), action.clone(), Some(item.clone()), Some(selected.clone()), cx);
                                 }))
                                 .px_3().py_2().rounded_md().bg(rgb(COLOR_BUTTON_SECONDARY))
                                 .border_1().border_color(rgb(COLOR_BUTTON_BORDER))
@@ -2763,13 +2764,13 @@ impl AuroraShell {
                 if let Some(label) = label {
                     group = group.child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(label.clone()));
                 }
-                shell.child(group.children(children.iter().map(|child| self.render_minecraft_node(child, cx))))
+                shell.child(group.children(children.iter().map(|child| self.render_module_node(child, cx))))
             }
             UiNode::Dialog { label, children, .. } => {
                 let group = div().rounded_lg().bg(rgb(COLOR_SURFACE)).border_1()
                     .border_color(rgb(COLOR_ACCENT_BORDER)).p_4().flex().flex_col().gap_3()
                     .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(label.clone()))
-                    .children(children.iter().map(|child| self.render_minecraft_node(child, cx)));
+                    .children(children.iter().map(|child| self.render_module_node(child, cx)));
                 shell.child(group)
             }
             UiNode::Status { key, .. } => shell.child(div().rounded_md().bg(rgb(COLOR_SURFACE_SUBTLE)).p_3()
@@ -2969,7 +2970,7 @@ impl Render for AuroraShell {
     }
 }
 
-fn substitute_minecraft_action_tokens(
+fn substitute_module_action_tokens(
     value: &mut serde_json::Value,
     inputs: &HashMap<String, String>,
     item: Option<&serde_json::Value>,
@@ -2993,16 +2994,16 @@ fn substitute_minecraft_action_tokens(
             }
         }
         for child in object.values_mut() {
-            substitute_minecraft_action_tokens(child, inputs, item, selected_version);
+            substitute_module_action_tokens(child, inputs, item, selected_version);
         }
     } else if let serde_json::Value::Array(values) = value {
         for child in values {
-            substitute_minecraft_action_tokens(child, inputs, item, selected_version);
+            substitute_module_action_tokens(child, inputs, item, selected_version);
         }
     }
 }
 
-fn find_minecraft_refresh_action(
+fn find_module_refresh_action(
     screens: &[ferrum_launcher::module_system::protocol::UiScreen],
     key: &str,
 ) -> Option<ferrum_launcher::module_system::protocol::UiAction> {
@@ -3146,7 +3147,7 @@ mod minecraft_ui_binding_tests {
         });
         let inputs = HashMap::from([("instance_dir".to_owned(), "/games/test".to_owned())]);
         let item = json!({"slug": "example-pack", "file": {"id": 1234}});
-        substitute_minecraft_action_tokens(&mut params, &inputs, Some(&item), Some("version-42"));
+        substitute_module_action_tokens(&mut params, &inputs, Some(&item), Some("version-42"));
         assert_eq!(params, json!({
             "project": {"slug": "example-pack"},
             "version": "version-42",
@@ -3162,7 +3163,7 @@ mod minecraft_ui_binding_tests {
             "version": {"$selected_version": true},
             "directory": {"$input": "missing"}
         });
-        substitute_minecraft_action_tokens(&mut params, &HashMap::new(), None, None);
+        substitute_module_action_tokens(&mut params, &HashMap::new(), None, None);
         assert_eq!(params, json!({
             "project": null,
             "version": null,
