@@ -2849,6 +2849,7 @@ impl AuroraShell {
     ) -> impl IntoElement {
         let click_input_id = id.to_owned();
         let key_input_id = id.to_owned();
+        let initial_value = value.to_owned();
         let initial_cursor = value.len();
         let selection = self.minecraft_input_selection.get(id).copied()
             .unwrap_or_else(|| InputSelection::collapsed(initial_cursor));
@@ -2877,7 +2878,8 @@ impl AuroraShell {
             .track_focus(&self.minecraft_input_focus)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.minecraft_focused_input = Some(click_input_id.clone());
-                let text = this.minecraft_inputs.get(&click_input_id).map(String::as_str).unwrap_or("");
+                let text = this.minecraft_inputs.entry(click_input_id.clone())
+                    .or_insert_with(|| initial_value.clone());
                 this.minecraft_input_selection.entry(click_input_id.clone())
                     .or_insert_with(|| InputSelection::collapsed(text.len()));
                 window.focus(&this.minecraft_input_focus, cx);
@@ -2892,7 +2894,7 @@ impl AuroraShell {
                 let mut selection = this.minecraft_input_selection.get(&key_input_id).copied()
                     .unwrap_or_else(|| InputSelection::collapsed(value.len()));
                 let selected = selection.range();
-                let key = event.keystroke.key.to_ascii_lowercase();
+                let key = event.keystroke.key.as_str().to_ascii_lowercase();
                 let modifiers = &event.keystroke.modifiers;
                 let command = modifiers.control || modifiers.platform;
                 let mut updated_value: Option<String> = None;
@@ -2977,7 +2979,7 @@ impl AuroraShell {
                     let typed = if key == "space" {
                         Some(" ".to_owned())
                     } else {
-                        event.keystroke.key_char.as_ref().cloned()
+                        event.keystroke.key_char.as_ref().map(|typed| typed.to_string())
                     };
                     if let Some(typed) = typed.filter(|typed| !typed.is_empty() && !typed.chars().any(char::is_control)) {
                         let (updated, next) = replace_input_range(&value, selected, &typed);
