@@ -11,7 +11,8 @@ default = []
 nexus-testing-personal-api-key = []
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "wayland", "x11"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false, features = ["font-kit", "wayland", "x11"] }
 anyhow = "1"
 base64 = "0.23.1"
 qrcode = { version = "0.15", default-features = false }
@@ -29,7 +30,7 @@ toml = "1.2"
 sha1 = "0.11"
 sha2 = "0.11"
 tar = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util", "net", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "fs", "time", "io-util", "net", "sync", "macros"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 url = "2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
