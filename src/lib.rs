@@ -151,17 +151,43 @@ pub struct InstalledModuleSummary {
     pub name: String,
     pub version: String,
     pub description: String,
+    pub enabled: bool,
 }
 
 /// Discover installed modules through the same validated registry used by Core.
 pub fn installed_modules() -> Result<Vec<InstalledModuleSummary>> {
-    let report = module_system::manager::installed_modules(&data_root())?;
-    Ok(report.modules.into_iter().map(|module| InstalledModuleSummary {
-        id: module.manifest.id,
-        name: module.manifest.name,
-        version: module.manifest.version,
-        description: module.manifest.description,
-    }).collect())
+    let root = data_root();
+    let report = module_system::manager::installed_modules(&root)?;
+    let lifecycle = module_system::lifecycle::ModuleLifecycleStore::load(&root)?;
+    report.modules.into_iter().map(|module| {
+        let enabled = lifecycle.is_enabled(&module.manifest.id)?;
+        Ok(InstalledModuleSummary {
+            id: module.manifest.id,
+            name: module.manifest.name,
+            version: module.manifest.version,
+            description: module.manifest.description,
+            enabled,
+        })
+    }).collect()
+}
+
+/// Enable or disable one installed module without deleting its files or user data.
+pub fn set_installed_module_enabled(module_id: &str, enabled: bool) -> Result<()> {
+    module_system::manager::set_module_enabled(&data_root(), module_id, enabled)
+}
+
+/// Remove one exact module version after revoking its version-scoped permissions.
+/// If the removed version was explicitly selected, clear that pin so Core can
+/// select another remaining installed version.
+pub fn remove_installed_module_version(module_id: &str, version: &str) -> Result<()> {
+    let root = data_root();
+    let mut permissions = module_system::permissions::PermissionStore::load(&root)?;
+    permissions.revoke_module_version(module_id, version, &root)?;
+    let mut lifecycle = module_system::lifecycle::ModuleLifecycleStore::load(&root)?;
+    if lifecycle.active_version(module_id)? == Some(version) {
+        lifecycle.clear_active_version(module_id)?;
+    }
+    module_system::manager::remove_module_version(&root, module_id, version)
 }
 
 /// Return the validated inventory together with paths that failed discovery.
