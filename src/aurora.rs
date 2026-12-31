@@ -886,6 +886,23 @@ impl AuroraShell {
         cx.notify();
     }
 
+    fn set_module_active_version(&mut self, module_id: String, version: String, cx: &mut Context<Self>) {
+        match ferrum_launcher::set_installed_module_active_version(&module_id, &version) {
+            Ok(()) => {
+                self.module_management_notice = Some(format!(
+                    "{module_id} {version} is now the active module version."
+                ));
+                self.refresh_module_inventory();
+            }
+            Err(error) => {
+                self.module_management_notice = Some(format!(
+                    "Could not select {module_id} {version}: {error:#}"
+                ));
+            }
+        }
+        cx.notify();
+    }
+
     fn request_module_removal(
         &mut self,
         module_id: String,
@@ -1621,6 +1638,9 @@ impl AuroraShell {
                 let remove_module_name = module.name.clone();
                 let remove_version = module.version.clone();
                 let enabled = module.enabled;
+                let active = module.active;
+                let active_module_id = module.id.clone();
+                let active_version = module.version.clone();
                 let workspace = match module_id.as_str() {
                     "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
                     "io.github.waddon1.mass-effect" => Some(Destination::MassEffect),
@@ -1642,6 +1662,10 @@ impl AuroraShell {
                                     .bg(rgb(if enabled { 0x1d342c } else { 0x34272a }))
                                     .text_color(rgb(if enabled { 0x81cda3 } else { 0xe5a0a5 }))
                                     .text_xs().child(if enabled { "ENABLED" } else { "DISABLED" }))
+                                .child(div().px_2().py_1().rounded_sm()
+                                    .bg(rgb(if active { COLOR_SURFACE_SELECTED } else { COLOR_SURFACE_SUBTLE }))
+                                    .text_color(rgb(if active { COLOR_ACCENT_TEXT } else { COLOR_TEXT_QUIET }))
+                                    .text_xs().child(if active { "ACTIVE" } else { "INACTIVE" }))
                                 .child(
                                     div().id(format!("toggle-module-{}-{}", module.id, module.version))
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1653,6 +1677,23 @@ impl AuroraShell {
                                         .text_color(rgb(COLOR_TEXT_SECONDARY)).text_sm()
                                         .child(if enabled { "Disable" } else { "Enable" })
                                 )
+                                .when(!active, |row| {
+                                    row.child(
+                                        div().id(format!("activate-module-{}-{}", module.id, module.version))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.set_module_active_version(
+                                                    active_module_id.clone(),
+                                                    active_version.clone(),
+                                                    cx,
+                                                );
+                                            }))
+                                            .px_3().py_2().rounded_md()
+                                            .bg(rgb(COLOR_ACCENT_PRIMARY)).border_1().border_color(rgb(COLOR_ACCENT_HOVER))
+                                            .hover(|style| style.bg(rgb(COLOR_ACCENT_HOVER)))
+                                            .text_color(rgb(COLOR_TEXT_BRIGHT)).text_sm()
+                                            .child("Use this version")
+                                    )
+                                })
                                 .when_some(workspace, |row, destination| {
                                     row.child(
                                         div().id(format!("open-workspace-{}", module.id))
@@ -1854,7 +1895,7 @@ impl AuroraShell {
                         .flex()
                         .flex_wrap()
                         .gap_4()
-                        .children(self.installed_modules.iter().filter(|module| self.library_filter.matches(&module.id)).map(|module| {
+                        .children(self.installed_modules.iter().filter(|module| module.active && self.library_filter.matches(&module.id)).map(|module| {
                             let destination = match module.id.as_str() {
                                 "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
                                 "io.github.waddon1.mass-effect" => Some(Destination::MassEffect),
@@ -1899,7 +1940,7 @@ impl AuroraShell {
                 )
                 .when(
                     !self.installed_modules.is_empty()
-                        && !self.installed_modules.iter().any(|module| self.library_filter.matches(&module.id)),
+                        && !self.installed_modules.iter().any(|module| module.active && self.library_filter.matches(&module.id)),
                     |content| {
                         content.child(
                             div().rounded_lg().bg(rgb(COLOR_SURFACE_SUBTLE))
