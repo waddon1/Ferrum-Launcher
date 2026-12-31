@@ -2914,7 +2914,7 @@ impl AuroraShell {
                     }
                 } else if command && key == "v" {
                     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        let text = text.replace(['\\r', '\\n'], " ");
+                        let text = text.replace('\r', " ").replace('\n', " ");
                         let (updated, next) = replace_input_range(&value, selected, &text);
                         updated_value = Some(updated);
                         selection = next;
