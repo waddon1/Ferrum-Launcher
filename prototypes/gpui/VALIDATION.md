@@ -1,6 +1,10 @@
-# Aurora 2.0 validation
+# Aurora 2.0 production validation
 
 ## Automated
+- [x] Main Ferrum binary launches Aurora by default; `src/aurora.rs` is the production UI source.
+- [x] EGUI is removed from the production binary and Core library.
+- [ ] `cargo check --locked --bin ferrum-launcher` on Linux.
+- [ ] `cargo test --locked --bin ferrum-launcher minecraft_ui_binding_tests` on Linux.
 - [ ] `cargo check --manifest-path prototypes/gpui/Cargo.toml` on Linux.
 - [ ] Keep GPUI and gpui_platform pinned to the same upstream revision.
 
