@@ -1592,6 +1592,9 @@ impl AuroraShell {
                 let module_id = module.id.clone();
                 let module_name = module.name.clone();
                 let version = module.version.clone();
+                let remove_module_id = module.id.clone();
+                let remove_module_name = module.name.clone();
+                let remove_version = module.version.clone();
                 let enabled = module.enabled;
                 let workspace = match module_id.as_str() {
                     "io.github.waddon1.minecraft" => Some(Destination::Minecraft),
@@ -1646,7 +1649,12 @@ impl AuroraShell {
                                 .child(
                                     div().id(format!("remove-module-{}-{}", module.id, module.version))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.request_module_removal(module.id.clone(), module.name.clone(), module.version.clone(), cx);
+                                            this.request_module_removal(
+                                                remove_module_id.clone(),
+                                                remove_module_name.clone(),
+                                                remove_version.clone(),
+                                                cx,
+                                            );
                                         }))
                                         .px_3().py_2().rounded_md()
                                         .bg(rgb(0x34272a)).border_1().border_color(rgb(0x70414a))
