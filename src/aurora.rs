@@ -1723,6 +1723,7 @@ impl AuroraShell {
                                         .items_center()
                                         .gap_2()
                                         .child(self.hero_action("Explore modules", Destination::Discover, true, cx))
+                                        .child(self.hero_action("Manage modules", Destination::ModuleManagement, false, cx))
                                         .child(self.hero_action("View activity", Destination::Downloads, false, cx)),
                                 ),
                         )
@@ -1872,8 +1873,15 @@ impl AuroraShell {
                                 .gap_3()
                                 .child(module_artwork_element(&module.id, 156.))
                                 .child(div().text_color(rgb(COLOR_TEXT_BRIGHT)).text_lg().child(module.name.clone()))
+                                .child(div().flex().items_center().gap_2()
+                                    .child(div().px_2().py_1().rounded_sm()
+                                        .bg(rgb(if module.enabled { 0x1d342c } else { 0x34272a }))
+                                        .text_color(rgb(if module.enabled { 0x81cda3 } else { 0xe5a0a5 }))
+                                        .text_xs().child(if module.enabled { "ENABLED" } else { "DISABLED" }))
+                                    .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs()
+                                        .child(format!("v{}", module.version))))
                                 .child(div().text_color(rgb(COLOR_TEXT_MUTED)).text_sm().child(module.description.clone()))
-                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(format!("{} · v{}", module.id, module.version)));
+                                .child(div().text_color(rgb(COLOR_TEXT_QUIET)).text_xs().child(module.id.clone()));
                             if let Some(destination) = destination {
                                 card = card
                                     .on_click(cx.listener(move |this, _, _, cx| {
