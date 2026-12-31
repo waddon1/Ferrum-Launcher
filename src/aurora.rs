@@ -843,11 +843,68 @@ impl AuroraShell {
         }
     }
 
+    fn set_module_enabled(&mut self, module_id: String, enabled: bool, cx: &mut Context<Self>) {
+        match ferrum_launcher::set_installed_module_enabled(&module_id, enabled) {
+            Ok(()) => {
+                self.module_management_notice = Some(format!(
+                    "{} has been {}.",
+                    module_id,
+                    if enabled { "enabled" } else { "disabled" },
+                ));
+                self.refresh_module_inventory();
+            }
+            Err(error) => {
+                self.module_management_notice = Some(format!(
+                    "Could not {} {module_id}: {error:#}",
+                    if enabled { "enable" } else { "disable" },
+                ));
+            }
+        }
+        cx.notify();
+    }
+
+    fn request_module_removal(
+        &mut self,
+        module_id: String,
+        module_name: String,
+        version: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_module_removal = Some((module_id, module_name, version));
+        cx.notify();
+    }
+
+    fn cancel_module_removal(&mut self, cx: &mut Context<Self>) {
+        self.pending_module_removal = None;
+        cx.notify();
+    }
+
+    fn confirm_module_removal(&mut self, cx: &mut Context<Self>) {
+        let Some((module_id, module_name, version)) = self.pending_module_removal.take() else {
+            return;
+        };
+        match ferrum_launcher::remove_installed_module_version(&module_id, &version) {
+            Ok(()) => {
+                self.module_management_notice = Some(format!(
+                    "Removed {module_name} {version}. User data outside the module version directory was left untouched."
+                ));
+                self.refresh_module_inventory();
+            }
+            Err(error) => {
+                self.module_management_notice = Some(format!(
+                    "Could not remove {module_name} {version}: {error:#}"
+                ));
+            }
+        }
+        cx.notify();
+    }
+
     fn navigate_to(&mut self, destination: Destination) {
         self.active = destination;
         self.notice = match destination {
             Destination::Library => "Showing your installed game modules.",
-            Destination::Discover => "Browse supported games and modding services.",
+            Destination::Discover => "Browse official Ferrum modules and releases.",
+            Destination::ModuleManagement => "Manage installed module versions and activation.",
             Destination::Downloads => "Your installation and update activity.",
             Destination::Minecraft => "Minecraft module selected.",
             Destination::MassEffect => "Mass Effect module selected.",
