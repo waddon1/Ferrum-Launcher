@@ -1,0 +1,33 @@
+name: Regenerate Aurora Cargo.lock
+
+on:
+  push:
+    branches:
+      - feature/aurora-production-frontend
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate-lockfile:
+    if: github.ref == 'refs/heads/feature/aurora-production-frontend' && !startsWith(github.event.head_commit.message, 'chore: regenerate Cargo.lock')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/aurora-production-frontend
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Regenerate lockfile from the pinned production manifest
+        run: cargo generate-lockfile
+      - name: Commit lockfile
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "chore: regenerate Cargo.lock for Aurora frontend"
+          git push origin HEAD:feature/aurora-production-frontend
