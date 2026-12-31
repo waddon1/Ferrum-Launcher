@@ -104,17 +104,27 @@ fn module_artwork_element(module_id: &str, height: f32) -> impl IntoElement {
 enum Destination {
     Library,
     Discover,
+    ModuleManagement,
     Downloads,
     Minecraft,
     MassEffect,
     Settings,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LibraryFilter {
+    All,
+    Minecraft,
+    MassEffect,
+    Other,
+}
+
 impl Destination {
     fn title(self) -> &'static str {
         match self {
             Self::Library => "Your games",
-            Self::Discover => "Discover",
+            Self::Discover => "Module Store",
+            Self::ModuleManagement => "Manage modules",
             Self::Downloads => "Downloads",
             Self::Minecraft => "Minecraft",
             Self::MassEffect => "Mass Effect",
@@ -125,7 +135,8 @@ impl Destination {
     fn eyebrow(self) -> &'static str {
         match self {
             Self::Library => "LIBRARY",
-            Self::Discover => "MODDING CATALOGUE",
+            Self::Discover => "MODULE STORE",
+            Self::ModuleManagement => "INSTALLED MODULES",
             Self::Downloads => "ACTIVITY",
             Self::Minecraft => "GAME MODULE",
             Self::MassEffect => "GAME MODULE",
@@ -139,6 +150,10 @@ struct AuroraShell {
     notice: &'static str,
     sidebar_collapsed: bool,
     focused_nav: usize,
+    library_filter: LibraryFilter,
+    library_filter_open: bool,
+    pending_module_removal: Option<(String, String, String)>,
+    module_management_notice: Option<String>,
     show_permission_review: bool,
     permission_review_is_update: bool,
     dialog_focus: FocusHandle,
@@ -215,6 +230,10 @@ impl AuroraShell {
             notice: "Your installed game modules are ready.",
             sidebar_collapsed: false,
             focused_nav: 0,
+            library_filter: LibraryFilter::All,
+            library_filter_open: false,
+            pending_module_removal: None,
+            module_management_notice: None,
             show_permission_review: false,
             permission_review_is_update: false,
             dialog_focus: cx.focus_handle(),
