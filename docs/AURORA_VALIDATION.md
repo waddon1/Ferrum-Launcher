@@ -37,6 +37,16 @@
 - [ ] Runtime filesystem, network, process and secret access is enforced by the module host, not trusted to the UI.
 - [ ] Ferrum approval does not bypass Flatpak or operating-system permissions.
 
+## Library and module management
+- [x] Library filters All games, Minecraft, Mass Effect and other installed modules.
+- [x] Library shows the selected active version once per module and displays its enabled/disabled state.
+- [x] The sidebar only exposes installed, enabled game workspaces.
+- [x] Module Store and Manage Modules are separate destinations.
+- [x] Manage Modules lists installed versions and allows a valid installed version to be selected as active.
+- [x] Enable/disable changes are persisted by Core without removing module files or user data.
+- [x] Version removal requires explicit confirmation and revokes version-scoped grants.
+- [ ] Runtime-verify active-version selection, enable/disable and removal on Bazzite; confirm removal does not touch game installs, save data, Steam credentials or module-owned data outside the selected version directory.
+
 ## Core integration
 - [x] GPUI links against the Ferrum Core library facade rather than duplicating module logic.
 - [x] Library inventory is loaded from the validated Core module registry on startup.
