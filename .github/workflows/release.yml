@@ -28,7 +28,7 @@ jobs:
         run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: Linux-Vulkan
+          ref: ${{ env.RELEASE_TAG }}
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
@@ -89,7 +89,7 @@ jobs:
       - name: Check out Linux Vulkan branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: Linux-Vulkan
+          ref: ${{ env.RELEASE_TAG }}
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
@@ -245,7 +245,7 @@ jobs:
             gh release create "$RELEASE_TAG" \
               --title "Ferrum Launcher $RELEASE_TAG" \
               --generate-notes \
-              --target Linux-Vulkan \
+              --target "$(git rev-parse "${RELEASE_TAG}^{commit}")" \
               --repo waddon1/Ferrum-Launcher
           fi
       - name: Upload assets to GitHub Release
