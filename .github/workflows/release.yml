@@ -265,7 +265,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Create a repository Actions secret named GH_RELEASE_TOKEN with Contents: Read and write access."
+            echo "::error::Create a repository Actions secret named GH_RELEASE_TOKEN using a fine-grained token with Contents: Read and write AND Workflows: Read and write access."
             exit 1
           fi
           gh auth status
