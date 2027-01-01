@@ -49,18 +49,21 @@ jobs:
 
           old = package_version(parent)
           new = package_version("HEAD")
-          if old == new:
-              print("No Core version change in this merged PR; skipping release tagging.")
-              raise SystemExit(2)
-          if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", new):
-              raise SystemExit(f"Refusing to publish invalid stable version: {new}")
-          print(f"Core version changed: {old} -> {new}")
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
+              if old == new:
+                  print("No Core version change in this merged PR; skipping release tagging.")
+                  output.write("publish=false\\n")
+                  raise SystemExit(0)
+              if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", new):
+                  raise SystemExit(f"Refusing to publish invalid stable version: {new}")
+              print(f"Core version changed: {old} -> {new}")
               output.write(f"version={new}\\n")
+              output.write("publish=true\\n")
           PY
         continue-on-error: false
 
       - name: Ensure the release tag does not already exist
+        if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -72,6 +75,7 @@ jobs:
           fi
 
       - name: Create and push the release tag
+        if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
