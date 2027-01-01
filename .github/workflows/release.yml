@@ -244,6 +244,9 @@ jobs:
     name: Upload platform builds to GitHub Release
     runs-on: ubuntu-24.04
     needs: [linux-vulkan, flatpak]
+    # Release creation and asset uploads require explicit repository contents write access.
+    permissions:
+      contents: write
     steps:
       - name: Check out the exact release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
