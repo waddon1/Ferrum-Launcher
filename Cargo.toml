@@ -47,7 +47,7 @@ windows-native-keyring-store = "1.1"
 reflink-copy = "0.1.34"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust", "vendored"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-wgpu = { version = "30.0.2", default-features = false, features = ["vulkan"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["vulkan"] }
 
 [profile.release]
 lto = false
