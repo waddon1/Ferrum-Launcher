@@ -1380,7 +1380,7 @@ checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
 
 [[package]]
 name = "ferrum-launcher"
-version = "1.0.55"
+version = "1.0.56"
 dependencies = [
  "anyhow",
  "base64",
