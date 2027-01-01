@@ -88,6 +88,7 @@ jobs:
           git push origin "refs/tags/${TAG}"
 
       - name: Start the release build explicitly
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
