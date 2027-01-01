@@ -244,6 +244,9 @@ jobs:
     name: Upload platform builds to GitHub Release
     runs-on: ubuntu-24.04
     needs: [linux-vulkan, flatpak]
+    # Release creation and asset uploads require explicit repository contents write access.
+    permissions:
+      contents: write
     steps:
       - name: Check out the exact release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -257,9 +260,19 @@ jobs:
         run: |
           cd dist
           for file in *; do sha256sum "$file" > "$file.sha256"; done
+      - name: Verify release publishing token
+        env:
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Create a repository Actions secret named GH_RELEASE_TOKEN using a fine-grained token with Contents: Read and write AND Workflows: Read and write access."
+            exit 1
+          fi
+          gh auth status
+
       - name: Create GitHub Release when missing
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           if ! gh release view "$RELEASE_TAG" --repo waddon1/Ferrum-Launcher >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
@@ -270,5 +283,5 @@ jobs:
           fi
       - name: Upload assets to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Ferrum-Launcher
