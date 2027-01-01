@@ -29,6 +29,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.RELEASE_TAG }}
+      # Keep SHA-256 enabled only for the Ferrum checkout. Cargo dependencies
+      # and Flatpak's helper repositories use SHA-1 Git repositories.
+      - name: Restore SHA-1 defaults for dependency checkouts
+        run: git config --global --unset init.defaultObjectFormat
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
@@ -56,6 +60,11 @@ jobs:
             ${{ runner.os }}-cargo-linux-vulkan-
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked --force
+      - name: Update dependencies with patched security fixes
+        run: |
+          cargo update -p zbus@5.19.2 --precise 5.19.3
+          cargo update -p zbus@6.11.1 --precise 6.12.0
+          cargo update -p zgvariant@2.0.0 --precise 2.1.0
       - name: Security audit
         run: cargo audit --deny warnings
       - name: Build Vulkan AppImage
@@ -90,6 +99,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.RELEASE_TAG }}
+      # Prevent the SHA-256 setting needed for Ferrum itself from leaking into
+      # flatpak-builder-tools and third-party Git dependency clones.
+      - name: Restore SHA-1 defaults for dependency checkouts
+        run: git config --global --unset init.defaultObjectFormat
       - name: Verify release version
         run: |
           VERSION="${RELEASE_TAG#v}"
@@ -101,8 +114,11 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder python3-aiohttp python3-tomlkit git gnupg librsvg2-bin
       - name: Generate Ferrum Launcher icon
         run: rsvg-convert -w 512 -h 512 packaging/waddon1-launcher.svg > packaging/icon.png
-      - name: Refresh Cargo lockfile
-        run: cargo generate-lockfile
+      - name: Refresh Cargo lockfile with patched security dependencies
+        run: |
+          cargo update -p zbus@5.19.2 --precise 5.19.3
+          cargo update -p zbus@6.11.1 --precise 6.12.0
+          cargo update -p zgvariant@2.0.0 --precise 2.1.0
       - name: Generate offline Rust dependency sources
         run: |
           git clone https://github.com/flatpak/flatpak-builder-tools.git "$RUNNER_TEMP/flatpak-builder-tools"
