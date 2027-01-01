@@ -3350,6 +3350,21 @@ pub fn run() {
         std::env::set_var("WGPU_BACKEND", "vulkan");
     }
 
+    // GPUI's foreground executor is not a Tokio executor, but Aurora's UI
+    // tasks call Core services that use Tokio (including reqwest, Tokio
+    // channels, timers and process/filesystem APIs). Keep a Tokio runtime
+    // alive and enter its context on the GUI thread for the lifetime of the
+    // GPUI event loop, so those foreground tasks have an active reactor.
+    //
+    // Do not block_on the GPUI event loop: GPUI must retain control of the
+    // thread to process window events and render frames.
+    let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to start Tokio runtime for Aurora");
+
+    let _tokio_context = tokio_runtime.enter();
+
     gpui_platform::application().run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_, cx| {
             cx.new(|cx| AuroraShell::new(cx))
