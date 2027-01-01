@@ -52,13 +52,13 @@ jobs:
           with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
               if old == new:
                   print("No Core version change in this merged PR; skipping release tagging.")
-                  output.write("publish=false\\n")
+                  output.write("publish=false\n")
                   raise SystemExit(0)
-              if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", new):
+              if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", new):
                   raise SystemExit(f"Refusing to publish invalid stable version: {new}")
               print(f"Core version changed: {old} -> {new}")
-              output.write(f"version={new}\\n")
-              output.write("publish=true\\n")
+              output.write(f"version={new}\n")
+              output.write("publish=true\n")
           PY
         continue-on-error: false
 
