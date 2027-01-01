@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: core-auto-publish-${{ github.event.pull_request.number }}
@@ -85,3 +86,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${TAG}" -m "Ferrum Core ${VERSION}" "${GITHUB_SHA}"
           git push origin "refs/tags/${TAG}"
+
+      - name: Start the release build explicitly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref Linux-Vulkan --field tag="V${VERSION}" --repo waddon1/Ferrum-Launcher
