@@ -1,0 +1,83 @@
+name: Automatically tag Core version bumps
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - Linux-Vulkan
+
+permissions:
+  contents: write
+
+concurrency:
+  group: core-auto-publish-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  tag-release:
+    name: Validate merged version bump and create release tag
+    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Linux-Vulkan' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Configure SHA-256 Git repository support
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out the exact merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Validate that this PR changed the Core version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          PARENT="$(git rev-parse HEAD^1)"
+          python3 - "$PARENT" <<'PY'
+          import re
+          import subprocess
+          import sys
+          import tomllib
+
+          parent = sys.argv[1]
+          def package_version(revision):
+              raw = subprocess.check_output(
+                  ["git", "show", f"{revision}:Cargo.toml"], text=True
+              )
+              return tomllib.loads(raw)["package"]["version"]
+
+          old = package_version(parent)
+          new = package_version("HEAD")
+          if old == new:
+              print("No Core version change in this merged PR; skipping release tagging.")
+              raise SystemExit(2)
+          if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", new):
+              raise SystemExit(f"Refusing to publish invalid stable version: {new}")
+          print(f"Core version changed: {old} -> {new}")
+          with open(__import__("os").environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"version={new}\\n")
+          PY
+        continue-on-error: false
+
+      - name: Ensure the release tag does not already exist
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="V${VERSION}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Release tag ${TAG} already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+      - name: Create and push the release tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="V${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "Ferrum Core ${VERSION}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${TAG}"
