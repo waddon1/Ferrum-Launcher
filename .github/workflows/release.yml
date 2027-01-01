@@ -260,9 +260,19 @@ jobs:
         run: |
           cd dist
           for file in *; do sha256sum "$file" > "$file.sha256"; done
+      - name: Verify release publishing token
+        env:
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Create a repository Actions secret named GH_RELEASE_TOKEN with Contents: Read and write access."
+            exit 1
+          fi
+          gh auth status
+
       - name: Create GitHub Release when missing
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           if ! gh release view "$RELEASE_TAG" --repo waddon1/Ferrum-Launcher >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
@@ -273,5 +283,5 @@ jobs:
           fi
       - name: Upload assets to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo waddon1/Ferrum-Launcher
